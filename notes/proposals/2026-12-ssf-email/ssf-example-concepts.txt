@@ -317,7 +317,7 @@ state
 
   a Trusted User is Verified
 
-  a set of Vouches with
+  a set of Vouches (Vouch) with
     a sponsor User
     a candidate User
     unique sponsor and candidate

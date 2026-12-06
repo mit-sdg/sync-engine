@@ -48,7 +48,7 @@ concept Vouching [User]
 a set of Users with
   a Reputation
 
-a set of Vouches with
+a set of Vouches (Vouch) with
   a sponsor User
   a candidate User
 ```

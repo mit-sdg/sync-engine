@@ -23,8 +23,10 @@ them.
    first one, and nothing panics. Each error has a stable kind, so tests match
    the kind rather than the wording. Errors caused only by an earlier bad line
    are suppressed.
-8. **Comments say why, not what.** Link to a named section in the notes, which
-   survives edits.
+8. **Comments say why, not what.** Code does not point to doc files, unless
+   the doc is the source of truth for what the code implements (for example
+   `notes/ssf/` for what an SSF form means). Style guidelines are never cited
+   from code.
 9. **Tests use real `.concept` text through the public entry point,**
    including files of expected messages for bad specs, a no-panic test, a test
    that two unrelated mistakes give two messages, and Unicode columns.
@@ -56,4 +58,5 @@ Fable 5.2 in advisor round 08
 changes on 2026-12-06. The main changes: the line-count target became a
 signal (both advisors), errors gained stable kinds and a clippy deny list
 (Fable), and guidelines 12–18 were added (one owner per rule from Astra; the
-rest from Fable).
+rest from Fable). On 2026-12-06 the lead designer changed guideline 8: code
+no longer links to notes, except to a source of truth.

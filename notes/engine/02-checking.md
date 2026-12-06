@@ -1,0 +1,278 @@
+# Checking a concept: design
+
+The checker turns "what was written" (`written.rs`) into a **schema**: what the
+concept's state means, with every name resolved. It reports every rule from
+`notes/ssf/` that can be checked by reading one concept. Nothing here runs the
+engine; promises checked at commit belong to the store, later.
+
+## Entry point
+
+`spec::read` keeps its signature and gains one field:
+
+```rust
+pub struct Reading {
+    pub concept: Option<Concept>,   // what was written
+    pub schema: Option<Schema>,     // what it means; None when there is no concept
+    pub diagnostics: Vec<Diagnostic>,
+}
+```
+
+A schema is produced even when there are errors, from whatever could be
+resolved, so later stages and the editor have something to work with.
+
+## The schema (`schema.rs`)
+
+```rust
+/// What a concept's state means, with every name resolved.
+pub struct Schema {
+    pub concept: String,
+    pub parameters: Vec<String>,
+    pub sets: Vec<Set>,
+    pub singletons: Vec<Singleton>,
+    pub subsets: Vec<Subset>,
+    pub classifications: Vec<ClassificationType>,
+    pub containments: Vec<ContainmentRule>,
+    /// Value types, in order of first use. The implementation must define each.
+    pub value_types: Vec<String>,
+    /// The text of `Rule:` lines.
+    pub rules: Vec<String>,
+}
+
+/// A top-level set or seq, or the implicit set of a parameter.
+pub struct Set {
+    pub name: String,          // "Items"
+    pub member: String,        // "Item"
+    pub collection: Collection, // Set or Seq (reused from written.rs)
+    pub owner: Owner,
+    pub declared: Declared,
+    pub fields: Vec<Field>,
+    pub uniques: Vec<Unique>,
+}
+
+pub enum Owner {
+    /// The concept creates the members' identities.
+    Concept,
+    /// The members come from outside, through a parameter.
+    Parameter,
+}
+
+pub enum Declared {
+    Written,
+    /// A parameter's set that the state never declares.
+    Implicit,
+}
+
+/// `a Limits with …` or `an optional Terms with …`.
+pub struct Singleton {
+    pub name: String,
+    pub count: SingletonCount,
+    pub fields: Vec<Field>,
+}
+
+pub enum SingletonCount { Exactly, AtMost }
+
+/// A subset of a top-level set.
+pub struct Subset {
+    pub qualifier: String,     // "Published"
+    pub set: String,           // the top-level set, "Items"
+    pub kind: SubsetKind,
+    /// Fields only members of this subset have (stage fields included).
+    pub fields: Vec<Field>,
+    /// Uniqueness scoped to this subset.
+    pub uniques: Vec<Unique>,
+}
+
+pub enum SubsetKind {
+    /// `a set of Flagged Notes`, `a seq of Pinned Reviews`
+    Plain { collection: Collection },
+    /// `a Root Folder`, `an optional Featured Item`
+    Singleton { count: SingletonCount },
+    /// A value of a classification: `Published Items` from
+    /// `a Status is Draft, Published, or Archived`.
+    Stage { classification: String },
+}
+
+pub struct Field {
+    pub name: String,
+    pub ty: Type,
+    pub optional: bool,
+}
+
+pub enum Type {
+    /// An opaque value type, defined by the implementation.
+    Value(String),
+    /// A member of a set: `an Author` (a parameter's set), `a Category`.
+    Member { set: String },
+    /// A member of a subset: `a Verified User`, `a Resolved Note`.
+    SubsetMember { set: String, qualifier: String },
+    /// `a Status is …`; the values are in `Schema::classifications`.
+    Classification(String),
+    /// `a set of Tags`, `an items seq of Item`, `a set of Parts with …`.
+    Collection {
+        collection: Collection,
+        element: Box<Type>,
+        /// Fields of each (owner, element) pair, from a `with` block.
+        fields: Vec<Field>,
+        /// Uniqueness within one owner.
+        uniques: Vec<Unique>,
+    },
+}
+
+/// No two members in scope share these fields' values.
+pub struct Unique { pub fields: Vec<String> }
+
+pub struct ClassificationType {
+    pub name: String,          // "Status"
+    pub values: Vec<String>,   // ["Draft", "Published", "Archived"]
+}
+
+/// `a Trusted User is Verified`: every member of the subject subset is in the target.
+pub struct ContainmentRule {
+    pub set: String,           // "Users"
+    pub subject: String,       // "Trusted"
+    pub target: String,        // "Verified"
+}
+```
+
+## The checker (`check/`)
+
+```text
+check/mod.rs        check(&Concept, &mut Vec<Diagnostic>) -> Schema; runs the steps in order
+check/names.rs      step 1: sets, singletons, parameters, plurals
+check/subsets.rs    step 2: subsets and stages
+check/fields.rs     step 3: classifications and fields, with their types
+check/rules.rs      step 4: uniqueness and containment
+check/warnings.rs   step 5: near misses
+```
+
+Each step reads `&Concept` and the schema built so far, adds to the schema,
+and pushes diagnostics. Message wording goes in `errors.rs`, with a new `Kind`
+per message.
+
+### Step 1: names
+
+- **Parameters.** Each parameter `P` has a set named `P` + `s`. If the state
+  declares that set (`a set of Users with` beside `[User]`), it is that set,
+  with `Owner::Parameter`; otherwise an implicit, empty one is added
+  (`Declared::Implicit`).
+- **Top-level sets.** A one-word declaration with `a set of` or `a seq of` is a
+  set. Its member type is the explicit singular if written
+  (`Categories (Category)`), otherwise the name minus a final `s`.
+  - Error: the name does not end in `s` and has no explicit singular
+    (`a set of People`); suggest `a set of People (Person)`.
+  - If the member type is a parameter, the set belongs to that parameter.
+- **Singletons.** A one-word declaration with `a` or `an optional`.
+  - Error: an explicit singular on a singleton.
+- **Duplicates and collisions.** Error: two declarations with the same name;
+  two sets with the same member type; a singleton named like a set, a member
+  type, or a parameter.
+
+### Step 2: subsets and stages
+
+- A two-word declaration `Q P` declares a subset with qualifier `Q`.
+  - With `a set of` or `a seq of`, `P` is a set's **plural** name:
+    `a set of Published Items`.
+  - With `a` or `an optional`, `P` is a set's **member** type:
+    `an optional Featured Item`.
+  - Error: no such set.
+- Error: three or more words (`Trusted Verified Users`). Suggest one qualifier
+  and a containment sentence.
+- **Stages.** Every value of every classification on a set (found in step 3's
+  collection of classification lines; see "Order of work" below) creates a
+  `SubsetKind::Stage` subset, even if never declared. A declaration whose
+  qualifier is such a value adds its fields and uniques to that stage, and must
+  use `a set of`; otherwise error ("a classification value cannot be a
+  singleton subset"). A classification declared on a subset (a stage
+  classification, such as `a Timeliness is Late or Punctual` under
+  `a set of Released Grades with`) makes stages of the **top-level** set:
+  `Late Grades`.
+- Error: the same subset declared twice.
+
+### Step 3: classifications and fields
+
+Fields are read for every block: sets, singletons, subsets, and the `with`
+blocks of set fields.
+
+- **Field names.** The written name, or else the type words joined in camel
+  case: `a Verified User` → `verifiedUser`. For a collection with no written
+  name, the field is named for its plural words: `a set of Tags` → `tags`.
+  Error: two fields with the same name in one block. For a subset, the block
+  includes the fields of its set.
+- **Value field types**, from the type words:
+  - one word: a parameter → `Member` of its set; a set's member type →
+    `Member`; a classification type → `Classification`; a singleton's name →
+    error (a field cannot hold a singleton); anything else → `Value`, recorded
+    in `value_types`;
+  - two words `Q M`: a subset of the set whose member is `M`, with qualifier
+    `Q` → `SubsetMember`; otherwise error;
+  - three or more words: error.
+- **Collection fields.** With a written name (`an items seq of Item`), the
+  words are the element type as written. Without one (`a set of Tags`), the
+  words are plural: the element type is the explicit singular or the words
+  minus a final `s` (error if there is no `s`). The element type is resolved as
+  above. A `with` block's fields and uniques belong to each (owner, element)
+  pair.
+  - Error: `optional` on a collection (an empty collection already means
+    absence).
+  - Error: `unique` on a collection (uniqueness over a whole collection is
+    dropped). The hint names the two alternatives: a field on the element's
+    side (`a set of Learners with an optional Team`) or a membership set with
+    `a unique Learner`.
+- **Classifications.** `a Status is …` is a field of type
+  `Classification("Status")`, named `status` unless written.
+  - The same type name used in two places must have the same values; otherwise
+    error ("give the second one another name").
+  - Two classifications on one set (including its stages' classifications)
+    must not share a value, since both would name the same subset.
+- **`unique` modifier.** Adds a one-field `Unique` to the block. Error on a
+  singleton's own field.
+
+### Step 4: uniqueness and containment
+
+- **`unique` lines.** Every name must be a field in the block's scope: the
+  block's own fields, plus the set's fields for a subset. Error otherwise.
+  Error inside a singleton's own block. A warning when a named field is
+  optional: members without it never collide.
+- **Containment.** `a Q M is T`:
+  - `Q M` must be a subset of the set whose member is `M`; error otherwise;
+  - `T` must be the qualifier of a subset of the same set; error otherwise;
+  - a warning when the subject is a top-level set (`a Grade is Released`): it
+    forces every member into `T`;
+  - a warning when two sentences make two subsets equal.
+
+### Step 5: near misses (warnings)
+
+- **Accidental subsets.** A subset qualifier that is another set's member type
+  or a parameter (`a set of Recipe Ingredients` beside `Recipes`).
+- **Keyword-like field names.** A field name one letter from `optional`,
+  `unique`, `with`, `set`, or `seq` (`an optinal Note`).
+- **Value types close to known names.** A value type one letter from a set's
+  member type, a parameter, or a classification type. If a set's name starts
+  with the value type minus its last letter and has no explicit singular
+  (`a Category` beside `a set of Categories`), suggest
+  `a set of Categories (Category)`.
+
+### Order of work
+
+Classification lines must be collected before subsets are resolved (step 2
+needs the stage values), and subsets before field types (step 3 needs
+subsets). So `check/mod.rs` runs: names → collect classification types (part
+of `fields.rs`) → subsets → field types → rules → warnings.
+
+## Tests
+
+One test file per step (`tests/check_names.rs`, `tests/check_subsets.rs`,
+`tests/check_fields.rs`, `tests/check_rules.rs`, `tests/check_warnings.rs`),
+using real `.concept` text through `spec::read`, and matching on `Kind`. Each
+rule above gets at least one passing and one failing case. The eleven example
+concepts must check with no diagnostics, and new bad files go in
+`concepts/bad/` with expected messages.
+
+## Small decisions made here
+
+- A set name must end in `s` or have an explicit singular.
+- An explicit singular on a singleton is an error.
+- A field cannot hold a singleton; to point at one, there is nothing to point
+  at, since the singleton is the concept's own state.
+- A field may name a classification type defined elsewhere in the concept
+  (`a Status`), and gets the same type.

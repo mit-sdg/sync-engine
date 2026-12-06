@@ -8,12 +8,14 @@ line forms.
 ```text
 .concept text
    │
-   ▼  lines.rs      hand-written: lines, indentation, comments, locations
-   ▼  sections.rs   hand-written: header and the five sections
-   ▼  state.pest    grammar: one rule per SSF line form
-   ▼  state.rs      turns pest's parse tree into typed "what was written" data
-   ▼  check.rs      names, plurals, subsets, classifications, uniqueness, warnings
-   ▼  schema.rs     the checked result
+   ▼  lines.rs      hand-written: lines, indentation, comments, locations, the tree of indented lines
+   ▼  sections.rs   hand-written: header line and the five sections
+   ▼  grammar.rs    reads each line with concept.pest; the only module that sees pest
+   ▼  state.rs      the blocks under declarations and set fields, and wrapped classifications
+   ▼  check.rs      names, plurals, subsets, classifications, uniqueness, warnings (not built yet)
+   ▼  schema.rs     the checked result (not built yet)
+
+errors.rs holds every message; hints.rs finds near misses for suggestions.
 ```
 
 ## The layout reader
@@ -36,7 +38,7 @@ no children.
 
 ## The grammar
 
-`state.pest` has one rule per SSF line form: top-level declarations, fields,
+`concept.pest` has a rule for the header and one rule per SSF line form: top-level declarations, fields,
 collection fields, classifications, uniqueness lines, containment sentences,
 and `Rule:` lines. Each state line is parsed on its own, so one bad line never
 hides another, and all errors come back together.
@@ -46,7 +48,7 @@ Why pest:
 - the grammar is a readable file of its own, which the lead designer preferred
   over a hand-written parser;
 - it is the most used option (about 99 million downloads in the 90 days before
-  December 2026, updated November 2026) and needs no C toolchain;
+  December 2026, updated November 2026);
 - its built-in uppercase and lowercase letter rules give the case rule in any
   cased script with no extra code;
 - actions, queries, and the composition language will bring nested
@@ -56,10 +58,19 @@ How its weak points are handled:
 
 | Weak point | Handling |
 | --- | --- |
-| Walking pest's untyped parse tree is long and can hide panics | Confined to `state.rs`, which converts the tree into typed data. A broken assumption becomes an internal-error diagnostic, never a panic. A no-panic test feeds random text through the entry point. |
+| Walking pest's untyped parse tree is long and can hide panics | Confined to `grammar.rs`, which converts the tree into typed data. A broken assumption becomes an internal-error diagnostic, never a panic. A no-panic test feeds random text through the entry point. |
 | Keywords and field names are both lowercase words | The grammar's keyword rule requires a word boundary after each keyword. |
 | pest's raw errors list expected rules | Never shown to users. Common mistakes get specific messages, with suggestions, in `errors.rs`. |
 | Indentation in pest is hard to read | Not done in pest; the layout reader does it. |
+
+## Build cost
+
+pest 2.9 needs a C compiler at build time. Its standard-library feature pulls
+in a stack-overflow guard (`psm` and `stacker`) that compiles a little native
+code through `cc`, and pest's own helper crate enables that feature, so it
+cannot be switched off from here. Rust already needs a C toolchain's linker on
+every major platform, so in practice this adds little. The reader's dependency
+tree is about two dozen crates (December 2026).
 
 ## Unicode
 

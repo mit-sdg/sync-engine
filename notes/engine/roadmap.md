@@ -41,6 +41,19 @@ drops `publishedAt`, and so on.
 | 8 | Storage and transactions inside the engine: layout, indexes, savepoints, snapshots | open |
 | 9 | Whether the checked schema is saved to a file for code generation | open; decided with 6 |
 
+## Progress
+
+- **Done (2026-12-06):** the `spec` crate reads `.concept` files: the layout
+  reader, the sections, the grammar for every SSF line form, and "what was
+  written" with positions. 30 tests: every rule's form, the eleven example
+  concepts, expected messages for bad files, and random input that must never
+  panic.
+- **In progress: checking** ([02-checking.md](02-checking.md)). Implemented by
+  GPT-6.2 Sol workers from that design: first the schema and steps 1–3
+  ([tasks/check-1-names-subsets-fields.md](tasks/check-1-names-subsets-fields.md)),
+  then steps 4 (uniqueness and containment) and 5 (near-miss warnings) in
+  parallel.
+
 ## After the first milestone
 
 The action and query syntax, then compositions, then the server.
