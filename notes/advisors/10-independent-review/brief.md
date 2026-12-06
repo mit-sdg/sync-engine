@@ -42,14 +42,15 @@ How recovery works is in `notes/engine/03-recovery.md` (read its
 "Priority" section first). `crates/spec/tests/mistakes.rs` applies many kinds
 of ordinary mistakes to every state line of the examples.
 
-Today: `crates/spec/src` is about 4,170 lines (`core/` about 2,490,
-`recover/` about 600, `report/` about 620). `crates/spec/tests` is about 4,420
-lines plus the `concepts/bad/` snapshots. The mistakes test now checks that
-every mistake gets at least one message (at its line or its opener) and that
-clear repairs keep the schema; it no longer counts extra messages. The
-indentation rule is two or four spaces per level, the same throughout a file
-(decided). `crates/codegen`, `crates/engine`, and `crates/examples-app` are
-out of scope for this round.
+Today: `crates/spec/src` is about 4,330 lines (`core/` about 2,580,
+`recover/` about 680, `report/` about 600). `crates/spec/tests` is about 3,930
+lines; each diagnostic kind's position and wording is pinned once, in the
+`concepts/bad/` snapshots, and the Rust tests cover schema shape and what
+recovery keeps. The mistakes test checks that every mistake gets at least one
+message, that clear repairs keep the schema, and that no state line is lost.
+The indentation rule is two or four spaces per level, the same throughout a
+file (decided). `crates/codegen`, `crates/engine`, and `crates/examples-app`
+are out of scope for this round.
 
 ## What the lead designer wants
 
