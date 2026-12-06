@@ -31,6 +31,8 @@ fn field_names_near_keywords_point_to_the_name() {
         "  a uniqu Status is Open or Closed",
         "  a set of Tags with",
         "    an optionl Code",
+        "  a set of Optionals",
+        "  an Optiona",
     ]));
     assert_eq!(
         located(&reading),
@@ -42,6 +44,29 @@ fn field_names_near_keywords_point_to_the_name() {
         ]
     );
     assert_eq!(reading.schema.unwrap().sets[0].fields[0].name, "optinal");
+}
+
+#[test]
+fn keyword_hints_allow_lowercase_typos_and_wrong_case() {
+    for (line, hint) in [
+        (
+            "  a Seat wth",
+            "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.",
+        ),
+        (
+            "  a Width !",
+            "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.",
+        ),
+        (
+            "  a width Width !",
+            "Did you mean `with` instead of `width`?",
+        ),
+        ("  a With !", "Did you mean `with` instead of `With`?"),
+    ] {
+        let reading = read(&with_state(&["a set of Notes with", line]));
+        assert_eq!(located(&reading), ["11:5 UnrecognizedLine"], "{line}");
+        assert_eq!(reading.diagnostics[0].hint.as_deref(), Some(hint), "{line}");
+    }
 }
 
 #[test]

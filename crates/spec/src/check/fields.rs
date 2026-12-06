@@ -7,12 +7,17 @@ use crate::errors::{self, Diagnostic, Position};
 use crate::schema::{Field, Schema, Type, Unique};
 use crate::written::{self, FieldKind, Member, Name, UniqueLine};
 
-use super::names::{Names, Scope, rejected_words};
+use super::names::{Names, Scope};
 use super::warnings;
 
 pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Vec<Diagnostic>) {
     // Subsets need the written names and resolved fields of their parent sets.
     let mut set_names = vec![FieldNames::default(); schema.sets.len()];
+    let rejected_fields: HashSet<_> = names
+        .rejected
+        .iter()
+        .map(|word| lowercase_first(word).nfc().collect())
+        .collect();
     let mut seen_values = HashSet::new();
     let mut pair_fields = Vec::new();
 
@@ -28,11 +33,28 @@ pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Ve
         let mut checker = Checker {
             schema,
             rejected: &names.rejected,
+            rejected_fields: &rejected_fields,
             seen_values: &mut seen_values,
             pair_fields: &mut pair_fields,
             diagnostics,
         };
-        let checked = checker.check_block(&block.declarations[0].members, scope);
+        let mut checked = CheckedBlock::default();
+        // A repeated declaration's fields account for names in this block and its subsets.
+        for declaration in &block.declarations[1..] {
+            checked
+                .names
+                .rejected
+                .extend(
+                    declaration
+                        .members
+                        .iter()
+                        .filter_map(|member| match member {
+                            Member::Field(field) => Some(field_name(field)),
+                            _ => None,
+                        }),
+                );
+        }
+        checker.check_block(&block.declarations[0].members, scope, &mut checked);
         match block.scope {
             Scope::Set(set) => {
                 set_names[set] = checked.names;
@@ -81,14 +103,19 @@ impl FieldNames {
 pub(super) struct Checker<'a> {
     pub(super) schema: &'a Schema,
     pub(super) rejected: &'a [String],
+    rejected_fields: &'a HashSet<String>,
     seen_values: &'a mut HashSet<String>,
     pair_fields: &'a mut Vec<warnings::PairField>,
     pub(super) diagnostics: &'a mut Vec<Diagnostic>,
 }
 
 impl Checker<'_> {
-    fn check_block(&mut self, members: &[Member], scope: FieldScope<'_>) -> CheckedBlock {
-        let mut checked = CheckedBlock::default();
+    fn check_block(
+        &mut self,
+        members: &[Member],
+        scope: FieldScope<'_>,
+        checked: &mut CheckedBlock,
+    ) {
         let mut unique_lines: Vec<&UniqueLine> = Vec::new();
         for member in members {
             let line = match member {
@@ -97,11 +124,7 @@ impl Checker<'_> {
                     unique_lines.push(line);
                     continue;
                 }
-                Member::Rule(_) => continue,
-                Member::Unrecognized(text) => {
-                    checked.names.rejected.extend(rejected_words(&text.text));
-                    continue;
-                }
+                Member::Rule(_) | Member::Unrecognized(_) => continue,
             };
             let name = field_name(line);
             if matches!(scope, FieldScope::Subset { names, .. } if names.written.contains(&name))
@@ -111,7 +134,7 @@ impl Checker<'_> {
                     .push(errors::duplicate_field(line.at, &name));
                 continue;
             }
-            if let Some(written) = line.name.as_ref().or(field_words(line).first()) {
+            if let Some(written) = &line.name {
                 warnings::field(written.at, &name, self.diagnostics);
             }
             let ty = self.field_type(line);
@@ -141,9 +164,8 @@ impl Checker<'_> {
             }
         }
         for line in unique_lines {
-            self.unique_line(line, &scope, &mut checked);
+            self.unique_line(line, &scope, checked);
         }
-        checked
     }
 
     fn field_type(&mut self, line: &written::Field) -> Option<Type> {
@@ -177,7 +199,8 @@ impl Checker<'_> {
                     }
                     _ => FieldScope::Local,
                 };
-                let nested = self.check_block(&line.members, scope);
+                let mut nested = CheckedBlock::default();
+                self.check_block(&line.members, scope, &mut nested);
                 Some(Type::Collection {
                     collection: *collection,
                     element: Box::new(element?),
@@ -229,7 +252,8 @@ impl Checker<'_> {
                         optional.push(name);
                     }
                 }
-            } else if !block.names.accounts_for(&name.text)
+            } else if !self.rejected_fields.contains(&name.text)
+                && !block.names.accounts_for(&name.text)
                 && !matches!(scope, FieldScope::Subset { names, .. } if names.accounts_for(&name.text))
             {
                 self.diagnostics
@@ -268,12 +292,21 @@ pub(super) fn field_name(field: &written::Field) -> String {
     }
     let mut name = String::new();
     if let Some((first, rest)) = field_words(field).split_first() {
-        let mut letters = first.text.chars();
-        name.extend(letters.by_ref().take(1).flat_map(char::to_lowercase));
-        name.push_str(letters.as_str());
+        name = lowercase_first(&first.text);
         for word in rest {
             name.push_str(&word.text);
         }
     }
     name.nfc().collect()
+}
+
+fn lowercase_first(word: &str) -> String {
+    let mut letters = word.chars();
+    let mut name: String = letters
+        .by_ref()
+        .take(1)
+        .flat_map(char::to_lowercase)
+        .collect();
+    name.push_str(letters.as_str());
+    name
 }

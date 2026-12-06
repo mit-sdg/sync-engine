@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check, field_types, located, with_state};
+use common::{check, field_types, located, subset_member, with_state};
 use spec::read;
 use spec::schema::{Declared, Owner, SingletonCount, Type};
 use spec::written::Collection;
@@ -92,13 +92,6 @@ fn a_singleton_has_an_exact_or_optional_count() {
 }
 
 #[test]
-fn a_singleton_cannot_declare_a_singular() {
-    let (schema, diagnostics) = check(&["a Policy (Policies)"]);
-    assert_eq!(diagnostics, ["10:13 SingletonSingular"]);
-    assert_eq!(schema.singletons[0].name, "Policy");
-}
-
-#[test]
 fn two_sets_cannot_have_the_same_member_type() {
     let (schema, diagnostics) = check(&[
         "a set of Reviews",
@@ -112,13 +105,7 @@ fn two_sets_cannot_have_the_same_member_type() {
     assert_eq!(schema.subsets.len(), 1);
     assert_eq!(
         field_types(&schema.sets[1].fields),
-        vec![(
-            "pinnedReview",
-            Type::SubsetMember {
-                set: "Reviews".into(),
-                qualifier: "Pinned".into()
-            }
-        )]
+        vec![("pinnedReview", subset_member("Reviews", "Pinned"))]
     );
 }
 

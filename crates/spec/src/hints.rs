@@ -44,15 +44,6 @@ fn misplaced_modifiers(text: &str) -> bool {
     matches!(words.next(), Some("optional" | "unique"))
 }
 
-/// The section keyword that `text` is probably meant to be.
-pub fn near_section(text: &str, sections: &[&'static str]) -> Option<&'static str> {
-    let lower = text.to_lowercase();
-    sections
-        .iter()
-        .copied()
-        .find(|keyword| lower == *keyword || one_edit_apart(&lower, keyword))
-}
-
 /// Keywords long enough that a near miss is worth pointing out.
 const KEYWORDS: [&str; 5] = ["optional", "unique", "with", "set", "seq"];
 
@@ -62,7 +53,10 @@ fn near_keyword(word: &str) -> Option<&'static str> {
     }
     let lower = word.to_lowercase();
     KEYWORDS.iter().copied().find(|keyword| {
-        lower == *keyword || (word.chars().count() >= 4 && one_edit_apart(&lower, keyword))
+        lower == *keyword
+            || (word.starts_with(char::is_lowercase)
+                && word.chars().count() >= 4
+                && one_edit_apart(&lower, keyword))
     })
 }
 

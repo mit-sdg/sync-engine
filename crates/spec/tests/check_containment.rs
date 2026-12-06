@@ -69,17 +69,41 @@ fn containment_subjects_using_a_set_name_suggest_the_declared_member_type() {
     ]));
     assert_eq!(
         located(&reading),
-        ["11:13 ContainmentSetName", "12:5 ContainmentSetName"]
-    );
-    assert_eq!(
-        reading.diagnostics[0].hint.as_deref(),
-        Some("Write the member type: `a Trusted Person is Verified`.")
+        [
+            "11:5 UnknownContainmentSubject",
+            "11:13 ContainmentSetName",
+            "11:23 UnknownContainmentTarget",
+            "12:5 ContainmentSetName",
+            "12:15 UnknownContainmentTarget",
+        ]
     );
     assert_eq!(
         reading.diagnostics[1].hint.as_deref(),
+        Some("Write the member type: `a Trusted Person is Verified`.")
+    );
+    assert_eq!(
+        reading.diagnostics[3].hint.as_deref(),
         Some("Write the member type: `a Person is Verified`.")
     );
     assert!(reading.schema.unwrap().containments.is_empty());
+}
+
+#[test]
+fn lines_under_containment_are_read_for_syntax_only() {
+    let (schema, diagnostics) = check(&[
+        "a set of Draft Items",
+        "a set of Published Items",
+        "a Draft Item is Published",
+        "  junk here",
+        "  Rule: discarded",
+        "  a Bad Unknown Type",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["13:5 UnexpectedIndent", "13:5 UnrecognizedLine"]
+    );
+    assert_eq!(schema.containments.len(), 1);
+    assert!(schema.rules.is_empty());
 }
 
 #[test]

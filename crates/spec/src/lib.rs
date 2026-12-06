@@ -40,10 +40,11 @@ pub struct Reading {
 pub fn read(source: &str) -> Reading {
     let mut diagnostics = Vec::new();
     let layout = layout::read(source, &mut diagnostics);
-    let concept = concept(&layout, &mut diagnostics);
+    let mut unrecognized = Vec::new();
+    let concept = concept(&layout, &mut unrecognized, &mut diagnostics);
     let schema = concept
         .as_ref()
-        .map(|concept| check::check(concept, &mut diagnostics));
+        .map(|concept| check::check(concept, &unrecognized, &mut diagnostics));
     diagnostics.sort_by_key(|diagnostic| diagnostic.at);
     Reading {
         concept,
@@ -52,7 +53,11 @@ pub fn read(source: &str) -> Reading {
     }
 }
 
-fn concept(layout: &Layout, diagnostics: &mut Vec<Diagnostic>) -> Option<Concept> {
+fn concept(
+    layout: &Layout,
+    unrecognized: &mut Vec<String>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Concept> {
     let header = layout
         .header
         .as_ref()
@@ -63,9 +68,11 @@ fn concept(layout: &Layout, diagnostics: &mut Vec<Diagnostic>) -> Option<Concept
                 None
             }
         });
-    let state = layout
-        .section(SectionName::State)
-        .map_or_else(Vec::new, |section| state::read(&section.lines, diagnostics));
+    let state = state::read(
+        layout.sections(SectionName::State),
+        unrecognized,
+        diagnostics,
+    );
     let (name, parameters) = header?;
     let empty = Text {
         text: String::new(),

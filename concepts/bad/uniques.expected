@@ -13,3 +13,7 @@
 23:5: error: These fields are already made unique in this block.
   Keep one `unique` line or modifier for these fields.
 24:12: warning: The field `label` is optional. Members without it never collide under this `unique` line.
+26:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+29:12: error: `Votes` is already declared.
+  Merge the declarations or give this one a different name.

@@ -19,6 +19,18 @@ state
     a Status is Draft, Published, or Archived
   a set of Hidden Notes with
     a Visibility is Hidden or Shown
+  a set of Entries (Entry) with
+    a Status is Draft, Published
+  a set of Reviews with
+    a Draft Entry
+  a Draft Entry is Published
+
+  a set of Reports with
+    a Status is
+      Pending, Accepted
+  a set of Comments with
+    a Pending Report
+  a Pending Report is Accepted
 
 actions
   act ()

@@ -22,6 +22,14 @@ state
     unique name and title
     unique title and name
     unique label
+  a set of Notes with
+    a Heading !
+    unique heading
+
+  a set of Votes with
+    a Ballot
+  a set of Cast Votes with
+    unique ballot
 
 actions
   act ()

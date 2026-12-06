@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use spec::Reading;
-use spec::schema::Schema;
+use spec::schema::{Schema, Type};
 use spec::written::{Declaration, Field, FieldKind, Member, Name, TopLevel};
 
 /// The line number of the first state line in a file made by [`with_state`].
@@ -32,6 +32,17 @@ pub fn field_types(fields: &[spec::schema::Field]) -> Vec<(&str, spec::schema::T
         .iter()
         .map(|field| (field.name.as_str(), field.ty.clone()))
         .collect()
+}
+
+pub fn subset_member(set: &str, qualifier: &str) -> Type {
+    Type::SubsetMember {
+        set: set.into(),
+        qualifier: qualifier.into(),
+    }
+}
+
+pub fn stage(classification: &str) -> Type {
+    Type::Classification(classification.into())
 }
 
 /// Returns the written state and the locations and kinds of its diagnostics.

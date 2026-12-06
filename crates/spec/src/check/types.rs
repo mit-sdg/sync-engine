@@ -37,23 +37,26 @@ impl Checker<'_> {
                 }
             }
             (Some(qualifier), Some(member), None) => {
-                if let Some(set) = self.schema.sets.iter().find(|set| set.member == member) {
-                    if self
+                if let Some(set) = self.schema.sets.iter().find(|set| set.member == member)
+                    && self
                         .schema
                         .subsets
                         .iter()
                         .any(|subset| subset.set == set.name && subset.qualifier == qualifier)
-                    {
-                        return Some(Type::SubsetMember {
-                            set: set.name.clone(),
-                            qualifier: qualifier.into(),
-                        });
-                    }
-                } else if self.rejected.iter().any(|word| word == member) {
-                    return None;
+                {
+                    return Some(Type::SubsetMember {
+                        set: set.name.clone(),
+                        qualifier: qualifier.into(),
+                    });
                 }
-                self.diagnostics
-                    .push(errors::unknown_subset_member(at, qualifier, member));
+                if !self
+                    .rejected
+                    .iter()
+                    .any(|word| word == qualifier || word == member)
+                {
+                    self.diagnostics
+                        .push(errors::unknown_subset_member(at, qualifier, member));
+                }
                 None
             }
             _ => {

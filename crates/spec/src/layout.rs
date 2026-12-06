@@ -1,7 +1,7 @@
 //! Reads lines, indentation, comments, the header line, and sections.
 
 use crate::errors::{self, Diagnostic, Position};
-use crate::hints;
+use crate::hints::one_edit_apart;
 use crate::written::Text;
 
 /// One line of a `.concept` file, with its indentation and trailing spaces removed.
@@ -126,8 +126,17 @@ impl SectionName {
         }
     }
 
-    fn named(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|name| name.keyword() == text)
+    fn heading(text: &str) -> Option<Self> {
+        let first = text.split_whitespace().next()?;
+        Self::ALL
+            .into_iter()
+            .find(|name| name.keyword() == first)
+            .or_else(|| {
+                let lower = text.to_lowercase();
+                Self::ALL
+                    .into_iter()
+                    .find(|name| lower == name.keyword() || one_edit_apart(&lower, name.keyword()))
+            })
     }
 }
 
@@ -146,7 +155,13 @@ pub struct Layout {
 
 impl Layout {
     pub fn section(&self, name: SectionName) -> Option<&Section> {
-        self.sections.iter().find(|section| section.name == name)
+        self.sections(name).next()
+    }
+
+    pub fn sections(&self, name: SectionName) -> impl Iterator<Item = &Section> {
+        self.sections
+            .iter()
+            .filter(move |section| section.name == name)
     }
 }
 
@@ -156,9 +171,8 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
     let mut lines = read_lines(source)
         .skip_while(|(line, _)| line.is_blank())
         .peekable();
-    let keywords = SectionName::ALL.map(SectionName::keyword);
     let header = lines
-        .next_if(|(line, _)| hints::near_section(line.parsed_text(), &keywords).is_none())
+        .next_if(|(line, _)| SectionName::heading(line.parsed_text()).is_none())
         .map(|(line, diagnostic)| {
             diagnostics.extend(diagnostic);
             line
@@ -185,22 +199,25 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
         diagnostics.extend(diagnostic);
         let at = line.position(0);
         let text = line.parsed_text();
-        let name = SectionName::named(text).or_else(|| {
-            let near = hints::near_section(text, &keywords);
-            diagnostics.push(errors::unknown_section(at, text, near));
-            // Keep the body of a section whose keyword was misspelled.
-            near.and_then(SectionName::named)
-        });
+        let name = SectionName::heading(text);
+        let keyword = name.map(SectionName::keyword);
+        let exact = keyword == Some(text);
+        if !exact {
+            diagnostics.push(errors::unknown_section(at, text, keyword));
+        }
         skipping = name.is_none();
         if let Some(name) = name {
-            current = Some(
-                if let Some(index) = sections.iter().position(|s| s.name == name) {
+            let existing = sections.iter().position(|section| section.name == name);
+            if exact {
+                if existing.is_some() {
                     diagnostics.push(errors::duplicate_section(at, name.keyword()));
-                    index
-                } else {
-                    if previous.is_some_and(|previous| previous > name) {
-                        diagnostics.push(errors::section_out_of_order(at, name.keyword()));
-                    }
+                } else if previous.is_some_and(|previous| previous > name) {
+                    diagnostics.push(errors::section_out_of_order(at, name.keyword()));
+                }
+            }
+            current = Some(match existing {
+                Some(index) if name != SectionName::State => index,
+                _ => {
                     let index = sections.len();
                     sections.push(Section {
                         name,
@@ -208,8 +225,8 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
                         lines: Vec::new(),
                     });
                     index
-                },
-            );
+                }
+            });
             previous = Some(name);
         }
     }

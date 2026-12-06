@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check, field_types, located, with_state};
+use common::{check, field_types, located, stage, subset_member, with_state};
 use spec::schema::Type;
 use spec::written::Collection;
 
@@ -16,17 +16,25 @@ fn collection(collection: Collection, element: Type) -> Type {
 }
 
 #[test]
-fn fields_resolve_parameter_and_set_members() {
+fn fields_resolve_members_subset_members_classifications_and_value_types() {
     let (schema, diagnostics) = check(&[
         "a set of Notes with",
         "  an Item",
         "  a Category",
+        "  a Verified User",
+        "  a reviewStatus Status",
+        "  an optional Title",
+        "  a Başlıq",
+        "  a müəllif Müəllif",
         "a set of Categories (Category)",
+        "a set of Users with",
+        "  a Status is Verified or Banned",
     ]);
     assert_eq!(diagnostics, Vec::<String>::new());
+    let fields = &schema.sets[0].fields;
     assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![
+        field_types(fields),
+        [
             (
                 "item",
                 Type::Member {
@@ -39,60 +47,14 @@ fn fields_resolve_parameter_and_set_members() {
                     set: "Categories".into()
                 }
             ),
-        ]
-    );
-}
-
-#[test]
-fn a_subset_member_field_uses_a_camel_case_name() {
-    let (schema, diagnostics) = check(&[
-        "a set of Notes with",
-        "  a Verified User",
-        "a set of Users with",
-        "  a Status is Verified or Banned",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![(
-            "verifiedUser",
-            Type::SubsetMember {
-                set: "Users".into(),
-                qualifier: "Verified".into(),
-            }
-        )]
-    );
-}
-
-#[test]
-fn a_field_can_reference_a_classification_type_defined_later() {
-    let (schema, diagnostics) = check(&[
-        "a set of Notes with",
-        "  a reviewStatus Status",
-        "a set of Users with",
-        "  a Status is Verified or Banned",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![("reviewStatus", Type::Classification("Status".into()))]
-    );
-}
-
-#[test]
-fn an_unrecognized_single_word_type_is_an_opaque_value_type() {
-    let (schema, diagnostics) =
-        check(&["a set of Notes with", "  an optional Title", "  a Başlıq"]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    let fields = &schema.sets[0].fields;
-    assert_eq!(
-        field_types(fields),
-        vec![
+            ("verifiedUser", subset_member("Users", "Verified")),
+            ("reviewStatus", stage("Status")),
             ("title", Type::Value("Title".into())),
-            ("başlıq", Type::Value("Başlıq".into()))
+            ("başlıq", Type::Value("Başlıq".into())),
+            ("müəllif", Type::Value("Müəllif".into())),
         ]
     );
-    assert!(fields[0].optional);
+    assert!(fields[4].optional);
 }
 
 #[test]
@@ -152,65 +114,48 @@ fn a_subset_cannot_redeclare_an_inherited_field_even_before_its_set() {
 }
 
 #[test]
-fn an_unnamed_collection_field_can_drop_a_final_s() {
-    let (schema, diagnostics) = check(&["a set of Notes with", "  a set of Tags"]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![(
+fn unnamed_collection_fields_resolve_their_element_types() {
+    for (line, declarations, name, element) in [
+        (
+            "  a set of Tags",
+            &[][..],
             "tags",
-            collection(Collection::Set, Type::Value("Tag".into()))
-        )]
-    );
-}
-
-#[test]
-fn an_unnamed_collection_uses_the_declared_member_type() {
-    let (schema, diagnostics) = check(&[
-        "a set of Notes with",
-        "  a set of Categories",
-        "a set of Categories (Category)",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![(
+            Type::Value("Tag".into()),
+        ),
+        (
+            "  a set of Categories",
+            &["a set of Categories (Category)"],
             "categories",
-            collection(
-                Collection::Set,
-                Type::Member {
-                    set: "Categories".into()
-                }
-            )
-        )]
-    );
-}
-
-#[test]
-fn a_qualified_collection_keeps_its_qualifier_with_or_without_a_singular() {
-    for line in [
-        "  a set of Verified People (Person)",
-        "  a set of Verified People",
+            Type::Member {
+                set: "Categories".into(),
+            },
+        ),
+        (
+            "  a set of Verified People",
+            &["a set of People (Person)", "a set of Verified People"],
+            "verifiedPeople",
+            subset_member("People", "Verified"),
+        ),
+        (
+            "  a set of Verified People (Person)",
+            &["a set of People (Person)", "a set of Verified People"],
+            "verifiedPeople",
+            subset_member("People", "Verified"),
+        ),
+        (
+            "  a set of People (Person)",
+            &[],
+            "people",
+            Type::Value("Person".into()),
+        ),
     ] {
-        let (schema, diagnostics) = check(&[
-            "a set of Teams with",
-            line,
-            "a set of People (Person)",
-            "a set of Verified People",
-        ]);
+        let mut state = vec!["a set of Notes with", line];
+        state.extend_from_slice(declarations);
+        let (schema, diagnostics) = check(&state);
         assert_eq!(diagnostics, Vec::<String>::new(), "{line}");
         assert_eq!(
             field_types(&schema.sets[0].fields),
-            vec![(
-                "verifiedPeople",
-                collection(
-                    Collection::Set,
-                    Type::SubsetMember {
-                        set: "People".into(),
-                        qualifier: "Verified".into(),
-                    }
-                )
-            )],
+            [(name, collection(Collection::Set, element))],
             "{line}"
         );
     }
@@ -247,11 +192,19 @@ fn only_set_fields_can_have_a_with_block() {
     let (schema, diagnostics) = check(&[
         "a set of Lists with",
         "  an items seq of Item with",
+        "    junk here",
         "    a Bad Unknown Type",
         "    a Status is Active or Inactive",
         "    Rule: discarded sequence position",
     ]);
-    assert_eq!(diagnostics, ["11:5 SeqFieldBlock"]);
+    assert_eq!(
+        diagnostics,
+        [
+            "11:5 SeqFieldBlock",
+            "12:7 UnexpectedIndent",
+            "12:7 UnrecognizedLine"
+        ]
+    );
     assert_eq!(
         field_types(&schema.sets[0].fields),
         vec![(
@@ -277,19 +230,6 @@ fn a_named_collection_uses_the_written_element_type() {
     let (schema, diagnostics) = check(&[state[0], "  an items seq of Item"]);
     assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(reading.schema.unwrap(), schema);
-}
-
-#[test]
-fn an_unnamed_collection_can_supply_an_explicit_singular() {
-    let (schema, diagnostics) = check(&["a set of Notes with", "  a set of People (Person)"]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![(
-            "people",
-            collection(Collection::Set, Type::Value("Person".into()))
-        )]
-    );
 }
 
 #[test]

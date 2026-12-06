@@ -10,3 +10,7 @@
   Use the same values or give this classification type another name.
 21:21: error: A classification inside `Hidden Notes` cannot define that same subset as a stage.
   Give the stage a different name, or move the classification to the parent set.
+23:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+29:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.

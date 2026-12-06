@@ -41,11 +41,23 @@ state
     a Title
       a Item
     a seq of Tags
-      a Item
+      a Topic
     a Kind is Direct or Group
-      a Item
+      a Theme
     Rule: This is
       a Item
+  a set of Posts with
+    a Title
+      a Slug
+    unique slug
+  a set of Pinned Posts with
+    unique slug
+
+  a set of Records with
+    a Title
+      a Status is Waiting or Finished
+  a set of Batches with
+    a Waiting Record
 
 actions
   act ()

@@ -14,8 +14,6 @@
   For a new type, write its name as one word, such as `ItemIngredients`.
 26:8: warning: `optinal` is read as a field name.
   Did you mean the keyword `optional`?
-28:9: warning: `optinal` is read as a field name.
-  Did you mean the keyword `optional`?
 29:5: warning: `Catgory` is read as a value type.
   Did you mean `Category`?
 30:5: warning: `Company` is read as a value type. The member type of `Companies` is `Companie`.

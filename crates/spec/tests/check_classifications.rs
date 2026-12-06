@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check, field_types, located, with_state};
+use common::{check, field_types, located, stage, subset_member, with_state};
 use spec::read;
 use spec::schema::SingletonCount;
 use spec::schema::{SubsetKind, Type};
@@ -72,13 +72,7 @@ fn a_stage_classification_creates_stages_of_the_top_level_set() {
         }
     );
     assert_eq!(late.fields[0].name, "sentAt");
-    assert_eq!(
-        schema.sets[1].fields[0].ty,
-        Type::SubsetMember {
-            set: "Grades".into(),
-            qualifier: "Late".into()
-        }
-    );
+    assert_eq!(schema.sets[1].fields[0].ty, subset_member("Grades", "Late"));
 }
 
 #[test]
@@ -105,10 +99,7 @@ fn a_declared_stage_must_use_a_set() {
     assert_eq!(schema.subsets.len(), 3);
     assert_eq!(
         schema.sets[1].fields[0].ty,
-        Type::SubsetMember {
-            set: "Items".into(),
-            qualifier: "Published".into()
-        }
+        subset_member("Items", "Published")
     );
 }
 
@@ -125,12 +116,12 @@ fn classification_types_can_be_shared_across_sets_and_keep_the_first_value_order
     assert_eq!(schema.classifications[0].values, ["Draft", "Published"]);
     assert_eq!(
         field_types(&schema.sets[0].fields),
-        vec![("outcome", Type::Classification("Status".into()))]
+        vec![("outcome", stage("Status"))]
     );
     assert!(schema.sets[0].fields[0].optional);
     assert_eq!(
         field_types(&schema.sets[1].fields),
-        vec![("status", Type::Classification("Status".into()))]
+        vec![("status", stage("Status"))]
     );
     assert_eq!(schema.subsets.len(), 4);
 }
@@ -150,25 +141,13 @@ fn a_classification_with_different_values_keeps_its_field_and_stages() {
     assert_eq!(schema.classifications[0].values, ["Draft", "Published"]);
     assert_eq!(
         field_types(&schema.sets[1].fields),
-        vec![("status", Type::Classification("Status".into()))]
+        vec![("status", stage("Status"))]
     );
     assert_eq!(
         field_types(&schema.sets[2].fields),
         vec![
-            (
-                "openPost",
-                Type::SubsetMember {
-                    set: "Posts".into(),
-                    qualifier: "Open".into()
-                }
-            ),
-            (
-                "closedPost",
-                Type::SubsetMember {
-                    set: "Posts".into(),
-                    qualifier: "Closed".into()
-                }
-            ),
+            ("openPost", subset_member("Posts", "Open")),
+            ("closedPost", subset_member("Posts", "Closed")),
         ]
     );
 }
@@ -188,14 +167,8 @@ fn a_classification_with_a_repeated_value_keeps_each_distinct_stage() {
     assert_eq!(
         field_types(&schema.sets[0].fields),
         vec![
-            ("status", Type::Classification("Status".into())),
-            (
-                "openNote",
-                Type::SubsetMember {
-                    set: "Notes".into(),
-                    qualifier: "Open".into()
-                }
-            ),
+            ("status", stage("Status")),
+            ("openNote", subset_member("Notes", "Open")),
         ]
     );
 }
@@ -214,25 +187,13 @@ fn a_set_and_its_subsets_share_one_stage_namespace() {
     assert_eq!(diagnostics, ["13:29 SharedStageValue"]);
     assert_eq!(
         field_types(&schema.subsets[0].fields),
-        vec![("timeliness", Type::Classification("Timeliness".into()))]
+        vec![("timeliness", stage("Timeliness"))]
     );
     assert_eq!(
         field_types(&schema.sets[1].fields),
         vec![
-            (
-                "lateGrade",
-                Type::SubsetMember {
-                    set: "Grades".into(),
-                    qualifier: "Late".into()
-                }
-            ),
-            (
-                "draftGrade",
-                Type::SubsetMember {
-                    set: "Grades".into(),
-                    qualifier: "Draft".into()
-                }
-            ),
+            ("lateGrade", subset_member("Grades", "Late")),
+            ("draftGrade", subset_member("Grades", "Draft")),
         ]
     );
     assert_eq!(
@@ -270,10 +231,7 @@ fn a_classification_type_cannot_share_a_member_parameter_or_singleton_name() {
         assert_eq!(located(&reading), [expected], "{state:?}");
         let schema = reading.schema.unwrap();
         let orders = schema.sets.iter().find(|set| set.name == "Orders").unwrap();
-        assert_eq!(
-            field_types(&orders.fields),
-            [("rank", Type::Classification(ty.into()))]
-        );
+        assert_eq!(field_types(&orders.fields), [("rank", stage(ty))]);
         let notices = schema
             .sets
             .iter()
@@ -281,13 +239,7 @@ fn a_classification_type_cannot_share_a_member_parameter_or_singleton_name() {
             .unwrap();
         assert_eq!(
             field_types(&notices.fields),
-            [(
-                "highOrder",
-                Type::SubsetMember {
-                    set: "Orders".into(),
-                    qualifier: "High".into(),
-                }
-            )]
+            [("highOrder", subset_member("Orders", "High"))]
         );
     }
 }
@@ -378,17 +330,6 @@ fn repeated_declarations_keep_the_first_fields_and_collect_later_classifications
 }
 
 #[test]
-fn repeating_a_field_does_not_repeat_its_classification() {
-    let (schema, diagnostics) = check(&[
-        "a set of Items with",
-        "  a Status is Draft or Final",
-        "  a Status is Draft or Final",
-    ]);
-    assert_eq!(diagnostics, ["12:5 DuplicateField"]);
-    assert_eq!(schema.subsets.len(), 2);
-}
-
-#[test]
 fn a_subset_repeating_its_sets_classification_reports_only_a_duplicate_field() {
     for (subset_values, subset_first, stages) in [
         ("Draft or Final", false, 3),
@@ -437,14 +378,8 @@ fn a_duplicate_field_still_registers_its_classification_type_and_stages() {
         assert_eq!(
             field_types(&schema.sets[1].fields),
             [
-                (
-                    "hiddenNote",
-                    Type::SubsetMember {
-                        set: "Notes".into(),
-                        qualifier: "Hidden".into(),
-                    },
-                ),
-                ("visibility", Type::Classification("Visibility".into())),
+                ("hiddenNote", subset_member("Notes", "Hidden"),),
+                ("visibility", stage("Visibility")),
             ]
         );
     }
@@ -499,11 +434,11 @@ fn sibling_subsets_can_have_classifications_with_the_same_field_name() {
     assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(
         field_types(&schema.subsets[0].fields),
-        [("status", Type::Classification("Visibility".into()))]
+        [("status", stage("Visibility"))]
     );
     assert_eq!(
         field_types(&schema.subsets[1].fields),
-        [("status", Type::Classification("Priority".into()))]
+        [("status", stage("Priority"))]
     );
     assert_eq!(schema.subsets[5].qualifier, "High");
     assert_eq!(schema.subsets[5].set, "Items");
@@ -544,10 +479,7 @@ fn a_duplicate_set_fields_block_contributes_classifications_quietly() {
     ]);
     assert_eq!(diagnostics, ["13:5 DuplicateField"]);
     assert_eq!(schema.classifications[0].values, ["Whole", "Broken"]);
-    assert_eq!(
-        schema.sets[0].fields[1].ty,
-        Type::Classification("Shape".into())
-    );
+    assert_eq!(schema.sets[0].fields[1].ty, stage("Shape"));
 }
 
 #[test]

@@ -79,26 +79,20 @@ fn form(rule: Rule, text: &str, at: Position) -> Result<Pair<'_, Rule>, Diagnost
 }
 
 fn declaration(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Declaration> {
-    let mut count = Count::One;
-    let mut words = None;
-    let mut singular = None;
-    let mut with = false;
-    for part in pair.into_inner() {
-        match part.as_rule() {
-            Rule::set_of => count = Count::Set,
-            Rule::seq_of => count = Count::Seq,
-            Rule::optional => count = Count::Optional,
-            Rule::type_words => words = names(part, at),
-            Rule::type_name => singular = Some(name_of(&part, at)),
-            Rule::with => with = true,
-            _ => {}
-        }
-    }
+    let count = if child(&pair, Rule::set_of).is_some() {
+        Count::Set
+    } else if child(&pair, Rule::seq_of).is_some() {
+        Count::Seq
+    } else if child(&pair, Rule::optional).is_some() {
+        Count::Optional
+    } else {
+        Count::One
+    };
     Some(Declaration {
         count,
-        words: words?,
-        singular,
-        with,
+        words: names(child(&pair, Rule::type_words)?, at)?,
+        singular: child(&pair, Rule::type_name).map(|part| name_of(&part, at)),
+        with: child(&pair, Rule::with).is_some(),
         members: Vec::new(),
         at: at(0),
     })
@@ -113,49 +107,33 @@ fn containment(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Cont
 }
 
 fn field(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Field> {
-    let classification = pair.as_rule() == Rule::classification;
-    let mut optional = false;
-    let mut unique = false;
-    let mut name = None;
-    let mut collection = None;
-    let mut words = None;
-    let mut type_name = None;
-    let mut values = None;
-    let mut with = false;
-    for part in pair.into_inner() {
-        match part.as_rule() {
-            Rule::optional => optional = true,
-            Rule::unique => unique = true,
-            Rule::field_name => name = Some(name_of(&part, at)),
-            Rule::set => collection = Some(Collection::Set),
-            Rule::seq => collection = Some(Collection::Seq),
-            Rule::type_words => words = names(part, at),
-            Rule::type_name => type_name = Some(name_of(&part, at)),
-            Rule::values => values = names(part, at),
-            Rule::with => with = true,
-            _ => {}
-        }
-    }
+    let type_name = || child(&pair, Rule::type_name).map(|part| name_of(&part, at));
+    let words = || names(child(&pair, Rule::type_words)?, at);
+    let collection = if child(&pair, Rule::set).is_some() {
+        Some(Collection::Set)
+    } else {
+        child(&pair, Rule::seq).map(|_| Collection::Seq)
+    };
     let kind = if let Some(collection) = collection {
         FieldKind::Collection {
             collection,
-            words: words?,
-            singular: type_name,
+            words: words()?,
+            singular: type_name(),
         }
-    } else if classification {
+    } else if pair.as_rule() == Rule::classification {
         FieldKind::Classification {
-            type_name: type_name?,
-            values: values?,
+            type_name: type_name()?,
+            values: names(child(&pair, Rule::values)?, at)?,
         }
     } else {
-        FieldKind::Value { words: words? }
+        FieldKind::Value { words: words()? }
     };
     Some(Field {
-        optional,
-        unique,
-        name,
+        optional: child(&pair, Rule::optional).is_some(),
+        unique: child(&pair, Rule::unique).is_some(),
+        name: child(&pair, Rule::field_name).map(|part| name_of(&part, at)),
         kind,
-        with,
+        with: child(&pair, Rule::with).is_some(),
         members: Vec::new(),
         at: at(0),
     })

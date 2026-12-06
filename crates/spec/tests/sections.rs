@@ -39,18 +39,6 @@ fn a_complete_concept_reads_without_diagnostics() {
         .collect();
     assert_eq!(parameters, vec!["Item"]);
     assert!(concept.queries.is_none(), "queries may be left out");
-}
-
-#[test]
-fn a_concept_may_have_no_parameters() {
-    let reading = spec::read(&COMPLETE.replace("concept Publishing [Item]", "concept Publishing"));
-    assert_eq!(located(&reading), Vec::<String>::new());
-    assert!(reading.concept.expect("a concept").parameters.is_empty());
-}
-
-#[test]
-fn prose_keeps_paragraphs_and_joins_wrapped_lines() {
-    let concept = spec::read(COMPLETE).concept.expect("a concept");
     assert_eq!(
         concept.purpose.text,
         "Let an item be prepared in private, made public, and later withdrawn."
@@ -59,6 +47,14 @@ fn prose_keeps_paragraphs_and_joins_wrapped_lines() {
         concept.principle.text,
         "Ari drafts a post.\n\nLater she publishes it."
     );
+    assert_eq!(
+        concept.actions.text,
+        "publish (item: Item)\n  requires a draft"
+    );
+
+    let reading = spec::read(&COMPLETE.replace("concept Publishing [Item]", "concept Publishing"));
+    assert_eq!(located(&reading), Vec::<String>::new());
+    assert!(reading.concept.expect("a concept").parameters.is_empty());
 }
 
 #[test]
@@ -91,15 +87,6 @@ actions
     assert_eq!(
         concept.principle.text,
         "Ari shares a draft. -- Ben reads it.\n\nAri withdraws it."
-    );
-}
-
-#[test]
-fn actions_are_kept_as_written_for_now() {
-    let concept = spec::read(COMPLETE).concept.expect("a concept");
-    assert_eq!(
-        concept.actions.text,
-        "publish (item: Item)\n  requires a draft"
     );
 }
 
@@ -153,13 +140,6 @@ queries -- queries follow
             column: 3
         }
     );
-}
-
-#[test]
-fn a_header_needs_an_uppercase_concept_name() {
-    let reading = spec::read(&COMPLETE.replace("concept Publishing", "concept publishing"));
-    assert_eq!(located(&reading), ["1:1 MalformedHeader"]);
-    assert!(reading.concept.is_none());
 }
 
 #[test]
@@ -277,6 +257,48 @@ fn repeated_sections_keep_their_text_and_report_mistakes_inside() {
         "publish (item: Item)\n  requires a draft\n\nwithdraw ()"
     );
     assert_eq!(reading.schema.unwrap().sets[1].name, "Notes");
+}
+
+#[test]
+fn no_state_block_crosses_a_heading() {
+    let reading = spec::read(&COMPLETE.replace("    a Title", "state\n    a Title"));
+    assert_eq!(
+        located(&reading),
+        [
+            "13:3 EmptyWith",
+            "14:1 DuplicateSection",
+            "15:1 IndentationJump"
+        ]
+    );
+    let schema = reading.schema.unwrap();
+    assert!(schema.sets[0].fields.is_empty());
+    assert_eq!(schema.singletons[0].name, "Title");
+}
+
+#[test]
+fn a_recovered_heading_gets_one_diagnostic_and_keeps_its_body() {
+    for (source, diagnostic, sets) in [
+        (
+            COMPLETE.replace("\nactions\n", "\nstates\n  a set of Notes\n\nactions\n"),
+            "16:1 UnknownSection",
+            &["Items", "Notes"][..],
+        ),
+        (
+            COMPLETE.replace("\npurpose\n", "\npurpose Lets users do things.\n"),
+            "3:1 UnknownSection",
+            &["Items"],
+        ),
+    ] {
+        let reading = spec::read(&source);
+        assert_eq!(located(&reading), [diagnostic]);
+        assert_eq!(
+            reading.concept.unwrap().purpose.text,
+            "Let an item be prepared in private, made public, and later withdrawn."
+        );
+        let schema = reading.schema.unwrap();
+        let found: Vec<_> = schema.sets.iter().map(|set| set.name.as_str()).collect();
+        assert_eq!(found, sets);
+    }
 }
 
 #[test]

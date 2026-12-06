@@ -27,6 +27,7 @@ pub(super) struct Names<'a> {
 
 pub(super) fn collect<'a>(
     concept: &'a Concept,
+    unrecognized: &[String],
     schema: &mut Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Names<'a> {
@@ -38,12 +39,12 @@ pub(super) fn collect<'a>(
         }
     }
 
-    let mut rejected = Vec::new();
+    let mut rejected: Vec<_> = unrecognized
+        .iter()
+        .flat_map(|text| rejected_words(text))
+        .collect();
     let mut blocks = Vec::new();
     for line in &concept.state {
-        if let TopLevel::Unrecognized(text) = line {
-            rejected.extend(rejected_words(&text.text));
-        }
         if let TopLevel::Declaration(declaration) = line
             && let [name] = declaration.words.as_slice()
             && let Some(collection) = collection(declaration.count)
@@ -106,7 +107,7 @@ fn add_block<'a>(blocks: &mut Vec<Block<'a>>, declaration: &'a Declaration, scop
     }
 }
 
-pub(super) fn rejected_words(text: &str) -> impl Iterator<Item = String> {
+fn rejected_words(text: &str) -> impl Iterator<Item = String> {
     text.split(|c: char| !(c.is_alphanumeric() || c == '_' || is_combining_mark(c)))
         .filter(|word| !word.is_empty())
         .map(|word| word.nfc().collect())

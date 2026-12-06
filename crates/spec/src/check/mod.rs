@@ -11,12 +11,16 @@ use crate::errors::Diagnostic;
 use crate::schema::{Field, Schema, Type};
 use crate::written::{Concept, Member, TopLevel};
 
-pub fn check(concept: &Concept, diagnostics: &mut Vec<Diagnostic>) -> Schema {
+pub fn check(
+    concept: &Concept,
+    unrecognized: &[String],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Schema {
     let mut schema = Schema {
         concept: concept.name.text.clone(),
         ..Schema::default()
     };
-    let names = names::collect(concept, &mut schema, diagnostics);
+    let names = names::collect(concept, unrecognized, &mut schema, diagnostics);
     classifications::collect(&names, &mut schema, diagnostics);
     fields::check(&names, &mut schema, diagnostics);
     containment::check(concept, &names.rejected, &mut schema, diagnostics);

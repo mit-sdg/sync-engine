@@ -33,20 +33,27 @@ fn containment(
             return None;
         }
     };
-    let Some(set) = schema.sets.iter().find(|set| set.member == member.text) else {
-        if let Some(set) = schema.sets.iter().find(|set| set.name == member.text) {
-            diagnostics.push(errors::containment_set_name(
-                member.at,
-                &set.name,
-                &set.member,
-                qualifier.map(|name| name.text.as_str()),
-                &sentence.target.text,
-            ));
-        } else if !rejected.contains(&member.text) {
+    let Some(set) = schema
+        .sets
+        .iter()
+        .find(|set| set.member == member.text)
+        .or_else(|| schema.sets.iter().find(|set| set.name == member.text))
+    else {
+        if !rejected.contains(&member.text) {
             diagnostics.push(errors::unknown_containment_member(member.at, &member.text));
         }
         return None;
     };
+    let plural_subject = set.member != member.text;
+    if plural_subject {
+        diagnostics.push(errors::containment_set_name(
+            member.at,
+            &set.name,
+            &set.member,
+            qualifier.map(|name| name.text.as_str()),
+            &sentence.target.text,
+        ));
+    }
     let has_subset = |qualifier: &str| {
         schema
             .subsets
@@ -55,24 +62,28 @@ fn containment(
     };
 
     let unknown_subject = qualifier.filter(|qualifier| !has_subset(&qualifier.text));
-    if let Some(qualifier) = unknown_subject {
+    if let Some(qualifier) = unknown_subject
+        && !rejected.contains(&qualifier.text)
+    {
         diagnostics.push(errors::unknown_containment_subject(
             qualifier.at,
             &qualifier.text,
-            &member.text,
+            &set.member,
         ));
     }
 
     let target = &sentence.target;
     if !has_subset(&target.text) {
-        diagnostics.push(errors::unknown_containment_target(
-            target.at,
-            &target.text,
-            &set.name,
-        ));
+        if !rejected.contains(&target.text) {
+            diagnostics.push(errors::unknown_containment_target(
+                target.at,
+                &target.text,
+                &set.name,
+            ));
+        }
         return None;
     }
-    if unknown_subject.is_some() {
+    if plural_subject || unknown_subject.is_some() {
         return None;
     }
 

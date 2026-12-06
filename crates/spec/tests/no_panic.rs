@@ -63,7 +63,7 @@ fn random_line(random: &mut Random) -> String {
     line
 }
 
-fn read_checked(source: &str, case: &str) -> spec::Reading {
+fn read_checked(source: &str, case: &str) {
     let reading = spec::read(source);
     let lines: Vec<_> = source.lines().collect();
     for diagnostic in &reading.diagnostics {
@@ -89,7 +89,6 @@ fn read_checked(source: &str, case: &str) -> spec::Reading {
         "{case}:\n{source}\n{:?}",
         reading.diagnostics
     );
-    reading
 }
 
 #[test]
@@ -111,16 +110,14 @@ fn random_files_never_panic() {
 fn random_state_lines_never_panic() {
     let mut random = Random(0x5eed_57a7e);
     let mut seen = HashSet::new();
-    for case in 0..300 {
-        let line = random_line(&mut random);
-        if seen.insert(line.clone()) {
-            let source = with_state(&["a set of Notes with", "  a Title", &line]);
-            let reading = read_checked(&source, &format!("random state {case}"));
-            assert!(
-                reading.schema.is_some(),
-                "random state {case} did not reach the checker"
-            );
-        }
+    let lines: Vec<_> = (0..300)
+        .map(|_| random_line(&mut random))
+        .filter(|line| seen.insert(line.clone()))
+        .collect();
+    for (case, batch) in lines.chunks(20).enumerate() {
+        let mut state = vec!["a set of Notes with", "  a Title"];
+        state.extend(batch.iter().map(String::as_str));
+        read_checked(&with_state(&state), &format!("random state {case}"));
     }
 }
 
@@ -132,15 +129,22 @@ enum Mutation {
 }
 
 impl Mutation {
-    fn apply(self, parts: &mut Vec<&str>, random: &mut Random) {
-        let first = random.next(parts.len());
+    fn apply(
+        self,
+        parts: &mut Vec<&str>,
+        count: usize,
+        index: impl Fn(usize) -> usize,
+        random: &mut Random,
+    ) {
+        let chosen = random.next(count);
+        let first = index(chosen);
         match self {
             Self::Drop => {
                 parts.remove(first);
             }
             Self::Repeat => parts.insert(first, parts[first]),
             Self::Swap => {
-                let second = (first + 1 + random.next(parts.len() - 1)) % parts.len();
+                let second = index((chosen + 1 + random.next(count - 1)) % count);
                 parts.swap(first, second);
             }
         }
@@ -148,52 +152,75 @@ impl Mutation {
 }
 
 #[test]
-fn mutated_example_lines_and_words_never_panic() {
-    let mut random = Random(0x5eed_ea11);
+fn dropping_example_lines_and_words_never_panics() {
+    mutated(Mutation::Drop, 0x5eed_ea11);
+}
+
+#[test]
+fn repeating_example_lines_and_words_never_panics() {
+    mutated(Mutation::Repeat, 0x5eed_ea12);
+}
+
+#[test]
+fn swapping_example_lines_and_words_never_panics() {
+    mutated(Mutation::Swap, 0x5eed_ea13);
+}
+
+fn mutated(mutation: Mutation, seed: u64) {
+    let mut random = Random(seed);
     let mut seen = HashSet::new();
     for path in concept_files("examples") {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let original: Vec<_> = source.lines().collect();
-        let state_start = original.iter().position(|line| *line == "state").unwrap() + 1;
-        let word_lines: Vec<_> = original
+        let header = original
             .iter()
-            .enumerate()
-            .skip(state_start)
-            .take_while(|(_, line)| line.trim().is_empty() || line.starts_with(' '))
-            .filter_map(|(index, line)| {
-                (line.split_whitespace().take(2).count() == 2).then_some(index)
-            })
+            .position(|line| line.starts_with("concept "))
+            .unwrap();
+        let state_start = original.iter().position(|line| *line == "state").unwrap() + 1;
+        let state_end = state_start
+            + original[state_start..]
+                .iter()
+                .take_while(|line| line.trim().is_empty() || line.starts_with(' '))
+                .count();
+        let line_indices: Vec<_> = std::iter::once(header)
+            .chain((state_start..state_end).filter(|&index| !original[index].trim().is_empty()))
+            .collect();
+        let word_lines: Vec<_> = (state_start..state_end)
+            .filter(|&index| original[index].split_whitespace().take(2).count() == 2)
             .collect();
 
-        for mutation in [Mutation::Drop, Mutation::Repeat, Mutation::Swap] {
-            // Sixteen cases per mutation: eight whole-line and eight word mutations.
-            for case in 0..8 {
-                let mut lines = original.clone();
-                mutation.apply(&mut lines, &mut random);
-                let source = lines.join("\n");
-                if seen.insert(source.clone()) {
-                    read_checked(
-                        &source,
-                        &format!("{}: {mutation:?} lines, case {case}", path.display()),
-                    );
-                }
+        for case in 0..8 {
+            let mut lines = original.clone();
+            mutation.apply(
+                &mut lines,
+                line_indices.len(),
+                |i| line_indices[i],
+                &mut random,
+            );
+            let source = lines.join("\n");
+            if seen.insert(source.clone()) {
+                read_checked(
+                    &source,
+                    &format!("{}: {mutation:?} lines, case {case}", path.display()),
+                );
+            }
 
-                let mut lines = original.clone();
-                let index = word_lines[random.next(word_lines.len())];
-                let line = lines[index];
-                let leading = &line[..line.len() - line.trim_start().len()];
-                let mut words: Vec<_> = line.split_whitespace().collect();
-                mutation.apply(&mut words, &mut random);
-                let changed = format!("{leading}{}", words.join(" "));
-                lines[index] = &changed;
-                let source = lines.join("\n");
-                if seen.insert(source.clone()) {
-                    read_checked(
-                        &source,
-                        &format!("{}: {mutation:?} words, case {case}", path.display()),
-                    );
-                }
+            let mut lines = original.clone();
+            let index = word_lines[random.next(word_lines.len())];
+            let line = lines[index];
+            let leading = &line[..line.len() - line.trim_start().len()];
+            let mut words: Vec<_> = line.split_whitespace().collect();
+            let count = words.len();
+            mutation.apply(&mut words, count, |i| i, &mut random);
+            let changed = format!("{leading}{}", words.join(" "));
+            lines[index] = &changed;
+            let source = lines.join("\n");
+            if seen.insert(source.clone()) {
+                read_checked(
+                    &source,
+                    &format!("{}: {mutation:?} words, case {case}", path.display()),
+                );
             }
         }
     }

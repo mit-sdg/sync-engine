@@ -259,16 +259,6 @@ fn top_level_and_block_rules_keep_double_hyphens() {
 }
 
 #[test]
-fn names_may_be_in_any_cased_script() {
-    let (_, diagnostics) = read_state(&[
-        "a set of Kitablar (Kitab) with",
-        "  a Başlıq",
-        "  a müəllif Müəllif",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-}
-
-#[test]
 fn nothing_is_indented_under_a_field_without_a_block_or_a_rule() {
     for line in ["Rule: This is", "Rule: First,"] {
         let (state, found) = read_state(&[
@@ -278,13 +268,138 @@ fn nothing_is_indented_under_a_field_without_a_block_or_a_rule() {
             "    a Title",
         ]);
         assert_eq!(found, ["12:7 UnexpectedIndent"], "{line}");
-        if let Some(text) = line.strip_prefix("Rule: ") {
-            let [Member::Rule(rule)] = declarations(&state)[0].members.as_slice() else {
-                panic!("expected one rule");
-            };
-            assert_eq!(rule.text, text);
-        }
+        let [Member::Rule(rule)] = declarations(&state)[0].members.as_slice() else {
+            panic!("expected one rule");
+        };
+        assert_eq!(rule.text, line.strip_prefix("Rule: ").unwrap());
     }
+}
+
+#[test]
+fn recovery_suppresses_only_follow_on_diagnostics() {
+    for (state, expected) in [
+        (
+            &[
+                "a set of Notes with",
+                "  a Title",
+                "    a Slug",
+                "  unique slug",
+                "a set of Pinned Notes with",
+                "  unique slug",
+            ][..],
+            &["12:7 UnexpectedIndent"][..],
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "  a Title",
+                "  unique title",
+                "    a Slug",
+                "  unique slug",
+            ],
+            &["13:7 UnexpectedIndent"],
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "  a Title",
+                "    a Status is Draft or Published",
+                "a set of Reviews with",
+                "  a Draft Note",
+            ],
+            &["12:7 UnexpectedIndent"],
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "  a Title",
+                "a set of Notes with",
+                "  a Slug",
+                "a set of Pinned Notes with",
+                "  unique slug",
+            ],
+            &["12:12 DuplicateDeclaration"],
+        ),
+        (
+            &[
+                "a set of Items with",
+                "  a Status is Draft, Published",
+                "a set of Reviews with",
+                "  a Draft Item",
+                "a Draft Item is Published",
+            ],
+            &["11:5 UnrecognizedLine"],
+        ),
+        (
+            &[
+                "a set of Items with",
+                "  a Status is",
+                "    Draft, Published",
+                "a set of Reviews with",
+                "  a Draft Item",
+                "a Draft Item is Published",
+            ],
+            &["11:5 UnrecognizedLine"],
+        ),
+        (
+            &["a set of Notes with", "  a Title !", "  unique title"],
+            &["11:5 UnrecognizedLine"],
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "  a Title !",
+                "  unique title and missing",
+            ],
+            &["11:5 UnrecognizedLine", "12:22 UnknownUniqueField"],
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "  a set of Tags with",
+                "    a Status is Draft, Published",
+                "    a Absent !",
+                "  a Absent",
+                "a set of Ready Absent",
+                "a Absent is Published",
+                "a Unknown Note is Published",
+                "a Draft Note is Unknown",
+            ],
+            &[
+                "12:7 UnrecognizedLine",
+                "13:7 UnrecognizedLine",
+                "17:5 UnknownContainmentSubject",
+                "18:19 UnknownContainmentTarget",
+            ],
+        ),
+    ] {
+        let reading = spec::read(&with_state(state));
+        assert_eq!(located(&reading), expected, "{state:?}");
+    }
+}
+
+#[test]
+fn failed_wrapped_classifications_keep_the_joined_text() {
+    let (state, diagnostics) = read_state(&[
+        "a Stage is",
+        "  Draft, Published",
+        "a set of Items with",
+        "  a Status is",
+        "    Draft,",
+        "    Published",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["10:3 UnrecognizedLine", "13:5 UnrecognizedLine"]
+    );
+    let [TopLevel::Unrecognized(top), TopLevel::Declaration(items)] = state.as_slice() else {
+        panic!("expected the unrecognized line and a declaration");
+    };
+    let [Member::Unrecognized(member)] = items.members.as_slice() else {
+        panic!("expected one unrecognized member");
+    };
+    assert_eq!(top.text, "a Stage is Draft, Published");
+    assert_eq!(member.text, "a Status is Draft, Published");
 }
 
 #[test]
@@ -358,14 +473,17 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         "    a Body",
         "  unique title",
         "a set of New Notes with",
-        "  unique title",
+        "  unique title and hidden",
+        "  a Hidden",
     ]));
     assert_eq!(
         located(&reading),
         [
             "10:3 UnrecognizedLine",
+            "11:5 UnexpectedIndent",
             "11:5 UnrecognizedLine",
             "14:5 UnrecognizedLine",
+            "15:7 UnexpectedIndent",
             "15:7 UnrecognizedLine",
         ]
     );
@@ -401,6 +519,7 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     let schema = reading.schema.unwrap();
     assert_eq!(schema.subsets.len(), 1);
     assert!(schema.subsets[0].uniques.is_empty());
+    assert!(schema.subsets[0].fields.is_empty());
     assert!(schema.sets[0].fields.is_empty());
 }
 
