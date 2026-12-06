@@ -73,7 +73,8 @@ become the fix the reader uses.
 
 If no edit parses, or the edits disagree, the line stays unrecognized. The
 names that the parsing edits would declare become **failed bindings** (see
-Names below); if none parse, it declares nothing.
+Names below). If no edit parses, the line declares nothing, and the
+declarations inside its block have no owner, so they bind nothing either.
 
 ### Level 2: choosing the block structure
 
