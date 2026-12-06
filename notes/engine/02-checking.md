@@ -345,6 +345,17 @@ blocks of set fields.
 - **A value type named like a set.** A value type equal to a declared set's
   plural name (`a pinned set of Notes`, where a named collection takes its
   words as the element type): suggest the member type (`Note`).
+- **A missing singular on an irregular plural (decided 2026-12-06).**
+  `a set of People` keeps the set, with an unknown member type: one error at
+  the declaration (`MissingSetSingular`), and the block is still checked. A
+  lookup that needs a member type and finds none fails because of that
+  declaration and gives no message (a `Q M` subset member, a singleton subset
+  such as `an optional Featured Person`, a containment subject). Value-type
+  positions are unaffected. While the singular is missing, an unrelated typo
+  in a member-type position is also silent. The hint names the author's own
+  word when the file uses exactly one undeclared member-type word: "`Person`
+  is used below as a member type: write `a set of People (Person)`." No
+  inflection: the word comes from the file.
 - **Trivial or contradictory state (decided 2026-12-06: warnings, not
   errors; SSF does not forbid a trivial model).** A classification with one
   value (`a Status is Draft`): every member is in that one stage. A

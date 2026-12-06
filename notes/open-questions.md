@@ -89,12 +89,6 @@ These go into the SSF proposal as open questions.
   flows running `ensureRoot` conflict, and the second re-runs and finds the
   root. The open question is several processes sharing one store during a
   deploy.
-- **A missing singular on an irregular plural** (`a set of People`, then
-  every `Person` reference also errors). Recommended (2026-12-06, waiting for
-  the lead designer): keep the set with an unknown member type; one error at
-  the declaration; lookups that need a member type and find none fail with
-  that origin and give no message; optionally, the hint names the one
-  undeclared member-type word the file uses (`Person`).
 - **Running flows in parallel.** An app's flows will need to run in
   parallel (each one still a serializable transaction); how is part of the
   storage and transactions decision. Reading `.concept` files stays
