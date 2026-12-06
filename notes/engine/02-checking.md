@@ -337,7 +337,8 @@ blocks of set fields.
   (`Code` and `Mode`, `Note` and `Node`), so warning on them would mostly be
   wrong.
 - **Pair fields that shadow element fields.** A field inside a set field's
-  `with` block with the same name as a field of the element's own set
+  `with` block with the same name as a field of the element's own set (or,
+  for a subset element, of that subset or any subset it lies inside)
   (`an Amount` on Ingredients and inside Recipes' `a set of Ingredients
   with`): one indentation level is the whole difference in meaning. Both
   fields are kept.

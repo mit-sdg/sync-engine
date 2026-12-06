@@ -74,8 +74,11 @@ since the broken line may have been meant to take a block), they are read for
 syntax only.
 
 A line that jumps more than one level is read one level below the previous
-line, and the lines after it are read relative to it until one comes back to
-its written depth, so a shifted block gives one message and keeps its shape.
+line. If the next line is at the jumped line's written depth, only the jumped
+line was shifted. Otherwise the whole block was shifted, and every line is
+read relative to it until one is shallower than the jumped line, so a shifted
+block gives one message and keeps its shape. Words of every line under an
+unrecognized line count as failed names too.
 Indentation messages are not given in purpose and principle, which are prose. A repeated section's state is read occurrence by
 occurrence, so no block crosses a heading. `Rule:` needs text after it.
 
