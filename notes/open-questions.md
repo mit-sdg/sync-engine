@@ -100,4 +100,9 @@ These go into the SSF proposal as open questions.
   flows running `ensureRoot` conflict, and the second re-runs and finds the
   root. The open question is several processes sharing one store during a
   deploy.
+- **Running flows in parallel.** An app's flows will need to run in
+  parallel (each one still a serializable transaction); how is part of the
+  storage and transactions decision. Reading `.concept` files stays
+  single-threaded: the lead designer wants parallelism there only for a large
+  measured gain (December 2026).
 - **Symbolic names for members in tests.**
