@@ -107,114 +107,100 @@ fn lines_under_containment_are_read_for_syntax_only() {
 }
 
 #[test]
-fn reverse_containment_warns_once_when_two_subsets_of_the_same_set_become_equal() {
-    let reading = read(&with_state(&[
-        "a set of Users",
-        "a set of Trusted Users",
-        "a set of Verified Users",
-        "a set of Accounts",
-        "a set of Trusted Accounts",
-        "a set of Verified Accounts",
-        "a Trusted User is Verified",
-        "a Verified Account is Trusted",
-        "a Verified User is Trusted",
-    ]));
-    assert_eq!(located(&reading), ["18:3 EqualContainmentSubsets"]);
-    assert_eq!(reading.diagnostics[0].severity, Severity::Warning);
-    assert_eq!(
-        reading.schema.unwrap().containments,
-        [
-            containment("Users", Some("Trusted"), "Verified"),
-            containment("Accounts", Some("Verified"), "Trusted"),
-            containment("Users", Some("Verified"), "Trusted"),
-        ]
-    );
-}
-
-#[test]
-fn containment_skips_rejected_member_types() {
-    let (schema, diagnostics) = check(&[
-        "a set of Items (Thing)",
-        "an Open Thing is Kept",
-        "a Thing is Kept",
-    ]);
-    assert_eq!(diagnostics, ["10:12 ParameterSetName"]);
-    assert!(schema.containments.is_empty());
-}
-
-#[test]
-fn containment_resolves_stages_of_a_classification_with_repeated_values() {
-    let (schema, diagnostics) = check(&[
-        "a set of Users with",
-        "  a Status is Pending, Pending, or Verified",
-        "a set of Trusted Users",
-        "a Trusted User is Verified",
-        "a Pending User is Trusted",
-    ]);
-    assert_eq!(diagnostics, ["11:26 RepeatedClassificationValue"]);
-    assert_eq!(
-        schema.containments,
-        [
-            containment("Users", Some("Trusted"), "Verified"),
-            containment("Users", Some("Pending"), "Trusted"),
-        ]
-    );
-}
-
-#[test]
-fn a_repeated_containment_sentence_is_recorded_once() {
-    let reading = read(&with_state(&[
-        "a set of Users",
-        "a set of Trusted Users",
-        "a set of Verified Users",
-        "a Trusted User is Verified",
-        "a Trusted User is Verified",
-    ]));
-    assert_eq!(located(&reading), ["14:3 RepeatedContainment"]);
-    assert_eq!(
-        reading.schema.unwrap().containments,
-        [containment("Users", Some("Trusted"), "Verified")]
-    );
-}
-
-#[test]
-fn repeating_whole_set_containment_does_not_repeat_its_warning() {
-    let (schema, diagnostics) = check(&[
-        "a set of Users",
-        "a set of Verified Users",
-        "a User is Verified",
-        "a User is Verified",
-    ]);
-    assert_eq!(
-        diagnostics,
-        ["12:5 WholeSetContainment", "13:3 RepeatedContainment"]
-    );
-    assert_eq!(
-        schema.containments,
-        [containment("Users", None, "Verified")]
-    );
-}
-
-#[test]
-fn a_subset_cannot_contain_itself() {
-    let reading = read(&with_state(&[
-        "a set of Users",
-        "a set of Trusted Users",
-        "a Trusted User is Trusted",
-    ]));
-    assert_eq!(located(&reading), ["12:21 SelfContainment"]);
-    assert!(reading.schema.unwrap().containments.is_empty());
-}
-
-#[test]
-fn a_known_set_allows_both_containment_names_to_be_checked() {
-    let (schema, diagnostics) = check(&["a set of Users", "a Ghost User is Missing"]);
-    assert_eq!(
-        diagnostics,
-        [
-            "11:5 UnknownContainmentSubject",
-            "11:19 UnknownContainmentTarget"
-        ]
-    );
-    assert!(schema.containments.is_empty());
+fn containment_recovery_keeps_only_resolved_distinct_rules() {
+    let users = "a set of Users";
+    let trusted_users = "a set of Trusted Users";
+    let verified_users = "a set of Verified Users";
+    let verify_trusted = "a Trusted User is Verified";
+    let trusted = containment("Users", Some("Trusted"), "Verified");
+    for (lines, expected, kept) in [
+        (
+            &[
+                users,
+                trusted_users,
+                verified_users,
+                "a set of Accounts",
+                "a set of Trusted Accounts",
+                "a set of Verified Accounts",
+                verify_trusted,
+                "a Verified Account is Trusted",
+                "a Verified User is Trusted",
+            ][..],
+            &["18:3 EqualContainmentSubsets"][..],
+            vec![
+                trusted.clone(),
+                containment("Accounts", Some("Verified"), "Trusted"),
+                containment("Users", Some("Verified"), "Trusted"),
+            ],
+        ),
+        (
+            &[
+                "a set of Items (Thing)",
+                "an Open Thing is Kept",
+                "a Thing is Kept",
+            ],
+            &["10:12 ParameterSetName"],
+            vec![],
+        ),
+        (
+            &[
+                "a set of Users with",
+                "  a Status is Pending, Pending, or Verified",
+                trusted_users,
+                verify_trusted,
+                "a Pending User is Trusted",
+            ],
+            &["11:26 RepeatedClassificationValue"],
+            vec![
+                trusted.clone(),
+                containment("Users", Some("Pending"), "Trusted"),
+            ],
+        ),
+        (
+            &[
+                users,
+                trusted_users,
+                verified_users,
+                verify_trusted,
+                verify_trusted,
+            ],
+            &["14:3 RepeatedContainment"],
+            vec![trusted.clone()],
+        ),
+        (
+            &[
+                users,
+                verified_users,
+                "a User is Verified",
+                "a User is Verified",
+            ],
+            &["12:5 WholeSetContainment", "13:3 RepeatedContainment"],
+            vec![containment("Users", None, "Verified")],
+        ),
+        (
+            &[users, trusted_users, "a Trusted User is Trusted"],
+            &["12:21 SelfContainment"],
+            vec![],
+        ),
+        (
+            &[users, "a Ghost User is Missing"],
+            &[
+                "11:5 UnknownContainmentSubject",
+                "11:19 UnknownContainmentTarget",
+            ],
+            vec![],
+        ),
+        (
+            &[users, verified_users, "a Ghost User is Verified"],
+            &["12:5 UnknownContainmentSubject"],
+            vec![],
+        ),
+    ] {
+        let reading = read(&with_state(lines));
+        assert_eq!(located(&reading), expected, "{lines:?}");
+        if expected == ["18:3 EqualContainmentSubsets"] {
+            assert_eq!(reading.diagnostics[0].severity, Severity::Warning);
+        }
+        assert_eq!(reading.schema.unwrap().containments, kept, "{lines:?}");
+    }
 }

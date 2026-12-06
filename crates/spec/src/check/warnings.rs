@@ -37,20 +37,14 @@ pub(super) fn value_type(
     schema: &Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if let Some(set) = schema
-        .sets
-        .iter()
-        .find(|set| set.declared == Declared::Written && set.name == name)
-    {
+    if let Some(set) = schema.sets.iter().find(|set| set.name == name) {
         diagnostics.push(errors::value_type_is_set_name(at, set));
         return;
     }
-    let y_stem = name.strip_suffix('y');
     if let Some(set) = schema.sets.iter().find(|set| {
         set.declared == Declared::Written
             && set.name.strip_suffix('s') == Some(&set.member)
-            && (set.name.strip_suffix("es") == Some(name)
-                || y_stem.is_some_and(|stem| set.name.strip_suffix("ies") == Some(stem)))
+            && irregular_plural(&set.name, name)
     }) {
         diagnostics.push(errors::implicit_set_singular(at, name, set));
         return;
@@ -70,6 +64,30 @@ pub(super) fn value_type(
     {
         diagnostics.push(errors::near_value_type(at, name, known));
     }
+}
+
+fn irregular_plural(plural: &str, member: &str) -> bool {
+    plural.strip_suffix("es") == Some(member)
+        || member
+            .strip_suffix('y')
+            .is_some_and(|stem| plural.strip_suffix("ies") == Some(stem))
+}
+
+pub(super) fn parameter_plural(
+    at: Position,
+    plural: &str,
+    schema: &Schema,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> bool {
+    let Some(parameter) = schema
+        .parameters
+        .iter()
+        .find(|member| irregular_plural(plural, member))
+    else {
+        return false;
+    };
+    diagnostics.push(errors::parameter_plural(at, plural, parameter));
+    true
 }
 
 pub(super) struct PairField {

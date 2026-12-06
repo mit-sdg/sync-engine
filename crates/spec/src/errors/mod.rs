@@ -95,6 +95,7 @@ pub enum Kind {
     KeywordLikeField,
     NearValueType,
     ImplicitSetSingular,
+    ImplicitParameterSingular,
     PairFieldShadowsElementField,
     ValueTypeIsSetName,
 }

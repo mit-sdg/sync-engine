@@ -2,7 +2,7 @@
 
 use crate::errors::{self, Diagnostic};
 use crate::schema::{Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind};
-use crate::written::{Collection, Concept, Count, Declaration, Name, TopLevel};
+use crate::written::{Collection, Concept, Count, Declaration, Field, Member, Name, TopLevel};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use super::warnings;
@@ -12,6 +12,38 @@ pub(super) enum Scope {
     Set(usize),
     Singleton(usize),
     Subset { set: usize, subset: usize },
+}
+
+impl Scope {
+    pub(super) fn ancestors(self, schema: &Schema) -> impl Iterator<Item = Self> + '_ {
+        std::iter::successors(self.parent(schema), |scope| scope.parent(schema))
+    }
+
+    fn parent(self, schema: &Schema) -> Option<Self> {
+        let Self::Subset { set, subset } = self else {
+            return None;
+        };
+        let current = &schema.subsets[subset];
+        if let SubsetKind::Stage {
+            within: Some(within),
+            ..
+        } = &current.kind
+            && let Some(subset) = schema.subsets.iter().position(|candidate| {
+                candidate.set == current.set && candidate.qualifier == *within
+            })
+        {
+            return Some(Self::Subset { set, subset });
+        }
+        Some(Self::Set(set))
+    }
+
+    pub(super) fn order(self) -> u8 {
+        match self {
+            Self::Set(_) => 0,
+            Self::Singleton(_) => 1,
+            Self::Subset { .. } => 2,
+        }
+    }
 }
 
 pub(super) struct Block<'a> {
@@ -107,8 +139,16 @@ fn add_block<'a>(blocks: &mut Vec<Block<'a>>, declaration: &'a Declaration, scop
     }
 }
 
+pub(super) fn written_fields(members: &[Member]) -> impl Iterator<Item = &Field> {
+    members.iter().filter_map(|member| match member {
+        Member::Field(field) => Some(field),
+        _ => None,
+    })
+}
+
 fn rejected_words(text: &str) -> impl Iterator<Item = String> {
     text.split(|c: char| !(c.is_alphanumeric() || c == '_' || is_combining_mark(c)))
+        .flat_map(|word| [Some(word), word.strip_suffix('s')].into_iter().flatten())
         .filter(|word| !word.is_empty())
         .map(|word| word.nfc().collect())
 }
@@ -139,6 +179,9 @@ fn bind_set(
     if schema.sets.iter().any(|set| set.member == member) {
         diagnostics.push(errors::duplicate_member_type(name.at, member));
         return None;
+    }
+    if singular.is_none() && !is_parameter(member) {
+        warnings::parameter_plural(name.at, &name.text, schema, diagnostics);
     }
     let scope = Scope::Set(schema.sets.len());
     schema.sets.push(Set {

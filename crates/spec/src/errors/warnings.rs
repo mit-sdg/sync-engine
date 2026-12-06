@@ -61,6 +61,17 @@ pub fn implicit_set_singular(at: Position, name: &str, set: &Set) -> Diagnostic 
     )
 }
 
+pub fn parameter_plural(at: Position, plural: &str, parameter: &str) -> Diagnostic {
+    warning(
+        Kind::ImplicitParameterSingular,
+        at,
+        format!("`{plural}` does not use the parameter `{parameter}` as its member type."),
+        Some(format!(
+            "To use `{parameter}`, write `{plural} ({parameter})`."
+        )),
+    )
+}
+
 pub fn pair_field_shadows_element_field(at: Position, name: &str, set: &Set) -> Diagnostic {
     warning(
         Kind::PairFieldShadowsElementField,

@@ -46,46 +46,57 @@ fn subsets_use_the_set_name_or_member_type_according_to_the_count() {
 }
 
 #[test]
-fn a_subset_requires_a_known_parent_set_in_the_right_form() {
-    let (schema, diagnostics) = check(&[
-        "a set of Pinned Item",
-        "a Featured Items",
-        "a set of Ready Reports",
-    ]);
-    assert_eq!(
-        diagnostics,
-        [
-            "10:19 UnknownSubsetSet",
-            "11:14 UnknownSubsetSet",
-            "12:18 UnknownSubsetSet"
-        ]
-    );
-    assert!(schema.subsets.is_empty());
-}
-
-#[test]
-fn a_subset_takes_one_qualifier() {
-    let (schema, diagnostics) = check(&["a set of Trusted Verified Items"]);
-    assert_eq!(diagnostics, ["10:3 SubsetWordCount"]);
-    assert!(schema.subsets.is_empty());
-}
-
-#[test]
-fn a_subset_can_only_be_declared_once_even_with_a_different_count() {
-    let (schema, diagnostics) = check(&[
-        "a set of Pinned Items",
-        "a seq of Pinned Items",
-        "an optional Pinned Item",
-        "a set of Notes",
-        "a set of Pinned Notes",
-    ]);
-    assert_eq!(
-        diagnostics,
-        ["11:12 DuplicateSubset", "12:15 DuplicateSubset"]
-    );
-    assert_eq!(schema.subsets.len(), 2);
-    assert_eq!(schema.subsets[0].set, "Items");
-    assert_eq!(schema.subsets[1].set, "Notes");
+fn subset_errors_keep_only_distinct_subsets_of_known_parents() {
+    for (lines, expected, kept) in [
+        (
+            &[
+                "a set of Pinned Item",
+                "a Featured Items",
+                "a set of Ready Reports",
+            ][..],
+            &[
+                "10:19 UnknownSubsetSet",
+                "11:14 UnknownSubsetSet",
+                "12:18 UnknownSubsetSet",
+            ][..],
+            &[][..],
+        ),
+        (
+            &["a set of Trusted Verified Items"],
+            &["10:3 SubsetWordCount"],
+            &[],
+        ),
+        (
+            &[
+                "a set of Pinned Items",
+                "a seq of Pinned Items",
+                "an optional Pinned Item",
+                "a set of Notes",
+                "a set of Pinned Notes",
+            ],
+            &["11:12 DuplicateSubset", "12:15 DuplicateSubset"],
+            &[("Pinned", "Items"), ("Pinned", "Notes")],
+        ),
+        (
+            &[
+                "a set of Published Items",
+                "a set of Published Items (Item)",
+            ],
+            &["11:12 DuplicateSubset", "11:29 SubsetSingular"],
+            &[("Published", "Items")],
+        ),
+    ] {
+        let (schema, diagnostics) = check(lines);
+        assert_eq!(diagnostics, expected, "{lines:?}");
+        assert_eq!(
+            schema
+                .subsets
+                .iter()
+                .map(|subset| (subset.qualifier.as_str(), subset.set.as_str()))
+                .collect::<Vec<_>>(),
+            kept
+        );
+    }
 }
 
 #[test]
@@ -124,34 +135,4 @@ fn a_subset_uses_its_parent_sets_member_type_without_an_explicit_singular() {
     assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(reading.schema.unwrap(), schema);
     assert_eq!(schema.subsets[0].fields[0].name, "publishedAt");
-}
-
-#[test]
-fn subsets_with_the_same_written_words_can_have_different_parents() {
-    let (schema, diagnostics) = check(&[
-        "a set of People (Person)",
-        "a set of Accounts (People)",
-        "a set of Verified People",
-        "an optional Verified People",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    let sets: Vec<_> = schema
-        .subsets
-        .iter()
-        .map(|subset| subset.set.as_str())
-        .collect();
-    assert_eq!(sets, ["People", "Accounts"]);
-}
-
-#[test]
-fn a_repeated_subset_still_checks_its_singular() {
-    let (schema, diagnostics) = check(&[
-        "a set of Published Items",
-        "a set of Published Items (Item)",
-    ]);
-    assert_eq!(
-        diagnostics,
-        ["11:12 DuplicateSubset", "11:29 SubsetSingular"]
-    );
-    assert_eq!(schema.subsets.len(), 1);
 }

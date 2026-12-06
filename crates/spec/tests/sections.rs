@@ -58,18 +58,20 @@ fn a_complete_concept_reads_without_diagnostics() {
 }
 
 #[test]
-fn prose_keeps_double_hyphens_and_lines_that_start_with_them() {
+fn prose_keeps_double_hyphens_and_accepts_varied_indentation() {
     let source = "\
 concept Sharing
 
 purpose
-  Lets authors share drafts -- privately
+  Lets authors
+      share drafts
+   -- privately
 
 principle
-  Ari shares a draft.
+\tAri shares a draft.
   -- Ben reads it.
 
-  Ari withdraws it.
+\u{a0}Ari withdraws it.
 
 state
   a set of Drafts

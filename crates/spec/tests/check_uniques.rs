@@ -202,48 +202,54 @@ fn a_unique_modifier_can_apply_to_optional_and_classification_fields() {
 }
 
 #[test]
-fn a_unique_line_keeps_a_repeated_field_once() {
-    let state = ["a set of Votes with", "  unique item and item", "  an Item"];
-    let reading = read(&with_state(&state));
-    assert_eq!(located(&reading), ["11:21 RepeatedUniqueField"]);
-    let schema = reading.schema.unwrap();
-    assert_eq!(schema.sets[0].uniques.len(), 1);
-    assert_eq!(schema.sets[0].uniques[0].fields, ["item"]);
-}
-
-#[test]
-fn two_unique_lines_with_the_same_fields_in_different_orders_are_repeated() {
-    let state = [
-        "a set of Users with",
-        "  unique name and email",
-        "  a Name",
-        "  an Email",
-        "  unique email and name",
-    ];
-    let reading = read(&with_state(&state));
-    assert_eq!(located(&reading), ["14:5 RepeatedUnique"]);
-    let schema = reading.schema.unwrap();
-    assert_eq!(schema.sets[0].uniques.len(), 1);
-    assert_eq!(schema.sets[0].uniques[0].fields, ["name", "email"]);
-}
-
-#[test]
-fn a_unique_line_and_modifier_for_the_same_field_are_repeated_in_either_order() {
-    for (lines, expected) in [
+fn repeated_unique_fields_and_constraints_are_kept_once() {
+    for (lines, expected, kept) in [
         (
-            ["  a unique Email", "  unique email"],
-            "12:5 RepeatedUnique",
+            &["  unique item and item", "  an Item"][..],
+            &["11:21 RepeatedUniqueField"][..],
+            vec![&["item"][..]],
         ),
         (
-            ["  unique email", "  a unique Email"],
-            "11:5 RepeatedUnique",
+            &[
+                "  unique name and email",
+                "  a Name",
+                "  an Email",
+                "  unique email and name",
+            ],
+            &["14:5 RepeatedUnique"],
+            vec![&["name", "email"]],
+        ),
+        (
+            &[
+                "  unique name and email",
+                "  a Name",
+                "  an Email",
+                "  unique name",
+            ],
+            &[],
+            vec![&["name", "email"], &["name"]],
+        ),
+        (
+            &["  a unique Email", "  unique email"],
+            &["12:5 RepeatedUnique"],
+            vec![&["email"]],
+        ),
+        (
+            &["  unique email", "  a unique Email"],
+            &["11:5 RepeatedUnique"],
+            vec![&["email"]],
         ),
     ] {
-        let reading = read(&with_state(&["a set of Users with", lines[0], lines[1]]));
-        assert_eq!(located(&reading), [expected]);
-        let schema = reading.schema.unwrap();
-        assert_eq!(schema.sets[0].uniques.len(), 1);
-        assert_eq!(schema.sets[0].uniques[0].fields, ["email"]);
+        let mut state = vec!["a set of Users with"];
+        state.extend_from_slice(lines);
+        let (schema, diagnostics) = check(&state);
+        assert_eq!(diagnostics, expected, "{lines:?}");
+        let uniques: Vec<_> = schema.sets[0]
+            .uniques
+            .iter()
+            .map(|unique| unique.fields.as_slice())
+            .collect();
+        assert_eq!(uniques, kept, "{lines:?}");
     }
 }
 

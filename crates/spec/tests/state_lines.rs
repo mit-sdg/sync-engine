@@ -106,11 +106,11 @@ fn a_collection_field_is_a_set_or_seq_and_may_have_fields() {
 fn a_classification_lists_its_values() {
     let (state, diagnostics) = read_state(&[
         "a set of Items with",
-        "  a Status is Draft, Published, or Archived",
+        "  a Status is Draft, Published or Archived",
         "a set of Shares with",
         "  a Kind is Direct or Group",
         "a set of Reports with",
-        "  an optional workflow Outcome is Upheld or Dismissed",
+        "  an optional unique workflow Outcome is Upheld or Dismissed",
     ]);
     assert_eq!(diagnostics, Vec::<String>::new());
     let declarations = declarations(&state);
@@ -123,7 +123,7 @@ fn a_classification_lists_its_values() {
         vec!["Direct", "Group"]
     );
     let (outcome, _) = classification(declarations[2]);
-    assert!(outcome.optional);
+    assert!(outcome.optional && outcome.unique);
     assert_eq!(
         outcome.name.as_ref().map(|name| name.text.as_str()),
         Some("workflow")
@@ -131,19 +131,31 @@ fn a_classification_lists_its_values() {
 }
 
 #[test]
-fn a_classification_can_wrap_after_is_or_a_comma() {
-    let (state, diagnostics) = read_state(&[
-        "a set of Submissions with",
-        "  a Stage is",
-        "    Draft, Submitted, InReview,",
-        "    Returned, or Accepted",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    let (_, values) = classification(declarations(&state)[0]);
-    assert_eq!(
-        texts(values),
-        vec!["Draft", "Submitted", "InReview", "Returned", "Accepted"]
-    );
+fn a_classification_can_wrap_at_word_boundaries() {
+    for (lines, expected) in [
+        (
+            &[
+                "  a Stage is",
+                "    Draft, Submitted, InReview,",
+                "    Returned, or Accepted",
+            ][..],
+            &["Draft", "Submitted", "InReview", "Returned", "Accepted"][..],
+        ),
+        (
+            &["  a Status is Draft, Published", "    or Archived"],
+            &["Draft", "Published", "Archived"],
+        ),
+        (
+            &["  a Status is Draft, Published, or", "    Archived"],
+            &["Draft", "Published", "Archived"],
+        ),
+    ] {
+        let mut state = vec!["a set of Submissions with"];
+        state.extend_from_slice(lines);
+        let (state, diagnostics) = read_state(&state);
+        assert!(diagnostics.is_empty(), "{lines:?}");
+        assert_eq!(texts(classification(declarations(&state)[0]).1), expected);
+    }
 }
 
 #[test]
@@ -259,19 +271,39 @@ fn top_level_and_block_rules_keep_double_hyphens() {
 }
 
 #[test]
-fn nothing_is_indented_under_a_field_without_a_block_or_a_rule() {
-    for line in ["Rule: This is", "Rule: First,"] {
-        let (state, found) = read_state(&[
-            "a set of Items with",
-            &format!("  {line}"),
-            "    a Person",
-            "    a Title",
-        ]);
-        assert_eq!(found, ["12:7 UnexpectedIndent"], "{line}");
-        let [Member::Rule(rule)] = declarations(&state)[0].members.as_slice() else {
-            panic!("expected one rule");
-        };
-        assert_eq!(rule.text, line.strip_prefix("Rule: ").unwrap());
+fn lines_under_rules_are_discarded() {
+    for (lines, text, expected) in [
+        (
+            &["Rule: first", "  Rule: discarded", "  a Title"][..],
+            "first",
+            "11:5 UnexpectedIndent",
+        ),
+        (
+            &[
+                "a set of Items with",
+                "  Rule: This is",
+                "    a Person",
+                "    a Title",
+            ],
+            "This is",
+            "12:7 UnexpectedIndent",
+        ),
+        (
+            &[
+                "a set of Items with",
+                "  Rule: First,",
+                "    a Person",
+                "    a Title",
+            ],
+            "First,",
+            "12:7 UnexpectedIndent",
+        ),
+    ] {
+        let (schema, diagnostics) = common::check(lines);
+        assert_eq!(diagnostics, [expected], "{lines:?}");
+        assert_eq!(schema.rules, [text]);
+        assert!(schema.singletons.is_empty());
+        assert!(schema.sets[0].fields.is_empty());
     }
 }
 
@@ -280,14 +312,16 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
     for (state, expected) in [
         (
             &[
-                "a set of Notes with",
-                "  a Title",
-                "    a Slug",
-                "  unique slug",
-                "a set of Pinned Notes with",
-                "  unique slug",
+                "a set of Items with",
+                "  a Title !",
+                "a set of Tags with",
+                "  a sett of Tags",
             ][..],
-            &["12:7 UnexpectedIndent"][..],
+            &["11:5 UnrecognizedLine", "13:5 UnrecognizedLine"][..],
+        ),
+        (
+            &["a set of Notes with", "  a Title", "   a Body"],
+            &["12:1 OddIndentation"],
         ),
         (
             &[
@@ -298,16 +332,6 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
                 "  unique slug",
             ],
             &["13:7 UnexpectedIndent"],
-        ),
-        (
-            &[
-                "a set of Notes with",
-                "  a Title",
-                "    a Status is Draft or Published",
-                "a set of Reviews with",
-                "  a Draft Note",
-            ],
-            &["12:7 UnexpectedIndent"],
         ),
         (
             &[
@@ -375,6 +399,10 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
     ] {
         let reading = spec::read(&with_state(state));
         assert_eq!(located(&reading), expected, "{state:?}");
+        if expected == ["12:1 OddIndentation"] {
+            let schema = reading.schema.unwrap();
+            assert_eq!(schema.value_types, ["Title", "Body"]);
+        }
     }
 }
 
@@ -400,44 +428,6 @@ fn failed_wrapped_classifications_keep_the_joined_text() {
     };
     assert_eq!(top.text, "a Stage is Draft, Published");
     assert_eq!(member.text, "a Status is Draft, Published");
-}
-
-#[test]
-fn two_unrelated_mistakes_give_two_messages() {
-    let reading = spec::read(&with_state(&[
-        "a set of Items with",
-        "  a Title !",
-        "a set of Tags with",
-        "  a sett of Tags",
-    ]));
-    assert_eq!(
-        located(&reading),
-        ["11:5 UnrecognizedLine", "13:5 UnrecognizedLine"]
-    );
-}
-
-#[test]
-fn a_classification_accepts_optional_then_unique() {
-    let (state, found) = read_state(&[
-        "a set of Items with",
-        "  an optional unique Status is Draft or Published",
-    ]);
-    assert_eq!(found, Vec::<String>::new());
-    let (field, _) = classification(declarations(&state)[0]);
-    assert!(field.optional && field.unique);
-}
-
-#[test]
-fn a_classification_list_accepts_or_without_a_preceding_comma() {
-    let (state, found) = read_state(&[
-        "a set of Items with",
-        "  a Status is Draft, Pending or Published",
-    ]);
-    assert_eq!(found, Vec::<String>::new());
-    assert_eq!(
-        texts(classification(declarations(&state)[0]).1),
-        ["Draft", "Pending", "Published"]
-    );
 }
 
 #[test]
@@ -475,15 +465,15 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         "a set of New Notes with",
         "  unique title and hidden",
         "  a Hidden",
+        "  a Ready Flag",
+        "a Ready Flag is Hidden",
     ]));
     assert_eq!(
         located(&reading),
         [
             "10:3 UnrecognizedLine",
-            "11:5 UnexpectedIndent",
             "11:5 UnrecognizedLine",
             "14:5 UnrecognizedLine",
-            "15:7 UnexpectedIndent",
             "15:7 UnrecognizedLine",
         ]
     );
@@ -493,9 +483,10 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         _,
         TopLevel::Declaration(notes),
         _,
+        TopLevel::Containment(_),
     ] = concept.state.as_slice()
     else {
-        panic!("expected the unrecognized declaration and three declarations");
+        panic!("expected an unrecognized line, three declarations, and a containment");
     };
     let [Member::Unrecognized(field), Member::Unique(_)] = notes.members.as_slice() else {
         panic!("expected the unrecognized field and the unique line");
@@ -521,22 +512,56 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     assert!(schema.subsets[0].uniques.is_empty());
     assert!(schema.subsets[0].fields.is_empty());
     assert!(schema.sets[0].fields.is_empty());
+    assert!(schema.containments.is_empty());
 }
 
 #[test]
 fn keyword_prefixes_and_decimal_digits_are_allowed_in_names() {
-    let (schema, diagnostics) = common::check(&[
-        "a set of Notes with",
-        "  an android Device",
-        "  an order Number",
-        "  an island Name",
-        "  a score٢ Score٢",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    let fields: Vec<_> = schema.sets[0]
+    let fields = [
+        ("  an android Device", "android"),
+        ("  an order Number", "order"),
+        ("  an island Name", "island"),
+        ("  a score٢ Score٢", "score٢"),
+        ("  a settings Config", "settings"),
+        ("  a sequence Number", "sequence"),
+        ("  an offset Number", "offset"),
+        ("  a without Exception", "without"),
+        ("  a uniqueness Number", "uniqueness"),
+        ("  an optionality Number", "optionality"),
+        ("  a snake_case Snake_Case", "snake_case"),
+        ("  a with_suffix Number", "with_suffix"),
+    ];
+    let mut lines = vec!["a set of Notes with"];
+    lines.extend(fields.map(|(line, _)| line));
+    let (schema, diagnostics) = common::check(&lines);
+    assert!(diagnostics.is_empty());
+    let kept: Vec<_> = schema.sets[0]
         .fields
         .iter()
         .map(|field| field.name.as_str())
         .collect();
-    assert_eq!(fields, ["android", "order", "island", "score٢"]);
+    assert_eq!(kept, fields.map(|(_, name)| name));
+}
+
+#[test]
+fn keyword_hints_allow_lowercase_typos_and_wrong_case() {
+    let generic = "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.";
+    for (line, hint) in [
+        ("  a Seat wth", generic),
+        ("  a Width !", generic),
+        ("  a width number", generic),
+        ("  a Width With !", generic),
+        (
+            "  a set of Tags (Tag) wiht",
+            "Did you mean `with` instead of `wiht`?",
+        ),
+        (
+            "  a set of Tags (Tag) With",
+            "Did you mean `with` instead of `With`?",
+        ),
+    ] {
+        let reading = spec::read(&with_state(&["a set of Notes with", line]));
+        assert_eq!(located(&reading), ["11:5 UnrecognizedLine"], "{line}");
+        assert_eq!(reading.diagnostics[0].hint.as_deref(), Some(hint), "{line}");
+    }
 }

@@ -1,7 +1,5 @@
 10:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
   Did you mean `with` instead of `wiht`?
-11:5: error: Nothing can be indented under this line.
-  Only a line ending in `with` has lines indented under it.
 11:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
 14:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.

@@ -47,29 +47,6 @@ fn field_names_near_keywords_point_to_the_name() {
 }
 
 #[test]
-fn keyword_hints_allow_lowercase_typos_and_wrong_case() {
-    for (line, hint) in [
-        (
-            "  a Seat wth",
-            "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.",
-        ),
-        (
-            "  a Width !",
-            "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.",
-        ),
-        (
-            "  a width Width !",
-            "Did you mean `with` instead of `width`?",
-        ),
-        ("  a With !", "Did you mean `with` instead of `With`?"),
-    ] {
-        let reading = read(&with_state(&["a set of Notes with", line]));
-        assert_eq!(located(&reading), ["11:5 UnrecognizedLine"], "{line}");
-        assert_eq!(reading.diagnostics[0].hint.as_deref(), Some(hint), "{line}");
-    }
-}
-
-#[test]
 fn value_types_can_resemble_member_parameter_and_classification_types() {
     let source = with_state(&[
         "a set of Notes with",
@@ -113,29 +90,77 @@ fn a_plural_near_miss_suggests_an_explicit_singular() {
 }
 
 #[test]
-fn a_pair_field_and_the_later_elements_field_are_both_kept() {
-    let (schema, diagnostics) = check(&[
-        "a set of Recipes with",
+fn pair_fields_can_shadow_fields_of_set_and_subset_members() {
+    for element in [
         "  a set of Ingredients with",
-        "    an Amount",
-        "a set of Ingredients with",
-        "  an Amount",
-    ]);
-    assert_eq!(diagnostics, ["12:7 PairFieldShadowsElementField"]);
-    let spec::schema::Type::Collection { fields, .. } = &schema.sets[0].fields[0].ty else {
-        panic!("expected a set field");
-    };
-    assert_eq!(fields[0].name, "amount");
-    assert_eq!(schema.sets[1].fields[0].name, "amount");
+        "  a set of Chosen Ingredients with",
+    ] {
+        let (schema, diagnostics) = check(&[
+            "a set of Recipes with",
+            element,
+            "    an Amount",
+            "a set of Ingredients with",
+            "  an Amount",
+            "a set of Chosen Ingredients",
+        ]);
+        assert_eq!(
+            diagnostics,
+            ["12:7 PairFieldShadowsElementField"],
+            "{element}"
+        );
+        let spec::schema::Type::Collection { fields, .. } = &schema.sets[0].fields[0].ty else {
+            panic!("expected a set field");
+        };
+        assert_eq!(fields[0].name, "amount");
+        assert_eq!(schema.sets[1].fields[0].name, "amount");
+    }
 }
 
 #[test]
-fn a_value_type_named_like_a_set_is_kept_after_warning() {
+fn misleading_collection_names_warn_and_keep_the_resolved_types() {
     let (schema, diagnostics) = check(&[
         "a set of Pins with",
         "  a pinned set of Notes",
+        "  an items set of Items",
         "a set of Notes",
     ]);
-    assert_eq!(diagnostics, ["11:5 ValueTypeIsSetName"]);
-    assert_eq!(schema.value_types, ["Notes"]);
+    assert_eq!(
+        diagnostics,
+        ["11:5 ValueTypeIsSetName", "12:5 ValueTypeIsSetName"]
+    );
+    assert_eq!(schema.value_types, ["Notes", "Items"]);
+}
+
+#[test]
+fn irregular_parameter_plurals_suggest_writing_the_singular() {
+    for (declaration, field, diagnostic, member, value) in [
+        (
+            "a set of Categories with",
+            "  a Name",
+            "10:12 ImplicitParameterSingular",
+            "Categorie",
+            "Name",
+        ),
+        (
+            "a set of Pins with",
+            "  a set of Categories",
+            "11:5 ImplicitParameterSingular",
+            "Pin",
+            "Categorie",
+        ),
+    ] {
+        let source = with_state(&[declaration, field]).replacen("[Item]", "[Category]", 1);
+        let reading = read(&source);
+        assert_eq!(located(&reading), [diagnostic]);
+        assert!(
+            reading.diagnostics[0]
+                .hint
+                .as_deref()
+                .unwrap()
+                .contains("`Categories (Category)`")
+        );
+        let schema = reading.schema.unwrap();
+        assert_eq!(schema.sets[0].member, member);
+        assert_eq!(schema.value_types, [value]);
+    }
 }

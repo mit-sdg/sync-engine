@@ -243,6 +243,17 @@ pub fn own_subset_as_stage(at: Position, value: &str, set: &str) -> Diagnostic {
     )
 }
 
+pub fn stage_inheritance_cycle(at: Position, value: &str, set: &str) -> Diagnostic {
+    error(
+        Kind::OwnSubsetAsStage,
+        at,
+        format!(
+            "Defining the stage `{value} {set}` here would create a cycle in stage inheritance."
+        ),
+        "Give the stage a different name, or move the classification to the parent set.",
+    )
+}
+
 pub fn subset_singular(at: Position) -> Diagnostic {
     error(
         Kind::SubsetSingular,

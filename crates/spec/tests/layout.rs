@@ -22,7 +22,7 @@ fn indentation_errors_recover_the_written_set_and_field_depths() {
         ),
         (
             "  a set of Items",
-            "\u{a0}\u{a0}a set of Items",
+            "\u{a0}a set of Items",
             "10:1 TabInIndentation",
         ),
         (
@@ -102,4 +102,40 @@ fn a_jump_on_the_first_state_line_keeps_later_state_lines() {
     assert_eq!(notes.words[0].text, "Notes");
     assert_eq!(line.text, "???");
     assert_eq!(logs.words[0].text, "Logs");
+}
+
+#[test]
+fn a_jump_keeps_the_block_and_its_following_sibling() {
+    for (lines, fields) in [
+        (
+            &["  a set of Notes with", "  a Title", "a set of Logs"][..],
+            &["title"][..],
+        ),
+        (
+            &[
+                "  a set of Notes with",
+                "    a Title",
+                "    a Body",
+                "a set of Logs",
+            ],
+            &["title", "body"],
+        ),
+        (
+            &["    a set of Notes with", "      a Title", "a set of Logs"],
+            &["title"],
+        ),
+    ] {
+        let (schema, diagnostics) = common::check(lines);
+        assert_eq!(diagnostics, ["10:1 IndentationJump"], "{lines:?}");
+        assert_eq!(
+            schema.sets[0]
+                .fields
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect::<Vec<_>>(),
+            fields
+        );
+        assert_eq!(schema.sets[1].name, "Logs");
+        assert!(schema.singletons.is_empty());
+    }
 }

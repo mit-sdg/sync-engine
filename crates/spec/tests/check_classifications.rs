@@ -30,7 +30,8 @@ fn a_stage_is_created_for_each_classification_value() {
         assert_eq!(
             stage.kind,
             SubsetKind::Stage {
-                classification: "Status".into()
+                classification: "Status".into(),
+                within: None,
             }
         );
     }
@@ -47,32 +48,41 @@ fn a_stage_is_created_for_each_classification_value() {
 }
 
 #[test]
-fn a_stage_classification_creates_stages_of_the_top_level_set() {
-    let (schema, diagnostics) = check(&[
-        "a set of Released Grades with",
-        "  a Timeliness is Late or Punctual",
+fn late_grades_inherit_released_fields() {
+    let mut lines = [
         "a set of Grades with",
-        "  a Stage is Draft or Released",
+        "  a Score",
+        "  a Stage is Draft, Released, or Excused",
+        "a set of Released Grades with",
+        "  a releasedOn Time",
+        "  a Timeliness is Late or Punctual",
         "a set of Late Grades with",
-        "  a sentAt Time",
-        "a set of Notices with",
-        "  a Late Grade",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    let late = schema
-        .subsets
-        .iter()
-        .find(|subset| subset.qualifier == "Late")
-        .unwrap();
-    assert_eq!(late.set, "Grades");
-    assert_eq!(
-        late.kind,
-        SubsetKind::Stage {
-            classification: "Timeliness".into()
-        }
-    );
-    assert_eq!(late.fields[0].name, "sentAt");
-    assert_eq!(schema.sets[1].fields[0].ty, subset_member("Grades", "Late"));
+        "  a penalty Number",
+        "  unique releasedOn",
+        "",
+    ];
+    for (repeated, expected) in [
+        ("", &[][..]),
+        ("  a releasedOn Time", &["19:5 DuplicateField"]),
+    ] {
+        lines[9] = repeated;
+        let (schema, diagnostics) = check(&lines);
+        assert_eq!(diagnostics, expected);
+        let late = &schema.subsets[1];
+        assert_eq!(late.set, "Grades");
+        assert_eq!(
+            late.kind,
+            SubsetKind::Stage {
+                classification: "Timeliness".into(),
+                within: Some("Released".into()),
+            }
+        );
+        assert_eq!(
+            field_types(&late.fields),
+            [("penalty", Type::Value("Number".into()))]
+        );
+        assert_eq!(late.uniques[0].fields, ["releasedOn"]);
+    }
 }
 
 #[test]
@@ -199,7 +209,8 @@ fn a_set_and_its_subsets_share_one_stage_namespace() {
     assert_eq!(
         schema.subsets[1].kind,
         SubsetKind::Stage {
-            classification: "Status".into()
+            classification: "Status".into(),
+            within: None,
         }
     );
 }
@@ -244,25 +255,68 @@ fn a_classification_type_cannot_share_a_member_parameter_or_singleton_name() {
     }
 }
 
-// This is the current behavior while the question of stage inheritance is open.
 #[test]
-fn a_stage_of_a_subset_classification_inherits_only_the_top_level_set_fields() {
+fn stages_inherit_through_a_chain_ending_at_a_plain_subset() {
     let (schema, diagnostics) = check(&[
-        "a set of Grades with",
-        "  a Code",
-        "a set of Released Grades with",
-        "  a sentAt Time",
-        "  a Timeliness is Late or Punctual",
-        "a set of Late Grades with",
-        "  a sentAt Time",
-        "  unique code",
+        "a set of Reviewed Items with",
+        "  a flaggedOn Phase is Early, Early, or Later",
+        "  a Reason",
+        "  unique score, flaggedOn, and penalty",
+        "a set of Major Items with",
+        "  a penalty Number",
+        "  unique flaggedOn",
+        "  a Review is Pending or Reviewed",
+        "a set of Flagged Items with",
+        "  a flaggedOn Time",
+        "  a Severity is Minor or Major",
+        "a set of Items with",
+        "  a Score",
     ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
+    assert_eq!(diagnostics, ["11:5 DuplicateField"]);
+    let reviewed = &schema.subsets[0];
     assert_eq!(
-        field_types(&schema.subsets[1].fields),
-        vec![("sentAt", Type::Value("Time".into()))]
+        reviewed.kind,
+        SubsetKind::Stage {
+            classification: "Review".into(),
+            within: Some("Major".into()),
+        }
     );
-    assert_eq!(schema.subsets[1].uniques[0].fields, ["code"]);
+    assert_eq!(
+        schema.subsets[1].kind,
+        SubsetKind::Stage {
+            classification: "Severity".into(),
+            within: Some("Flagged".into()),
+        }
+    );
+    assert_eq!(
+        field_types(&reviewed.fields),
+        [("reason", Type::Value("Reason".into()))]
+    );
+    assert_eq!(
+        reviewed.uniques[0].fields,
+        ["score", "flaggedOn", "penalty"]
+    );
+    assert_eq!(schema.subsets[1].uniques[0].fields, ["flaggedOn"]);
+    assert_eq!(schema.value_types, ["Score", "Reason", "Number", "Time"]);
+}
+
+#[test]
+fn stage_inheritance_cannot_form_a_cycle() {
+    let (schema, diagnostics) = check(&[
+        "a set of First Items with",
+        "  a Phase is Second or Open",
+        "a set of Second Items with",
+        "  a Status is First or Closed",
+    ]);
+    assert_eq!(diagnostics, ["13:17 OwnSubsetAsStage"]);
+    assert!(matches!(schema.subsets[0].kind, SubsetKind::Plain { .. }));
+    assert_eq!(
+        schema.subsets[1].kind,
+        SubsetKind::Stage {
+            classification: "Phase".into(),
+            within: Some("First".into())
+        }
+    );
 }
 
 #[test]
@@ -321,7 +375,8 @@ fn repeated_declarations_keep_the_first_fields_and_collect_later_classifications
                 assert_eq!(
                     stage.kind,
                     SubsetKind::Stage {
-                        classification: "Status".into()
+                        classification: "Status".into(),
+                        within: (first == "a set of Ready Items with").then(|| "Ready".into()),
                     }
                 );
             }
@@ -414,7 +469,8 @@ fn a_line_sharing_two_stage_values_reports_only_the_first_and_keeps_the_others()
             assert_eq!(
                 subset.kind,
                 SubsetKind::Stage {
-                    classification: "Phase".into()
+                    classification: "Phase".into(),
+                    within: None,
                 }
             );
         }
@@ -461,7 +517,8 @@ fn a_subset_cannot_define_itself_as_a_stage() {
     assert_eq!(
         schema.subsets[1].kind,
         SubsetKind::Stage {
-            classification: "Visibility".into()
+            classification: "Visibility".into(),
+            within: Some("Published".into()),
         }
     );
 }
@@ -480,23 +537,4 @@ fn a_duplicate_set_fields_block_contributes_classifications_quietly() {
     assert_eq!(diagnostics, ["13:5 DuplicateField"]);
     assert_eq!(schema.classifications[0].values, ["Whole", "Broken"]);
     assert_eq!(schema.sets[0].fields[1].ty, stage("Shape"));
-}
-
-#[test]
-fn a_repeated_block_cannot_claim_a_classification_before_an_earlier_line() {
-    let (schema, diagnostics) = check(&[
-        "a set of Items",
-        "a set of Posts with",
-        "  a Status is Open or Closed",
-        "a set of Items with",
-        "  a Status is Draft or Final",
-    ]);
-    assert_eq!(
-        diagnostics,
-        [
-            "13:12 DuplicateDeclaration",
-            "14:7 ClassificationValuesDiffer"
-        ]
-    );
-    assert_eq!(schema.classifications[0].values, ["Open", "Closed"]);
 }

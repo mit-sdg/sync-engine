@@ -38,20 +38,33 @@ fn written_sets_supply_parameters_and_unused_parameters_have_implicit_sets() {
 }
 
 #[test]
-fn a_parameter_can_only_be_listed_once() {
-    let source = with_state(&["a set of Notes"]).replace("[Item]", "[Item, Item]");
-    let reading = read(&source);
-    assert_eq!(located(&reading), ["1:24 DuplicateParameter"]);
-    assert_eq!(reading.schema.unwrap().parameters, ["Item"]);
-}
-
-#[test]
-fn a_parameter_sets_name_is_reserved_for_its_member_type() {
-    let (schema, diagnostics) = check(&["a set of Items (Product) with", "  a Title"]);
-    assert_eq!(diagnostics, ["10:12 ParameterSetName"]);
-    assert_eq!(schema.sets.len(), 1);
-    assert_eq!(schema.sets[0].member, "Item");
-    assert_eq!(schema.sets[0].declared, Declared::Implicit);
+fn name_errors_keep_the_first_valid_binding() {
+    for (parameters, lines, expected, singleton_count) in [
+        ("[Item, Item]", &[][..], &["1:24 DuplicateParameter"][..], 0),
+        (
+            "[Item]",
+            &["a set of Items (Product) with", "  a Title"],
+            &["10:12 ParameterSetName"],
+            0,
+        ),
+        (
+            "[Item]",
+            &["a Limits", "a Limits (Limit)"],
+            &["11:5 DuplicateDeclaration", "11:13 SingletonSingular"],
+            1,
+        ),
+    ] {
+        let reading = read(&with_state(lines).replacen("[Item]", parameters, 1));
+        assert_eq!(located(&reading), expected, "{lines:?}");
+        let schema = reading.schema.unwrap();
+        assert_eq!(schema.parameters, ["Item"]);
+        let [items] = schema.sets.as_slice() else {
+            panic!("expected one set")
+        };
+        assert_eq!(items.member, "Item");
+        assert_eq!(items.declared, Declared::Implicit);
+        assert_eq!(schema.singletons.len(), singleton_count);
+    }
 }
 
 #[test]
@@ -130,14 +143,4 @@ fn a_singleton_name_cannot_be_a_set_member_or_parameter_name() {
     );
     assert_eq!(schema.singletons.len(), 1);
     assert_eq!(schema.singletons[0].name, "Limits");
-}
-
-#[test]
-fn a_repeated_singleton_still_checks_its_singular() {
-    let (schema, diagnostics) = check(&["a Limits", "a Limits (Limit)"]);
-    assert_eq!(
-        diagnostics,
-        ["11:5 DuplicateDeclaration", "11:13 SingletonSingular"]
-    );
-    assert_eq!(schema.singletons.len(), 1);
 }

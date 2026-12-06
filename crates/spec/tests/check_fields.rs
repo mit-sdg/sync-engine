@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check, field_types, located, stage, subset_member, with_state};
+use common::{check, field_types, stage, subset_member};
 use spec::schema::Type;
 use spec::written::Collection;
 
@@ -55,25 +55,6 @@ fn fields_resolve_members_subset_members_classifications_and_value_types() {
         ]
     );
     assert!(fields[4].optional);
-}
-
-#[test]
-fn a_field_cannot_hold_a_singleton() {
-    let (schema, diagnostics) =
-        check(&["a Limits", "a set of Notes with", "  a Limits", "  a Title"]);
-    assert_eq!(diagnostics, ["12:5 SingletonFieldType"]);
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![("title", Type::Value("Title".into()))]
-    );
-}
-
-#[test]
-fn a_subset_member_field_requires_a_known_subset() {
-    let (schema, diagnostics) =
-        check(&["a set of Users", "a set of Notes with", "  a Verified User"]);
-    assert_eq!(diagnostics, ["12:5 UnknownSubsetMember"]);
-    assert!(schema.sets[1].fields.is_empty());
 }
 
 #[test]
@@ -162,74 +143,106 @@ fn unnamed_collection_fields_resolve_their_element_types() {
 }
 
 #[test]
-fn an_explicit_collection_singular_must_match_the_sets_member_type() {
-    let state = [
-        "a set of Teams with",
-        "  a set of People (Human)",
-        "a set of People (Person)",
-    ];
-    let reading = spec::read(&with_state(&state));
-    assert_eq!(located(&reading), ["11:22 CollectionSingularMismatch"]);
-    assert!(reading.schema.unwrap().sets[0].fields.is_empty());
-}
-
-#[test]
-fn a_collection_cannot_be_optional() {
-    let (schema, diagnostics) = check(&["a set of Notes with", "  an optional set of Tags"]);
-    assert_eq!(diagnostics, ["11:5 OptionalCollection"]);
-    assert!(!schema.sets[0].fields[0].optional);
-}
-
-#[test]
-fn a_collection_cannot_be_unique() {
-    let (schema, diagnostics) = check(&["a set of Notes with", "  a unique entries seq of Item"]);
-    assert_eq!(diagnostics, ["11:5 UniqueCollection"]);
-    assert!(schema.sets[0].uniques.is_empty());
+fn field_errors_keep_only_resolved_fields_and_valid_modifiers() {
+    let users = "a set of Users";
+    let verified = "  a Verified User";
+    let entries = collection(
+        Collection::Seq,
+        Type::Member {
+            set: "Items".into(),
+        },
+    );
+    let tags = collection(Collection::Set, Type::Value("Tag".into()));
+    for (lines, expected, kept) in [
+        (
+            &["  a Limits", "  a Title", "a Limits"][..],
+            "11:5 SingletonFieldType",
+            Some(("title", Type::Value("Title".into()))),
+        ),
+        (&[verified, users], "11:5 UnknownSubsetMember", None),
+        (
+            &[
+                verified,
+                users,
+                "a set of Accounts",
+                "a set of Verified Accounts",
+            ],
+            "11:5 UnknownSubsetMember",
+            None,
+        ),
+        (
+            &["  a set of People (Human)", "a set of People (Person)"],
+            "11:22 CollectionSingularMismatch",
+            None,
+        ),
+        (
+            &["  an optional set of Tags"],
+            "11:5 OptionalCollection",
+            Some(("tags", tags)),
+        ),
+        (
+            &["  a unique entries seq of Item"],
+            "11:5 UniqueCollection",
+            Some(("entries", entries.clone())),
+        ),
+        (
+            &["  an items seq of Item (Other)"],
+            "11:27 NamedCollectionSingular",
+            Some(("items", entries)),
+        ),
+    ] {
+        let mut state = vec!["a set of Notes with"];
+        state.extend_from_slice(lines);
+        let (schema, diagnostics) = check(&state);
+        assert_eq!(diagnostics, [expected], "{lines:?}");
+        let notes = &schema.sets[0];
+        assert_eq!(
+            field_types(&notes.fields),
+            Vec::from_iter(kept),
+            "{lines:?}"
+        );
+        assert!(notes.uniques.is_empty());
+        assert!(notes.fields.iter().all(|field| !field.optional));
+    }
 }
 
 #[test]
 fn only_set_fields_can_have_a_with_block() {
-    let (schema, diagnostics) = check(&[
-        "a set of Lists with",
-        "  an items seq of Item with",
-        "    junk here",
-        "    a Bad Unknown Type",
-        "    a Status is Active or Inactive",
-        "    Rule: discarded sequence position",
-    ]);
-    assert_eq!(
-        diagnostics,
-        [
-            "11:5 SeqFieldBlock",
-            "12:7 UnexpectedIndent",
-            "12:7 UnrecognizedLine"
-        ]
-    );
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![(
-            "items",
-            collection(
-                Collection::Seq,
-                Type::Member {
-                    set: "Items".into()
-                }
-            )
-        )]
-    );
-    assert!(schema.classifications.is_empty());
-    assert!(schema.rules.is_empty());
-}
-
-#[test]
-fn a_named_collection_uses_the_written_element_type() {
-    let state = ["a set of Lists with", "  an items seq of Item (Other)"];
-    let reading = spec::read(&with_state(&state));
-    assert_eq!(located(&reading), ["11:27 NamedCollectionSingular"]);
-
-    let (schema, diagnostics) = check(&[state[0], "  an items seq of Item"]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    assert_eq!(reading.schema.unwrap(), schema);
+    for (seq, expected) in [
+        (
+            "  an items seq of Item with",
+            ["11:5 SeqFieldBlock", "12:7 UnrecognizedLine"],
+        ),
+        (
+            "  an items seq of Item",
+            ["12:7 UnexpectedIndent", "12:7 UnrecognizedLine"],
+        ),
+    ] {
+        let (schema, diagnostics) = check(&[
+            "a set of Lists with",
+            seq,
+            "    junk here",
+            "    a Bad Unknown Type",
+            "    a Status is Active or Inactive",
+            "    Rule: discarded sequence position",
+        ]);
+        assert_eq!(diagnostics, expected);
+        assert_eq!(
+            field_types(&schema.sets[0].fields),
+            [(
+                "items",
+                collection(
+                    Collection::Seq,
+                    Type::Member {
+                        set: "Items".into()
+                    }
+                )
+            )]
+        );
+        assert!(schema.classifications.is_empty());
+        assert!(schema.subsets.is_empty());
+        assert!(schema.rules.is_empty());
+    }
 }
 
 #[test]
@@ -276,46 +289,15 @@ fn rule_text_keeps_source_order_across_blocks() {
 
 #[test]
 fn a_rejected_set_does_not_hide_an_unknown_subset_of_a_kept_set() {
-    for (sets, field, rejection) in [
-        (
-            ["a set of Items", "a set of Posts (Item)"],
-            "  a Trusted Item",
-            "11:12 DuplicateMemberType",
-        ),
-        (
-            ["a set of People", "a set of Accounts (People)"],
-            "  a Trusted People",
-            "10:12 MissingSetSingular",
-        ),
-    ] {
-        let (schema, diagnostics) = check(&[sets[0], sets[1], "a set of Notes with", field]);
-        assert_eq!(
-            diagnostics,
-            [rejection, "13:5 UnknownSubsetMember"],
-            "{field}"
-        );
-        assert!(schema.sets[1].fields.is_empty());
-    }
-}
-
-#[test]
-fn a_member_type_owned_by_a_later_set_does_not_count_as_rejected() {
-    for (rejected, kept, field, expected) in [
-        (
-            "a set of Items (Person)",
-            "a set of Folks (Person)",
-            "  a set of Person",
-            "10:12 ParameterSetName",
-        ),
-        (
-            "a set of People",
-            "a set of Accounts (People)",
-            "  a set of People",
-            "10:12 MissingSetSingular",
-        ),
-    ] {
-        let (schema, diagnostics) = check(&[rejected, kept, "a set of Notes with", field]);
-        assert_eq!(diagnostics, [expected, "13:5 MissingCollectionSingular"]);
-        assert!(schema.sets[1].fields.is_empty());
-    }
+    let (schema, diagnostics) = check(&[
+        "a set of Items",
+        "a set of Posts (Item)",
+        "a set of Notes with",
+        "  a Trusted Item",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["11:12 DuplicateMemberType", "13:5 UnknownSubsetMember"]
+    );
+    assert!(schema.sets[1].fields.is_empty());
 }

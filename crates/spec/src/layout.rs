@@ -12,6 +12,8 @@ pub struct Line {
     pub depth: usize,
     /// How many leading characters were removed, for columns in messages.
     pub indent: usize,
+    /// Whether layout already reported this indentation.
+    pub bad_indent: bool,
     /// The full text after the indentation.
     pub text: String,
 }
@@ -40,6 +42,8 @@ impl Line {
 fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> {
     let mut first = true;
     let mut previous_depth = 0;
+    // Each jump shifts its deeper lines until a line returns to its written depth.
+    let mut shifts = Vec::new();
     source.lines().enumerate().map(move |(index, raw)| {
         let number = index + 1;
         let content = raw.trim_end();
@@ -58,22 +62,31 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
                 0,
                 (indent > 0).then(|| errors::indented_first_line(at, parsed)),
             )
-        } else if leading.chars().any(|c| c != ' ') {
-            // Recover tabs as two spaces and other whitespace as one.
-            let width: usize = leading.chars().map(|c| if c == '\t' { 2 } else { 1 }).sum();
-            ((width / 2).max(1), Some(errors::tab_in_indentation(at)))
-        } else if !indent.is_multiple_of(2) {
-            // Read the line at the next level down if it would otherwise jump.
-            (
-                indent.div_ceil(2).min(previous_depth + 1),
-                Some(errors::odd_indentation(at, indent)),
-            )
         } else {
-            let depth = indent / 2;
-            (
-                depth,
-                (depth > previous_depth + 1).then(|| errors::indentation_jump(at)),
-            )
+            // Recover tabs as two spaces and other whitespace as one.
+            let width = indent + leading.chars().filter(|&c| c == '\t').count();
+            let nonstandard = leading.chars().any(|c| c != ' ');
+            let written = if nonstandard {
+                (width / 2).max(1)
+            } else {
+                width.div_ceil(2)
+            };
+            while shifts.last().is_some_and(|&(start, _)| written <= start) {
+                shifts.pop();
+            }
+            let shift = shifts.last().map_or(0, |&(_, shift)| shift);
+            let depth = written - shift;
+            let next = previous_depth + 1;
+            if nonstandard {
+                (depth.min(next), Some(errors::tab_in_indentation(at)))
+            } else if !indent.is_multiple_of(2) {
+                (depth.min(next), Some(errors::odd_indentation(at, indent)))
+            } else if depth > next {
+                shifts.push((written, written - next));
+                (next, Some(errors::indentation_jump(at)))
+            } else {
+                (depth, None)
+            }
         };
         if !parsed.is_empty() {
             previous_depth = depth;
@@ -83,6 +96,7 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
                 number,
                 depth,
                 indent,
+                bad_indent: diagnostic.is_some(),
                 text: text.into(),
             },
             diagnostic,
@@ -188,7 +202,9 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
         }
         if body {
             if let Some(index) = current {
-                diagnostics.extend(diagnostic);
+                if sections[index].name >= SectionName::State {
+                    diagnostics.extend(diagnostic);
+                }
                 sections[index].lines.push(line);
             } else if !line.is_blank() {
                 diagnostics.push(errors::line_outside_section(line.position(0)));

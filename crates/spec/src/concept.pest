@@ -5,7 +5,7 @@
 // The header ------------------------------------------------------------------
 
 // `concept Publishing [Item]`
-header     = { SOI ~ "concept" ~ end ~ sp ~ type_name ~ parameters? ~ EOI }
+header     = { SOI ~ "concept" ~ sp ~ type_name ~ parameters? ~ EOI }
 parameters = { sp? ~ "[" ~ sp? ~ type_name ~ (sp? ~ "," ~ sp? ~ type_name)* ~ sp? ~ "]" }
 
 // State lines -----------------------------------------------------------------
@@ -19,28 +19,28 @@ member_line = _{ SOI ~ (rule_line | unique_line | classification | field) ~ EOI 
 // `a set of Items with`, `an optional Featured Item`, `a set of Categories (Category)`
 declaration = { article ~ sp ~ (count ~ sp)? ~ type_words ~ (sp ~ singular)? ~ (sp ~ with)? }
 count       = _{ set_of | seq_of | optional }
-set_of      = { "set" ~ end ~ sp ~ "of" ~ end }
-seq_of      = { "seq" ~ end ~ sp ~ "of" ~ end }
+set_of      = { "set" ~ sp ~ "of" }
+seq_of      = { "seq" ~ sp ~ "of" }
 
 // `a Trusted User is Verified`
-containment = { article ~ sp ~ type_words ~ sp ~ "is" ~ end ~ sp ~ type_name }
+containment = { article ~ sp ~ type_words ~ sp ~ "is" ~ sp ~ type_name }
 
 // `a Title`, `a publishedAt Time`, `an optional unique Phone`,
 // `a set of Tags`, `an items seq of Item`, `a set of Parts with`
 field            = { article ~ sp ~ modifiers ~ (collection_field | value_field) }
 modifiers        = _{ (optional ~ sp)? ~ (unique ~ sp)? }
-collection_field = _{ (field_name ~ sp)? ~ collection ~ sp ~ "of" ~ end ~ sp ~ type_words ~ (sp ~ singular)? ~ (sp ~ with)? }
+collection_field = _{ (field_name ~ sp)? ~ collection ~ sp ~ "of" ~ sp ~ type_words ~ (sp ~ singular)? ~ (sp ~ with)? }
 collection       = _{ set | seq }
 value_field      = _{ (field_name ~ sp)? ~ type_words }
 
 // `a Status is Draft, Published, or Archived`
 classification_line = _{ SOI ~ classification ~ EOI }
-classification = { article ~ sp ~ modifiers ~ (field_name ~ sp)? ~ type_name ~ sp ~ "is" ~ end ~ sp ~ values }
-values         = { type_name ~ ((sp? ~ "," ~ sp ~ type_name)* ~ (sp? ~ ",")? ~ sp ~ "or" ~ end ~ sp ~ type_name)? }
+classification = { article ~ sp ~ modifiers ~ (field_name ~ sp)? ~ type_name ~ sp ~ "is" ~ sp ~ values }
+values         = { type_name ~ ((sp? ~ "," ~ sp ~ type_name)* ~ (sp? ~ ",")? ~ sp ~ "or" ~ sp ~ type_name)? }
 
 // `unique item and voter`, `unique person, target, and kind`
-unique_line = { "unique" ~ end ~ sp ~ field_names }
-field_names = _{ field_reference ~ ((sp? ~ "," ~ sp ~ field_reference)* ~ (sp? ~ ",")? ~ sp ~ "and" ~ end ~ sp ~ field_reference)? }
+unique_line = { "unique" ~ sp ~ field_names }
+field_names = _{ field_reference ~ ((sp? ~ "," ~ sp ~ field_reference)* ~ (sp? ~ ",")? ~ sp ~ "and" ~ sp ~ field_reference)? }
 
 // `Rule: a published item has at least one step`
 rule_line = { "Rule:" ~ sp? ~ rule_text }
@@ -58,11 +58,11 @@ field_name      = @{ !keyword ~ field_reference }
 field_reference = @{ !("and" ~ end) ~ LOWERCASE_LETTER ~ name_char* }
 name_char       = _{ LETTER | MARK | DECIMAL_NUMBER | "_" }
 
-with     = { "with" ~ end }
-optional = { "optional" ~ end }
-unique   = { "unique" ~ end }
-set      = { "set" ~ end }
-seq      = { "seq" ~ end }
+with     = { "with" }
+optional = { "optional" }
+unique   = { "unique" }
+set      = { "set" }
+seq      = { "seq" }
 article  = _{ "an" | "a" }
 
 // Each keyword carries its own word-boundary check, so that `and` is not read

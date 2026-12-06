@@ -18,7 +18,5 @@
   Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.
 23:5: error: Only set fields can have a `with` block.
   Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.
-24:7: error: Nothing can be indented under this line.
-  Only a line ending in `with` has lines indented under it.
 27:7: error: The field name `name` is already used in this block's scope.
   Give this field a different name, or remove the repeated field.

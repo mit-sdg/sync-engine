@@ -16,8 +16,11 @@ pub fn for_line(text: &str, top_level: bool) -> Option<Hint> {
     if !top_level && misplaced_modifiers(text) {
         return Some(Hint::ModifierOrder);
     }
-    for word in text.split_whitespace() {
-        if let Some(keyword) = near_keyword(word) {
+    let mut words = text.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        if let Some(keyword) = near_keyword(word)
+            && (keyword != "with" || words.peek().is_none())
+        {
             return Some(Hint::Keyword {
                 written: word.to_string(),
                 keyword,

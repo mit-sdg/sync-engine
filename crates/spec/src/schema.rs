@@ -85,7 +85,11 @@ pub enum SubsetKind {
     /// `a Root Folder`, `an optional Featured Item`.
     Singleton { count: SingletonCount },
     /// A value of a classification, such as `Published Items` from `Status`.
-    Stage { classification: String },
+    Stage {
+        classification: String,
+        /// The enclosing subset's qualifier, if the classification is on a subset.
+        within: Option<String>,
+    },
 }
 
 /// A named field with a resolved type.
