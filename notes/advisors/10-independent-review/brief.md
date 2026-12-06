@@ -25,22 +25,36 @@ here.
 
 The `spec` crate is the first part of a new Rust engine for concept design. It
 reads a `.concept` file (purpose, principle, state, actions, queries) and turns
-its state section, written in SSF (Simple State Form), into a checked schema:
+its state section, written in SSF (Simple State Form), into a checked schema.
+It is organized in three parts, so that reading valid SSF can be understood
+on its own:
 
 ```text
-layout.rs → grammar.rs (+ concept.pest) → state.rs     "what was written" (written.rs)
-check/ (names, classifications, fields, types, containment, warnings)  → schema.rs
-errors/ (every message), hints.rs (near-miss suggestions), lib.rs (`spec::read`)
+crates/spec/src/core/     reads valid SSF: layout, grammar, wraps, blocks, checking;
+                          emits raw problems (with `needs` and `declares`)
+crates/spec/src/recover/  runs only on failures: one-edit line repair, the block
+                          structure with the fewest corrections, failed names
+crates/spec/src/report/   raw problems -> diagnostics: which to show, and all wording
+written.rs, schema.rs     the public data; lib.rs `spec::read`
 ```
 
-Today: `crates/spec/src` is about 3,360 lines (including the grammar and about
-720 lines of message wording). It grew by about 370 lines over the last three
-rounds of fixes, mostly in error recovery; the lead designer wants that
-recovery ("one mistake, one message") kept, and simplifications that keep
-behavior are especially welcome. `crates/spec/tests` is about 3,270 lines:
-101 Rust tests in 13 test files, plus `concepts/bad/*.concept` files whose
-`.expected` snapshots pin every diagnostic kind's position and wording. A
-test run takes about 0.6 seconds.
+How recovery is meant to work is in `notes/engine/03-recovery.md`. The rule
+"one mistake, one message" is tested by `crates/spec/tests/mistakes.rs`, which
+applies thirteen kinds of ordinary mistakes to every state line of the
+examples and checks one message per mistake, pairs of mistakes, and the
+recovered schema; it keeps a baseline of known failures (29 single, 0 pair,
+16 schema) that may only go down.
+
+Today: `crates/spec/src` is about 4,770 lines, of which `core/` is about
+2,750, `recover/` about 760, and `report/` about 630 (most of it message
+wording). `crates/spec/tests` has about 135 tests plus the `concepts/bad/`
+snapshots that pin every diagnostic's position and wording; a test run takes
+under a second. A new `crates/codegen` (about 770 lines) generates Rust types
+from a schema; it is in scope only for bugs and clear simplifications.
+
+**Size matters in this round.** `core/` was expected to be about 1,500 lines;
+it is about 2,750. Point to concrete reductions, especially in `core/check/`,
+that keep behavior.
 
 ## What the lead designer wants
 
@@ -75,6 +89,10 @@ test run takes about 0.6 seconds.
    binaries should be one; how to make `no_panic.rs` faster without losing
    what it finds; and which important rule has **no** failing-case test.
 4. **Deletions.** Anything that can simply go.
+
+**Recovery bugs as mistake kinds.** If you find a recovery bug, say which
+kind of mistake (one line each, in the style of `tests/mistakes.rs`) would
+catch it and all its instances, rather than only the single input.
 
 **The bar.** Report a bug of any size, with one limit for recovery bugs
 (one mistake giving several messages, or hiding another): each mistake
