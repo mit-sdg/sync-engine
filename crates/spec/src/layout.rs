@@ -4,7 +4,7 @@ use crate::errors::{self, Diagnostic, Position};
 use crate::hints;
 use crate::written::Text;
 
-/// One line of a `.concept` file, with its indentation and comment removed.
+/// One line of a `.concept` file, with its indentation and trailing spaces removed.
 pub struct Line {
     /// Line number, starting at 1.
     pub number: usize,
@@ -12,14 +12,18 @@ pub struct Line {
     pub depth: usize,
     /// How many leading characters were removed, for columns in messages.
     pub indent: usize,
-    /// The text after the indentation, without its comment or trailing spaces.
-    /// Empty for a blank or comment-only line.
+    /// The full text after the indentation.
     pub text: String,
 }
 
 impl Line {
+    pub fn parsed_text(&self) -> &str {
+        without_comment(&self.text)
+    }
+
+    /// Blank for indentation and parsed sections.
     pub fn is_blank(&self) -> bool {
-        self.text.is_empty()
+        self.parsed_text().is_empty()
     }
 
     /// The position of a byte offset within `text`.
@@ -38,20 +42,21 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
     let mut previous_depth = 0;
     source.lines().enumerate().map(move |(index, raw)| {
         let number = index + 1;
-        let content = without_comment(raw).trim_end();
+        let content = raw.trim_end();
         let text = content.trim_start();
+        let parsed = without_comment(text);
         let leading = &content[..content.len() - text.len()];
         let at = Position {
             line: number,
             column: 1,
         };
         let indent = leading.chars().count();
-        let (depth, diagnostic) = if text.is_empty() {
+        let (depth, diagnostic) = if parsed.is_empty() {
             (0, None)
         } else if std::mem::take(&mut first) {
             (
                 0,
-                (indent > 0).then(|| errors::indented_first_line(at, text)),
+                (indent > 0).then(|| errors::indented_first_line(at, parsed)),
             )
         } else if leading.chars().any(|c| c != ' ') {
             // Recover tabs as two spaces and other whitespace as one.
@@ -70,7 +75,7 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
                 (depth > previous_depth + 1).then(|| errors::indentation_jump(at)),
             )
         };
-        if !text.is_empty() {
+        if !parsed.is_empty() {
             previous_depth = depth;
         }
         (
@@ -87,7 +92,7 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
 
 fn without_comment(line: &str) -> &str {
     match line.find("--") {
-        Some(start) => &line[..start],
+        Some(start) => line[..start].trim_end(),
         None => line,
     }
 }
@@ -153,7 +158,7 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
         .peekable();
     let keywords = SectionName::ALL.map(SectionName::keyword);
     let header = lines
-        .next_if(|(line, _)| hints::near_section(&line.text, &keywords).is_none())
+        .next_if(|(line, _)| hints::near_section(line.parsed_text(), &keywords).is_none())
         .map(|(line, diagnostic)| {
             diagnostics.extend(diagnostic);
             line
@@ -176,9 +181,10 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
             continue;
         }
         let at = line.position(0);
-        let name = SectionName::named(&line.text).or_else(|| {
-            let near = hints::near_section(&line.text, &keywords);
-            diagnostics.push(errors::unknown_section(at, &line.text, near));
+        let text = line.parsed_text();
+        let name = SectionName::named(text).or_else(|| {
+            let near = hints::near_section(text, &keywords);
+            diagnostics.push(errors::unknown_section(at, text, near));
             // Keep the body of a section whose keyword was misspelled.
             near.and_then(SectionName::named)
         });
@@ -245,7 +251,7 @@ fn prose(lines: &[Line]) -> String {
     let mut paragraphs: Vec<String> = Vec::new();
     let mut current: Vec<&str> = Vec::new();
     for line in lines {
-        if line.is_blank() {
+        if line.text.is_empty() {
             if !current.is_empty() {
                 paragraphs.push(current.join(" "));
                 current.clear();
@@ -260,15 +266,16 @@ fn prose(lines: &[Line]) -> String {
     paragraphs.join("\n\n")
 }
 
-/// Raw text: the lines as written, with indentation relative to the section.
+/// Raw text: comments removed, with indentation relative to the section.
 fn raw(lines: &[Line]) -> String {
     let kept: Vec<String> = lines
         .iter()
         .map(|line| {
-            if line.is_blank() {
+            let text = line.parsed_text();
+            if text.is_empty() {
                 String::new()
             } else {
-                format!("{}{}", "  ".repeat(line.depth.saturating_sub(1)), line.text)
+                format!("{}{text}", "  ".repeat(line.depth.saturating_sub(1)))
             }
         })
         .collect();

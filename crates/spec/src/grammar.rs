@@ -18,7 +18,7 @@ use crate::written::{
 struct Grammar;
 
 pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Diagnostic> {
-    let mut pairs = Grammar::parse(Rule::header, &line.text)
+    let mut pairs = Grammar::parse(Rule::header, line.parsed_text())
         .map_err(|_| errors::malformed_header(line.position(0)))?;
     let header = pairs
         .next()
@@ -37,11 +37,11 @@ pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Diagnostic> {
 
 pub fn top_line(line: &Line) -> Result<TopLevel, Diagnostic> {
     let at = |offset| line.position(offset);
-    let pair = form(Rule::top_line, &line.text, at(0))?;
+    let pair = form(Rule::top_line, line.parsed_text(), at(0))?;
     let top = match pair.as_rule() {
         Rule::declaration => declaration(pair, &at).map(TopLevel::Declaration),
         Rule::containment => containment(pair, &at).map(TopLevel::Containment),
-        Rule::rule_line => rule_text(pair, at(0)).map(TopLevel::Rule),
+        Rule::rule_line => rule_text(pair, line).map(TopLevel::Rule),
         _ => None,
     };
     top.ok_or_else(|| errors::internal(at(0), "incomplete top-level form"))
@@ -49,13 +49,13 @@ pub fn top_line(line: &Line) -> Result<TopLevel, Diagnostic> {
 
 pub fn member_line(line: &Line) -> Result<Member, Diagnostic> {
     let at = |offset| line.position(offset);
-    let pair = form(Rule::member_line, &line.text, at(0))?;
+    let pair = form(Rule::member_line, line.parsed_text(), at(0))?;
     let member = match pair.as_rule() {
         Rule::field | Rule::classification => field(pair, &at).map(Member::Field),
         Rule::unique_line => {
             names(pair, &at).map(|fields| Member::Unique(UniqueLine { fields, at: at(0) }))
         }
-        Rule::rule_line => rule_text(pair, at(0)).map(Member::Rule),
+        Rule::rule_line => rule_text(pair, line).map(Member::Rule),
         _ => None,
     };
     member.ok_or_else(|| errors::internal(at(0), "incomplete member form"))
@@ -161,10 +161,12 @@ fn field(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Field> {
     })
 }
 
-fn rule_text(pair: Pair<Rule>, at: Position) -> Option<Text> {
+fn rule_text(pair: Pair<Rule>, line: &Line) -> Option<Text> {
+    // Use the grammar's offset into the original line so prose keeps its `--`.
+    let start = child(&pair, Rule::rule_text)?.as_span().start();
     Some(Text {
-        text: child(&pair, Rule::rule_text)?.as_str().trim().to_string(),
-        at,
+        text: line.text.get(start..)?.trim().to_string(),
+        at: line.position(0),
     })
 }
 

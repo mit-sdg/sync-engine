@@ -43,7 +43,7 @@ fn nodes_at<'a>(
 
 fn member(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Member> {
     let parsed = grammar::member_line(node.line);
-    let text = &node.line.text;
+    let text = node.line.parsed_text();
     if let Err(error) = &parsed
         && error.kind == Kind::UnrecognizedLine
         && !node.children.is_empty()
@@ -99,12 +99,12 @@ fn no_block(node: &Node, diagnostics: &mut Vec<Diagnostic>) {
 }
 
 fn wrapped_classification(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Field> {
-    let mut text = node.line.text.clone();
+    let mut text = node.line.parsed_text().to_string();
     let mut starts = vec![(0, node.line)];
     for child in &node.children {
         text.push(' ');
         starts.push((text.len(), child.line));
-        text.push_str(&child.line.text);
+        text.push_str(child.line.parsed_text());
         no_block(child, diagnostics);
     }
     let at = |offset| {

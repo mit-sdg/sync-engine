@@ -147,6 +147,28 @@ fn a_classification_can_wrap_after_is_or_a_comma() {
 }
 
 #[test]
+fn comments_do_not_interrupt_a_wrapped_classification() {
+    let (state, kinds) = read_state(&[
+        "a set of Items with -- a declaration",
+        "  a Status is -- a field",
+        "         -- a comment at an odd indentation",
+        "    Draft, -- a value",
+        "-- a comment at declaration depth",
+        "    or Published -- another value",
+    ]);
+    assert!(kinds.is_empty());
+    let (_, values) = classification(declarations(&state)[0]);
+    assert_eq!(texts(values), ["Draft", "Published"]);
+    assert_eq!(
+        values[1].at,
+        Position {
+            line: FIRST_STATE_LINE + 5,
+            column: 10,
+        }
+    );
+}
+
+#[test]
 fn each_classification_continuation_reports_only_its_first_nested_line() {
     let reading = spec::read(&with_state(&[
         "a set of Items with",
@@ -215,6 +237,24 @@ fn containment_and_rule_lines_sit_at_the_top_level() {
         panic!("expected a rule line")
     };
     assert_eq!(rule.text, "a list holds at most 100 items");
+}
+
+#[test]
+fn top_level_and_block_rules_keep_double_hyphens() {
+    let (state, kinds) = read_state(&[
+        "Rule:   a score is 0--100   ",
+        "a set of Items with",
+        "  Rule:   -- a rule can start with double hyphens   ",
+    ]);
+    assert!(kinds.is_empty());
+    let [TopLevel::Rule(top), TopLevel::Declaration(items)] = state.as_slice() else {
+        panic!("expected a top-level rule and a declaration");
+    };
+    let [Member::Rule(member)] = items.members.as_slice() else {
+        panic!("expected a rule inside the declaration");
+    };
+    assert_eq!(top.text, "a score is 0--100");
+    assert_eq!(member.text, "-- a rule can start with double hyphens");
 }
 
 #[test]

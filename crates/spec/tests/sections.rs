@@ -62,12 +62,82 @@ fn prose_keeps_paragraphs_and_joins_wrapped_lines() {
 }
 
 #[test]
+fn prose_keeps_double_hyphens_and_lines_that_start_with_them() {
+    let source = "\
+concept Sharing
+
+purpose
+  Lets authors share drafts -- privately
+
+principle
+  Ari shares a draft.
+  -- Ben reads it.
+
+  Ari withdraws it.
+
+state
+  a set of Drafts
+
+actions
+  share ()
+";
+    let reading = spec::read(source);
+    assert!(reading.diagnostics.is_empty());
+    let concept = reading.concept.expect("a concept");
+    assert_eq!(
+        concept.purpose.text,
+        "Lets authors share drafts -- privately"
+    );
+    assert_eq!(
+        concept.principle.text,
+        "Ari shares a draft. -- Ben reads it.\n\nAri withdraws it."
+    );
+}
+
+#[test]
 fn actions_are_kept_as_written_for_now() {
     let concept = spec::read(COMPLETE).concept.expect("a concept");
     assert_eq!(
         concept.actions.text,
         "publish (item: Item)\n  requires a draft"
     );
+}
+
+#[test]
+fn the_header_section_keywords_actions_and_queries_drop_comments() {
+    let source = "\
+-- A concept
+concept Publishing [Item] -- header
+
+purpose -- prose follows
+  Let authors publish drafts.
+
+principle -- prose follows
+  Ari publishes a draft.
+
+state -- declarations follow
+  a set of Items
+
+actions -- actions follow
+  -- before the first action
+  publish (item: Item) -- an action
+    requires a draft -- a condition
+  -- after the last action
+
+queries -- queries follow
+  -- before the first query
+  _published () -- a query
+  -- after the last query
+";
+    let reading = spec::read(source);
+    assert!(reading.diagnostics.is_empty());
+    let concept = reading.concept.expect("a concept");
+    assert_eq!(concept.name.at, Position { line: 2, column: 9 });
+    assert_eq!(
+        concept.actions.text,
+        "publish (item: Item)\n  requires a draft"
+    );
+    assert_eq!(concept.queries.expect("queries").text, "_published ()");
 }
 
 #[test]
