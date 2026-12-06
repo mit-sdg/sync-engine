@@ -5,11 +5,11 @@ use std::fmt;
 
 mod checking;
 mod reading;
-mod rules;
+mod uniqueness_and_containment;
 
 pub use checking::*;
 pub use reading::*;
-pub use rules::*;
+pub use uniqueness_and_containment::*;
 
 /// Where something is in a `.concept` file. Lines and columns start at 1, and
 /// columns count characters, not bytes.
@@ -28,6 +28,7 @@ pub enum Severity {
 /// What went wrong. Tests match on the kind, so the wording can change freely.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    IndentedFirstLine,
     TabInIndentation,
     OddIndentation,
     IndentationJump,
@@ -84,6 +85,7 @@ pub enum Kind {
     WholeSetContainment,
     EqualContainmentSubsets,
     RepeatedContainment,
+    SelfContainment,
     ContainmentSetName,
     // Checking: near misses
     AccidentalSubset,
@@ -134,13 +136,18 @@ pub enum Hint {
     ClassificationOutsideSet,
 }
 
-fn error(kind: Kind, at: Position, message: impl Into<String>, hint: Option<String>) -> Diagnostic {
+fn error(
+    kind: Kind,
+    at: Position,
+    message: impl Into<String>,
+    hint: impl Into<String>,
+) -> Diagnostic {
     Diagnostic {
         kind,
         severity: Severity::Error,
         at,
         message: message.into(),
-        hint,
+        hint: Some(hint.into()),
     }
 }
 

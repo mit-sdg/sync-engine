@@ -205,51 +205,33 @@ fn an_unnamed_collection_uses_the_declared_member_type() {
 }
 
 #[test]
-fn an_explicit_collection_singular_replaces_only_the_last_word() {
-    let (schema, diagnostics) = check(&[
-        "a set of Teams with",
+fn a_qualified_collection_keeps_its_qualifier_with_or_without_a_singular() {
+    for line in [
         "  a set of Verified People (Person)",
-        "a set of People (Person)",
-        "a set of Verified People",
-    ]);
-    assert_eq!(diagnostics, []);
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![(
-            "verifiedPeople",
-            collection(
-                Collection::Set,
-                Type::SubsetMember {
-                    set: "People".into(),
-                    qualifier: "Verified".into(),
-                }
-            )
-        )]
-    );
-}
-
-#[test]
-fn a_collection_without_an_explicit_singular_keeps_its_qualifier() {
-    let (schema, diagnostics) = check(&[
-        "a set of Teams with",
         "  a set of Verified People",
-        "a set of People (Person)",
-        "a set of Verified People",
-    ]);
-    assert_eq!(diagnostics, []);
-    assert_eq!(
-        field_types(&schema.sets[0].fields),
-        vec![(
-            "verifiedPeople",
-            collection(
-                Collection::Set,
-                Type::SubsetMember {
-                    set: "People".into(),
-                    qualifier: "Verified".into(),
-                }
-            )
-        )]
-    );
+    ] {
+        let (schema, diagnostics) = check(&[
+            "a set of Teams with",
+            line,
+            "a set of People (Person)",
+            "a set of Verified People",
+        ]);
+        assert_eq!(diagnostics, [], "{line}");
+        assert_eq!(
+            field_types(&schema.sets[0].fields),
+            vec![(
+                "verifiedPeople",
+                collection(
+                    Collection::Set,
+                    Type::SubsetMember {
+                        set: "People".into(),
+                        qualifier: "Verified".into(),
+                    }
+                )
+            )],
+            "{line}"
+        );
+    }
 }
 
 #[test]
@@ -383,5 +365,43 @@ fn rule_text_keeps_source_order_across_blocks() {
             "a note has a part",
             "every note has a name",
         ]
+    );
+}
+
+#[test]
+fn a_rejected_set_does_not_hide_an_unknown_subset_of_a_kept_set() {
+    for (sets, field, rejection) in [
+        (
+            ["a set of Items", "a set of Posts (Item)"],
+            "  a Trusted Item",
+            Kind::DuplicateMemberType,
+        ),
+        (
+            ["a set of People", "a set of Accounts (People)"],
+            "  a Trusted People",
+            Kind::MissingSetSingular,
+        ),
+    ] {
+        let (schema, diagnostics) = check(&[sets[0], sets[1], "a set of Notes with", field]);
+        assert_eq!(
+            diagnostics,
+            [rejection, Kind::UnknownSubsetMember],
+            "{field}"
+        );
+        assert!(schema.sets[1].fields.is_empty());
+    }
+}
+
+#[test]
+fn a_member_type_owned_by_a_later_set_does_not_count_as_rejected() {
+    let (_, diagnostics) = check(&[
+        "a set of Items (Person)",
+        "a set of Folks (Person)",
+        "a set of Notes with",
+        "  a set of Person",
+    ]);
+    assert_eq!(
+        diagnostics,
+        [Kind::ParameterSetName, Kind::MissingCollectionSingular]
     );
 }

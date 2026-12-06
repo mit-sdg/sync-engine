@@ -3,10 +3,10 @@
 mod common;
 
 use common::{
-    FIRST_STATE_LINE, classification, declarations, fields, read_state, texts, with_state,
+    FIRST_STATE_LINE, classification, declarations, fields, kinds, read_state, texts, with_state,
 };
-use spec::Kind;
 use spec::written::{Collection, Count, FieldKind, Member, TopLevel};
+use spec::{Kind, Position};
 
 #[test]
 fn a_declaration_is_a_count_and_a_name() {
@@ -147,6 +147,30 @@ fn a_classification_can_wrap_after_is_or_a_comma() {
 }
 
 #[test]
+fn each_classification_continuation_reports_only_its_first_nested_line() {
+    let reading = spec::read(&with_state(&[
+        "a set of Items with",
+        "  a Status is",
+        "    Draft,",
+        "      first unexpected line",
+        "      second unexpected line",
+        "    Pending, or Released",
+        "      third unexpected line",
+        "  a Title",
+    ]));
+    assert_eq!(kinds(&reading), [Kind::UnexpectedIndent; 2]);
+    assert_eq!(reading.diagnostics[0].at.line, FIRST_STATE_LINE + 3);
+    assert_eq!(reading.diagnostics[1].at.line, FIRST_STATE_LINE + 6);
+    let concept = reading.concept.unwrap();
+    let declarations = declarations(&concept.state);
+    assert_eq!(
+        texts(classification(declarations[0]).1),
+        ["Draft", "Pending", "Released"]
+    );
+    assert_eq!(declarations[0].members.len(), 2);
+}
+
+#[test]
 fn a_unique_line_lists_fields() {
     let (state, kinds) = read_state(&[
         "a set of Reactions with",
@@ -204,18 +228,6 @@ fn names_may_be_in_any_cased_script() {
 }
 
 #[test]
-fn columns_count_characters_not_bytes() {
-    let (state, _) = read_state(&["a set of Başlıqlar (Başlıq) with", "  a Mətn"]);
-    let singular = declarations(&state)[0]
-        .singular
-        .clone()
-        .expect("a singular");
-    // "a set of Başlıqlar (" is 20 characters (24 bytes), after two spaces of indentation.
-    assert_eq!(singular.at.line, FIRST_STATE_LINE);
-    assert_eq!(singular.at.column, 23);
-}
-
-#[test]
 fn a_block_needs_with_and_with_needs_a_block() {
     let (_, kinds) = read_state(&["a set of Items", "  a Title"]);
     assert_eq!(kinds, vec![Kind::MissingWith]);
@@ -224,13 +236,28 @@ fn a_block_needs_with_and_with_needs_a_block() {
 }
 
 #[test]
-fn nothing_is_indented_under_a_classification_or_rule_line() {
-    let (_, kinds) = read_state(&[
-        "a set of Shares with",
-        "  a Kind is Direct or Group",
-        "    a Person",
-    ]);
-    assert_eq!(kinds, vec![Kind::UnexpectedIndent]);
+fn nothing_is_indented_under_a_field_without_a_block_or_a_rule() {
+    for line in [
+        "a Title",
+        "a seq of Tags",
+        "a Kind is Direct or Group",
+        "Rule: This is",
+        "Rule: First,",
+    ] {
+        let (state, found) = read_state(&[
+            "a set of Items with",
+            &format!("  {line}"),
+            "    a Person",
+            "    a Title",
+        ]);
+        assert_eq!(found, [Kind::UnexpectedIndent], "{line}");
+        if let Some(text) = line.strip_prefix("Rule: ") {
+            let [Member::Rule(rule)] = declarations(&state)[0].members.as_slice() else {
+                panic!("expected one rule");
+            };
+            assert_eq!(rule.text, text);
+        }
+    }
 }
 
 #[test]
@@ -266,4 +293,91 @@ fn two_unrelated_mistakes_give_two_messages() {
         .map(|diagnostic| diagnostic.at.line)
         .collect();
     assert_eq!(lines, vec![FIRST_STATE_LINE + 1, FIRST_STATE_LINE + 3]);
+}
+
+#[test]
+fn optional_precedes_unique_and_each_modifier_appears_at_most_once() {
+    for modifiers in [
+        "unique optional",
+        "optional optional",
+        "unique unique",
+        "optional unique optional",
+    ] {
+        for field in ["Email", "set of Tags", "Status is Draft or Published"] {
+            let source = with_state(&["a set of Items with", &format!("  a {modifiers} {field}")]);
+            let reading = spec::read(&source);
+            assert_eq!(kinds(&reading), [Kind::UnrecognizedLine], "{source}");
+            assert_eq!(
+                reading.diagnostics[0].hint.as_deref(),
+                Some("Write `optional` before `unique`, each at most once.")
+            );
+        }
+    }
+
+    let (state, found) = read_state(&[
+        "a set of Items with",
+        "  an optional unique Status is Draft or Published",
+    ]);
+    assert_eq!(found, []);
+    let (field, _) = classification(declarations(&state)[0]);
+    assert!(field.optional && field.unique);
+}
+
+#[test]
+fn a_classification_list_needs_a_final_or() {
+    for list in ["Draft, Published", "Draft, Pending, Published"] {
+        let (_, found) = read_state(&["a set of Items with", &format!("  a Status is {list}")]);
+        assert_eq!(found, [Kind::UnrecognizedLine], "{list}");
+    }
+    let (state, found) = read_state(&[
+        "a set of Items with",
+        "  a Status is Draft, Pending or Published",
+    ]);
+    assert_eq!(found, []);
+    assert_eq!(
+        texts(classification(declarations(&state)[0]).1),
+        ["Draft", "Pending", "Published"]
+    );
+}
+
+#[test]
+fn a_unique_field_list_needs_a_final_and() {
+    for list in ["item, voter", "item, voter, kind"] {
+        let (_, found) = read_state(&[
+            "a set of Votes with",
+            "  an Item",
+            "  a Voter",
+            "  a Kind",
+            &format!("  unique {list}"),
+        ]);
+        assert_eq!(found, [Kind::UnrecognizedLine], "{list}");
+    }
+}
+
+#[test]
+fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
+    let reading = spec::read(&with_state(&[
+        "a set of Items with",
+        "  a cafe\u{301} Label",
+        "  unique café and voter",
+        "  unique cafe\u{301} and missing",
+        "  Rule: cafe\u{301}",
+        "  a Voter",
+    ]));
+    assert_eq!(kinds(&reading), [Kind::UnknownUniqueField]);
+    assert_eq!(
+        reading.diagnostics[0].at,
+        Position {
+            line: FIRST_STATE_LINE + 3,
+            column: 22
+        }
+    );
+    let concept = reading.concept.unwrap();
+    let declarations = declarations(&concept.state);
+    let [Member::Field(field), _, _, Member::Rule(rule), _] = declarations[0].members.as_slice()
+    else {
+        panic!("expected the field, unique lines and rule");
+    };
+    assert_eq!(field.name.as_ref().unwrap().text, "café");
+    assert_eq!(rule.text, "cafe\u{301}");
 }

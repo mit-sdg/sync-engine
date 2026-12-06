@@ -105,9 +105,7 @@ fn wrapped_classification(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Opt
         text.push(' ');
         starts.push((text.len(), child.line));
         text.push_str(&child.line.text);
-        for nested in &child.children {
-            diagnostics.push(errors::unexpected_indent(nested.line.position(0)));
-        }
+        no_block(child, diagnostics);
     }
     let at = |offset| {
         let index = starts.partition_point(|&(start, _)| start <= offset) - 1;

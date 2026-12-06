@@ -7,7 +7,7 @@ use spec::schema::Type;
 use spec::{Kind, Position, Severity, read};
 
 #[test]
-fn unique_lines_and_modifiers_keep_their_order_in_a_set() {
+fn unique_modifiers_are_recorded_before_unique_lines() {
     let (schema, diagnostics) = check(&[
         "a set of Votes with",
         "  unique item and voter",
@@ -19,8 +19,8 @@ fn unique_lines_and_modifiers_keep_their_order_in_a_set() {
     assert_eq!(diagnostics, []);
     let uniques = &schema.sets[0].uniques;
     assert_eq!(uniques.len(), 3);
-    assert_eq!(uniques[0].fields, ["item", "voter"]);
-    assert_eq!(uniques[1].fields, ["voter"]);
+    assert_eq!(uniques[0].fields, ["voter"]);
+    assert_eq!(uniques[1].fields, ["item", "voter"]);
     assert_eq!(uniques[2].fields, ["item", "voter", "kind"]);
 }
 
@@ -279,9 +279,20 @@ fn a_unique_line_and_modifier_for_the_same_field_are_repeated_in_either_order() 
         ["  a unique Email", "  unique email"],
         ["  unique email", "  a unique Email"],
     ] {
-        let (schema, diagnostics) = check(&["a set of Users with", lines[0], lines[1]]);
-        assert_eq!(diagnostics, [Kind::RepeatedUnique]);
+        let reading = read(&with_state(&["a set of Users with", lines[0], lines[1]]));
+        assert_eq!(kinds(&reading), [Kind::RepeatedUnique]);
+        let line = FIRST_STATE_LINE + if lines[0] == "  unique email" { 1 } else { 2 };
+        assert_eq!(reading.diagnostics[0].at, Position { line, column: 5 });
+        let schema = reading.schema.unwrap();
         assert_eq!(schema.sets[0].uniques.len(), 1);
         assert_eq!(schema.sets[0].uniques[0].fields, ["email"]);
     }
+}
+
+#[test]
+fn a_derived_field_name_is_normalized_after_lowercasing() {
+    let (schema, diagnostics) = check(&["a set of Notes with", "  a J̌", "  unique ǰ"]);
+    assert_eq!(diagnostics, []);
+    assert_eq!(schema.sets[0].fields[0].name, "ǰ");
+    assert_eq!(schema.sets[0].uniques[0].fields, ["ǰ"]);
 }

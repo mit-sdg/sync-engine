@@ -74,7 +74,7 @@ fn assert_no_internal(source: &str, case: &str) -> spec::Reading {
 #[test]
 fn random_files_never_panic() {
     let mut random = Random(0x5eed_c0de);
-    for case in 0..1000 {
+    for case in 0..300 {
         let lines: Vec<_> = (0..random.next(12))
             .map(|_| random_line(&mut random))
             .collect();

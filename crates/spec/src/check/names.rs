@@ -38,29 +38,22 @@ pub(super) fn collect<'a>(
     }
 
     let mut rejected = Vec::new();
-    let declarations: Vec<_> = concept
-        .state
-        .iter()
-        .filter_map(|line| {
-            let TopLevel::Declaration(declaration) = line else {
-                return None;
-            };
-            let scope = match declaration.words.as_slice() {
-                [name] => collection(declaration.count).and_then(|collection| {
-                    bind_set(
-                        name,
-                        declaration.singular.as_ref(),
-                        collection,
-                        schema,
-                        &mut rejected,
-                        diagnostics,
-                    )
-                }),
-                _ => None,
-            };
-            Some((declaration, scope))
-        })
-        .collect();
+    let mut rejected_members = Vec::new();
+    let mut blocks = Vec::new();
+    for line in &concept.state {
+        if let TopLevel::Declaration(declaration) = line
+            && let [name] = declaration.words.as_slice()
+            && let Some(collection) = collection(declaration.count)
+        {
+            let singular = declaration.singular.as_ref();
+            if let Some(scope) = bind_set(name, singular, collection, schema, diagnostics) {
+                blocks.push(Block { declaration, scope });
+            } else {
+                rejected.push(name.text.clone());
+                rejected_members.extend(singular);
+            }
+        }
+    }
 
     // An explicitly named set of the member type supplies that parameter's set.
     for parameter in &schema.parameters {
@@ -76,20 +69,26 @@ pub(super) fn collect<'a>(
             });
         }
     }
+    rejected.extend(
+        rejected_members
+            .into_iter()
+            .filter(|name| !schema.sets.iter().any(|set| set.member == name.text))
+            .map(|name| name.text.clone()),
+    );
 
-    let blocks = declarations
-        .into_iter()
-        .filter_map(|(declaration, scope)| {
-            let scope = match declaration.words.as_slice() {
-                [name] => match singleton(declaration.count) {
-                    Some(count) => bind_singleton(declaration, name, count, schema, diagnostics),
-                    None => scope,
-                },
-                _ => bind_subset(declaration, &rejected, schema, diagnostics),
-            }?;
-            Some(Block { declaration, scope })
-        })
-        .collect();
+    for line in &concept.state {
+        let TopLevel::Declaration(declaration) = line else {
+            continue;
+        };
+        let scope = match declaration.words.as_slice() {
+            [name] => singleton(declaration.count)
+                .and_then(|count| bind_singleton(declaration, name, count, schema, diagnostics)),
+            _ => bind_subset(declaration, &rejected, schema, diagnostics),
+        };
+        if let Some(scope) = scope {
+            blocks.push(Block { declaration, scope });
+        }
+    }
     Names { blocks, rejected }
 }
 
@@ -98,7 +97,6 @@ fn bind_set(
     singular: Option<&Name>,
     collection: Collection,
     schema: &mut Schema,
-    rejected: &mut Vec<String>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Scope> {
     if let Some(index) = schema.sets.iter().position(|set| set.name == name.text) {
@@ -106,38 +104,36 @@ fn bind_set(
         return Some(Scope::Set(index));
     }
     let stem = name.text.strip_suffix('s');
-    let member = singular.map(|name| name.text.as_str()).or(stem);
-    let is_parameter = |word| schema.parameters.iter().any(|parameter| parameter == word);
-    let error = match member {
-        Some(member) if stem.is_some_and(is_parameter) && stem != Some(member) => {
-            errors::parameter_set_name(name.at, &name.text)
-        }
-        Some(member) if schema.sets.iter().any(|set| set.member == member) => {
-            errors::duplicate_member_type(name.at, member)
-        }
-        Some(member) => {
-            let scope = Scope::Set(schema.sets.len());
-            schema.sets.push(Set {
-                name: name.text.clone(),
-                member: member.into(),
-                collection,
-                owner: if is_parameter(member) {
-                    Owner::Parameter
-                } else {
-                    Owner::Concept
-                },
-                declared: Declared::Written,
-                fields: Vec::new(),
-                uniques: Vec::new(),
-            });
-            return Some(scope);
-        }
-        None => errors::missing_set_singular(name.at, &name.text, collection),
+    let Some(member) = singular.map(|name| name.text.as_str()).or(stem) else {
+        diagnostics.push(errors::missing_set_singular(
+            name.at, &name.text, collection,
+        ));
+        return None;
     };
-    diagnostics.push(error);
-    rejected.push(name.text.clone());
-    rejected.extend(member.map(str::to_owned));
-    None
+    let is_parameter = |word| schema.parameters.iter().any(|parameter| parameter == word);
+    if stem.is_some_and(is_parameter) && stem != Some(member) {
+        diagnostics.push(errors::parameter_set_name(name.at, &name.text));
+        return None;
+    }
+    if schema.sets.iter().any(|set| set.member == member) {
+        diagnostics.push(errors::duplicate_member_type(name.at, member));
+        return None;
+    }
+    let scope = Scope::Set(schema.sets.len());
+    schema.sets.push(Set {
+        name: name.text.clone(),
+        member: member.into(),
+        collection,
+        owner: if is_parameter(member) {
+            Owner::Parameter
+        } else {
+            Owner::Concept
+        },
+        declared: Declared::Written,
+        fields: Vec::new(),
+        uniques: Vec::new(),
+    });
+    Some(scope)
 }
 
 fn bind_singleton(
@@ -192,29 +188,16 @@ fn bind_subset(
         },
     };
     let is_collection = matches!(kind, SubsetKind::Plain { .. });
-    let set = schema.sets.iter().position(|set| {
+    let Some(set) = schema.sets.iter().position(|set| {
         if is_collection {
             set.name == base.text
         } else {
             set.member == base.text
         }
-    });
-    if let Some(set) = set
-        && let Some(subset) = schema.subsets.iter().position(|subset| {
-            subset.set == schema.sets[set].name && subset.qualifier == qualifier.text
-        })
-    {
-        diagnostics.push(errors::duplicate_subset(
-            qualifier.at,
-            &qualifier.text,
-            &schema.sets[set].name,
-        ));
-        return Some(Scope::Subset { set, subset });
-    }
-    if let Some(singular) = &declaration.singular {
-        diagnostics.push(errors::subset_singular(singular.at));
-    }
-    let Some(set) = set else {
+    }) else {
+        if let Some(singular) = &declaration.singular {
+            diagnostics.push(errors::subset_singular(singular.at));
+        }
         if !rejected.contains(&base.text) {
             diagnostics.push(errors::unknown_subset_set(
                 base.at,
@@ -225,6 +208,21 @@ fn bind_subset(
         return None;
     };
     let parent = &schema.sets[set];
+    if let Some(subset) = schema
+        .subsets
+        .iter()
+        .position(|subset| subset.set == parent.name && subset.qualifier == qualifier.text)
+    {
+        diagnostics.push(errors::duplicate_subset(
+            qualifier.at,
+            &qualifier.text,
+            &parent.name,
+        ));
+        return Some(Scope::Subset { set, subset });
+    }
+    if let Some(singular) = &declaration.singular {
+        diagnostics.push(errors::subset_singular(singular.at));
+    }
     warnings::subset(qualifier, base, parent, &schema.sets, diagnostics);
     let subset = schema.subsets.len();
     schema.subsets.push(Subset {

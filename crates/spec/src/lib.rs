@@ -30,6 +30,7 @@ pub struct Reading {
     /// The concept as written, if its header could be read.
     pub concept: Option<Concept>,
     /// The state resolved as far as possible, if there is a concept.
+    /// The schema is consistent only when there are no errors.
     pub schema: Option<Schema>,
     /// Every error and warning, in source order.
     pub diagnostics: Vec<Diagnostic>,

@@ -1,24 +1,24 @@
 //! Checks fields and uniqueness together, with their written scope.
 
 use std::collections::HashSet;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::errors::{self, Diagnostic, Position};
 use crate::schema::{Field, Schema, Type, Unique};
 use crate::written::{self, FieldKind, Member, Name, UniqueLine};
 
 use super::names::{Names, Scope};
-use super::types::Types;
 use super::warnings;
 
 pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Vec<Diagnostic>) {
     let mut scopes = HashSet::new();
     // Subsets need the written names and resolved fields of their parent sets.
-    let (parents, subsets): (Vec<_>, Vec<_>) = names
+    let blocks: Vec<_> = names
         .blocks
         .iter()
         .filter(|block| scopes.insert(block.scope))
-        .partition(|block| !matches!(block.scope, Scope::Subset { .. }));
-    let sets_without_singular: Vec<_> = parents
+        .collect();
+    let sets_without_singular: Vec<_> = blocks
         .iter()
         .filter_map(|block| match block.scope {
             Scope::Set(index) if block.declaration.singular.is_none() => Some(index),
@@ -28,7 +28,7 @@ pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Ve
     let mut set_names = vec![HashSet::new(); schema.sets.len()];
     let mut seen_values = HashSet::new();
 
-    for block in parents.into_iter().chain(subsets) {
+    for block in blocks {
         let scope = match block.scope {
             Scope::Set(_) => FieldScope::Local,
             Scope::Singleton(_) => FieldScope::Singleton,
@@ -38,10 +38,8 @@ pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Ve
             },
         };
         let mut checker = Checker {
-            types: Types {
-                schema,
-                rejected: &names.rejected,
-            },
+            schema,
+            rejected: &names.rejected,
             sets_without_singular: &sets_without_singular,
             seen_values: &mut seen_values,
             diagnostics,
@@ -78,27 +76,23 @@ struct CheckedBlock {
     uniques: Vec<Unique>,
 }
 
-enum PendingUnique<'a> {
-    Modifier(String, Position),
-    Line(&'a UniqueLine),
-}
-
-struct Checker<'a> {
-    types: Types<'a>,
+pub(super) struct Checker<'a> {
+    pub(super) schema: &'a Schema,
+    pub(super) rejected: &'a [String],
     sets_without_singular: &'a [usize],
     seen_values: &'a mut HashSet<String>,
-    diagnostics: &'a mut Vec<Diagnostic>,
+    pub(super) diagnostics: &'a mut Vec<Diagnostic>,
 }
 
 impl Checker<'_> {
     fn check_block(&mut self, members: &[Member], scope: FieldScope<'_>) -> CheckedBlock {
         let mut checked = CheckedBlock::default();
-        let mut pending = Vec::new();
+        let mut unique_lines: Vec<&UniqueLine> = Vec::new();
         for member in members {
             let line = match member {
                 Member::Field(line) => line,
                 Member::Unique(line) => {
-                    pending.push(PendingUnique::Line(line));
+                    unique_lines.push(line);
                     continue;
                 }
                 Member::Rule(_) => continue,
@@ -120,15 +114,16 @@ impl Checker<'_> {
             }
             let ty = self.field_type(line);
             let collection = matches!(line.kind, FieldKind::Collection { .. });
-            if line.unique && !collection {
-                if matches!(scope, FieldScope::Singleton) {
-                    self.diagnostics
-                        .push(errors::unique_singleton_field(line.at, &name));
-                } else if ty.is_some() {
-                    pending.push(PendingUnique::Modifier(name.clone(), line.at));
-                }
+            if line.unique && !collection && matches!(scope, FieldScope::Singleton) {
+                self.diagnostics
+                    .push(errors::unique_singleton_field(line.at, &name));
             }
             if let Some(ty) = ty {
+                if line.unique && !collection && !matches!(scope, FieldScope::Singleton) {
+                    checked.uniques.push(Unique {
+                        fields: vec![name.clone()],
+                    });
+                }
                 checked.fields.push(Field {
                     name,
                     ty,
@@ -136,7 +131,9 @@ impl Checker<'_> {
                 });
             }
         }
-        self.check_uniques(pending, scope, &mut checked);
+        for line in unique_lines {
+            self.unique_line(line, &scope, &mut checked);
+        }
         checked
     }
 
@@ -146,11 +143,7 @@ impl Checker<'_> {
                 Some(Type::Classification(type_name.text.clone()))
             }
             FieldKind::Value { words } => {
-                let ty = self.types.resolve(
-                    words.iter().map(|word| word.text.as_str()),
-                    line.at,
-                    self.diagnostics,
-                )?;
+                let ty = self.resolve(words.iter().map(|word| word.text.as_str()), line.at)?;
                 self.warn_value_type(line.at, &ty);
                 Some(ty)
             }
@@ -165,9 +158,7 @@ impl Checker<'_> {
                 if line.unique {
                     self.diagnostics.push(errors::unique_collection(line.at));
                 }
-                let element = self
-                    .types
-                    .element(line, words, singular.as_ref(), self.diagnostics);
+                let element = self.element(line, words, singular.as_ref());
                 if let Some(element) = &element {
                     self.warn_value_type(line.at, element);
                 }
@@ -189,97 +180,73 @@ impl Checker<'_> {
             warnings::value_type(
                 at,
                 name,
-                self.types.schema,
+                self.schema,
                 self.sets_without_singular,
                 self.diagnostics,
             );
         }
     }
 
-    fn check_uniques(
-        &mut self,
-        pending: Vec<PendingUnique<'_>>,
-        scope: FieldScope<'_>,
-        block: &mut CheckedBlock,
-    ) {
+    fn unique_line(&mut self, line: &UniqueLine, scope: &FieldScope<'_>, block: &mut CheckedBlock) {
         let inherited = match scope {
-            FieldScope::Subset { fields, .. } => fields,
-            _ => &[],
-        };
-        for unique in pending {
-            match unique {
-                PendingUnique::Modifier(name, at) => {
-                    record_unique(vec![name], at, &mut block.uniques, self.diagnostics);
-                }
-                PendingUnique::Line(line) if matches!(scope, FieldScope::Singleton) => {
-                    self.diagnostics
-                        .push(errors::unique_singleton_line(line.at));
-                }
-                PendingUnique::Line(line) => {
-                    let mut names = HashSet::new();
-                    let mut fields = Vec::new();
-                    let mut optional = Vec::new();
-                    for name in &line.fields {
-                        if !names.insert(&name.text) {
-                            self.diagnostics
-                                .push(errors::repeated_unique_field(name.at, &name.text));
-                            continue;
-                        }
-                        if let Some(field) = block
-                            .fields
-                            .iter()
-                            .chain(inherited)
-                            .find(|field| field.name == name.text)
-                        {
-                            if matches!(field.ty, Type::Collection { .. }) {
-                                self.diagnostics.push(errors::unique_collection(name.at));
-                            } else {
-                                fields.push(name.text.clone());
-                                if field.optional {
-                                    optional.push(name);
-                                }
-                            }
-                        } else if !block.names.contains(&name.text)
-                            && !matches!(scope, FieldScope::Subset { names, .. } if names.contains(&name.text))
-                        {
-                            self.diagnostics
-                                .push(errors::unknown_unique_field(name.at, &name.text));
-                        }
-                    }
-                    // A failed field type still accounts for the name, but cannot be made unique.
-                    if fields.len() == names.len()
-                        && record_unique(fields, line.at, &mut block.uniques, self.diagnostics)
-                    {
-                        for name in optional {
-                            self.diagnostics
-                                .push(errors::optional_unique_field(name.at, &name.text));
-                        }
-                    }
-                }
+            FieldScope::Singleton => {
+                self.diagnostics
+                    .push(errors::unique_singleton_line(line.at));
+                return;
             }
+            FieldScope::Local => &[],
+            FieldScope::Subset { fields, .. } => *fields,
+        };
+        let mut names = HashSet::new();
+        let mut fields = Vec::new();
+        let mut optional = Vec::new();
+        for name in &line.fields {
+            if !names.insert(&name.text) {
+                self.diagnostics
+                    .push(errors::repeated_unique_field(name.at, &name.text));
+                continue;
+            }
+            if let Some(field) = block
+                .fields
+                .iter()
+                .chain(inherited)
+                .find(|field| field.name == name.text)
+            {
+                if matches!(field.ty, Type::Collection { .. }) {
+                    self.diagnostics.push(errors::unique_collection(name.at));
+                } else {
+                    fields.push(name.text.clone());
+                    if field.optional {
+                        optional.push(name);
+                    }
+                }
+            } else if !block.names.contains(&name.text)
+                && !matches!(scope, FieldScope::Subset { names, .. } if names.contains(&name.text))
+            {
+                self.diagnostics
+                    .push(errors::unknown_unique_field(name.at, &name.text));
+            }
+        }
+        // A failed field type still accounts for the name, but cannot be made unique.
+        if fields.len() != names.len() {
+            return;
+        }
+        if block.uniques.iter().any(|unique| {
+            unique.fields.len() == fields.len()
+                && fields.iter().all(|name| unique.fields.contains(name))
+        }) {
+            self.diagnostics.push(errors::repeated_unique(line.at));
+            return;
+        }
+        block.uniques.push(Unique { fields });
+        for name in optional {
+            self.diagnostics
+                .push(errors::optional_unique_field(name.at, &name.text));
         }
     }
 }
 
-fn record_unique(
-    fields: Vec<String>,
-    at: Position,
-    uniques: &mut Vec<Unique>,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> bool {
-    if uniques.iter().any(|unique| {
-        unique.fields.len() == fields.len()
-            && fields.iter().all(|name| unique.fields.contains(name))
-    }) {
-        diagnostics.push(errors::repeated_unique(at));
-        false
-    } else {
-        uniques.push(Unique { fields });
-        true
-    }
-}
-
-fn field_name(written: Option<&Name>, words: &[Name]) -> String {
+pub(super) fn field_name(written: Option<&Name>, words: &[Name]) -> String {
     if let Some(name) = written {
         return name.text.clone();
     }
@@ -292,5 +259,5 @@ fn field_name(written: Option<&Name>, words: &[Name]) -> String {
             name.push_str(&word.text);
         }
     }
-    name
+    name.nfc().collect()
 }

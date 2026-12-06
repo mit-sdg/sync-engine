@@ -1,20 +1,16 @@
 //! Resolves field type words and collection elements.
 
-use crate::errors::{self, Diagnostic, Position};
-use crate::schema::{Schema, Type};
+use crate::errors::{self, Position};
+use crate::schema::Type;
 use crate::written::{Field, Name};
 
-pub(super) struct Types<'a> {
-    pub schema: &'a Schema,
-    pub rejected: &'a [String],
-}
+use super::fields::Checker;
 
-impl Types<'_> {
-    pub fn resolve<'a>(
-        &self,
+impl Checker<'_> {
+    pub(super) fn resolve<'a>(
+        &mut self,
         words: impl IntoIterator<Item = &'a str>,
         at: Position,
-        diagnostics: &mut Vec<Diagnostic>,
     ) -> Option<Type> {
         let mut words = words.into_iter();
         match (words.next(), words.next(), words.next()) {
@@ -31,7 +27,8 @@ impl Types<'_> {
                     .iter()
                     .any(|singleton| singleton.name == name)
                 {
-                    diagnostics.push(errors::singleton_field_type(at, name));
+                    self.diagnostics
+                        .push(errors::singleton_field_type(at, name));
                     None
                 } else if self.rejected.iter().any(|word| word == name) {
                     None
@@ -40,43 +37,45 @@ impl Types<'_> {
                 }
             }
             (Some(qualifier), Some(member), None) => {
-                if let Some(set) = self.schema.sets.iter().find(|set| set.member == member)
-                    && self
+                if let Some(set) = self.schema.sets.iter().find(|set| set.member == member) {
+                    if self
                         .schema
                         .subsets
                         .iter()
                         .any(|subset| subset.set == set.name && subset.qualifier == qualifier)
-                {
-                    return Some(Type::SubsetMember {
-                        set: set.name.clone(),
-                        qualifier: qualifier.into(),
-                    });
+                    {
+                        return Some(Type::SubsetMember {
+                            set: set.name.clone(),
+                            qualifier: qualifier.into(),
+                        });
+                    }
+                } else if self.rejected.iter().any(|word| word == member) {
+                    return None;
                 }
-                if !self.rejected.iter().any(|word| word == member) {
-                    diagnostics.push(errors::unknown_subset_member(at, qualifier, member));
-                }
+                self.diagnostics
+                    .push(errors::unknown_subset_member(at, qualifier, member));
                 None
             }
             _ => {
-                diagnostics.push(errors::field_type_word_count(at));
+                self.diagnostics.push(errors::field_type_word_count(at));
                 None
             }
         }
     }
 
-    pub fn element(
-        &self,
+    pub(super) fn element(
+        &mut self,
         field: &Field,
         words: &[Name],
         singular: Option<&Name>,
-        diagnostics: &mut Vec<Diagnostic>,
     ) -> Option<Type> {
         let written = words.iter().map(|word| word.text.as_str());
         if field.name.is_some() {
             if let Some(singular) = singular {
-                diagnostics.push(errors::named_collection_singular(singular.at));
+                self.diagnostics
+                    .push(errors::named_collection_singular(singular.at));
             }
-            return self.resolve(written, field.at, diagnostics);
+            return self.resolve(written, field.at);
         }
 
         let (last, prefix) = words.split_last()?;
@@ -84,7 +83,7 @@ impl Types<'_> {
             if let Some(singular) = singular
                 && singular.text != set.member
             {
-                diagnostics.push(errors::collection_singular_mismatch(
+                self.diagnostics.push(errors::collection_singular_mismatch(
                     singular.at,
                     &set.name,
                     &set.member,
@@ -101,11 +100,12 @@ impl Types<'_> {
             member
         } else {
             let plural = written.collect::<Vec<_>>().join(" ");
-            diagnostics.push(errors::missing_collection_singular(field.at, &plural));
+            self.diagnostics
+                .push(errors::missing_collection_singular(field.at, &plural));
             return None;
         };
 
         let element = prefix.iter().map(|word| word.text.as_str()).chain([member]);
-        self.resolve(element, field.at, diagnostics)
+        self.resolve(element, field.at)
     }
 }

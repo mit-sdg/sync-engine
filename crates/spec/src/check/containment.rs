@@ -76,6 +76,10 @@ fn containment(
     }
 
     let subject = qualifier.map(|name| name.text.as_str());
+    if subject == Some(target.text.as_str()) {
+        diagnostics.push(errors::self_containment(target.at, &target.text));
+        return None;
+    }
     let has_rule = |subject: Option<&str>, target: &str| {
         schema.containments.iter().any(|rule| {
             rule.set == set.name && rule.subject.as_deref() == subject && rule.target == target
@@ -91,7 +95,7 @@ fn containment(
             &set.name,
             &target.text,
         )),
-        Some(subject) if subject != target.text && has_rule(Some(&target.text), subject) => {
+        Some(subject) if has_rule(Some(&target.text), subject) => {
             diagnostics.push(errors::equal_containment_subsets(
                 sentence.at,
                 subject,

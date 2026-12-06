@@ -10,7 +10,7 @@ pub fn duplicate_parameter(at: Position, name: &str) -> Diagnostic {
         Kind::DuplicateParameter,
         at,
         format!("The parameter `{name}` appears more than once."),
-        Some("List the parameter once in the concept header.".into()),
+        "List the parameter once in the concept header.",
     )
 }
 
@@ -19,7 +19,7 @@ pub fn parameter_set_name(at: Position, name: &str) -> Diagnostic {
         Kind::ParameterSetName,
         at,
         format!("The name `{name}` is reserved for a parameter's set."),
-        Some("Use the parameter as the member type, or give this set a different name.".into()),
+        "Use the parameter as the member type, or give this set a different name.",
     )
 }
 
@@ -28,7 +28,7 @@ pub fn duplicate_declaration(at: Position, name: &str) -> Diagnostic {
         Kind::DuplicateDeclaration,
         at,
         format!("`{name}` is already declared."),
-        Some("Merge the declarations or give this one a different name.".into()),
+        "Merge the declarations or give this one a different name.",
     )
 }
 
@@ -37,7 +37,7 @@ pub fn duplicate_member_type(at: Position, member: &str) -> Diagnostic {
         Kind::DuplicateMemberType,
         at,
         format!("Another set already has member type `{member}`."),
-        Some("Use one set for this member type, or give this set a different singular.".into()),
+        "Use one set for this member type, or give this set a different singular.",
     )
 }
 
@@ -47,9 +47,7 @@ pub fn missing_set_singular(at: Position, name: &str, collection: Collection) ->
         Kind::MissingSetSingular,
         at,
         format!("The name `{name}` has no final `s` to remove."),
-        Some(format!(
-            "Write the member type in parentheses, as in `a {collection} of People (Person)`."
-        )),
+        format!("Write the member type in parentheses, as in `a {collection} of People (Person)`."),
     )
 }
 
@@ -58,7 +56,7 @@ pub fn singleton_singular(at: Position, name: &str) -> Diagnostic {
         Kind::SingletonSingular,
         at,
         format!("The singleton `{name}` cannot declare a singular."),
-        Some("Remove the name in parentheses.".into()),
+        "Remove the name in parentheses.",
     )
 }
 
@@ -67,15 +65,16 @@ pub fn singleton_name_collision(at: Position, name: &str) -> Diagnostic {
         Kind::SingletonNameCollision,
         at,
         format!("The singleton name `{name}` is already used by a set, member type, or parameter."),
-        Some("Give the singleton a different name.".into()),
+        "Give the singleton a different name.",
     )
 }
 
 pub fn subset_word_count(at: Position) -> Diagnostic {
     error(
-        Kind::SubsetWordCount, at,
+        Kind::SubsetWordCount,
+        at,
         "A subset name takes one qualifier and one set or member name.",
-        Some("Use one qualifier and write the relationship separately, as in `a Trusted User is Verified`.".into()),
+        "Use one qualifier and write the relationship separately, as in `a Trusted User is Verified`.",
     )
 }
 
@@ -89,9 +88,7 @@ pub fn unknown_subset_set(at: Position, name: &str, collection: bool) -> Diagnos
         Kind::UnknownSubsetSet,
         at,
         format!("`{name}` is not a known {form} for this subset."),
-        Some(format!(
-            "Use the {form} of a declared set or a parameter's set, as in `{example}`."
-        )),
+        format!("Use the {form} of a declared set or a parameter's set, as in `{example}`."),
     )
 }
 
@@ -100,7 +97,7 @@ pub fn duplicate_subset(at: Position, qualifier: &str, set: &str) -> Diagnostic 
         Kind::DuplicateSubset,
         at,
         format!("The subset `{qualifier} {set}` is already declared."),
-        Some("Merge the declarations or choose a different qualifier.".into()),
+        "Merge the declarations or choose a different qualifier.",
     )
 }
 
@@ -109,9 +106,9 @@ pub fn stage_declaration(at: Position, qualifier: &str, set: &str) -> Diagnostic
         Kind::StageDeclaration,
         at,
         format!("`{qualifier}` is a classification value, so its stage must be declared as a set."),
-        Some(format!(
+        format!(
             "Write `a set of {qualifier} {set}` to add fields to the stage, or choose a different qualifier."
-        )),
+        ),
     )
 }
 
@@ -120,7 +117,7 @@ pub fn duplicate_field(at: Position, name: &str) -> Diagnostic {
         Kind::DuplicateField,
         at,
         format!("The field name `{name}` is already used in this block's scope."),
-        Some("Give this field a different name, or remove the repeated field.".into()),
+        "Give this field a different name, or remove the repeated field.",
     )
 }
 
@@ -129,10 +126,7 @@ pub fn field_type_word_count(at: Position) -> Diagnostic {
         Kind::FieldTypeWordCount,
         at,
         "A field type can have at most two words.",
-        Some(
-            "Use one type name or a qualifier followed by a member type, as in `a Verified User`."
-                .into(),
-        ),
+        "Use one type name or a qualifier followed by a member type, as in `a Verified User`.",
     )
 }
 
@@ -141,7 +135,7 @@ pub fn singleton_field_type(at: Position, name: &str) -> Diagnostic {
         Kind::SingletonFieldType,
         at,
         format!("A field cannot hold the singleton `{name}`."),
-        Some("Use a value type or the member type of a set.".into()),
+        "Use a value type or the member type of a set.",
     )
 }
 
@@ -150,9 +144,9 @@ pub fn unknown_subset_member(at: Position, qualifier: &str, member: &str) -> Dia
         Kind::UnknownSubsetMember,
         at,
         format!("`{qualifier} {member}` does not name a member of a known subset."),
-        Some(format!(
+        format!(
             "Declare that subset, or use `{member}` if the field need not require membership in it."
-        )),
+        ),
     )
 }
 
@@ -161,7 +155,7 @@ pub fn missing_collection_singular(at: Position, plural: &str) -> Diagnostic {
         Kind::MissingCollectionSingular,
         at,
         format!("The collection field type `{plural}` has no final `s` to remove."),
-        Some("Write the element type in parentheses, as in `a set of People (Person)`.".into()),
+        "Write the element type in parentheses, as in `a set of People (Person)`.",
     )
 }
 
@@ -170,7 +164,7 @@ pub fn collection_singular_mismatch(at: Position, set: &str, member: &str) -> Di
         Kind::CollectionSingularMismatch,
         at,
         format!("The member type of `{set}` is `{member}`."),
-        Some(format!("Use `({member})` or omit the name in parentheses.")),
+        format!("Use `({member})` or omit the name in parentheses."),
     )
 }
 
@@ -179,15 +173,16 @@ pub fn optional_collection(at: Position) -> Diagnostic {
         Kind::OptionalCollection,
         at,
         "A collection field cannot be optional.",
-        Some("Remove `optional`. An empty collection already means there are no elements.".into()),
+        "Remove `optional`. An empty collection already means there are no elements.",
     )
 }
 
 pub fn unique_collection(at: Position) -> Diagnostic {
     error(
-        Kind::UniqueCollection, at,
+        Kind::UniqueCollection,
+        at,
         "A collection field cannot be unique.",
-        Some("Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.".into()),
+        "Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.",
     )
 }
 
@@ -196,7 +191,7 @@ pub fn unique_singleton_field(at: Position, name: &str) -> Diagnostic {
         Kind::UniqueSingletonField,
         at,
         format!("The singleton's field `{name}` cannot be unique."),
-        Some("Remove `unique` from the field.".into()),
+        "Remove `unique` from the field.",
     )
 }
 
@@ -207,7 +202,7 @@ pub fn classification_type_collision(at: Position, name: &str) -> Diagnostic {
         format!(
             "The classification type `{name}` is already used by a member type, parameter, or singleton."
         ),
-        Some("Give the classification type a different name.".into()),
+        "Give the classification type a different name.",
     )
 }
 
@@ -216,7 +211,7 @@ pub fn classification_values_differ(at: Position, name: &str) -> Diagnostic {
         Kind::ClassificationValuesDiffer,
         at,
         format!("The classification type `{name}` already has different values."),
-        Some("Use the same values or give this classification type another name.".into()),
+        "Use the same values or give this classification type another name.",
     )
 }
 
@@ -225,7 +220,7 @@ pub fn repeated_classification_value(at: Position, name: &str, value: &str) -> D
         Kind::RepeatedClassificationValue,
         at,
         format!("The classification `{name}` lists `{value}` more than once."),
-        Some("List each value once.".into()),
+        "List each value once.",
     )
 }
 
@@ -234,7 +229,7 @@ pub fn shared_stage_value(at: Position, value: &str, set: &str) -> Diagnostic {
         Kind::SharedStageValue,
         at,
         format!("Another classification already defines the stage `{value} {set}`."),
-        Some("Give the shared value a different name in one of the classifications.".into()),
+        "Give the shared value a different name in one of the classifications.",
     )
 }
 
@@ -243,10 +238,7 @@ pub fn subset_singular(at: Position) -> Diagnostic {
         Kind::SubsetSingular,
         at,
         "A subset declaration cannot specify a singular.",
-        Some(
-            "Remove the name in parentheses. The parent set already defines the member type."
-                .into(),
-        ),
+        "Remove the name in parentheses. The parent set already defines the member type.",
     )
 }
 
@@ -255,7 +247,7 @@ pub fn named_collection_singular(at: Position) -> Diagnostic {
         Kind::NamedCollectionSingular,
         at,
         "A collection field with a written name cannot specify a singular in parentheses.",
-        Some("Remove the name in parentheses and write the element type after `of`.".into()),
+        "Remove the name in parentheses and write the element type after `of`.",
     )
 }
 

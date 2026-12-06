@@ -7,7 +7,7 @@ pub fn unknown_unique_field(at: Position, name: &str) -> Diagnostic {
         Kind::UnknownUniqueField,
         at,
         format!("The field `{name}` is outside this `unique` line's scope."),
-        Some("Use a field of this block or, for a subset, a field of its set.".into()),
+        "Use a field of this block or, for a subset, a field of its set.",
     )
 }
 
@@ -16,7 +16,7 @@ pub fn unique_singleton_line(at: Position) -> Diagnostic {
         Kind::UniqueSingletonLine,
         at,
         "A singleton cannot have a `unique` line in its own block.",
-        Some("Remove the line. A singleton has at most one member.".into()),
+        "Remove the line. A singleton has at most one member.",
     )
 }
 
@@ -25,7 +25,7 @@ pub fn repeated_unique_field(at: Position, name: &str) -> Diagnostic {
         Kind::RepeatedUniqueField,
         at,
         format!("The field `{name}` appears more than once in this `unique` line."),
-        Some("List each field once.".into()),
+        "List each field once.",
     )
 }
 
@@ -34,7 +34,7 @@ pub fn repeated_unique(at: Position) -> Diagnostic {
         Kind::RepeatedUnique,
         at,
         "These fields are already made unique in this block.",
-        Some("Keep one `unique` line or modifier for these fields.".into()),
+        "Keep one `unique` line or modifier for these fields.",
     )
 }
 
@@ -54,7 +54,7 @@ pub fn containment_subject_word_count(at: Position) -> Diagnostic {
         Kind::ContainmentSubjectWordCount,
         at,
         "A containment subject takes a member type and at most one qualifier.",
-        Some("Write a subject such as `Trusted User`.".into()),
+        "Write a subject such as `Trusted User`.",
     )
 }
 
@@ -63,7 +63,7 @@ pub fn unknown_containment_member(at: Position, member: &str) -> Diagnostic {
         Kind::UnknownContainmentMember,
         at,
         format!("No set has member type `{member}`."),
-        Some("Use the member type of a declared set or a parameter.".into()),
+        "Use the member type of a declared set or a parameter.",
     )
 }
 
@@ -82,7 +82,7 @@ pub fn containment_set_name(
         Kind::ContainmentSetName,
         at,
         format!("`{set}` is a set name. A containment subject uses its member type `{member}`."),
-        Some(format!("Write the member type: `a {subject} is {target}`.")),
+        format!("Write the member type: `a {subject} is {target}`."),
     )
 }
 
@@ -91,7 +91,7 @@ pub fn unknown_containment_subject(at: Position, qualifier: &str, member: &str) 
         Kind::UnknownContainmentSubject,
         at,
         format!("`{qualifier} {member}` does not name a known subset."),
-        Some("Use a subset qualifier of the set whose member type follows it.".into()),
+        "Use a subset qualifier of the set whose member type follows it.",
     )
 }
 
@@ -100,7 +100,16 @@ pub fn unknown_containment_target(at: Position, target: &str, set: &str) -> Diag
         Kind::UnknownContainmentTarget,
         at,
         format!("`{target}` does not name a subset of `{set}`."),
-        Some("Use the qualifier of a subset of the subject's set.".into()),
+        "Use the qualifier of a subset of the subject's set.",
+    )
+}
+
+pub fn self_containment(at: Position, qualifier: &str) -> Diagnostic {
+    error(
+        Kind::SelfContainment,
+        at,
+        format!("This sentence contains the `{qualifier}` subset within itself."),
+        "Remove this sentence or use a different target subset.",
     )
 }
 
@@ -109,7 +118,7 @@ pub fn repeated_containment(at: Position) -> Diagnostic {
         Kind::RepeatedContainment,
         at,
         "This containment sentence is already written.",
-        Some("Remove the repeated sentence.".into()),
+        "Remove the repeated sentence.",
     )
 }
 

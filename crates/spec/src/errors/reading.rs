@@ -2,12 +2,26 @@
 
 use super::{Diagnostic, Hint, Kind, Position, Severity, error};
 
+pub fn indented_first_line(at: Position, text: &str) -> Diagnostic {
+    let hint = if text.split_whitespace().next() == Some("concept") {
+        format!("Move `{text}` to the left margin.")
+    } else {
+        "Move this line to the left margin.".into()
+    };
+    error(
+        Kind::IndentedFirstLine,
+        at,
+        "The first line starts at the left margin.",
+        hint,
+    )
+}
+
 pub fn tab_in_indentation(at: Position) -> Diagnostic {
     error(
         Kind::TabInIndentation,
         at,
         "This line is indented with a tab or a non-standard space.",
-        Some("Indent with two spaces per level.".into()),
+        "Indent with two spaces per level.",
     )
 }
 
@@ -16,7 +30,7 @@ pub fn odd_indentation(at: Position, spaces: usize) -> Diagnostic {
         Kind::OddIndentation,
         at,
         format!("This line is indented by {spaces} spaces, which is not a whole number of levels."),
-        Some("Indent with two spaces per level.".into()),
+        "Indent with two spaces per level.",
     )
 }
 
@@ -25,7 +39,7 @@ pub fn indentation_jump(at: Position) -> Diagnostic {
         Kind::IndentationJump,
         at,
         "This line is indented more than one level deeper than the line above it.",
-        Some("Indent one level (two spaces) at a time.".into()),
+        "Indent one level (two spaces) at a time.",
     )
 }
 
@@ -34,10 +48,7 @@ pub fn missing_header(at: Position) -> Diagnostic {
         Kind::MissingHeader,
         at,
         "The file does not start with a concept header.",
-        Some(
-            "Start with `concept Name [Parameter, ...]`, for example `concept Publishing [Item]`."
-                .into(),
-        ),
+        "Start with `concept Name [Parameter, ...]`, for example `concept Publishing [Item]`.",
     )
 }
 
@@ -46,10 +57,7 @@ pub fn malformed_header(at: Position) -> Diagnostic {
         Kind::MalformedHeader,
         at,
         "This is not a concept header.",
-        Some(
-            "Write `concept Name` or `concept Name [Parameter, ...]`; names start with an uppercase letter."
-                .into(),
-        ),
+        "Write `concept Name` or `concept Name [Parameter, ...]`; names start with an uppercase letter.",
     )
 }
 
@@ -58,7 +66,7 @@ pub fn line_outside_section(at: Position) -> Diagnostic {
         Kind::LineOutsideSection,
         at,
         "This indented line comes before any section.",
-        Some("Put it under `purpose`, `principle`, `state`, `actions`, or `queries`.".into()),
+        "Put it under `purpose`, `principle`, `state`, `actions`, or `queries`.",
     )
 }
 
@@ -71,7 +79,7 @@ pub fn unknown_section(at: Position, written: &str, suggestion: Option<&str>) ->
         Kind::UnknownSection,
         at,
         format!("`{written}` is not a section."),
-        Some(hint),
+        hint,
     )
 }
 
@@ -80,7 +88,7 @@ pub fn duplicate_section(at: Position, section: &str) -> Diagnostic {
         Kind::DuplicateSection,
         at,
         format!("The `{section}` section appears more than once."),
-        Some("Merge the two into one section.".into()),
+        "Merge the two into one section.",
     )
 }
 
@@ -89,10 +97,7 @@ pub fn section_out_of_order(at: Position, section: &str) -> Diagnostic {
         Kind::SectionOutOfOrder,
         at,
         format!("The `{section}` section is out of order."),
-        Some(
-            "The sections go in this order: `purpose`, `principle`, `state`, `actions`, `queries`."
-                .into(),
-        ),
+        "The sections go in this order: `purpose`, `principle`, `state`, `actions`, `queries`.",
     )
 }
 
@@ -101,7 +106,7 @@ pub fn missing_section(at: Position, section: &str) -> Diagnostic {
         Kind::MissingSection,
         at,
         format!("The concept has no `{section}` section."),
-        Some("Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.".into()),
+        "Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.",
     )
 }
 
@@ -111,17 +116,21 @@ pub fn unrecognized_line(at: Position, top_level: bool, hint: Option<Hint>) -> D
     } else {
         "This line is not a field, a classification, a `unique` line, or a `Rule:` line."
     };
-    let hint = hint.map(|hint| match hint {
-        Hint::Keyword { written, keyword } => {
+    let hint = match hint {
+        Some(Hint::Keyword { written, keyword }) => {
             format!("Did you mean `{keyword}` instead of `{written}`?")
         }
-        Hint::ModifierOrder => "Write `optional` before `unique`, each at most once.".into(),
-        Hint::RuleMarker => "Prose goes on a line that starts with `Rule:`.".to_string(),
-        Hint::ClassificationOutsideSet => {
+        Some(Hint::ModifierOrder) => "Write `optional` before `unique`, each at most once.".into(),
+        Some(Hint::RuleMarker) => "Prose goes on a line that starts with `Rule:`.".to_string(),
+        Some(Hint::ClassificationOutsideSet) => {
             "A classification is a field: put it inside a set, under `a set of ... with`."
                 .to_string()
         }
-    });
+        None if top_level => {
+            "Start with a declaration such as `a set of Items` or put prose after `Rule:`.".into()
+        }
+        None => "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.".into(),
+    };
     error(Kind::UnrecognizedLine, at, message, hint)
 }
 
@@ -130,7 +139,7 @@ pub fn missing_with(at: Position) -> Diagnostic {
         Kind::MissingWith,
         at,
         "This line has lines indented under it, but does not end in `with`.",
-        Some("Add `with` at the end of the line, or unindent the lines under it.".into()),
+        "Add `with` at the end of the line, or unindent the lines under it.",
     )
 }
 
@@ -139,7 +148,7 @@ pub fn empty_with(at: Position) -> Diagnostic {
         Kind::EmptyWith,
         at,
         "This line ends in `with`, but nothing is indented under it.",
-        Some("Indent at least one field under it, or remove `with`.".into()),
+        "Indent at least one field under it, or remove `with`.",
     )
 }
 
@@ -148,7 +157,7 @@ pub fn unexpected_indent(at: Position) -> Diagnostic {
         Kind::UnexpectedIndent,
         at,
         "Nothing can be indented under this line.",
-        Some("Only a line ending in `with` has lines indented under it.".into()),
+        "Only a line ending in `with` has lines indented under it.",
     )
 }
 
@@ -169,6 +178,6 @@ pub fn seq_field_block(at: Position) -> Diagnostic {
         Kind::SeqFieldBlock,
         at,
         "Only set fields can have a `with` block.",
-        Some("Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.".into()),
+        "Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.",
     )
 }

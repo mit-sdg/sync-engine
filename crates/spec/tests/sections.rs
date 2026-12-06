@@ -3,7 +3,7 @@
 mod common;
 
 use common::kinds;
-use spec::Kind;
+use spec::{Kind, Position};
 
 const COMPLETE: &str = "\
 concept Publishing [Item]
@@ -84,16 +84,33 @@ fn a_file_that_starts_with_a_section_has_no_header() {
 }
 
 #[test]
-fn an_unknown_section_suggests_the_closest_one() {
-    let reading = spec::read(&COMPLETE.replace("principle", "Principle"));
-    let unknown = reading
-        .diagnostics
-        .iter()
-        .find(|diagnostic| diagnostic.kind == Kind::UnknownSection);
-    let hint = unknown
-        .and_then(|diagnostic| diagnostic.hint.clone())
-        .unwrap_or_default();
-    assert!(hint.contains("`principle`"), "hint was: {hint}");
+fn a_near_miss_section_suggests_the_keyword_and_reads_its_body() {
+    let reading = spec::read(&COMPLETE.replace("\nstate\n", "\nState\n"));
+    assert_eq!(kinds(&reading), [Kind::UnknownSection]);
+    assert_eq!(
+        reading.diagnostics[0].hint.as_deref(),
+        Some("Did you mean `state`?")
+    );
+    assert_eq!(reading.schema.unwrap().sets[0].fields[0].name, "title");
+}
+
+#[test]
+fn an_unknown_section_ends_the_previous_section_and_its_body_is_skipped() {
+    let source = COMPLETE.replace(
+        "\nactions\n",
+        "\nappendix\n  a set of Ghosts\n\t???\n\nactions\n",
+    );
+    let reading = spec::read(&source);
+    assert_eq!(kinds(&reading), [Kind::UnknownSection]);
+    let concept = reading.concept.unwrap();
+    assert_eq!(concept.state.len(), 1);
+    assert_eq!(
+        concept.actions.text,
+        "publish (item: Item)\n  requires a draft"
+    );
+    let schema = reading.schema.unwrap();
+    assert_eq!(schema.sets.len(), 1);
+    assert_eq!(schema.sets[0].name, "Items");
 }
 
 #[test]
@@ -122,17 +139,37 @@ fn every_section_but_queries_is_required() {
 }
 
 #[test]
-fn an_indented_header_gets_one_diagnostic() {
-    for (indent, kind) in [
-        ("  ", Kind::MissingHeader),
-        ("   ", Kind::OddIndentation),
-        ("    ", Kind::IndentationJump),
-        ("\t", Kind::TabInIndentation),
-    ] {
-        let reading = spec::read(&format!("{indent}{COMPLETE}"));
-        assert_eq!(kinds(&reading), [kind]);
-        assert!(reading.concept.is_none());
+fn an_indented_first_line_gets_one_indentation_error_and_the_concept_is_checked() {
+    let body = COMPLETE.replace("a Title", "a Trusted Item");
+    for indent in ["  ", "   ", "    ", "\t", "\u{00a0}"] {
+        let reading = spec::read(&format!("\n  -- comment\n{indent}{body}"));
+        assert_eq!(
+            kinds(&reading),
+            [Kind::IndentedFirstLine, Kind::UnknownSubsetMember]
+        );
+        let diagnostic = &reading.diagnostics[0];
+        assert_eq!(diagnostic.at, Position { line: 3, column: 1 });
+        assert_eq!(
+            diagnostic.message,
+            "The first line starts at the left margin."
+        );
+        assert_eq!(
+            diagnostic.hint.as_deref(),
+            Some("Move `concept Publishing [Item]` to the left margin.")
+        );
+        assert_eq!(reading.concept.unwrap().name.text, "Publishing");
+        assert_eq!(reading.schema.unwrap().concept, "Publishing");
     }
+}
+
+#[test]
+fn a_leading_byte_order_mark_does_not_change_the_header_or_its_columns() {
+    let reading = spec::read(&format!("\u{feff}{COMPLETE}"));
+    assert_eq!(kinds(&reading), []);
+    let name = reading.concept.unwrap().name;
+    assert_eq!(name.text, "Publishing");
+    assert_eq!(name.at, Position { line: 1, column: 9 });
+    assert_eq!(reading.schema.unwrap().concept, "Publishing");
 }
 
 #[test]

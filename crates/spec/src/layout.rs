@@ -32,57 +32,57 @@ impl Line {
     }
 }
 
-/// Splits `source` into lines and reports indentation problems.
-///
-/// Blank and comment-only lines keep the depth of the line before them, so they
-/// never open or close a block.
-fn read_lines(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Vec<Line> {
-    let mut lines = Vec::new();
+/// Reads indentation with each line so diagnostics can be skipped with an unknown section's body.
+fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> {
+    let mut first = true;
     let mut previous_depth = 0;
-    for (index, raw) in source.lines().enumerate() {
+    source.lines().enumerate().map(move |(index, raw)| {
         let number = index + 1;
         let content = without_comment(raw).trim_end();
         let text = content.trim_start();
         let leading = &content[..content.len() - text.len()];
-        if text.is_empty() {
-            lines.push(Line {
-                number,
-                depth: previous_depth,
-                indent: 0,
-                text: String::new(),
-            });
-            continue;
-        }
         let at = Position {
             line: number,
             column: 1,
         };
         let indent = leading.chars().count();
-        let depth = if leading.chars().any(|c| c != ' ') {
-            diagnostics.push(errors::tab_in_indentation(at));
+        let (depth, diagnostic) = if text.is_empty() {
+            (0, None)
+        } else if std::mem::take(&mut first) {
+            (
+                0,
+                (indent > 0).then(|| errors::indented_first_line(at, text)),
+            )
+        } else if leading.chars().any(|c| c != ' ') {
             // Recover tabs as two spaces and other whitespace as one.
             let width: usize = leading.chars().map(|c| if c == '\t' { 2 } else { 1 }).sum();
-            (width / 2).max(1)
+            ((width / 2).max(1), Some(errors::tab_in_indentation(at)))
         } else if !indent.is_multiple_of(2) {
             // Read the line at the next level down if it would otherwise jump.
-            diagnostics.push(errors::odd_indentation(at, indent));
-            indent.div_ceil(2).min(previous_depth + 1)
+            (
+                indent.div_ceil(2).min(previous_depth + 1),
+                Some(errors::odd_indentation(at, indent)),
+            )
         } else {
             let depth = indent / 2;
-            if depth > previous_depth + 1 {
-                diagnostics.push(errors::indentation_jump(at));
-            }
-            depth
+            (
+                depth,
+                (depth > previous_depth + 1).then(|| errors::indentation_jump(at)),
+            )
         };
-        previous_depth = depth;
-        lines.push(Line {
-            number,
-            depth,
-            indent,
-            text: text.to_string(),
-        });
-    }
-    lines
+        if !text.is_empty() {
+            previous_depth = depth;
+        }
+        (
+            Line {
+                number,
+                depth,
+                indent,
+                text: text.into(),
+            },
+            diagnostic,
+        )
+    })
 }
 
 fn without_comment(line: &str) -> &str {
@@ -147,28 +147,26 @@ impl Layout {
 
 /// Reads the header and the sections. Indented lines belong to the section above them.
 pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
-    let mut header = None;
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut lines = read_lines(source)
+        .skip_while(|(line, _)| line.is_blank())
+        .peekable();
+    let header = lines
+        .next_if(|(line, _)| SectionName::named(&line.text).is_none())
+        .map(|(line, diagnostic)| {
+            diagnostics.extend(diagnostic);
+            line
+        });
     let mut sections: Vec<Section> = Vec::new();
-    let mut lines = read_lines(source, diagnostics).into_iter().peekable();
-    while lines.peek().is_some_and(Line::is_blank) {
-        lines.next();
-    }
-    let indented_header = lines
-        .peek()
-        .filter(|line| line.indent > 0 && line.text.split_whitespace().next() == Some("concept"))
-        .map(|line| line.number);
-    let header_indent_reported = indented_header.is_some_and(|line| {
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.at.line == line)
-    });
-    if indented_header.is_some() {
-        // Report a missing header only if its indentation has not already been reported.
-        lines.next();
-    }
+    let mut in_unknown_section = false;
     let keywords = SectionName::ALL.map(SectionName::keyword);
-    for line in lines {
-        if line.is_blank() || line.depth > 0 {
+    for (line, diagnostic) in lines {
+        let body = line.is_blank() || line.depth > 0;
+        if body && in_unknown_section {
+            continue;
+        }
+        diagnostics.extend(diagnostic);
+        if body {
             if let Some(section) = sections.last_mut() {
                 section.lines.push(line);
             } else if !line.is_blank() {
@@ -176,18 +174,14 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
             }
             continue;
         }
-        let name = SectionName::named(&line.text);
-        if header.is_none() && indented_header.is_none() && sections.is_empty() && name.is_none() {
-            header = Some(line);
-            continue;
-        }
         let at = line.position(0);
-        let name = name.or_else(|| {
+        let name = SectionName::named(&line.text).or_else(|| {
             let near = hints::near_section(&line.text, &keywords);
             diagnostics.push(errors::unknown_section(at, &line.text, near));
             // Keep the body of a section whose keyword was misspelled.
             near.and_then(SectionName::named)
         });
+        in_unknown_section = name.is_none();
         if let Some(name) = name {
             sections.push(Section {
                 name,
@@ -196,14 +190,10 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
             });
         }
     }
-    let header_at = header.as_ref().map_or(
-        Position {
-            line: indented_header.unwrap_or(1),
-            column: 1,
-        },
-        |line| line.position(0),
-    );
-    if header.is_none() && !header_indent_reported {
+    let header_at = header
+        .as_ref()
+        .map_or(Position { line: 1, column: 1 }, |line| line.position(0));
+    if header.is_none() {
         diagnostics.push(errors::missing_header(header_at));
     }
     check_order(&sections, header_at, diagnostics);

@@ -4,7 +4,7 @@ mod common;
 
 use common::{FIRST_STATE_LINE, check, kinds, with_state};
 use spec::schema::ContainmentRule;
-use spec::{Kind, Severity, read};
+use spec::{Kind, Position, Severity, read};
 
 fn containment(set: &str, subject: Option<&str>, target: &str) -> ContainmentRule {
     ContainmentRule {
@@ -128,18 +128,16 @@ fn reverse_containment_warns_once_when_two_subsets_of_the_same_set_become_equal(
         "a set of Verified Accounts",
         "a Trusted User is Verified",
         "a Verified Account is Trusted",
-        "a Verified User is Verified",
         "a Verified User is Trusted",
     ]));
     assert_eq!(kinds(&reading), [Kind::EqualContainmentSubsets]);
     assert_eq!(reading.diagnostics[0].severity, Severity::Warning);
-    assert_eq!(reading.diagnostics[0].at.line, FIRST_STATE_LINE + 9);
+    assert_eq!(reading.diagnostics[0].at.line, FIRST_STATE_LINE + 8);
     assert_eq!(
         reading.schema.unwrap().containments,
         [
             containment("Users", Some("Trusted"), "Verified"),
             containment("Accounts", Some("Verified"), "Trusted"),
-            containment("Users", Some("Verified"), "Verified"),
             containment("Users", Some("Verified"), "Trusted"),
         ]
     );
@@ -209,4 +207,22 @@ fn repeating_whole_set_containment_does_not_repeat_its_warning() {
         schema.containments,
         [containment("Users", None, "Verified")]
     );
+}
+
+#[test]
+fn a_subset_cannot_contain_itself() {
+    let reading = read(&with_state(&[
+        "a set of Users",
+        "a set of Trusted Users",
+        "a Trusted User is Trusted",
+    ]));
+    assert_eq!(kinds(&reading), [Kind::SelfContainment]);
+    assert_eq!(
+        reading.diagnostics[0].at,
+        Position {
+            line: FIRST_STATE_LINE + 2,
+            column: 21
+        }
+    );
+    assert!(reading.schema.unwrap().containments.is_empty());
 }
