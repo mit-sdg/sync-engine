@@ -27,27 +27,15 @@ A schema is produced even when there are errors, from whatever could be
 resolved, so later stages and the editor have something to work with. It is
 only trustworthy when there are no errors.
 
-**Recovery: report once, keep what was written.** After a mistake is reported,
-the checker keeps as much of the line as it can, so later references resolve
-and give no second message. A repeated declaration takes the first one's
-place; a classification that breaks a rule still gives its field a type and
-still adds the stages that don't clash. Only a set declaration that cannot be
-kept (a reserved parameter name, a second set with the same member type, a
-missing singular) is dropped; the words it wrote go on one list, together
-with every word of a line that matched no form (at any depth). A word on that
-list never gets an "unknown name" error, in any position (member type,
-qualifier, containment subject or target, subset base), and a field name in a
-`unique` line is skipped when it is such a word with its first letter
-lowercased. Member types and set names owned by a kept set are left off the
-list, so with `a set of Items` kept, `a Trusted Item` is still an error. The
-blocks of dropped declarations are not checked (like the fields of a repeated
-declaration), so a mistake inside one shows up once the declaration is fixed.
-A classification on a field whose name
-is already taken (in its block, or for a subset, in its set) is still
-collected, so its type and its stages that don't clash exist, but quietly:
-the duplicate field is its only message. Classifications are collected in
-block order (sets first, as fields are checked), so a type's value order
-comes from the first line in that order.
+**Recovery: report every mistake, keep what was written.** After a mistake is
+reported, the checker keeps as much as it can, so later references usually
+resolve. A repeated declaration takes the first one's place; a classification
+that breaks a rule still gives its field a type and still adds the stages
+that don't clash; a set missing its singular is kept with an unknown member
+type. The blocks of repeated and dropped declarations are still checked for
+their own mistakes. Extra messages after a mistake are acceptable (decided
+2026-12-06; see `03-recovery.md`, "Priority"): there is no separate
+suppression of follow-on errors beyond one error per line.
 
 ## The schema (`schema.rs`)
 
@@ -200,8 +188,8 @@ than there are steps (see "Order of work"). Message wording goes in
 - **Duplicates and collisions.** Error: two declarations with the same name;
   two sets with the same member type; a singleton named like a set, a member
   type, or a parameter. A repeated declaration's block is read as part of the
-  first declaration for classifications (so its stages exist), but its fields
-  are not checked.
+  first declaration for classifications (so its stages exist), and is still
+  checked for its own mistakes.
 
 ### Step 2: subsets and stages
 

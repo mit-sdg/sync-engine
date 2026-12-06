@@ -127,8 +127,6 @@ parallelism in parsing only for a large measured gain.
 - skipping `ImplicitSetSingular` for an explicit singular equal to the stem
   (`a set of Categories (Categorie)`): the warning is still right;
 - optimizing dependencies in the dev profile: no clear gain measured;
-- checking the blocks of dropped declarations: the design notes say they are
-  not checked;
 - folding the three example-mutation tests into one (they run in parallel
   as separate tests);
 - a warning for a singular written as a set name (`a set of Address`): left
