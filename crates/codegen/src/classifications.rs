@@ -11,10 +11,10 @@ pub(crate) struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    pub(crate) fn stage_of(self, subset: &Subset, name: &str) -> bool {
+    pub(crate) fn stage_of(self, subset: &Subset, name: &str, field: &str) -> bool {
         subset.set == self.set
-            && matches!(&subset.kind, SubsetKind::Stage { classification, within }
-                if classification == name && within.as_deref() == self.within)
+            && matches!(&subset.kind, SubsetKind::Stage { classification, field: defining_field, within }
+                if classification == name && defining_field == field && within.as_deref() == self.within)
     }
 }
 
@@ -66,14 +66,15 @@ pub(crate) fn stages<'a>(
             kinds,
             names,
             scope,
-            &set.member,
+            set.member.as_deref().unwrap_or(&set.name),
             &set.fields,
             &mut stages,
         );
     }
     for subset in &schema.subsets {
         if let Some(set) = schema.sets.iter().find(|set| set.name == subset.set) {
-            let owner = format!("{}{}", subset.qualifier, set.member);
+            let member = set.member.as_deref().unwrap_or(&set.name);
+            let owner = format!("{}{member}", subset.qualifier);
             let scope = Scope {
                 set: &set.name,
                 within: Some(&subset.qualifier),
@@ -101,17 +102,14 @@ fn stages_in<'a>(
     fields: &'a [Field],
     stages: &mut Vec<Stages<'a>>,
 ) {
-    let mut seen = std::collections::HashSet::new();
     for field in fields {
         if let Type::Classification(name) = &field.ty
-            && seen.insert(name)
             && let Some(kind) = kinds.iter().find(|kind| kind.ssf_name == name)
             && schema
                 .subsets
                 .iter()
-                .any(|subset| scope.stage_of(subset, name))
+                .any(|subset| scope.stage_of(subset, name, &field.name))
         {
-            // The schema has the declaring block, but not the declaring field.
             stages.push(Stages {
                 scope,
                 field: &field.name,

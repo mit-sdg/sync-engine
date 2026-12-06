@@ -54,6 +54,7 @@ pub enum Kind {
     RepeatedClassificationValue,
     SharedStageValue,
     OwnSubsetAsStage,
+    SingleClassificationValue,
     /// A bug in this crate, never a mistake in the file.
     Internal,
     // Checking: uniqueness and containment
@@ -71,11 +72,13 @@ pub enum Kind {
     RepeatedContainment,
     SelfContainment,
     ContainmentSetName,
+    DisjointStageContainment,
     // Checking: near misses
     AccidentalSubset,
     KeywordLikeField,
     NearValueType,
     ImplicitSetSingular,
+    SingularLookingSetName,
     ImplicitParameterSingular,
     PairFieldShadowsElementField,
     ValueTypeIsSetName,

@@ -3,9 +3,9 @@
 mod common;
 
 use common::{check, field_types, located, subset_member, with_state};
-use spec::read;
 use spec::schema::{Declared, Owner, SingletonCount, Type};
 use spec::written::Collection;
+use spec::{Diagnostic, Kind, Position, Severity, read};
 
 #[test]
 fn written_sets_supply_parameters_and_unused_parameters_have_implicit_sets() {
@@ -22,15 +22,15 @@ fn written_sets_supply_parameters_and_unused_parameters_have_implicit_sets() {
     assert_eq!(schema.parameters, ["Item", "Author", "Person", "Reader"]);
     let sets: Vec<_> = schema.sets.iter().map(|set| set.name.as_str()).collect();
     assert_eq!(sets, ["Items", "People", "Reviews", "Authors", "Readers"]);
-    assert_eq!(schema.sets[0].member, "Item");
+    assert_eq!(schema.sets[0].member.as_deref(), Some("Item"));
     assert_eq!(schema.sets[0].collection, Collection::Seq);
     assert_eq!(schema.sets[0].owner, Owner::Parameter);
     assert_eq!(schema.sets[0].declared, Declared::Written);
     assert_eq!(schema.sets[0].fields[0].ty, Type::Value("Title".into()));
-    assert_eq!(schema.sets[1].member, "Person");
+    assert_eq!(schema.sets[1].member.as_deref(), Some("Person"));
     assert_eq!(schema.sets[1].owner, Owner::Parameter);
     assert_eq!(schema.sets[2].owner, Owner::Concept);
-    assert_eq!(schema.sets[3].member, "Author");
+    assert_eq!(schema.sets[3].member.as_deref(), Some("Author"));
     assert_eq!(schema.sets[3].collection, Collection::Set);
     assert_eq!(schema.sets[3].owner, Owner::Parameter);
     assert_eq!(schema.sets[3].declared, Declared::Implicit);
@@ -61,7 +61,7 @@ fn name_errors_keep_the_first_valid_binding() {
         let [items] = schema.sets.as_slice() else {
             panic!("expected one set")
         };
-        assert_eq!(items.member, "Item");
+        assert_eq!(items.member.as_deref(), Some("Item"));
         assert_eq!(items.declared, Declared::Implicit);
         assert_eq!(schema.singletons.len(), singleton_count);
     }
@@ -79,8 +79,66 @@ fn a_set_needs_a_final_s_or_an_explicit_singular() {
         diagnostics,
         ["10:12 MissingSetSingular", "11:12 MissingSetSingular"]
     );
-    assert_eq!(schema.sets[0].member, "Category");
-    assert_eq!(schema.sets[1].member, "Diary");
+    assert_eq!(schema.sets[0].name, "People");
+    assert_eq!(schema.sets[0].member, None);
+    assert_eq!(schema.sets[1].name, "Children");
+    assert_eq!(schema.sets[1].member, None);
+    assert_eq!(schema.sets[2].member.as_deref(), Some("Category"));
+    assert_eq!(schema.sets[3].member.as_deref(), Some("Diary"));
+}
+
+#[test]
+fn a_missing_set_singular_only_suggests_a_unique_written_member_type() {
+    let featured = "an optional Featured Person";
+    let verified = ["a set of Teams with", "  a Verified Person"];
+    let containment = "a Featured Person is Big";
+    for uses in [
+        &[featured][..],
+        &verified,
+        &[containment],
+        &[featured, verified[0], verified[1], containment],
+    ] {
+        for (extra, hint) in [
+            (
+                "",
+                "`Person` is used below as a member type: write `a set of People (Person)`.",
+            ),
+            (
+                "a Featured Guest is Big",
+                "Write the member type in parentheses, as in `a set of People (Person)`.",
+            ),
+        ] {
+            let mut lines = vec!["a set of People"];
+            lines.extend(uses);
+            lines.push(extra);
+            let reading = read(&with_state(&lines));
+            assert_eq!(
+                reading.diagnostics,
+                [Diagnostic {
+                    kind: Kind::MissingSetSingular,
+                    severity: Severity::Error,
+                    at: Position {
+                        line: 10,
+                        column: 12
+                    },
+                    message: "The name `People` has no final `s` to remove.".into(),
+                    hint: Some(hint.into()),
+                }],
+                "{lines:?}",
+            );
+        }
+    }
+
+    let reading = read(&with_state(&[
+        "a seq of GuestsPresent",
+        "a Featured Guest is Big",
+        "a set of Teams with",
+        "  a set of Verified Persons",
+    ]));
+    assert_eq!(
+        reading.diagnostics[0].hint.as_deref(),
+        Some("`Guest` is used below as a member type: write `a seq of GuestsPresent (Guest)`."),
+    );
 }
 
 #[test]

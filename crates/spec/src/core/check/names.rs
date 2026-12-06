@@ -1,6 +1,6 @@
 //! Binds parameters, sets, singletons, and declared subsets.
 
-use crate::problem::{BlockId, Key, Problem, ProblemKind::*, SetName};
+use crate::problem::{BlockId, Key, MemberSpelling, Problem, ProblemKind::*, SetName};
 use crate::schema::{Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind};
 use crate::written::{Collection, Concept, Count, Declaration, Field, Member, Name, TopLevel};
 
@@ -192,7 +192,7 @@ impl Check<'_> {
                     let key = if collection {
                         Key::Set(base.text.clone())
                     } else {
-                        Key::Member(base.text.clone())
+                        Key::RequiredMember(base.text.clone(), MemberSpelling::Written)
                     };
                     UnknownSubsetSet(base.text.clone(), collection)
                         .at(base.at)
@@ -214,26 +214,34 @@ impl Check<'_> {
         if self.resolver.sets.contains_key(&name.text) {
             return Err(DuplicateDeclaration(name.text.clone()).at(name.at));
         }
-        let member =
-            member.ok_or_else(|| MissingSetSingular(name.text.clone(), collection).at(name.at))?;
         let is_parameter = |word: &str| self.resolver.parameters.contains(word);
-        if let Some(singular) = name.text.strip_suffix('s')
-            && singular != member
-            && is_parameter(singular)
-        {
-            return Err(ParameterSetName(name.text.clone()).at(name.at));
-        }
-        if self.resolver.members.contains_key(member) {
-            return Err(DuplicateMemberType(member.into()).at(name.at));
-        }
-        let owner = if is_parameter(member) {
-            Owner::Parameter
-        } else {
-            if declaration.singular.is_none() {
+        let mut owner = Owner::Concept;
+        if let Some(member) = member {
+            if let Some(singular) = name.text.strip_suffix('s')
+                && singular != member
+                && is_parameter(singular)
+            {
+                return Err(ParameterSetName(name.text.clone()).at(name.at));
+            }
+            if self.resolver.members.contains_key(member) {
+                return Err(DuplicateMemberType(member.into()).at(name.at));
+            }
+            if is_parameter(member) {
+                owner = Owner::Parameter;
+            } else if declaration.singular.is_none() {
                 self.warn_parameter_plural(name.at, &name.text);
             }
-            Owner::Concept
-        };
+            if declaration.singular.is_none() && name.text.ends_with("ss") {
+                self.problems.push(
+                    SingularLookingSetName(name.text.clone(), member.into(), collection)
+                        .at(name.at),
+                );
+            }
+        } else {
+            let mut problem = MissingSetSingular(name.text.clone(), collection).at(name.at);
+            problem.declares = vec![Key::AnyMember, Key::MemberOfSet(name.text.clone())];
+            self.problems.push(problem);
+        }
         Ok(Scope::Set(self.add_set(
             &name.text,
             member,
@@ -249,7 +257,7 @@ impl Check<'_> {
             if !self.resolver.members.contains_key(&parameter) {
                 self.add_set(
                     &format!("{parameter}s"),
-                    &parameter,
+                    Some(&parameter),
                     Collection::Set,
                     Owner::Parameter,
                     Declared::Implicit,
@@ -261,17 +269,19 @@ impl Check<'_> {
     fn add_set(
         &mut self,
         name: &str,
-        member: &str,
+        member: Option<&str>,
         collection: Collection,
         owner: Owner,
         declared: Declared,
     ) -> usize {
         let index = self.schema.sets.len();
         self.resolver.sets.insert(name.into(), index);
-        self.resolver.members.insert(member.into(), index);
+        if let Some(member) = member {
+            self.resolver.members.insert(member.into(), index);
+        }
         self.schema.sets.push(Set {
             name: name.into(),
-            member: member.into(),
+            member: member.map(str::to_owned),
             collection,
             owner,
             declared,

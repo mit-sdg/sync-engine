@@ -100,26 +100,32 @@ fn subset_errors_keep_only_distinct_subsets_of_known_parents() {
 }
 
 #[test]
-fn a_set_with_no_singular_fails_its_set_name_but_not_a_member_type() {
+fn a_set_with_no_singular_keeps_its_set_name_without_binding_a_member_type() {
     let (schema, diagnostics) = check(&[
         "a set of People",
         "a set of Verified People",
-        "an optional Verified People",
+        "a set of Verified Folks",
+        "an optional Verified Person",
         "a set of Teams with",
-        "  a person People",
-        "  a verified Verified People",
+        "  a title People",
+        "  a person Person",
+        "  a verified Verified Person",
         "  a set of People",
         "  a set of Verified People (Person)",
     ]);
     assert_eq!(
         diagnostics,
-        ["10:12 MissingSetSingular", "12:24 UnknownSubsetSet"]
+        ["10:12 MissingSetSingular", "12:21 UnknownSubsetSet"]
     );
-    assert!(schema.subsets.is_empty());
-    assert_eq!(schema.sets[0].fields.len(), 1);
+    assert_eq!(schema.subsets.len(), 1);
+    assert_eq!(schema.subsets[0].set, "People");
+    assert_eq!(schema.subsets[0].qualifier, "Verified");
     assert_eq!(
-        schema.sets[0].fields[0].ty,
-        spec::schema::Type::Value("People".into())
+        common::field_types(&schema.sets[1].fields),
+        [
+            ("title", spec::schema::Type::Value("People".into())),
+            ("person", spec::schema::Type::Value("Person".into())),
+        ]
     );
 }
 

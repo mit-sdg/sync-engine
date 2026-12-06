@@ -26,3 +26,7 @@
   Write `Note` for a member of `Notes`.
 37:5: warning: `Pesron` is read as a value type.
   Did you mean `Person`?
+57:12: warning: `Address` looks singular. Its inferred member type is `Addres`.
+  If you meant `Address` as the member type, write `a set of Addresses (Address)`.
+59:7: warning: The classification `Status` has only one value, `Draft`. Every member classified by it is in that stage.
+61:3: warning: `Open` and `Closed` are stages of the same classification. This sentence makes the `Open` stage always empty.

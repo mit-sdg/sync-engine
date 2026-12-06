@@ -12,6 +12,7 @@ pub(super) fn bind(
     owner: &BlockId,
     values: &[&Name],
     classification: &str,
+    field: &str,
     check: &mut Check<'_>,
     diagnostics: &mut Vec<Problem>,
 ) {
@@ -30,6 +31,7 @@ pub(super) fn bind(
         let stage = BlockId::Subset(set.clone(), value.text.clone());
         let kind = SubsetKind::Stage {
             classification: classification.into(),
+            field: field.into(),
             within: within.clone(),
         };
         if let Some(index) = check.resolver.qualifier(set, &value.text) {

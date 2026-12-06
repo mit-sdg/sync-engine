@@ -42,25 +42,24 @@ impl Check<'_> {
     }
 
     pub(super) fn warn_value_type(&mut self, at: Position, name: &str) {
-        if let Some(index) = self.resolver.sets.get(name) {
-            self.problems.push(
-                ValueTypeIsSetName(
-                    self.schema.sets[*index].name.clone(),
-                    self.schema.sets[*index].member.clone(),
-                )
-                .at(at),
-            );
+        if let Some(&index) = self.resolver.sets.get(name)
+            && let Some(member) = &self.schema.sets[index].member
+        {
+            self.problems
+                .push(ValueTypeIsSetName(name.into(), member.clone()).at(at));
             return;
         }
-        if let Some(set) = self.schema.sets.iter().find(|set| {
-            set.declared == Declared::Written
-                && set.name.strip_suffix('s') == Some(&set.member)
-                && irregular_plural(&set.name, name)
+        if let Some((set, member)) = self.schema.sets.iter().find_map(|set| {
+            let member = set.member.as_deref()?;
+            (set.declared == Declared::Written
+                && set.name.strip_suffix('s') == Some(member)
+                && irregular_plural(&set.name, name))
+            .then_some((set, member))
         }) {
             self.problems.push(
                 ImplicitSetSingular(
                     name.into(),
-                    Box::new((set.name.clone(), set.member.clone(), set.collection)),
+                    Box::new((set.name.clone(), member.into(), set.collection)),
                 )
                 .at(at),
             );
@@ -75,7 +74,7 @@ impl Check<'_> {
             .schema
             .sets
             .iter()
-            .map(|set| set.member.as_str())
+            .filter_map(|set| set.member.as_deref())
             .chain(
                 self.schema
                     .classifications

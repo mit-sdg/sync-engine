@@ -19,7 +19,7 @@ pub(crate) fn items(schema: &Schema) -> String {
     let owned_rows: Vec<_> = schema
         .sets
         .iter()
-        .map(|set| (set.owner == Owner::Concept).then(|| names.claim(&set.member)))
+        .map(|set| (set.owner == Owner::Concept).then(|| names.claim(member_name(set))))
         .collect();
     let singletons: Vec<_> = schema
         .singletons
@@ -30,14 +30,17 @@ pub(crate) fn items(schema: &Schema) -> String {
     let identities: Vec<_> = schema
         .sets
         .iter()
-        .map(|set| match set.owner {
-            Owner::Concept => names.claim(&format!("{}Id", set.member)),
-            Owner::Parameter => schema
-                .parameters
-                .iter()
-                .zip(&parameters)
-                .find(|(parameter, _)| **parameter == set.member)
-                .map_or_else(|| identifier(&set.member), |(_, name)| name.clone()),
+        .map(|set| {
+            let member = member_name(set);
+            match set.owner {
+                Owner::Concept => names.claim(&format!("{member}Id")),
+                Owner::Parameter => schema
+                    .parameters
+                    .iter()
+                    .zip(&parameters)
+                    .find(|(parameter, _)| *parameter == member)
+                    .map_or_else(|| identifier(member), |(_, name)| name.clone()),
+            }
         })
         .collect();
     let stages = classifications::stages(schema, &kinds, &mut names);
@@ -62,7 +65,7 @@ pub(crate) fn items(schema: &Schema) -> String {
         let name = match owned {
             Some(name) => name,
             None if set.declared == Declared::Written => {
-                rust.names.claim(&format!("{}Fields", set.member))
+                rust.names.claim(&format!("{}Fields", member_name(set)))
             }
             None => continue,
         };
@@ -70,7 +73,7 @@ pub(crate) fn items(schema: &Schema) -> String {
             set: &set.name,
             within: None,
         };
-        rust.row(&name, &set.member, Some(scope), &set.fields);
+        rust.row(&name, member_name(set), Some(scope), &set.fields);
     }
     for (singleton, name) in schema.singletons.iter().zip(singletons) {
         rust.row(&name, &singleton.name, None, &singleton.fields);
@@ -97,6 +100,10 @@ pub(crate) fn items(schema: &Schema) -> String {
         rust.source.pop();
     }
     rust.source
+}
+
+fn member_name(set: &spec::schema::Set) -> &str {
+    set.member.as_deref().unwrap_or(&set.name)
 }
 
 struct Rust<'a> {
@@ -234,7 +241,7 @@ impl<'a> Rust<'a> {
             .sets
             .iter()
             .find(|declared| declared.name == set)
-            .map_or(set, |declared| &declared.member)
+            .map_or(set, member_name)
     }
 
     fn pairs(&mut self, pairs: Vec<Pair<'a>>) {
@@ -263,7 +270,10 @@ impl<'a> Rust<'a> {
         let _ = writeln!(self.source, "pub enum {name} {{");
         for (value, variant) in &stages.kind.variants {
             let stage = self.schema.subsets.iter().find(|subset| {
-                subset.qualifier == *value && stages.scope.stage_of(subset, stages.kind.ssf_name)
+                subset.qualifier == *value
+                    && stages
+                        .scope
+                        .stage_of(subset, stages.kind.ssf_name, stages.field)
             });
             if let Some(subset) = stage.filter(|subset| !subset.fields.is_empty()) {
                 let scope = Scope {

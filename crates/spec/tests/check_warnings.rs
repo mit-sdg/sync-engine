@@ -86,7 +86,10 @@ fn a_plural_near_miss_suggests_an_explicit_singular() {
         located(&reading),
         ["13:5 ImplicitSetSingular", "14:5 ImplicitSetSingular"]
     );
-    assert_eq!(reading.schema.unwrap().sets[0].member, "Categorie");
+    assert_eq!(
+        reading.schema.unwrap().sets[0].member.as_deref(),
+        Some("Categorie")
+    );
 }
 
 #[test]
@@ -167,6 +170,28 @@ fn misleading_collection_names_warn_and_keep_the_resolved_types() {
 }
 
 #[test]
+fn only_a_set_name_ending_in_ss_without_an_explicit_singular_warns() {
+    for (declaration, member, expected) in [
+        (
+            "a set of Address",
+            "Addres",
+            &["10:12 SingularLookingSetName"][..],
+        ),
+        (
+            "a seq of Address",
+            "Addres",
+            &["10:12 SingularLookingSetName"],
+        ),
+        ("a set of Address (Address)", "Address", &[]),
+        ("a set of Addresses", "Addresse", &[]),
+    ] {
+        let (schema, diagnostics) = check(&[declaration]);
+        assert_eq!(diagnostics, expected, "{declaration}");
+        assert_eq!(schema.sets[0].member.as_deref(), Some(member));
+    }
+}
+
+#[test]
 fn irregular_parameter_plurals_suggest_writing_the_singular() {
     for (declaration, field, diagnostic, member, value) in [
         (
@@ -195,7 +220,7 @@ fn irregular_parameter_plurals_suggest_writing_the_singular() {
                 .contains("`Categories (Category)`")
         );
         let schema = reading.schema.unwrap();
-        assert_eq!(schema.sets[0].member, member);
+        assert_eq!(schema.sets[0].member.as_deref(), Some(member));
         assert_eq!(schema.value_types, [value]);
     }
 }

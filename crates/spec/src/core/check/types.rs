@@ -2,7 +2,7 @@
 
 use crate::{
     Position,
-    problem::{Key, Problem, ProblemKind::*, SetName},
+    problem::{Key, MemberSpelling, Problem, ProblemKind::*, SetName},
     schema::Type,
     written::{Field, Name},
 };
@@ -14,6 +14,7 @@ impl Check<'_> {
         &self,
         words: impl IntoIterator<Item = &'a str>,
         at: Position,
+        member_spelling: MemberSpelling,
     ) -> Result<Type, Problem> {
         let mut words = words.into_iter();
         match (words.next(), words.next(), words.next()) {
@@ -51,7 +52,10 @@ impl Check<'_> {
                 let need = if binding.is_some() {
                     qualifier_key
                 } else {
-                    Key::Any(vec![qualifier_key, Key::Member(member.into())])
+                    Key::Any(vec![
+                        qualifier_key,
+                        Key::RequiredMember(member.into(), member_spelling),
+                    ])
                 };
                 Err(UnknownSubsetMember(qualifier.into(), member.into())
                     .at(at)
@@ -71,7 +75,11 @@ impl Check<'_> {
     }
 
     pub fn value(&self, field: &Field, words: &[Name]) -> Result<Type, Problem> {
-        self.resolve(words.iter().map(|name| name.text.as_str()), field.at)
+        self.resolve(
+            words.iter().map(|name| name.text.as_str()),
+            field.at,
+            MemberSpelling::Written,
+        )
     }
 
     pub fn element(
@@ -96,15 +104,19 @@ impl Check<'_> {
         let (last, prefix) = words.split_last().ok_or_else(missing_singular)?;
         let member = if let Some(&index) = self.resolver.sets.get(&last.text) {
             let set = &self.schema.sets[index];
+            let member = set.member.as_deref().ok_or_else(|| {
+                UnavailableType(set.name.clone())
+                    .at(field.at)
+                    .needing(Key::MemberOfSet(set.name.clone()))
+            })?;
             if let Some(singular) = singular
-                && singular.text != set.member
+                && singular.text != member
             {
                 return Err(
-                    CollectionSingularMismatch(set.name.clone(), set.member.clone())
-                        .at(singular.at),
+                    CollectionSingularMismatch(set.name.clone(), member.into()).at(singular.at)
                 );
             }
-            set.member.as_str()
+            member
         } else {
             let set = Key::Set(last.text.clone());
             self.new_value(
@@ -126,6 +138,11 @@ impl Check<'_> {
         self.resolve(
             prefix.iter().map(|word| word.text.as_str()).chain([member]),
             field.at,
+            if singular.is_some() {
+                MemberSpelling::Written
+            } else {
+                MemberSpelling::Inferred
+            },
         )
     }
 }

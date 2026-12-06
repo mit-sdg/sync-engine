@@ -57,20 +57,6 @@ fn name_recovery_reports_only_independent_errors() {
             &["10:3 UnrecognizedLine"],
         ),
         (
-            "a bad field type in a rejected set still gets checked",
-            &[
-                "a set of People with",
-                "  a contact Unknown User",
-                "  unique contact",
-                "  unique missing",
-            ],
-            &[
-                "10:12 MissingSetSingular",
-                "11:5 UnknownSubsetMember",
-                "13:12 UnknownUniqueField",
-            ],
-        ),
-        (
             "a subset rejected for an unknown base accounts for its own name",
             &[
                 "a set of Open Flags",
@@ -101,6 +87,27 @@ fn name_recovery_reports_only_independent_errors() {
         let reading = spec::read(&with_state(lines));
         assert_eq!(located(&reading), expected, "{case}");
     }
+}
+
+#[test]
+fn a_set_with_no_singular_keeps_its_block_and_reports_independent_errors() {
+    let (schema, diagnostics) = check(&[
+        "a set of People with",
+        "  a Name",
+        "  a contact Unknown Item",
+        "  unique contact",
+        "  unique missing",
+    ]);
+    assert_eq!(
+        diagnostics,
+        [
+            "10:12 MissingSetSingular",
+            "12:5 UnknownSubsetMember",
+            "14:12 UnknownUniqueField",
+        ],
+    );
+    assert_eq!(schema.sets[0].member, None);
+    assert_eq!(schema.sets[0].fields[0].name, "name");
 }
 
 #[test]

@@ -25,7 +25,8 @@ pub struct Schema {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Set {
     pub name: String,
-    pub member: String,
+    /// The member type, or `None` if the declaration needs an explicit singular.
+    pub member: Option<String>,
     pub collection: Collection,
     pub owner: Owner,
     pub declared: Declared,
@@ -87,6 +88,8 @@ pub enum SubsetKind {
     /// A value of a classification, such as `Published Items` from `Status`.
     Stage {
         classification: String,
+        /// The field whose `is` line defines this stage.
+        field: String,
         /// The enclosing subset's qualifier, if the classification is on a subset.
         within: Option<String>,
     },

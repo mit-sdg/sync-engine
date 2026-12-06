@@ -19,6 +19,7 @@ pub enum Relation {
     SameBlock,
     SharedWord,
     UnrelatedUnique,
+    MissingSetSingular,
 }
 
 #[derive(Default)]

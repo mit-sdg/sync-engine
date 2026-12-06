@@ -14,7 +14,7 @@ fn generate(source: &str) -> String {
 }
 
 #[test]
-fn the_first_classification_field_in_a_declaring_block_uses_the_stage_enum() {
+fn only_the_field_that_defines_stages_uses_the_stage_enum() {
     let rust = generate(
         r#"concept Publishing
 
@@ -27,7 +27,7 @@ principle
 state
   a set of Posts with
     a prior Status
-    a Status is Draft or Published
+    a workflow Status is Draft or Published
   a set of Published Posts with
     a publishedAt Time
 
@@ -35,8 +35,8 @@ actions
   act ()
 "#,
     );
-    assert!(rust.contains("pub prior: PostStatus,"));
-    assert!(rust.contains("pub status: Status,"));
+    assert!(rust.contains("pub prior: Status,"));
+    assert!(rust.contains("pub workflow: PostStatus,"));
 }
 
 #[test]

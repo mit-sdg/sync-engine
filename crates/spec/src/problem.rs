@@ -59,6 +59,10 @@ pub(crate) enum BlockId {
 pub(crate) enum Key {
     Set(String),
     Member(String),
+    // Unlike a value-type lookup, a required member can be explained by AnyMember.
+    RequiredMember(String, MemberSpelling),
+    AnyMember,
+    MemberOfSet(String),
     Singleton(String),
     Classification(String),
     Qualifier(SetName, String),
@@ -68,12 +72,29 @@ pub(crate) enum Key {
 }
 
 impl Key {
-    pub fn matches(&self, contains: impl Fn(&Self) -> bool) -> bool {
+    pub fn matches(&self, contains: &impl Fn(&Self) -> bool) -> bool {
         match self {
-            Self::Any(keys) => keys.iter().any(contains),
+            Self::Any(keys) => keys.iter().any(|key| key.matches(contains)),
+            Self::RequiredMember(name, _) => {
+                contains(&Self::Member(name.clone())) || contains(&Self::AnyMember)
+            }
             key => contains(key),
         }
     }
+
+    pub fn written_member_need(&self) -> Option<&str> {
+        match self {
+            Self::Any(keys) => keys.iter().find_map(Self::written_member_need),
+            Self::RequiredMember(word, MemberSpelling::Written) => Some(word),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum MemberSpelling {
+    Written,
+    Inferred,
 }
 
 #[derive(Debug)]
@@ -102,6 +123,7 @@ pub(crate) enum ProblemKind {
     ClassificationValuesDiffer(String),
     RepeatedClassificationValue(String, String),
     SharedStageValue(String, String),
+    SingleClassificationValue(String, String),
     OwnSubsetAsStage(String, String),
     StageInheritanceCycle(String, String),
     SubsetSingular,
@@ -137,10 +159,12 @@ pub(crate) enum ProblemKind {
     RepeatedContainment,
     WholeSetContainment(String, String),
     EqualContainmentSubsets(Box<(String, String, String)>),
+    DisjointStageContainment(String, String),
     AccidentalSubset(Box<SubsetSpelling>),
     KeywordLikeField(String, String),
     NearValueType(String, String),
     ImplicitSetSingular(String, Box<(String, String, Collection)>),
+    SingularLookingSetName(String, String, Collection),
     ImplicitParameterSingular(String, String),
     PairFieldShadowsElementField(String, Box<(String, Option<String>)>),
     ValueTypeIsSetName(String, String),

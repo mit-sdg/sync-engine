@@ -20,7 +20,7 @@ macro_rules! messages {
     (@kind $name:ident) => { Kind::$name };
 }
 
-pub(super) fn diagnostic(at: Position, what: ProblemKind) -> Diagnostic {
+pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&str>) -> Diagnostic {
     messages! { at, what;
         DuplicateParameter(name) => error(
             format!("The parameter `{name}` appears more than once."),
@@ -42,7 +42,10 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind) -> Diagnostic {
             let collection = collection_keyword(collection);
             error(
                 format!("The name `{name}` has no final `s` to remove."),
-                format!("Write the member type in parentheses, as in `a {collection} of People (Person)`."),
+                match member_hint {
+                    Some(member) => format!("`{member}` is used below as a member type: write `a {collection} of {name} ({member})`."),
+                    None => format!("Write the member type in parentheses, as in `a {collection} of People (Person)`."),
+                },
             )
         },
         SingletonSingular(name) => error(
@@ -276,6 +279,14 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind) -> Diagnostic {
                 None,
             )
         },
+        DisjointStageContainment(subject, target) => warning(
+            format!("`{subject}` and `{target}` are stages of the same classification. This sentence makes the `{subject}` stage always empty."),
+            None,
+        ),
+        SingleClassificationValue(classification, value) => warning(
+            format!("The classification `{classification}` has only one value, `{value}`. Every member classified by it is in that stage."),
+            None,
+        ),
         AccidentalSubset(names) => {
             let SubsetSpelling { qualifier, base, parent, owner_set, owner, collection } = *names;
             let collection = collection_keyword(collection);
@@ -302,6 +313,13 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind) -> Diagnostic {
             warning(
                 format!("`{name}` is read as a value type. The member type of `{plural}` is `{member}`."),
                 Some(format!("If you meant a member of `{plural}`, write `a {collection} of {plural} ({name})`.")),
+            )
+        },
+        SingularLookingSetName(name, member, collection) => {
+            let collection = collection_keyword(collection);
+            warning(
+                format!("`{name}` looks singular. Its inferred member type is `{member}`."),
+                Some(format!("If you meant `{name}` as the member type, write `a {collection} of {name}es ({name})`.")),
             )
         },
         ImplicitParameterSingular(plural, parameter) => warning(

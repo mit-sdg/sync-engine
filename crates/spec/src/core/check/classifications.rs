@@ -80,7 +80,14 @@ impl Check<'_> {
                         }
                     }
                     if containers.is_empty() {
-                        stages::bind(root, &distinct, &type_name.text, self, &mut stage_problems);
+                        stages::bind(
+                            root,
+                            &distinct,
+                            &type_name.text,
+                            &field_name(field),
+                            self,
+                            &mut stage_problems,
+                        );
                     }
                     candidates.push(Candidate {
                         field,
@@ -176,10 +183,18 @@ impl Check<'_> {
             candidate.field.at,
             &field_name(candidate.field),
         );
-        if checked && let Some(repeated) = candidate.repeated {
-            self.problems.push(
-                RepeatedClassificationValue(name.clone(), repeated.text.clone()).at(repeated.at),
-            );
+        if checked {
+            if let Some(repeated) = candidate.repeated {
+                self.problems.push(
+                    RepeatedClassificationValue(name.clone(), repeated.text.clone())
+                        .at(repeated.at),
+                );
+            } else if let [value] = values.as_slice() {
+                self.problems.push(
+                    SingleClassificationValue(name.clone(), value.clone())
+                        .at(candidate.type_name.at),
+                );
+            }
         }
         if let Some(known) = self
             .schema

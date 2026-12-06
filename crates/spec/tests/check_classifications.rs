@@ -9,10 +9,11 @@ use spec::schema::{SubsetKind, Type};
 use spec::written::Collection;
 
 #[test]
-fn a_stage_is_created_for_each_classification_value() {
+fn a_stage_is_created_for_each_value_of_the_field_with_the_is_line() {
     let (schema, diagnostics) = check(&[
         "a set of Items with",
-        "  a Status is Draft, Published, or Archived",
+        "  a previous Status",
+        "  a workflow Status is Draft, Published, or Archived",
         "a set of Published Items with",
         "  a publishedAt Time",
         "  a unique Code",
@@ -25,12 +26,17 @@ fn a_stage_is_created_for_each_classification_value() {
         .map(|subset| subset.qualifier.as_str())
         .collect();
     assert_eq!(qualifiers, ["Published", "Pinned", "Draft", "Archived"]);
+    assert_eq!(
+        field_types(&schema.sets[0].fields),
+        [("previous", stage("Status")), ("workflow", stage("Status"))],
+    );
     for stage in [&schema.subsets[0], &schema.subsets[2], &schema.subsets[3]] {
         assert_eq!(stage.set, "Items");
         assert_eq!(
             stage.kind,
             SubsetKind::Stage {
                 classification: "Status".into(),
+                field: "workflow".into(),
                 within: None,
             }
         );
@@ -74,6 +80,7 @@ fn late_grades_inherit_released_fields() {
             late.kind,
             SubsetKind::Stage {
                 classification: "Timeliness".into(),
+                field: "timeliness".into(),
                 within: Some("Released".into()),
             }
         );
@@ -128,6 +135,7 @@ fn a_repeated_stage_declaration_must_also_use_a_set() {
         schema.subsets[0].kind,
         SubsetKind::Stage {
             classification: "Status".into(),
+            field: "status".into(),
             within: None,
         }
     );
@@ -183,6 +191,14 @@ fn a_classification_with_different_values_keeps_its_field_and_stages() {
 }
 
 #[test]
+fn a_classification_with_one_value_warns_but_keeps_the_stage() {
+    let (schema, diagnostics) = check(&["a set of Notes with", "  a Status is Draft"]);
+    assert_eq!(diagnostics, ["11:7 SingleClassificationValue"]);
+    assert_eq!(schema.classifications[0].values, ["Draft"]);
+    assert_eq!(schema.subsets[0].qualifier, "Draft");
+}
+
+#[test]
 fn a_classification_with_a_repeated_value_keeps_each_distinct_stage() {
     let reading = read(&with_state(&[
         "a set of Notes with",
@@ -230,6 +246,7 @@ fn a_set_and_its_subsets_share_one_stage_namespace() {
         schema.subsets[1].kind,
         SubsetKind::Stage {
             classification: "Status".into(),
+            field: "status".into(),
             within: None,
         }
     );
@@ -298,6 +315,7 @@ fn stages_inherit_through_a_chain_ending_at_a_plain_subset() {
         reviewed.kind,
         SubsetKind::Stage {
             classification: "Review".into(),
+            field: "review".into(),
             within: Some("Major".into()),
         }
     );
@@ -305,6 +323,7 @@ fn stages_inherit_through_a_chain_ending_at_a_plain_subset() {
         schema.subsets[1].kind,
         SubsetKind::Stage {
             classification: "Severity".into(),
+            field: "severity".into(),
             within: Some("Flagged".into()),
         }
     );
@@ -334,6 +353,7 @@ fn stage_inheritance_cannot_form_a_cycle() {
         schema.subsets[1].kind,
         SubsetKind::Stage {
             classification: "Phase".into(),
+            field: "phase".into(),
             within: Some("First".into())
         }
     );
@@ -390,7 +410,7 @@ fn repeated_declarations_keep_the_first_block_and_fail_names_from_later_blocks()
         );
         let fields = match first {
             "a set of Items with" => {
-                assert_eq!(schema.sets[0].member, "Item");
+                assert_eq!(schema.sets[0].member.as_deref(), Some("Item"));
                 assert_eq!(schema.sets[0].collection, Collection::Set);
                 &schema.sets[0].fields
             }
@@ -493,6 +513,7 @@ fn a_line_sharing_two_stage_values_reports_only_the_first_and_keeps_the_others()
                 subset.kind,
                 SubsetKind::Stage {
                     classification: "Phase".into(),
+                    field: "phase".into(),
                     within: None,
                 }
             );
@@ -541,6 +562,7 @@ fn a_subset_cannot_define_itself_as_a_stage() {
         schema.subsets[1].kind,
         SubsetKind::Stage {
             classification: "Visibility".into(),
+            field: "visibility".into(),
             within: Some("Published".into()),
         }
     );

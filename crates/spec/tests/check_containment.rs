@@ -41,6 +41,25 @@ fn containment_resolves_plain_subsets_singleton_subsets_and_stages_in_source_ord
 }
 
 #[test]
+fn containment_warns_only_between_stages_of_the_same_classification() {
+    let (schema, diagnostics) = check(&[
+        "a set of Notes with",
+        "  a flow Status is Open or Closed",
+        "  a audience Visibility is Public or Hidden",
+        "a Open Note is Closed",
+        "a Open Note is Public",
+    ]);
+    assert_eq!(diagnostics, ["13:3 DisjointStageContainment"]);
+    assert_eq!(
+        schema.containments,
+        [
+            containment("Notes", Some("Open"), "Closed"),
+            containment("Notes", Some("Open"), "Public"),
+        ]
+    );
+}
+
+#[test]
 fn containment_with_a_member_type_warns_and_records_the_whole_set_as_subject() {
     let reading = read(&with_state(&[
         "a set of Grades with",

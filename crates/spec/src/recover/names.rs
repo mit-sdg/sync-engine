@@ -13,7 +13,7 @@ use crate::{
 };
 
 pub(crate) fn reserves(problems: &[Problem], key: &Key) -> bool {
-    key.matches(|key| problems.iter().any(|p| p.declares.contains(key)))
+    key.matches(&|key| problems.iter().any(|p| p.declares.contains(key)))
 }
 
 pub(crate) fn supply<'a>(

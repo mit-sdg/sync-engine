@@ -49,6 +49,18 @@ const PARAMETER_SET: &[&str] = &[
     "  a reserve set of Item",
 ];
 
+const PEOPLE: &[&str] = &[
+    "a set of People (Person) with",
+    "  a Name",
+    "  unique name",
+    "a set of Verified People",
+    "an optional Featured Person",
+    "a Featured Person is Verified",
+    "a set of Teams with",
+    "  a Verified Person",
+    "  a set of People",
+];
+
 type LocatedError = (Position, Kind);
 
 fn errors(diagnostics: &[Diagnostic]) -> Vec<LocatedError> {
@@ -410,6 +422,41 @@ fn check_concept(file: &str, source: &str, report: &mut Report) {
     pair_cases(file, &lines, &state, &singles, report);
 }
 
+fn missing_set_singular_with_an_unrelated_unique(report: &mut Report) {
+    let source = with_state(PEOPLE);
+    assert!(spec::read(&source).diagnostics.is_empty());
+    let lines: Vec<_> = source.lines().collect();
+    let first = common::FIRST_STATE_LINE;
+    // Unlike a spelling repair, removing the singular intentionally changes
+    // the schema. Its dependent lookups must not hide a separate field error.
+    check_pair(
+        "people.concept",
+        &lines,
+        (Relation::MissingSetSingular, None),
+        &[
+            (first - 1, "  a set of People with".into()),
+            (first + 1, "    unique missing".into()),
+        ],
+        vec![
+            (
+                Position {
+                    line: first,
+                    column: 12,
+                },
+                Kind::MissingSetSingular,
+            ),
+            (
+                Position {
+                    line: first + 2,
+                    column: 12,
+                },
+                Kind::UnknownUniqueField,
+            ),
+        ],
+        report,
+    );
+}
+
 #[test]
 fn ordinary_state_mistakes() {
     let mut report = Report::default();
@@ -433,5 +480,6 @@ fn ordinary_state_mistakes() {
             unrelated_unique(file, &source.lines().collect::<Vec<_>>(), &mut report);
         }
     }
+    missing_set_singular_with_an_unrelated_unique(&mut report);
     report.check_baseline();
 }

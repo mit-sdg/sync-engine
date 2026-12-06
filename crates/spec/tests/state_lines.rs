@@ -357,7 +357,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
                 "  a Draft Item",
                 "a Draft Item is Published",
             ],
-            &["11:5 UnrecognizedLine"],
+            &["11:5 UnrecognizedLine", "14:3 DisjointStageContainment"],
         ),
         // Rule 1 applies to the joined text of a wrapped classification too.
         (
@@ -369,7 +369,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
                 "  a Draft Item",
                 "a Draft Item is Published",
             ],
-            &["12:14 UnrecognizedLine"],
+            &["12:14 UnrecognizedLine", "15:3 DisjointStageContainment"],
         ),
         // Rule 1 keeps Title but cannot hide an unrelated missing field.
         (

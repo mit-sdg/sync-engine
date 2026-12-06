@@ -54,5 +54,11 @@ state
   a Limits with
     a Country
 
+  a set of Address
+  a set of Posts with
+    a Status is Draft
+    a Visibility is Open or Closed
+  a Open Post is Closed
+
 actions
   act ()

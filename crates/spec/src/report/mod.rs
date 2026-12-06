@@ -7,9 +7,17 @@ pub use diagnostic::{Diagnostic, Kind, Severity};
 
 use std::collections::HashSet;
 
-use crate::problem::Problem;
+use crate::problem::{Key, Problem, ProblemKind};
 
 pub(crate) fn diagnostics(problems: Vec<Problem>) -> Vec<Diagnostic> {
+    let member_hint = if problems
+        .iter()
+        .any(|problem| matches!(problem.what, ProblemKind::MissingSetSingular(..)))
+    {
+        sole_undeclared_member(&problems).map(str::to_owned)
+    } else {
+        None
+    };
     let mut failed = HashSet::new();
     let mut error_lines = HashSet::new();
     let mut diagnostics = Vec::new();
@@ -18,10 +26,10 @@ pub(crate) fn diagnostics(problems: Vec<Problem>) -> Vec<Diagnostic> {
             && problem
                 .needs
                 .iter()
-                .all(|key| key.matches(|key| failed.contains(key)));
+                .all(|key| key.matches(&|key| failed.contains(key)));
         failed.extend(problem.declares);
         if !explained {
-            let diagnostic = messages::diagnostic(problem.at, problem.what);
+            let diagnostic = messages::diagnostic(problem.at, problem.what, member_hint.as_deref());
             if diagnostic.severity != Severity::Error || error_lines.insert(problem.at.line) {
                 diagnostics.push(diagnostic);
             }
@@ -30,6 +38,15 @@ pub(crate) fn diagnostics(problems: Vec<Problem>) -> Vec<Diagnostic> {
     diagnostics.retain(|d| d.severity != Severity::Warning || !error_lines.contains(&d.at.line));
     diagnostics.sort_by_key(|d| d.at);
     diagnostics
+}
+
+fn sole_undeclared_member(problems: &[Problem]) -> Option<&str> {
+    let mut uses = problems
+        .iter()
+        .flat_map(|problem| &problem.needs)
+        .filter_map(Key::written_member_need);
+    let first = uses.next()?;
+    uses.all(|word| word == first).then_some(first)
 }
 
 #[cfg(test)]
