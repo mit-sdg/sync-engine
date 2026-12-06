@@ -1,0 +1,52 @@
+# Engine roadmap
+
+Status as of 2026-12-06: SSF is decided ([../ssf/](../ssf/)), and so is the
+`.concept` file ([../spec/01-concept-file.md](../spec/01-concept-file.md)).
+Parsing and code guidelines are decided; coding has started with the `spec`
+crate.
+
+## First milestone: the state engine
+
+Build only on what is already decided: a concept's SSF state becomes typed
+Rust and an in-memory store that enforces everything at commit.
+
+- Parse a concept's state section.
+- Generate typed Rust from it: row types, classification enums, singleton and
+  subset accessors.
+- Keep the state in memory, with transactions.
+- Allocate identities with the agreed promises.
+- Check the five promises at every commit.
+- Run a minimal startup flow, so plain singletons get their first value.
+
+Actions in this milestone are plain Rust functions called directly by tests:
+no reactions, no HTTP, and no query language yet. Those depend on decisions
+not made yet (action syntax, compositions, queries).
+
+When it is done, every example concept in
+[../proposals/2026-12-ssf-email/ssf-example-concepts.txt](../proposals/2026-12-ssf-email/ssf-example-concepts.txt)
+becomes a test: featuring a draft fails, a second open flag fails, archiving
+drops `publishedAt`, and so on.
+
+## Decisions
+
+| # | Decision | Status |
+| --- | --- | --- |
+| 1 | First milestone scope: the state engine above | accepted 2026-12-06 |
+| 2 | The concept file format | decided: [../spec/01-concept-file.md](../spec/01-concept-file.md) |
+| 3 | How `.concept` files are parsed | decided: [01-parsing.md](01-parsing.md) |
+| 4 | Code guidelines | decided: [code-guidelines.md](code-guidelines.md) |
+| 5 | Workspace layout | decided: one `spec` crate to start, shared `concepts/` test files at the root ([01-parsing.md](01-parsing.md)) |
+| 6 | How Rust code is generated from a specification (build script, procedural macro, or runtime schema) | open; leaning: a build script |
+| 7 | Value types in Rust: required traits, and enforcing normalized decoding | open |
+| 8 | Storage and transactions inside the engine: layout, indexes, savepoints, snapshots | open |
+| 9 | Whether the checked schema is saved to a file for code generation | open; decided with 6 |
+
+## After the first milestone
+
+The action and query syntax, then compositions, then the server.
+
+The earlier design draft, before the piece-by-piece restart, is kept in
+[../archive/first-draft-design.md](../archive/first-draft-design.md) for
+reference. Several of its engine ideas (transactions per flow, optimistic
+concurrency, planning reads, write-ahead log) will come back when those pieces
+are decided.

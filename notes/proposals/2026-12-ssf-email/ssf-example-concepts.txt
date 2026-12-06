@@ -1,0 +1,368 @@
+EXAMPLE CONCEPTS IN THE PROPOSED SSF
+====================================
+
+These concepts are generic and independent. Each has one purpose and refers to
+other concepts only through its parameters. Together they could make up, for
+example, a recipe site:
+
+  Publishing     recipes go from draft to published to archived
+  Featuring      the recipe of the day
+  Composing      how much of each ingredient goes into a recipe
+  Categorizing   breakfast, dessert, ...
+  Reviewing      ratings and reviews of recipes
+  Listing        meal plans for the week
+  Surveying      "which allergies do you have?"
+  Flagging       reporting spam
+  Sharing        sharing a recipe with a friend or a group
+  Vouching       trusted cooks
+  Sessioning     staying signed in
+
+Rules that cross concepts, such as "only a published recipe can be featured",
+belong in the compositions, not in any one concept.
+
+Notes on the notation:
+
+- The state is the part being proposed. Actions and queries are written
+  loosely; the specification format is a separate discussion.
+- A capitalized name that is not a set, a subset, or a parameter is a value
+  type (Title, Time, Amount, Rating, ...). The implementation chooses its
+  representation.
+- "a set of Categories (Category)" writes the member type out because it is not
+  the set name minus "s".
+
+
+------------------------------------------------------------------------------
+concept Publishing [Item]
+
+purpose
+  Let an item be prepared in private, made public, and later withdrawn.
+
+principle
+  Ari drafts a post; nobody else can see it. She publishes it, and it becomes
+  visible, with the time it was published. Later she archives it: it is no
+  longer visible, and it no longer has a published time.
+
+state
+  a set of Items with
+    a Status is Draft, Published, or Archived
+
+  a set of Published Items with
+    a publishedAt Time
+
+actions
+  draft (item: Item)
+    the item becomes a draft
+  publish (item: Item)
+    requires a draft; it becomes published, and publishedAt is now
+  archive (item: Item)
+    requires a published item; it becomes archived
+
+queries
+  _status (item: Item) : (status: Status)
+  _published () : many (item: Item, publishedAt: Time)
+
+
+------------------------------------------------------------------------------
+concept Featuring [Item]
+
+purpose
+  Highlight one item at a time.
+
+principle
+  Staff feature Ari's post, and the front page shows it. Featuring Bo's post
+  replaces it. After staff unfeature it, nothing is featured.
+
+state
+  an optional Featured Item with
+    a featuredAt Time
+
+actions
+  feature (item: Item)
+    the item becomes the featured one, replacing any other
+  unfeature ()
+
+queries
+  _featured () : optional (item: Item, featuredAt: Time)
+
+
+------------------------------------------------------------------------------
+concept Composing [Whole, Part]
+
+purpose
+  Record how much of each part goes into a whole.
+
+principle
+  The bread uses 500 g of flour and 10 g of salt; the cake uses 200 g of flour.
+  Changing the cake's flour does not change the bread's. Clearing the bread
+  removes all of its amounts.
+
+state
+  a set of Wholes with
+    a set of Parts with
+      an Amount
+
+actions
+  set (whole: Whole, part: Part, amount: Amount)
+  remove (whole: Whole, part: Part)
+  clear (whole: Whole)
+
+queries
+  _parts (whole: Whole) : many (part: Part, amount: Amount)
+  _wholesUsing (part: Part) : many (whole: Whole, amount: Amount)
+
+
+------------------------------------------------------------------------------
+concept Categorizing [Item]
+
+purpose
+  Group items under named categories.
+
+principle
+  Staff create "Breakfast" and "Dessert". Ari's pancakes go in both. Creating
+  a second category named "Breakfast" is refused.
+
+state
+  a set of Categories (Category) with
+    a unique Name
+    an items set of Item
+
+actions
+  create (name: Name) : (category: Category)
+  rename (category: Category, name: Name)
+  add (category: Category, item: Item)
+  remove (category: Category, item: Item)
+
+queries
+  _categories () : many (category: Category, name: Name)
+  _items (category: Category) : many (item: Item)
+
+
+------------------------------------------------------------------------------
+concept Reviewing [Reviewer, Item]
+
+purpose
+  Let people rate and review things, one review each.
+
+principle
+  Bo gives the bread 5 stars and Cy gives it 3; the average is 4. Bo cannot
+  review the bread a second time, but he can edit his review. Staff pin Cy's
+  review to the top, then Bo's under it.
+
+state
+  a seq of Reviews with
+    an Item
+    a Reviewer
+    a Rating
+    an optional Note
+    unique item and reviewer
+
+  a seq of Pinned Reviews
+
+actions
+  review (item: Item, reviewer: Reviewer, rating: Rating, note: Note) : (review: Review)
+  edit (review: Review, rating: Rating, note: Note)
+  pin (review: Review)
+  movePin (review: Review, before: Review)
+  unpin (review: Review)
+
+queries
+  _reviews (item: Item) : many (review: Review, reviewer: Reviewer, rating: Rating)
+    in the order the reviews arrived
+  _pinned () : many (review: Review)
+    in pin order
+  _average (item: Item) : optional (average: Rating)
+    computed from the reviews; not stored
+
+
+------------------------------------------------------------------------------
+concept Listing [Owner, Item]
+
+purpose
+  Let people keep ordered lists of things, such as playlists or meal plans.
+
+principle
+  Ari makes a list called "this week" with pasta, soup, pasta, curry. Pasta is
+  on it twice. She moves curry to the top.
+
+state
+  a set of Lists with
+    an Owner
+    a Name
+    an items seq of Item
+
+  Rule: a list holds at most 100 items
+
+actions
+  create (owner: Owner, name: Name) : (list: List)
+  append (list: List, item: Item)
+  move (list: List, from: Position, to: Position)
+  removeAt (list: List, position: Position)
+
+queries
+  _items (list: List) : many (item: Item)
+    in list order
+
+
+------------------------------------------------------------------------------
+concept Surveying [Respondent, Question, Option]
+
+purpose
+  Collect each respondent's choices for multiple-choice questions.
+
+principle
+  Asked which allergies she has, Ari picks peanuts. Bo answers that he has
+  none. Cy has not answered, so he is still asked. Later Ari changes her answer
+  to peanuts and dairy.
+
+state
+  a set of Responses with
+    a Respondent
+    a Question
+    a chosen set of Option
+    unique respondent and question
+
+  (Bo's response exists and has no options chosen; Cy has no response.)
+
+actions
+  respond (respondent: Respondent, question: Question, chosen: set of Option) : (response: Response)
+    replaces any earlier response to the same question
+
+queries
+  _response (respondent: Respondent, question: Question) : optional (chosen: set of Option)
+
+
+------------------------------------------------------------------------------
+concept Flagging [Reporter, Target]
+
+purpose
+  Let people flag content, and let moderators decide each flag.
+
+principle
+  Bo flags a post as spam. While his flag is open, he cannot flag the same post
+  again. A moderator dismisses it with an explanation; Bo can then flag the
+  post again.
+
+state
+  a set of Flags with
+    a Reporter
+    a Target
+    a Reason
+    a Stage is Open, Upheld, or Dismissed
+
+  a set of Open Flags with
+    unique reporter and target
+
+  a set of Dismissed Flags with
+    an Explanation
+
+actions
+  flag (reporter: Reporter, target: Target, reason: Reason) : (flag: Flag)
+  uphold (flag: Flag)
+  dismiss (flag: Flag, explanation: Explanation)
+
+queries
+  _open () : many (flag: Flag, target: Target, reason: Reason)
+  _flag (flag: Flag) : (target: Target, stage: Stage)
+
+
+------------------------------------------------------------------------------
+concept Sharing [Item, Person, Circle]
+
+purpose
+  Share something either with one person or with a whole circle.
+
+principle
+  Ari shares her recipe with Bo directly, and with her "family" circle. Bo, and
+  everyone in the family circle, can open it.
+
+state
+  a set of Shares with
+    an Item
+    a Kind is Direct or Group
+
+  a set of Direct Shares with
+    a Person
+
+  a set of Group Shares with
+    a Circle
+
+actions
+  shareWith (item: Item, person: Person) : (share: Share)
+  shareWithCircle (item: Item, circle: Circle) : (share: Share)
+  unshare (share: Share)
+
+queries
+  _shares (item: Item) : many (share: Share, kind: Kind)
+
+
+------------------------------------------------------------------------------
+concept Vouching [User]
+
+purpose
+  Build trust among users without a central authority.
+
+principle
+  Ari, a verified user, vouches for Bo. Once Bo has enough vouches, he is
+  verified. Moderators mark some verified users as trusted. Revoking Bo's
+  verification while he is trusted is refused until he is untrusted first.
+
+state
+  a set of Users with
+    a Reputation
+
+  a set of Verified Users with
+    a verifiedOn Time
+
+  a set of Trusted Users
+
+  a Trusted User is Verified
+
+  a set of Vouches with
+    a sponsor User
+    a candidate User
+    unique sponsor and candidate
+
+actions
+  vouch (sponsor: User, candidate: User)
+    requires the sponsor to be verified; raises the candidate's reputation
+  verify (user: User)
+  trust (user: User)
+    requires a verified user
+  untrust (user: User)
+  revoke (user: User)
+    requires a user who is not trusted; the user stops being verified
+
+queries
+  _reputation (user: User) : (reputation: Reputation)
+  _verified () : many (user: User, verifiedOn: Time)
+
+
+------------------------------------------------------------------------------
+concept Sessioning [Subject]
+
+purpose
+  Keep people signed in for a while, without them proving who they are on
+  every request.
+
+principle
+  After Ari signs in, each request carrying her token is hers, until she signs
+  out or the session lifetime passes. Refreshing gives her a new token for the
+  same session.
+
+state
+  a Limits with
+    a sessionLifetime Duration
+
+  a set of Sessions with
+    a Subject
+    a unique Token
+    a startedAt Time
+    an expiresAt Time
+
+actions
+  start (subject: Subject) : (token: Token)
+  refresh (token: Token) : (token: Token)
+  end (token: Token)
+
+queries
+  _current (token: Token) : optional (subject: Subject)
