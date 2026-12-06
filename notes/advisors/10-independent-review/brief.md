@@ -80,10 +80,11 @@ coverage, or adds a missing rule.
 **Out of scope.** The design itself (what SSF means, the format, the message
 wording, the recovery policy in `02-checking.md`, the order of lists in the
 schema) is decided. If you think part of the design is wrong, say so in one
-short "Design note" at the end; it does not count against your verdict. These
-two questions are open and waiting for the lead designer, so leave them alone:
-how `--` comments interact with prose and `Rule:` text, and whether a stage of
-a classification declared on a subset inherits that subset's fields.
+short "Design note" at the end; it does not count against your verdict. Leave
+these two alone: `--` comments (just decided: comments only where text is
+parsed, not in prose or `Rule:` text; that change is being made separately),
+and whether a stage of a classification declared on a subset inherits that
+subset's fields (waiting for the lead designer).
 
 **Considered and declined** (raise again only with a new argument):
 `Count::Many(Collection)` in `written.rs`; suppressing the second error when a
