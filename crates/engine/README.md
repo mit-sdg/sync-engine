@@ -1,6 +1,14 @@
 # engine
 
-The runtime that generated concept code runs on. It owns all concept state in memory, issues opaque 16-byte identities (never reused), and runs **flows** (chains of actions) as transactions.
+`engine` runs concepts. It keeps the state of every concept in memory, and
+it runs **flows**.
+
+A flow is one request worked through the application: an action, and
+whatever follows from it. A flow runs as one transaction: it keeps all its
+changes, or none of them.
+
+The engine also gives out identities for the things concepts create. An
+identity is opaque (16 bytes), and it is never reused.
 
 Flows run one writer at a time with an undo log. A flow can change several concepts and keeps all its changes or none: a refusal, a fault, or a broken promise leaves no trace and is returned as a value, never a panic. Concept code reads through views and writes through generated accessors, so the engine can change how it stores rows without changing concept implementations.
 

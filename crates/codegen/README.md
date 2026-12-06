@@ -1,6 +1,11 @@
 # codegen
 
-Turns a concept's `.concept` specification into the Rust interface its implementation must use, so code cannot drift from the specification.
+`codegen` generates Rust from a concept's specification (a `.concept` file;
+see the [root README](../../README.md)). A concept's code is written in Rust
+and must use the generated types, so the code cannot drift from the
+specification. For example, if the specification says a published item has a
+published time, the generated type for a published item cannot be built
+without one.
 
 `codegen` runs from an application's build script via `codegen::build(concepts_dir, out_dir)`. It reads each `.concept` file, checks that the file name matches the concept name, writes one Rust file per concept, removes files for concepts that no longer exist, and fails the build with the specification's own diagnostic messages if anything is invalid.
 

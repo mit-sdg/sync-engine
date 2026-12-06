@@ -1,8 +1,23 @@
 # spec
 
-Reads a `.concept` specification and returns what was written, the checked **schema** of its `state` section, and every error and warning with a position and a hint.
+`spec` reads a concept's specification and checks it. (What a concept is:
+see the [root README](../../README.md).)
 
-A `.concept` file defines one concept with plain sections: `purpose`, `principle`, `state`, `actions`, and `queries`. The `state` section is written in **SSF** (Simple State Form), an indentation-based language using two or four spaces per level, consistent throughout a file. The crate takes text in and returns data out, with no input or output of its own.
+A specification is a `.concept` file with plain sections: `purpose`,
+`principle`, `state`, `actions`, and `queries`. The `state` section is
+written in SSF (Simple State Form), where each line declares something the
+concept keeps; it is indented with two or four spaces per level, the same
+throughout the file.
+
+`spec` returns three things:
+
+- **what was written**, with the position of each name;
+- **the schema**: the checked meaning of the `state` section, with every name
+  resolved (its sets, singletons, subsets, classifications and their stages,
+  fields and their types, uniqueness, and containment);
+- **every mistake it found**, each with a line, a column, and a hint.
+
+It takes text and returns data; it reads no files and prints nothing.
 
 ## Status
 
