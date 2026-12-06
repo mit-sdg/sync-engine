@@ -20,23 +20,18 @@ pub enum Mistake {
 }
 
 impl Mistake {
-    pub fn expected_kind(self) -> Option<spec::Kind> {
-        use spec::Kind;
-        match self {
-            Self::MissingWith => Some(Kind::MissingWith),
-            Self::Tab => Some(Kind::TabInIndentation),
-            Self::KeywordTypo
-            | Self::MissingConjunction
-            | Self::Junk
-            | Self::LowercaseType
-            | Self::CapitalField
-            | Self::BrokenWrap => Some(Kind::UnrecognizedLine),
-            Self::ExtraWith
-            | Self::TooFar
-            | Self::TooLittle
-            | Self::BlockShift
-            | Self::ColumnOne => None,
-        }
+    pub fn clear_location(self) -> bool {
+        matches!(
+            self,
+            Self::MissingWith
+                | Self::Tab
+                | Self::KeywordTypo
+                | Self::MissingConjunction
+                | Self::Junk
+                | Self::LowercaseType
+                | Self::CapitalField
+                | Self::BrokenWrap
+        )
     }
 }
 

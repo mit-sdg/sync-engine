@@ -208,41 +208,64 @@ fn field_errors_keep_only_resolved_fields_and_valid_modifiers() {
 
 #[test]
 fn only_set_fields_can_have_a_with_block() {
-    for (seq, expected) in [
+    for (seq, with, expected) in [
         (
             "  an items seq of Item with",
-            ["11:5 SeqFieldBlock", "12:7 UnrecognizedLine"],
+            true,
+            &["11:5 SeqFieldBlock", "12:7 FieldTypeWordCount"][..],
         ),
-        (
-            "  an items seq of Item",
-            ["12:7 UnexpectedIndent", "12:7 UnrecognizedLine"],
-        ),
+        ("  an items seq of Item", false, &["12:1 IndentedTooFar"]),
     ] {
         let (schema, diagnostics) = check(&[
             "a set of Lists with",
             seq,
-            "    junk here",
             "    a Bad Unknown Type",
-            "    a Status is Active or Inactive",
-            "    Rule: discarded sequence position",
+            "    a Title",
+            "    Rule: kept sequence position",
         ]);
         assert_eq!(diagnostics, expected);
+        let list_fields = &schema.sets[0].fields;
+        let Type::Collection {
+            collection,
+            element,
+            fields,
+            ..
+        } = &list_fields[0].ty
+        else {
+            panic!("expected a seq field");
+        };
+        assert_eq!(*collection, Collection::Seq);
         assert_eq!(
-            field_types(&schema.sets[0].fields),
-            [(
-                "items",
-                collection(
-                    Collection::Seq,
-                    Type::Member {
-                        set: "Items".into()
-                    }
-                )
-            )]
+            element.as_ref(),
+            &Type::Member {
+                set: "Items".into()
+            }
         );
-        assert!(schema.classifications.is_empty());
-        assert!(schema.subsets.is_empty());
-        assert!(schema.rules.is_empty());
+        let expected_title = [("title", Type::Value("Title".into()))];
+        if with {
+            assert_eq!(field_types(fields), expected_title);
+            assert_eq!(list_fields.len(), 1);
+        } else {
+            assert!(fields.is_empty());
+            assert_eq!(field_types(&list_fields[1..]), expected_title);
+        }
+        assert_eq!(schema.rules, ["kept sequence position"]);
     }
+}
+
+#[test]
+fn a_seq_fields_rejected_block_does_not_make_its_unique_lines_misfit() {
+    let (_, diagnostics) = check(&[
+        "a set of Notes with",
+        "  an items seq of Item with",
+        "    a Title",
+        "    unique title",
+        "    unique missing",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["11:5 SeqFieldBlock", "14:14 UnknownUniqueField"]
+    );
 }
 
 #[test]

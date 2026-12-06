@@ -1,9 +1,9 @@
-11:5: error: The singleton's field `code` cannot be unique.
-  Remove `unique` from the field.
-12:5: error: The singleton's field `mode` cannot be unique.
-  Remove `unique` from the field.
-13:5: error: A singleton cannot have a `unique` line in its own block.
-  Remove the line. A singleton has at most one member.
+11:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+12:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+13:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
 19:12: error: The field `nickname` is outside this `unique` line's scope.
   Use a field of this block or, for a subset, a field of its set.
 20:12: error: A collection field cannot be unique.

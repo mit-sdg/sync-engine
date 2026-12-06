@@ -1,53 +1,98 @@
-//! Reads the state section and the blocks under declarations and set fields.
+//! Reads state line forms, then builds the blocks at the chosen depths.
+
+mod structure;
+mod wrap;
 
 use crate::errors::{self, Diagnostic, Hint, Position};
 use crate::layout::{Line, Section};
-use crate::written::{Collection, Field, FieldKind, Member, Text, TopLevel, Unrecognized};
+use crate::written::{Collection, Count, FieldKind, Member, Text, TopLevel, Unrecognized};
 use crate::{grammar, hints};
 
-struct Node<'a> {
+use self::structure::{Block, BlockCorrection, Facts, Form};
+
+#[derive(PartialEq, Eq)]
+struct Forms {
+    top: Option<TopLevel>,
+    member: Option<Member>,
+}
+
+impl Forms {
+    fn parse(text: &str, at: &dyn Fn(usize) -> Position) -> Option<Self> {
+        let top = grammar::top_line(text, at);
+        let member = grammar::member_line(text, at);
+        (top.is_some() || member.is_some()).then_some(Self { top, member })
+    }
+
+    fn facts(&self, facts: &mut Facts) {
+        facts.top = self.top.as_ref().map(|top| match top {
+            TopLevel::Declaration(declaration) => Form::Block {
+                scope: match declaration.count {
+                    Count::One | Count::Optional if declaration.words.len() == 1 => Block::Other,
+                    _ => Block::Collection,
+                },
+                with: declaration.with,
+            },
+            _ => Form::Leaf,
+        });
+        facts.member = self.member.as_ref().map(|member| match member {
+            Member::Field(field) => match field.kind {
+                FieldKind::Collection {
+                    collection: Collection::Set,
+                    ..
+                } => Form::Block {
+                    scope: Block::Collection,
+                    with: field.with,
+                },
+                FieldKind::Collection {
+                    collection: Collection::Seq,
+                    ..
+                } if field.with => Form::SeqFieldBlock,
+                _ => Form::Leaf,
+            },
+            _ => Form::Leaf,
+        });
+        facts.needs_collection = match &self.member {
+            Some(Member::Unique(_)) => true,
+            Some(Member::Field(field)) => field.unique,
+            _ => false,
+        };
+    }
+}
+
+enum Parsed {
+    Recognized(Box<Forms>, Option<(Position, Hint)>),
+    Unrecognized(Vec<Forms>),
+}
+
+impl Parsed {
+    fn repair(text: &str, at: &dyn Fn(usize) -> Position) -> Self {
+        match hints::repair(text, at, Forms::parse) {
+            Ok(repair) => Self::Recognized(Box::new(repair.reading), Some((at(0), repair.hint))),
+            Err(readings) => Self::Unrecognized(readings),
+        }
+    }
+}
+
+struct StateLine<'a> {
     line: &'a Line,
-    children: Vec<Node<'a>>,
-}
-
-impl Node<'_> {
-    fn record_lines(&self, lines: &mut Vec<String>) {
-        lines.push(self.line.parsed_text().into());
-        for child in &self.children {
-            child.record_lines(lines);
-        }
-    }
-
-    fn starts_wrap(&self) -> bool {
-        let text = self.line.parsed_text();
-        text.ends_with(" is") || text.ends_with(',')
-    }
-}
-
-struct Wrap<'a> {
     text: String,
-    starts: Vec<(usize, &'a Line)>,
+    parsed: Parsed,
 }
 
-impl<'a> Wrap<'a> {
-    fn new(node: &Node<'a>) -> Option<Self> {
-        if node.children.is_empty() {
-            return None;
+impl StateLine<'_> {
+    fn facts(&self) -> Facts {
+        let mut facts = Facts {
+            written: self.line.depth,
+            reported: self.line.bad_indent,
+            top: None,
+            member: None,
+            needs_collection: false,
+            ends_with: self.text.ends_with(" with"),
+        };
+        if let Parsed::Recognized(forms, _) = &self.parsed {
+            forms.facts(&mut facts);
         }
-        let mut text = node.line.parsed_text().to_owned();
-        let mut starts = vec![(0, node.line)];
-        for child in &node.children {
-            text.push(' ');
-            starts.push((text.len(), child.line));
-            text.push_str(child.line.parsed_text());
-        }
-        Some(Self { text, starts })
-    }
-
-    fn position(&self, offset: usize) -> Position {
-        let index = self.starts.partition_point(|&(start, _)| start <= offset) - 1;
-        let (start, line) = self.starts[index];
-        line.position(offset - start)
+        facts
     }
 }
 
@@ -56,234 +101,175 @@ pub fn read<'a>(
     unrecognized: &mut Vec<String>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<TopLevel> {
-    let mut reader = Reader {
-        diagnostics,
-        unrecognized: Some(unrecognized),
-    };
     let mut state = Vec::new();
     for section in sections {
-        let mut lines = section
+        let significant: Vec<_> = section
             .lines
             .iter()
             .filter(|line| !line.is_blank())
-            .peekable();
-        state.extend(nodes_at(&mut lines, 0).iter().map(|node| reader.top(node)));
+            .collect();
+        let lines = wrap::read(&significant);
+        let facts: Vec<_> = lines.iter().map(StateLine::facts).collect();
+        let depths = structure::choose(&facts);
+        let placements = lines.into_iter().zip(&depths).enumerate();
+        let mut reader = Reader {
+            unrecognized,
+            diagnostics,
+            facts: &facts,
+            depths: &depths,
+        };
+        let mut lines = placements.peekable();
+        while let Some((index, (line, _))) = lines.next() {
+            state.push(reader.read_line(index, line, None, false, &mut lines));
+        }
     }
     state
 }
 
-/// Reads successive lines at this depth or deeper.
-fn nodes_at<'a>(
-    lines: &mut std::iter::Peekable<impl Iterator<Item = &'a Line>>,
-    depth: usize,
-) -> Vec<Node<'a>> {
-    let mut nodes = Vec::new();
-    while let Some(line) = lines.next_if(|line| line.depth >= depth) {
-        let children = nodes_at(lines, line.depth + 1);
-        nodes.push(Node { line, children });
+type Placements<'a> = std::iter::Peekable<
+    std::iter::Enumerate<
+        std::iter::Zip<std::vec::IntoIter<StateLine<'a>>, std::slice::Iter<'a, usize>>,
+    >,
+>;
+
+trait ReadForm: Sized {
+    fn select(forms: Forms) -> Option<Self>;
+    fn attach(&mut self, members: Vec<Member>);
+    fn unrecognized(line: Unrecognized<Self>) -> Self;
+}
+
+impl ReadForm for TopLevel {
+    fn select(forms: Forms) -> Option<Self> {
+        forms.top
     }
-    nodes
+
+    fn attach(&mut self, members: Vec<Member>) {
+        if let Self::Declaration(declaration) = self {
+            declaration.members = members;
+        }
+    }
+
+    fn unrecognized(line: Unrecognized<Self>) -> Self {
+        Self::Unrecognized(line)
+    }
+}
+
+impl ReadForm for Member {
+    fn select(forms: Forms) -> Option<Self> {
+        forms.member
+    }
+
+    fn attach(&mut self, members: Vec<Member>) {
+        if let Self::Field(field) = self {
+            field.members = members;
+        }
+    }
+
+    fn unrecognized(line: Unrecognized<Self>) -> Self {
+        Self::Unrecognized(line)
+    }
 }
 
 struct Reader<'a> {
+    unrecognized: &'a mut Vec<String>,
     diagnostics: &'a mut Vec<Diagnostic>,
-    unrecognized: Option<&'a mut Vec<String>>,
+    facts: &'a [Facts],
+    depths: &'a [usize],
 }
 
 impl Reader<'_> {
-    fn top(&mut self, node: &Node) -> TopLevel {
-        let at = |offset| node.line.position(offset);
-        let mut top = grammar::top_line(grammar::state_text(node.line), &at)
-            .unwrap_or_else(|| self.recover_top(node));
-        match &mut top {
-            TopLevel::Declaration(declaration) => {
-                declaration.members = self.block(node, declaration.with);
-            }
-            TopLevel::Containment(_) => {
-                self.stray(node);
-                self.members(node);
-            }
-            TopLevel::Rule(_) => self.stray(node),
-            TopLevel::Unrecognized(_) => {}
-        }
-        top
-    }
-
-    fn member(&mut self, node: &Node, members: &mut Vec<Member>) {
-        let at = |offset| node.line.position(offset);
-        let mut member = match grammar::member_line(grammar::state_text(node.line), &at) {
-            Some(member) => member,
-            None => match self.recover_wrap(node) {
-                Some(member) => {
-                    members.push(member);
-                    return;
+    fn read_line<T: ReadForm>(
+        &mut self,
+        index: usize,
+        line: StateLine<'_>,
+        parent: Option<Block>,
+        rejected_parent: bool,
+        lines: &mut Placements<'_>,
+    ) -> T {
+        let depth = self.depths[index];
+        let fact = self.facts[index];
+        let form = fact.form(depth);
+        let misplaced = fact.misplaced(parent);
+        let at = line.line.position(0);
+        let mut readings = Vec::new();
+        let reading = match line.parsed {
+            Parsed::Recognized(forms, hint) => {
+                if let Some((edited, hint)) = hint {
+                    self.diagnostics.push(errors::unrecognized_line(
+                        edited,
+                        depth == 1,
+                        Some(hint),
+                    ));
                 }
-                None => self
-                    .repair_line(node, false, grammar::member_line)
-                    .unwrap_or_else(Member::Unrecognized),
-            },
+                let found = T::select(*forms);
+                if misplaced {
+                    readings.extend(found);
+                    None
+                } else {
+                    found
+                }
+            }
+            Parsed::Unrecognized(possible) => {
+                readings.extend(possible.into_iter().filter_map(T::select));
+                self.reject(at, &line.text, depth);
+                None
+            }
         };
-        match &mut member {
-            Member::Field(Field {
-                kind: FieldKind::Collection { collection, .. },
-                with,
-                members: block,
-                at,
-                ..
-            }) => match collection {
-                Collection::Set => *block = self.block(node, *with),
-                Collection::Seq => {
-                    if *with {
-                        self.diagnostics.push(errors::seq_field_block(*at));
-                    } else {
-                        self.stray(node);
-                    }
-                    self.members(node);
-                }
-            },
-            Member::Field(_) | Member::Unique(_) => {
-                members.push(member);
-                self.stray(node);
-                members.extend(self.members(node));
-                return;
-            }
-            Member::Rule(_) => self.stray(node),
-            Member::Unrecognized(_) => {}
+        if !fact.reported && structure::starts_move(self.facts, index, self.depths) {
+            self.diagnostics.push(errors::moved_indentation(
+                Position {
+                    line: at.line,
+                    column: 1,
+                },
+                fact.written,
+                depth,
+            ));
         }
-        members.push(member);
-    }
-
-    fn reject<T>(
-        &mut self,
-        node: &Node,
-        text: &str,
-        top_level: bool,
-        hint: Option<Hint>,
-        readings: Vec<T>,
-    ) -> Unrecognized<T> {
-        let at = node.line.position(0);
-        let hint = hint.or_else(|| hints::for_line(text, top_level));
-        self.diagnostics
-            .push(errors::unrecognized_line(at, top_level, hint));
-        if let Some(lines) = &mut self.unrecognized {
-            node.record_lines(lines);
+        if misplaced {
+            self.reject(at, &line.text, depth);
         }
-        Unrecognized {
-            text: Text {
-                text: text.into(),
-                at,
-            },
-            readings,
+        let has_children = lines.peek().is_some_and(|(_, (_, next))| **next > depth);
+        if let Some(correction) = form.correction(has_children) {
+            self.diagnostics.push(match correction {
+                BlockCorrection::EmptyWith => errors::empty_with(at),
+                BlockCorrection::MissingWith => errors::missing_with(at),
+                BlockCorrection::SeqFieldBlock => errors::seq_field_block(at),
+            });
         }
-    }
-
-    /// Read blocks even when `with` is missing so that independent mistakes are reported.
-    fn block(&mut self, node: &Node, with: bool) -> Vec<Member> {
-        let at = node.line.position(0);
-        if with && node.children.is_empty() {
-            self.diagnostics.push(errors::empty_with(at));
+        if rejected_parent || reading.is_none() {
+            self.unrecognized.push(line.text.clone());
         }
-        if !with && !node.children.is_empty() {
-            self.diagnostics.push(errors::missing_with(at));
-        }
-        self.members(node)
-    }
-
-    fn members(&mut self, node: &Node) -> Vec<Member> {
         let mut members = Vec::new();
-        for child in &node.children {
-            self.member(child, &mut members);
+        while let Some((child, (line, _))) = lines.next_if(|(_, (_, next))| **next > depth) {
+            members.push(self.read_line(
+                child,
+                line,
+                form.block(),
+                rejected_parent || reading.is_none(),
+                lines,
+            ));
         }
-        members
-    }
-
-    fn stray(&mut self, node: &Node) {
-        if let Some(child) = node.children.first()
-            && !child.line.bad_indent
-        {
-            self.diagnostics
-                .push(errors::unexpected_indent(child.line.position(0)));
-        }
-    }
-
-    fn finish_wrap(&mut self, node: &Node) {
-        for child in &node.children {
-            self.stray(child);
-        }
-    }
-
-    fn recover_top(&mut self, node: &Node) -> TopLevel {
-        if let Some(wrap) = Wrap::new(node) {
-            let classification =
-                grammar::wrapped_classification(&wrap.text, &|offset| wrap.position(offset))
-                    .is_some();
-            if classification {
-                self.finish_wrap(node);
-            }
-            if classification || node.starts_wrap() {
-                let hint = classification.then_some(Hint::ClassificationOutsideSet);
-                return TopLevel::Unrecognized(self.reject(
-                    node,
-                    &wrap.text,
-                    true,
-                    hint,
-                    Vec::new(),
-                ));
-            }
-        }
-        self.repair_line(node, true, grammar::top_line)
-            .unwrap_or_else(TopLevel::Unrecognized)
-    }
-
-    fn recover_wrap(&mut self, node: &Node) -> Option<Member> {
-        let wrap = Wrap::new(node)?;
-        let at = |offset| wrap.position(offset);
-        if let Some(field) = grammar::wrapped_classification(&wrap.text, &at) {
-            self.finish_wrap(node);
-            return Some(Member::Field(field));
-        }
-        match hints::repair(&wrap.text, &at, grammar::wrapped_classification) {
-            Ok((field, hint)) => {
-                self.diagnostics
-                    .push(errors::unrecognized_line(at(0), false, Some(hint)));
-                self.finish_wrap(node);
-                Some(Member::Field(field))
-            }
-            Err(readings) if node.starts_wrap() || !readings.is_empty() => {
-                let readings = readings.into_iter().map(Member::Field).collect();
-                Some(Member::Unrecognized(
-                    self.reject(node, &wrap.text, false, None, readings),
-                ))
-            }
-            Err(_) => None,
+        if let Some(mut reading) = reading {
+            reading.attach(members);
+            reading
+        } else {
+            T::unrecognized(Unrecognized {
+                text: Text {
+                    text: line.text,
+                    at,
+                },
+                readings,
+                members,
+            })
         }
     }
 
-    fn repair_line<T: Eq>(
-        &mut self,
-        node: &Node,
-        top_level: bool,
-        parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
-    ) -> Result<T, Unrecognized<T>> {
-        let text = grammar::state_text(node.line);
-        let at = |offset| node.line.position(offset);
-        match hints::repair(text, &at, parse) {
-            Ok((reading, hint)) => {
-                self.diagnostics
-                    .push(errors::unrecognized_line(at(0), top_level, Some(hint)));
-                Ok(reading)
-            }
-            Err(readings) => {
-                let rejected =
-                    self.reject(node, node.line.parsed_text(), top_level, None, readings);
-                // The entire block already supplies rejected names.
-                Reader {
-                    diagnostics: self.diagnostics,
-                    unrecognized: None,
-                }
-                .members(node);
-                Err(rejected)
-            }
-        }
+    fn reject(&mut self, at: Position, text: &str, depth: usize) {
+        let top = depth == 1;
+        self.diagnostics.push(errors::unrecognized_line(
+            at,
+            top,
+            hints::for_line(text, top),
+        ));
     }
 }

@@ -69,41 +69,35 @@ fn containment_subjects_using_a_set_name_suggest_the_declared_member_type() {
     ]));
     assert_eq!(
         located(&reading),
-        [
-            "11:5 UnknownContainmentSubject",
-            "11:13 ContainmentSetName",
-            "11:23 UnknownContainmentTarget",
-            "12:5 ContainmentSetName",
-            "12:15 UnknownContainmentTarget",
-        ]
+        ["11:13 ContainmentSetName", "12:5 ContainmentSetName"]
     );
     assert_eq!(
-        reading.diagnostics[1].hint.as_deref(),
+        reading.diagnostics[0].hint.as_deref(),
         Some("Write the member type: `a Trusted Person is Verified`.")
     );
     assert_eq!(
-        reading.diagnostics[3].hint.as_deref(),
+        reading.diagnostics[1].hint.as_deref(),
         Some("Write the member type: `a Person is Verified`.")
     );
     assert!(reading.schema.unwrap().containments.is_empty());
 }
 
 #[test]
-fn lines_under_containment_are_read_for_syntax_only() {
+fn lines_under_containment_are_moved_and_checked() {
     let (schema, diagnostics) = check(&[
         "a set of Draft Items",
         "a set of Published Items",
         "a Draft Item is Published",
         "  junk here",
-        "  Rule: discarded",
+        "  Rule: kept",
         "  a Bad Unknown Type",
     ]);
     assert_eq!(
         diagnostics,
-        ["13:5 UnexpectedIndent", "13:5 UnrecognizedLine"]
+        ["13:5 UnrecognizedLine", "15:5 SubsetWordCount"]
     );
     assert_eq!(schema.containments.len(), 1);
-    assert!(schema.rules.is_empty());
+    assert_eq!(schema.rules, ["kept"]);
 }
 
 #[test]
@@ -184,10 +178,7 @@ fn containment_recovery_keeps_only_resolved_distinct_rules() {
         ),
         (
             &[users, "a Ghost User is Missing"],
-            &[
-                "11:5 UnknownContainmentSubject",
-                "11:19 UnknownContainmentTarget",
-            ],
+            &["11:5 UnknownContainmentSubject"],
             vec![],
         ),
         (

@@ -171,7 +171,7 @@ fn a_near_miss_section_suggests_the_keyword_and_reads_its_body() {
 }
 
 #[test]
-fn a_recovered_heading_can_also_be_out_of_order() {
+fn a_recovered_heading_keeps_its_first_error_even_if_out_of_order() {
     let source = "\
 concept Publishing
 purpose
@@ -184,10 +184,7 @@ actions
   publish ()
 ";
     let reading = spec::read(source);
-    assert_eq!(
-        located(&reading),
-        ["6:1 UnknownSection", "6:1 SectionOutOfOrder"]
-    );
+    assert_eq!(located(&reading), ["6:1 UnknownSection"]);
     assert_eq!(
         reading.concept.unwrap().principle.text,
         "Ari publishes a draft."
@@ -293,7 +290,7 @@ fn no_state_block_crosses_a_heading() {
         [
             "13:3 EmptyWith",
             "14:1 DuplicateSection",
-            "15:1 IndentationJump"
+            "15:1 IndentedTooFar"
         ]
     );
     let schema = reading.schema.unwrap();

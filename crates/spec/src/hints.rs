@@ -5,14 +5,42 @@ use std::ops::Range;
 use crate::errors::{Hint, Position};
 use crate::grammar::KEYWORDS;
 
+pub struct Repair<T> {
+    pub reading: T,
+    pub hint: Hint,
+    pub edited_at: Position,
+}
+
 /// Use a repair only when every edit that parses has the same reading.
 pub fn repair<T: Eq>(
     text: &str,
     at: &dyn Fn(usize) -> Position,
     parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
-) -> Result<(T, Hint), Vec<T>> {
+) -> Result<Repair<T>, Vec<T>> {
+    for rank in [Rank::Spelling, Rank::Conjunction, Rank::Removal] {
+        match repair_at_rank(text, at, &parse, rank) {
+            Err(readings) if readings.is_empty() => {}
+            result => return result,
+        }
+    }
+    Err(Vec::new())
+}
+
+#[derive(Clone, Copy)]
+enum Rank {
+    Spelling,
+    Conjunction,
+    Removal,
+}
+
+fn repair_at_rank<T: Eq>(
+    text: &str,
+    at: &dyn Fn(usize) -> Position,
+    parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
+    rank: Rank,
+) -> Result<Repair<T>, Vec<T>> {
     let mut readings = Vec::new();
-    let mut first = None;
+    let mut first: Option<(T, Hint, Position)> = None;
     let mut disagree = false;
     let mut try_edit = |range: Range<usize>, replacement: &str, hint| {
         let mut edited = String::from(&text[..range.start]);
@@ -34,12 +62,18 @@ pub fn repair<T: Eq>(
             })
         {
             match &first {
-                None => first = Some((meaning, hint)),
-                Some((original, _)) => disagree |= *original != meaning,
+                None => {
+                    let edited = range.end - text[range].trim_start().len();
+                    first = Some((meaning, hint, at(edited)));
+                }
+                Some((original, ..)) => disagree |= *original != meaning,
             }
             if !readings.contains(&reading) {
                 readings.push(reading);
             }
+            true
+        } else {
+            false
         }
     };
 
@@ -55,25 +89,40 @@ pub fn repair<T: Eq>(
         }
         last = Some(range.start);
 
-        let lower = word.to_lowercase();
-        for keyword in KEYWORDS {
-            if word != keyword && (lower == keyword || one_edit_apart(word, keyword)) {
-                try_edit(
-                    range.clone(),
-                    keyword,
-                    Hint::Keyword {
-                        written: word.to_owned(),
-                        keyword,
-                    },
-                );
+        match rank {
+            Rank::Spelling => {
+                let lower = word.to_lowercase();
+                let mut is_keyword = false;
+                for keyword in KEYWORDS {
+                    if word != keyword && (lower == keyword || one_edit_apart(word, keyword)) {
+                        is_keyword |= try_edit(
+                            range.clone(),
+                            keyword,
+                            Hint::Keyword {
+                                written: word.to_owned(),
+                                keyword,
+                            },
+                        );
+                    }
+                }
+                // Do not turn syntax into a name: repairing `wiht` means
+                // `with`, and flipping `is` in a broken list is not a name edit.
+                if !is_keyword
+                    && !KEYWORDS.contains(&word)
+                    && let Some((changed, hint)) = change_first_case(word)
+                {
+                    try_edit(range, &changed, hint);
+                }
             }
+            Rank::Removal => {
+                try_edit(removal(text, range), "", Hint::RemoveWord(word.to_owned()));
+            }
+            Rank::Conjunction => {}
         }
-        if let Some((changed, hint)) = change_first_case(word) {
-            try_edit(range.clone(), &changed, hint);
-        }
-        try_edit(removal(text, range), "", Hint::RemoveWord(word.to_owned()));
     }
-    if let Some(last) = last.filter(|&last| last > 0) {
+    if matches!(rank, Rank::Conjunction)
+        && let Some(last) = last.filter(|&last| last > 0)
+    {
         let after_comma = text[..last].ends_with(',');
         let or = if after_comma { " or " } else { "or " };
         let and = if after_comma { " and " } else { "and " };
@@ -82,10 +131,14 @@ pub fn repair<T: Eq>(
     }
 
     match first {
-        Some((_, hint)) if !disagree => readings
+        Some((_, hint, edited_at)) if !disagree => readings
             .into_iter()
             .next()
-            .map(|reading| (reading, hint))
+            .map(|reading| Repair {
+                reading,
+                hint,
+                edited_at,
+            })
             .ok_or_else(Vec::new),
         _ => Err(readings),
     }

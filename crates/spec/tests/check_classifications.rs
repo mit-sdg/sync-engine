@@ -121,10 +121,7 @@ fn a_repeated_stage_declaration_must_also_use_a_set() {
         "a set of Draft Notes",
         "a seq of Draft Notes",
     ]);
-    assert_eq!(
-        diagnostics,
-        ["13:12 DuplicateSubset", "13:12 StageDeclaration"]
-    );
+    assert_eq!(diagnostics, ["13:12 DuplicateSubset"]);
     assert_eq!(schema.subsets.len(), 2);
     assert_eq!(schema.subsets[0].qualifier, "Draft");
     assert_eq!(
@@ -348,17 +345,17 @@ fn repeated_declarations_keep_the_first_fields_and_collect_later_classifications
         (
             "a set of Items with",
             "a seq of Items (Product) with",
-            ["12:12 DuplicateDeclaration"],
+            &["12:12 DuplicateDeclaration"][..],
         ),
         (
             "a Settings with",
             "an optional Settings with",
-            ["12:15 DuplicateDeclaration"],
+            &["12:15 DuplicateDeclaration", "16:5 UnrecognizedLine"],
         ),
         (
             "a set of Ready Items with",
             "a set of Ready Items with",
-            ["12:12 DuplicateSubset"],
+            &["12:12 DuplicateSubset"],
         ),
     ] {
         let (schema, found) = check(&[

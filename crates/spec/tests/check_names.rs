@@ -50,7 +50,7 @@ fn name_errors_keep_the_first_valid_binding() {
         (
             "[Item]",
             &["a Limits", "a Limits (Limit)"],
-            &["11:5 DuplicateDeclaration", "11:13 SingletonSingular"],
+            &["11:13 SingletonSingular"],
             1,
         ),
     ] {

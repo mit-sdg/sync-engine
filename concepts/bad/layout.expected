@@ -6,5 +6,3 @@
   Indent with two spaces per level.
 14:1: error: This line is indented with a tab or a non-standard space.
   Indent with two spaces per level.
-17:1: error: This line is indented more than one level deeper than the line above it.
-  Indent one level (two spaces) at a time.

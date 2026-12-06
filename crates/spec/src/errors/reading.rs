@@ -34,12 +34,19 @@ pub fn odd_indentation(at: Position, spaces: usize) -> Diagnostic {
     )
 }
 
-pub fn indentation_jump(at: Position) -> Diagnostic {
+pub fn moved_indentation(at: Position, written: usize, chosen: usize) -> Diagnostic {
+    let levels = written.abs_diff(chosen);
+    let unit = if levels == 1 { "level" } else { "levels" };
+    let (kind, extent, direction) = if written > chosen {
+        (Kind::IndentedTooFar, "too far", "left")
+    } else {
+        (Kind::IndentedTooLittle, "too little", "right")
+    };
     error(
-        Kind::IndentationJump,
+        kind,
         at,
-        "This line is indented more than one level deeper than the line above it.",
-        "Indent one level (two spaces) at a time.",
+        format!("This line is indented {levels} {unit} {extent}."),
+        format!("Move the indentation {levels} {unit} to the {direction}."),
     )
 }
 
@@ -155,15 +162,6 @@ pub fn empty_with(at: Position) -> Diagnostic {
         at,
         "This line ends in `with`, but nothing is indented under it.",
         "Indent at least one field under it, or remove `with`.",
-    )
-}
-
-pub fn unexpected_indent(at: Position) -> Diagnostic {
-    error(
-        Kind::UnexpectedIndent,
-        at,
-        "Nothing can be indented under this line.",
-        "Only a line ending in `with` has lines indented under it.",
     )
 }
 

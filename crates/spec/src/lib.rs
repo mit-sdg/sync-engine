@@ -20,6 +20,8 @@ pub mod written;
 
 pub use errors::{Diagnostic, Kind, Position, Severity};
 
+use std::collections::HashSet;
+
 use layout::{Layout, Section, SectionName};
 use schema::Schema;
 use written::{Concept, Text};
@@ -32,7 +34,7 @@ pub struct Reading {
     /// The state resolved as far as possible, if there is a concept.
     /// The schema is consistent only when there are no errors.
     pub schema: Option<Schema>,
-    /// Every error and warning, in source order.
+    /// Diagnostics in source order, with at most one error per line.
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -45,6 +47,14 @@ pub fn read(source: &str) -> Reading {
     let schema = concept
         .as_ref()
         .map(|concept| check::check(concept, &unrecognized, &mut diagnostics));
+    // Retain the first error in pipeline order before sorting by location.
+    let mut errors = HashSet::new();
+    diagnostics.retain(|diagnostic| {
+        diagnostic.severity != Severity::Error || errors.insert(diagnostic.at.line)
+    });
+    diagnostics.retain(|diagnostic| {
+        diagnostic.severity == Severity::Error || !errors.contains(&diagnostic.at.line)
+    });
     diagnostics.sort_by_key(|diagnostic| diagnostic.at);
     Reading {
         concept,

@@ -41,7 +41,7 @@ fn indentation_errors_recover_the_written_set_and_field_depths() {
             "11:1 OddIndentation",
         ),
         ("      a Code", "\t\t\ta Code", "12:1 TabInIndentation"),
-        ("      a Code", "        a Code", "12:1 IndentationJump"),
+        ("      a Code", "        a Code", "12:1 IndentedTooFar"),
     ] {
         let reading = spec::read(&base.replace(original, changed));
         assert_eq!(located(&reading), [diagnostic], "{changed:?}");
@@ -60,6 +60,20 @@ fn indentation_errors_recover_the_written_set_and_field_depths() {
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0].name, "code");
     }
+}
+
+#[test]
+fn layout_errors_take_priority_over_line_repairs_and_checker_warnings() {
+    let reading = spec::read(&with_state(&[
+        "a set of Notes with",
+        "   a uniqe Name",
+        "   a Body !",
+    ]));
+    assert_eq!(
+        located(&reading),
+        ["11:1 OddIndentation", "12:1 OddIndentation"]
+    );
+    assert_eq!(reading.schema.unwrap().sets[0].fields.len(), 2);
 }
 
 #[test]
@@ -85,11 +99,11 @@ fn comments_and_blank_lines_do_not_end_a_block() {
 }
 
 #[test]
-fn a_jump_on_the_first_state_line_keeps_later_state_lines() {
+fn an_overindented_first_state_line_keeps_later_state_lines() {
     let (state, diagnostics) = read_state(&["  a set of Notes", "???", "a set of Logs"]);
     assert_eq!(
         diagnostics,
-        ["10:1 IndentationJump", "11:3 UnrecognizedLine"]
+        ["10:1 IndentedTooFar", "11:3 UnrecognizedLine"]
     );
     let [
         TopLevel::Declaration(notes),
@@ -106,7 +120,7 @@ fn a_jump_on_the_first_state_line_keeps_later_state_lines() {
 }
 
 #[test]
-fn a_jump_keeps_the_block_and_its_following_sibling() {
+fn moving_a_block_keeps_its_following_sibling() {
     for (lines, fields) in [
         (
             &["  a set of Notes with", "  a Title", "a set of Logs"][..],
@@ -127,7 +141,7 @@ fn a_jump_keeps_the_block_and_its_following_sibling() {
         ),
     ] {
         let (schema, diagnostics) = common::check(lines);
-        assert_eq!(diagnostics, ["10:1 IndentationJump"], "{lines:?}");
+        assert_eq!(diagnostics, ["10:1 IndentedTooFar"], "{lines:?}");
         assert_eq!(
             schema.sets[0]
                 .fields
@@ -142,8 +156,8 @@ fn a_jump_keeps_the_block_and_its_following_sibling() {
 }
 
 #[test]
-fn a_jump_preserves_field_owners_based_on_the_next_lines_depth() {
-    let jump = ["11:1 IndentationJump"];
+fn moving_a_set_field_preserves_its_block() {
+    let jump = ["11:1 IndentedTooFar"];
     for (lines, expected, note_fields, tag_fields) in [
         (
             &[
@@ -153,8 +167,8 @@ fn a_jump_preserves_field_owners_based_on_the_next_lines_depth() {
                 "    a Title",
             ][..],
             &jump[..],
-            &["tags", "title"][..],
-            &["label"][..],
+            &["tags"][..],
+            &["label", "title"][..],
         ),
         (
             &[
@@ -173,9 +187,9 @@ fn a_jump_preserves_field_owners_based_on_the_next_lines_depth() {
                 "        a Label",
                 "    a Title",
             ],
-            &["11:1 IndentationJump", "12:1 IndentationJump"],
-            &["tags", "title"],
-            &["label"],
+            &["11:1 IndentedTooFar", "12:1 IndentedTooFar"],
+            &["tags"],
+            &["label", "title"],
         ),
     ] {
         let (schema, diagnostics) = common::check(lines);

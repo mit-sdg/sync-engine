@@ -181,7 +181,21 @@ fn comments_do_not_interrupt_a_wrapped_classification() {
 }
 
 #[test]
-fn each_classification_continuation_reports_only_its_first_nested_line() {
+fn a_wrap_does_not_absorb_standalone_fields_or_unique_lines() {
+    let (schema, diagnostics) = common::check(&[
+        "a set of Notes with",
+        "  a Status is",
+        "    Draft or Published",
+        "    a Title",
+        "    unique title",
+    ]);
+    assert_eq!(diagnostics, ["13:1 IndentedTooFar"]);
+    assert_eq!(schema.sets[0].fields.len(), 2);
+    assert_eq!(schema.sets[0].uniques[0].fields, ["title"]);
+}
+
+#[test]
+fn wraps_leave_independent_unrecognized_lines_for_the_state_reader() {
     let reading = spec::read(&with_state(&[
         "a set of Items with",
         "  a Status is",
@@ -194,7 +208,11 @@ fn each_classification_continuation_reports_only_its_first_nested_line() {
     ]));
     assert_eq!(
         located(&reading),
-        ["13:9 UnexpectedIndent", "16:9 UnexpectedIndent"]
+        [
+            "13:9 UnrecognizedLine",
+            "14:9 UnrecognizedLine",
+            "16:9 UnrecognizedLine"
+        ]
     );
     let concept = reading.concept.unwrap();
     let declarations = declarations(&concept.state);
@@ -202,7 +220,7 @@ fn each_classification_continuation_reports_only_its_first_nested_line() {
         texts(classification(declarations[0]).1),
         ["Draft", "Pending", "Released"]
     );
-    assert_eq!(declarations[0].members.len(), 2);
+    assert_eq!(declarations[0].members.len(), 5);
 }
 
 #[test]
@@ -245,12 +263,12 @@ fn top_level_and_block_rules_keep_double_hyphens() {
 }
 
 #[test]
-fn lines_under_rules_are_discarded() {
-    for (lines, text, expected) in [
+fn lines_under_rules_are_moved_to_the_rules_depth() {
+    for (lines, rules, expected) in [
         (
-            &["Rule: first", "  Rule: discarded", "  a Title"][..],
-            "first",
-            "11:5 UnexpectedIndent",
+            &["Rule: first", "  Rule: second", "  a Title"][..],
+            &["first", "second"][..],
+            "11:1 IndentedTooFar",
         ),
         (
             &[
@@ -259,8 +277,8 @@ fn lines_under_rules_are_discarded() {
                 "    a Person",
                 "    a Title",
             ],
-            "This is",
-            "12:7 UnexpectedIndent",
+            &["This is"],
+            "12:1 IndentedTooFar",
         ),
         (
             &[
@@ -269,15 +287,23 @@ fn lines_under_rules_are_discarded() {
                 "    a Person",
                 "    a Title",
             ],
-            "First,",
-            "12:7 UnexpectedIndent",
+            &["First,"],
+            "12:1 IndentedTooFar",
         ),
     ] {
         let (schema, diagnostics) = common::check(lines);
         assert_eq!(diagnostics, [expected], "{lines:?}");
-        assert_eq!(schema.rules, [text]);
-        assert!(schema.singletons.is_empty());
-        assert!(schema.sets[0].fields.is_empty());
+        assert_eq!(schema.rules, rules);
+        if rules.len() == 2 {
+            assert_eq!(schema.singletons[0].name, "Title");
+        } else {
+            let fields: Vec<_> = schema.sets[0]
+                .fields
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect();
+            assert_eq!(fields, ["person", "title"]);
+        }
     }
 }
 
@@ -305,7 +331,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
                 "    a Slug",
                 "  unique slug",
             ],
-            &["13:7 UnexpectedIndent"],
+            &["13:1 IndentedTooFar"],
         ),
         (
             &[
@@ -337,7 +363,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
                 "  a Draft Item",
                 "a Draft Item is Published",
             ],
-            &["11:5 UnrecognizedLine"],
+            &["12:14 UnrecognizedLine"],
         ),
         (
             &[
@@ -380,7 +406,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
 fn names_in_an_unrecognized_block_do_not_cause_lookup_errors() {
     let (schema, diagnostics) = common::check(&[
         "a set of Notes",
-        "a set of Flagged Notes wiht",
+        "a set of Flagged Notes ! ? with",
         "  a Status is Draft or Published",
         "  a set of Tags with",
         "    a Visibility is Visible or Hidden",
@@ -401,7 +427,7 @@ fn names_in_an_unrecognized_block_do_not_cause_lookup_errors() {
 fn failed_wrapped_classifications_keep_the_joined_text() {
     let (state, diagnostics) = read_state(&[
         "a Stage is",
-        "  Draft, Published",
+        "  Draft, ! Published",
         "a set of Items with",
         "  a Status is",
         "    Draft,",
@@ -417,7 +443,7 @@ fn failed_wrapped_classifications_keep_the_joined_text() {
     let [Member::Unrecognized(member)] = items.members.as_slice() else {
         panic!("expected one unrecognized member");
     };
-    assert_eq!(top.text.text, "a Stage is Draft, Published");
+    assert_eq!(top.text.text, "a Stage is Draft, ! Published");
     assert_eq!(member.text.text, "a Status is Draft, ! Published");
     assert!(member.readings.is_empty());
 }
@@ -446,11 +472,11 @@ fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
 #[test]
 fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     let reading = spec::read(&with_state(&[
-        "a set of Flags wiht",
+        "a set of Flags ! ? with",
         "  a Title !",
         "a set of Open Flags",
         "a set of Notes with",
-        "  a title text !",
+        "  a title set of text ! ? with",
         "    a Hidden !",
         "    a Body",
         "  unique title",
@@ -483,7 +509,8 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     let [Member::Unrecognized(field), Member::Unique(_)] = notes.members.as_slice() else {
         panic!("expected the unrecognized field and the unique line");
     };
-    assert_eq!(flags.text.text, "a set of Flags wiht");
+    assert_eq!(flags.text.text, "a set of Flags ! ? with");
+    assert_eq!(flags.members.len(), 1);
     assert_eq!(
         flags.text.at,
         Position {
@@ -491,7 +518,8 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
             column: 3
         }
     );
-    assert_eq!(field.text.text, "a title text !");
+    assert_eq!(field.text.text, "a title set of text ! ? with");
+    assert_eq!(field.members.len(), 2);
     assert_eq!(
         field.text.at,
         Position {
@@ -627,11 +655,12 @@ fn a_classification_repair_adds_or_and_keeps_its_stages() {
         let mut state = vec!["a set of Items with"];
         state.extend_from_slice(lines);
         state.push("a set of Published Items");
-        let reading = read_repair(
-            &state,
-            "11:5 UnrecognizedLine",
-            "Add `or` before the last value.",
-        );
+        let diagnostic = if lines.len() == 1 {
+            "11:5 UnrecognizedLine"
+        } else {
+            "13:7 UnrecognizedLine"
+        };
+        let reading = read_repair(&state, diagnostic, "Add `or` before the last value.");
         let concept = reading.concept.unwrap();
         let (_, values) = classification(declarations(&concept.state)[0]);
         assert_eq!(texts(values), ["Draft", "Published"]);
@@ -675,25 +704,24 @@ fn a_unique_repair_adds_and_between_field_references() {
 }
 
 #[test]
-fn disagreeing_top_level_repairs_keep_both_readings() {
-    let (state, diagnostics) = read_state(&["a set of Flags (Flag) wiht"]);
-    assert_eq!(diagnostics, ["10:3 UnrecognizedLine"]);
-    let [TopLevel::Unrecognized(line)] = state.as_slice() else {
-        panic!("expected an unrecognized declaration");
+fn a_keyword_repair_wins_over_removing_the_word() {
+    let reading = read_repair(
+        &["a set of Notes wiht", "  a Title"],
+        "10:3 UnrecognizedLine",
+        "Did you mean `with` instead of `wiht`?",
+    );
+    let concept = reading.concept.unwrap();
+    let [TopLevel::Declaration(notes)] = concept.state.as_slice() else {
+        panic!("expected a declaration");
     };
-    let [TopLevel::Declaration(with), TopLevel::Declaration(without)] = line.readings.as_slice()
-    else {
-        panic!("expected two candidate declarations");
-    };
-    assert!(with.with);
-    assert!(!without.with);
-    assert_eq!(texts(&with.words), ["Flags"]);
-    assert_eq!(with.words, without.words);
+    assert!(notes.with);
+    assert_eq!(texts(&notes.words), ["Notes"]);
+    assert_eq!(fields(notes).len(), 1);
 }
 
 #[test]
-fn disagreeing_member_repairs_keep_their_readings() {
-    let (state, diagnostics) = read_state(&["a set of Flags with", "  a Title text"]);
+fn disagreeing_repairs_in_the_same_rank_keep_their_readings() {
+    let (state, diagnostics) = read_state(&["a set of Flags with", "  a unique optional Email"]);
     assert_eq!(diagnostics, ["11:5 UnrecognizedLine"]);
     let [Member::Unrecognized(line)] = declarations(&state)[0].members.as_slice() else {
         panic!("expected an unrecognized field");
@@ -701,20 +729,8 @@ fn disagreeing_member_repairs_keep_their_readings() {
     let [Member::Field(first), Member::Field(second)] = line.readings.as_slice() else {
         panic!("expected two possible fields");
     };
-    assert_eq!(
-        texts(match &first.kind {
-            FieldKind::Value { words } => words,
-            _ => panic!("expected a value field"),
-        }),
-        ["Title", "Text"]
-    );
-    assert_eq!(
-        texts(match &second.kind {
-            FieldKind::Value { words } => words,
-            _ => panic!("expected a value field"),
-        }),
-        ["Title"]
-    );
+    assert!(first.optional && !first.unique);
+    assert!(second.unique && !second.optional);
 }
 
 #[test]

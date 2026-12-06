@@ -8,7 +8,7 @@ use crate::written::Text;
 pub struct Line {
     /// Line number, starting at 1.
     pub number: usize,
-    /// Indentation level: two spaces per level.
+    /// Written indentation: two spaces per level, estimated for bad indentation.
     pub depth: usize,
     /// How many leading characters were removed, for columns in messages.
     pub indent: usize,
@@ -41,11 +41,6 @@ impl Line {
 /// Reads indentation with each line so diagnostics can be skipped with discarded lines.
 fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> {
     let mut first = true;
-    let mut previous_depth = 0;
-    // An immediate line at the same depth means only the jumped line shifted.
-    // Otherwise, keep the shift through siblings until a shallower line.
-    let mut previous_jump = false;
-    let mut shifts = Vec::new();
     source.lines().enumerate().map(move |(index, raw)| {
         let number = index + 1;
         let content = raw.trim_end();
@@ -68,37 +63,17 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
             // Recover tabs as two spaces and other whitespace as one.
             let width = indent + leading.chars().filter(|&c| c == '\t').count();
             let nonstandard = leading.chars().any(|c| c != ' ');
-            let written = if nonstandard {
-                (width / 2).max(1)
-            } else {
-                width.div_ceil(2)
-            };
-            if std::mem::take(&mut previous_jump)
-                && shifts.last().is_some_and(|&(start, _)| written == start)
-            {
-                shifts.pop();
-            }
-            while shifts.last().is_some_and(|&(start, _)| written < start) {
-                shifts.pop();
-            }
-            let shift = shifts.last().map_or(0, |&(_, shift)| shift);
-            let depth = written - shift;
-            let next = previous_depth + 1;
-            if nonstandard {
-                (depth.min(next), Some(errors::tab_in_indentation(at)))
+            // For odd widths, guess one stray space rather than an extra level.
+            let written = if indent == 0 { 0 } else { (width / 2).max(1) };
+            let diagnostic = if nonstandard {
+                Some(errors::tab_in_indentation(at))
             } else if !indent.is_multiple_of(2) {
-                (depth.min(next), Some(errors::odd_indentation(at, indent)))
-            } else if depth > next {
-                shifts.push((written, written - next));
-                previous_jump = true;
-                (next, Some(errors::indentation_jump(at)))
+                Some(errors::odd_indentation(at, indent))
             } else {
-                (depth, None)
-            }
+                None
+            };
+            (written, diagnostic)
         };
-        if !parsed.is_empty() {
-            previous_depth = depth;
-        }
         (
             Line {
                 number,
@@ -204,7 +179,12 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
     let mut previous = None;
     let mut skipping = false;
     for (line, diagnostic) in lines {
-        let body = line.is_blank() || line.depth > 0;
+        let text = line.parsed_text();
+        let state_line = !skipping
+            && current.is_some_and(|index| sections[index].name == SectionName::State)
+            && (matches!(text.split_whitespace().next(), Some("a" | "an" | "unique"))
+                || text.starts_with("Rule:"));
+        let body = line.is_blank() || line.depth > 0 || state_line;
         if body && skipping {
             continue;
         }
@@ -222,7 +202,6 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
         }
         diagnostics.extend(diagnostic);
         let at = line.position(0);
-        let text = line.parsed_text();
         let name = SectionName::heading(text);
         let keyword = name.map(SectionName::keyword);
         let exact = keyword == Some(text);
@@ -334,10 +313,7 @@ mod tests {
             .iter()
             .map(|diagnostic| (diagnostic.at.line, diagnostic.at.column, diagnostic.kind))
             .collect();
-        assert_eq!(
-            located,
-            [(1, 1, Kind::UnknownSection), (1, 1, Kind::MissingHeader)]
-        );
+        assert_eq!(located, [(1, 1, Kind::UnknownSection)]);
 
         let layout = read(source, &mut Vec::new());
         let purpose = layout.section(SectionName::Purpose).unwrap().prose();

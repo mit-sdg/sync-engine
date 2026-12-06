@@ -86,10 +86,15 @@ impl Report {
         println!(
             "Failures: {single_failures} single, {pair_failures} pair, {schema_failures} schema"
         );
+        let counts = [
+            (single_failures, SINGLE_FAILURE_BASELINE),
+            (pair_failures, PAIR_FAILURE_BASELINE),
+            (schema_failures, SCHEMA_FAILURE_BASELINE),
+        ];
         assert!(
-            single_failures <= SINGLE_FAILURE_BASELINE
-                && pair_failures <= PAIR_FAILURE_BASELINE
-                && schema_failures <= SCHEMA_FAILURE_BASELINE,
+            counts
+                .into_iter()
+                .all(|(found, baseline)| found <= baseline),
             "failure counts exceeded the baseline ({SINGLE_FAILURE_BASELINE} single, \
              {PAIR_FAILURE_BASELINE} pair, {SCHEMA_FAILURE_BASELINE} schema)"
         );

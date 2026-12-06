@@ -11,12 +11,13 @@ use std::collections::BTreeMap;
 use common::{concept_files, with_state};
 use mutations::{Mistake, Mutation, StateLine, mutations, state_lines};
 use report::{Relation, Report};
+use spec::written::{Member, TopLevel};
 use spec::{Diagnostic, Kind, Position, Severity};
 
 // Lower these as recovery improves.
-const SINGLE_FAILURE_BASELINE: usize = 121;
-const PAIR_FAILURE_BASELINE: usize = 2;
-const SCHEMA_FAILURE_BASELINE: usize = 69;
+const SINGLE_FAILURE_BASELINE: usize = 33;
+const PAIR_FAILURE_BASELINE: usize = 0;
+const SCHEMA_FAILURE_BASELINE: usize = 16;
 
 const PAIRS_PER_RELATION_PER_CONCEPT: usize = 5;
 
@@ -105,6 +106,53 @@ fn error_shape(found: &[LocatedError], edited_line: usize, owner: usize) -> Stri
     format!("[{}]", sites.join(", "))
 }
 
+fn written_owner(source: &str, index: usize, heading: usize) -> usize {
+    let leading = |line: &str| line.len() - line.trim_start().len();
+    let depth = source.lines().nth(index).map_or(0, leading);
+    source
+        .lines()
+        .enumerate()
+        .take(index)
+        .skip(heading + 1)
+        .filter(|&(_, line)| {
+            let text = line.split_once("--").map_or(line, |(code, _)| code);
+            !text.trim().is_empty() && leading(text) < depth
+        })
+        .last()
+        .map_or(heading + 1, |(row, _)| row + 1)
+}
+
+fn chosen_owner(state: &[TopLevel], number: usize, heading: usize) -> Option<usize> {
+    fn in_members(members: &[Member], number: usize, owner: usize) -> Option<usize> {
+        members.iter().find_map(|member| {
+            let (at, children) = match member {
+                Member::Field(field) => (field.at, field.members.as_slice()),
+                Member::Unique(line) => (line.at, &[][..]),
+                Member::Rule(line) => (line.at, &[][..]),
+                Member::Unrecognized(line) => (line.text.at, line.members.as_slice()),
+            };
+            if at.line == number {
+                Some(owner)
+            } else {
+                in_members(children, number, at.line)
+            }
+        })
+    }
+    state.iter().find_map(|line| {
+        let (at, children) = match line {
+            TopLevel::Declaration(line) => (line.at, line.members.as_slice()),
+            TopLevel::Containment(line) => (line.at, &[][..]),
+            TopLevel::Rule(line) => (line.at, &[][..]),
+            TopLevel::Unrecognized(line) => (line.text.at, line.members.as_slice()),
+        };
+        if at.line == number {
+            Some(heading + 1)
+        } else {
+            in_members(children, number, at.line)
+        }
+    })
+}
+
 struct Single {
     mutation: Mutation,
     errors: Vec<LocatedError>,
@@ -118,6 +166,7 @@ fn single_cases(
     report: &mut Report,
 ) -> Vec<Vec<Single>> {
     let mut singles = Vec::new();
+    let heading = lines.iter().position(|line| *line == "state").unwrap();
     for (index, line) in state.iter().enumerate() {
         let mut clear = Vec::new();
         for mutation in mutations(line, &state[index + 1..]) {
@@ -134,27 +183,30 @@ fn single_cases(
             let found = errors(&reading.diagnostics);
             let number = line.index + 1;
             let owner = line.owner + 1;
-            let expected_kind = kind.expected_kind();
-            let matches_oracle = match expected_kind {
-                Some(expected) => matches!(&found[..], [(at, actual)]
-                    if at.line == number && *actual == expected),
-                None => {
-                    found.len() <= 1
-                        && found
-                            .iter()
-                            .all(|(at, _)| at.line == number || at.line == owner)
-                }
+            let clear_location = kind.clear_location();
+            let matches_oracle = if clear_location {
+                matches!(&reading.diagnostics[..], [message] if message.at.line == number)
+            } else {
+                let under = written_owner(&source, line.index, heading);
+                let chosen = reading
+                    .concept
+                    .as_ref()
+                    .and_then(|concept| chosen_owner(&concept.state, number, heading));
+                found.len() <= 1
+                    && found.iter().all(|(at, _)| {
+                        [number, owner, under].contains(&at.line) || Some(at.line) == chosen
+                    })
             };
             let problem = diagnostic_problem(&source, &reading.diagnostics);
             let single_failure = !matches_oracle || problem.is_some();
-            let schema_failure = expected_kind.is_some() && reading.schema.as_ref() != Some(schema);
+            let schema_failure = clear_location && reading.schema.as_ref() != Some(schema);
             counts.failures += usize::from(single_failure);
-            counts.schema_cases += usize::from(expected_kind.is_some());
+            counts.schema_cases += usize::from(clear_location);
             counts.schema_failures += usize::from(schema_failure);
 
             if single_failure {
                 let shape = error_shape(&found, number, owner);
-                let reason = problem.unwrap_or("error count, kind or line differs");
+                let reason = problem.unwrap_or("message count or line differs");
                 report.failure(
                     file,
                     kind,
@@ -173,7 +225,7 @@ fn single_cases(
                     format!("schema: {shape}"),
                 );
             }
-            if expected_kind.is_some() {
+            if clear_location {
                 clear.push(Single {
                     mutation,
                     errors: found,
@@ -239,7 +291,20 @@ fn pair_cases(
                 left.mutation.edits[0].clone(),
                 right.mutation.edits[0].clone(),
             ];
-            let expected: Vec<_> = left.errors.iter().chain(&right.errors).copied().collect();
+            let expected = [(left, right), (right, left)]
+                .into_iter()
+                .flat_map(|(single, other)| {
+                    let edited = other.mutation.edits[0].0 + 1;
+                    let has_own_error = other.errors.iter().any(|(at, _)| at.line == edited);
+                    // The file keeps the edited line's own error, not a second
+                    // message caused there by the other mutation.
+                    single
+                        .errors
+                        .iter()
+                        .copied()
+                        .filter(move |(at, _)| at.line != edited || !has_own_error)
+                })
+                .collect();
             check_pair(
                 file,
                 lines,

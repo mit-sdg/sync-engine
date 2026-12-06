@@ -82,7 +82,7 @@ fn subset_errors_keep_only_distinct_subsets_of_known_parents() {
                 "a set of Published Items",
                 "a set of Published Items (Item)",
             ],
-            &["11:12 DuplicateSubset", "11:29 SubsetSingular"],
+            &["11:29 SubsetSingular"],
             &[("Published", "Items")],
         ),
     ] {
