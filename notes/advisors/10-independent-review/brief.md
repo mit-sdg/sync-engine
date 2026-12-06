@@ -86,6 +86,11 @@ round: they are being rewritten.
    what it finds; and which important rule has **no** failing-case test.
 4. **Deletions.** Anything that can simply go.
 
+**Error handling (decided by the lead designer, 2026-12-06).** Every mistake
+must get at least one message, but extra messages after a mistake are
+acceptable and below the bar. Do not report cascades. Simplifications that
+remove recovery code at the cost of a few extra messages are welcome.
+
 **Recovery bugs as mistake kinds.** If you find a recovery bug, say which
 kind of mistake (one line each, in the style of `tests/mistakes.rs`) would
 catch it and all its instances, rather than only the single input.

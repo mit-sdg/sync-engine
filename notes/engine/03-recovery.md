@@ -5,6 +5,15 @@ Astra and GPT-6.2 Sol (`../advisors/11-recovery-design/`). Replaces the
 recovery rules that grew one case at a time in `layout.rs`, `state.rs`, and
 `check/`.
 
+## Priority (updated 2026-12-06)
+
+After the redesign and two review rounds, the lead designer set the priority:
+**every mistake is reported, valid files read correctly, and the code stays
+clean and easy to understand.** Extra messages after a mistake are
+acceptable. "One mistake, one message" stays the aim, but no longer justifies
+more recovery code; simplifications that remove recovery code at the cost of
+a few extra messages are welcome.
+
 ## The goal
 
 When a `.concept` file has mistakes:
