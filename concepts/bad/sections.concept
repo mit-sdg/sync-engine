@@ -1,11 +1,17 @@
-concept Example [Item]
+concept Example
 
-Purpose
-  Shows section mistakes.
+State
+  a set of Items
 
-state
-  a set of Items with
-    a Title
+purpose
+  Show section diagnostics.
 
 principle
   Nothing happens.
+
+appendix
+  This body is ignored.
+
+state
+  a set of Notes
+  ???

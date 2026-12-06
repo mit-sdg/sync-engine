@@ -36,6 +36,7 @@ pub enum TopLevel {
     Declaration(Declaration),
     Containment(Containment),
     Rule(Text),
+    Unrecognized(Text),
 }
 
 /// How many members a top-level declaration has: the words before its name.
@@ -80,6 +81,7 @@ pub enum Member {
     Field(Field),
     Unique(UniqueLine),
     Rule(Text),
+    Unrecognized(Text),
 }
 
 /// `a Title`, `a publishedAt Time`, `an optional unique Phone`, `a set of Tags`,

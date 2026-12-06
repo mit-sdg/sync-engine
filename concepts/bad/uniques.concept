@@ -1,0 +1,27 @@
+concept Example [Item]
+
+purpose
+  Show uniques diagnostics.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a Limits with
+    a unique Code
+    a unique Mode is Low or High
+    unique code
+  a set of Votes with
+    a Title
+    a Name
+    an optional Label
+    a set of Tags
+    unique nickname
+    unique tags
+    unique title and title
+    unique name and title
+    unique title and name
+    unique label
+
+actions
+  act ()

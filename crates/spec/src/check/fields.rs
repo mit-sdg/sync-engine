@@ -7,28 +7,16 @@ use crate::errors::{self, Diagnostic, Position};
 use crate::schema::{Field, Schema, Type, Unique};
 use crate::written::{self, FieldKind, Member, Name, UniqueLine};
 
-use super::names::{Names, Scope};
+use super::names::{Names, Scope, rejected_words};
 use super::warnings;
 
 pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Vec<Diagnostic>) {
-    let mut scopes = HashSet::new();
     // Subsets need the written names and resolved fields of their parent sets.
-    let blocks: Vec<_> = names
-        .blocks
-        .iter()
-        .filter(|block| scopes.insert(block.scope))
-        .collect();
-    let sets_without_singular: Vec<_> = blocks
-        .iter()
-        .filter_map(|block| match block.scope {
-            Scope::Set(index) if block.declaration.singular.is_none() => Some(index),
-            _ => None,
-        })
-        .collect();
-    let mut set_names = vec![HashSet::new(); schema.sets.len()];
+    let mut set_names = vec![FieldNames::default(); schema.sets.len()];
     let mut seen_values = HashSet::new();
+    let mut pair_fields = Vec::new();
 
-    for block in blocks {
+    for block in &names.blocks {
         let scope = match block.scope {
             Scope::Set(_) => FieldScope::Local,
             Scope::Singleton(_) => FieldScope::Singleton,
@@ -40,11 +28,11 @@ pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Ve
         let mut checker = Checker {
             schema,
             rejected: &names.rejected,
-            sets_without_singular: &sets_without_singular,
             seen_values: &mut seen_values,
+            pair_fields: &mut pair_fields,
             diagnostics,
         };
-        let checked = checker.check_block(&block.declaration.members, scope);
+        let checked = checker.check_block(&block.declarations[0].members, scope);
         match block.scope {
             Scope::Set(set) => {
                 set_names[set] = checked.names;
@@ -58,29 +46,43 @@ pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Ve
             }
         }
     }
+    warnings::pair_fields(pair_fields, schema, diagnostics);
 }
 
 enum FieldScope<'a> {
     Local,
     Singleton,
+    Pair(&'a str),
     Subset {
-        names: &'a HashSet<String>,
+        names: &'a FieldNames,
         fields: &'a [Field],
     },
 }
 
 #[derive(Default)]
 struct CheckedBlock {
-    names: HashSet<String>,
+    names: FieldNames,
     fields: Vec<Field>,
     uniques: Vec<Unique>,
+}
+
+#[derive(Clone, Default)]
+struct FieldNames {
+    written: HashSet<String>,
+    rejected: HashSet<String>,
+}
+
+impl FieldNames {
+    fn accounts_for(&self, name: &str) -> bool {
+        self.written.contains(name) || self.rejected.contains(name)
+    }
 }
 
 pub(super) struct Checker<'a> {
     pub(super) schema: &'a Schema,
     pub(super) rejected: &'a [String],
-    sets_without_singular: &'a [usize],
     seen_values: &'a mut HashSet<String>,
+    pair_fields: &'a mut Vec<warnings::PairField>,
     pub(super) diagnostics: &'a mut Vec<Diagnostic>,
 }
 
@@ -96,10 +98,14 @@ impl Checker<'_> {
                     continue;
                 }
                 Member::Rule(_) => continue,
+                Member::Unrecognized(text) => {
+                    checked.names.rejected.extend(rejected_words(&text.text));
+                    continue;
+                }
             };
             let name = field_name(line);
-            if matches!(scope, FieldScope::Subset { names, .. } if names.contains(&name))
-                || !checked.names.insert(name.clone())
+            if matches!(scope, FieldScope::Subset { names, .. } if names.written.contains(&name))
+                || !checked.names.written.insert(name.clone())
             {
                 self.diagnostics
                     .push(errors::duplicate_field(line.at, &name));
@@ -115,6 +121,13 @@ impl Checker<'_> {
                     .push(errors::unique_singleton_field(line.at, &name));
             }
             if let Some(ty) = ty {
+                if let FieldScope::Pair(set) = scope {
+                    self.pair_fields.push(warnings::PairField {
+                        set: set.into(),
+                        name: name.clone(),
+                        at: line.at,
+                    });
+                }
                 if line.unique && !collection && !matches!(scope, FieldScope::Singleton) {
                     checked.uniques.push(Unique {
                         fields: vec![name.clone()],
@@ -158,7 +171,13 @@ impl Checker<'_> {
                 if let Some(element) = &element {
                     self.warn_value_type(line.at, element);
                 }
-                let nested = self.check_block(&line.members, FieldScope::Local);
+                let scope = match &element {
+                    Some(Type::Member { set } | Type::SubsetMember { set, .. }) => {
+                        FieldScope::Pair(set)
+                    }
+                    _ => FieldScope::Local,
+                };
+                let nested = self.check_block(&line.members, scope);
                 Some(Type::Collection {
                     collection: *collection,
                     element: Box::new(element?),
@@ -173,13 +192,7 @@ impl Checker<'_> {
         if let Type::Value(name) = ty
             && self.seen_values.insert(name.clone())
         {
-            warnings::value_type(
-                at,
-                name,
-                self.schema,
-                self.sets_without_singular,
-                self.diagnostics,
-            );
+            warnings::value_type(at, name, self.schema, self.diagnostics);
         }
     }
 
@@ -190,7 +203,7 @@ impl Checker<'_> {
                     .push(errors::unique_singleton_line(line.at));
                 return;
             }
-            FieldScope::Local => &[],
+            FieldScope::Local | FieldScope::Pair(_) => &[],
             FieldScope::Subset { fields, .. } => *fields,
         };
         let mut names = HashSet::new();
@@ -216,8 +229,8 @@ impl Checker<'_> {
                         optional.push(name);
                     }
                 }
-            } else if !block.names.contains(&name.text)
-                && !matches!(scope, FieldScope::Subset { names, .. } if names.contains(&name.text))
+            } else if !block.names.accounts_for(&name.text)
+                && !matches!(scope, FieldScope::Subset { names, .. } if names.accounts_for(&name.text))
             {
                 self.diagnostics
                     .push(errors::unknown_unique_field(name.at, &name.text));

@@ -54,15 +54,13 @@ fn containment(
             .any(|subset| subset.set == set.name && subset.qualifier == qualifier)
     };
 
-    if let Some(qualifier) = qualifier
-        && !has_subset(&qualifier.text)
-    {
+    let unknown_subject = qualifier.filter(|qualifier| !has_subset(&qualifier.text));
+    if let Some(qualifier) = unknown_subject {
         diagnostics.push(errors::unknown_containment_subject(
             qualifier.at,
             &qualifier.text,
             &member.text,
         ));
-        return None;
     }
 
     let target = &sentence.target;
@@ -72,6 +70,9 @@ fn containment(
             &target.text,
             &set.name,
         ));
+        return None;
+    }
+    if unknown_subject.is_some() {
         return None;
     }
 

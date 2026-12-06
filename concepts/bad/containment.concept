@@ -1,30 +1,26 @@
-concept CheckingRules
+concept Example [Item]
 
 purpose
-  Defines state for reviewing messages about uniqueness and containment.
+  Show containment diagnostics.
 
 principle
-  A trusted user must be verified.
+  Each mistake has a suggested fix.
 
 state
   a set of Users with
-    an optional Email
     a Status is Pending or Verified
-    unique email
-    unique nickname
-    a set of Tags
-    unique tags
   a set of Trusted Users
   a set of Accounts
   a set of Active Accounts
-  a Limits with
-    a Code
-    unique code
   a Trusted Active User is Verified
+  a Limits is Verified
   a Trusted Users is Verified
   a Active User is Verified
   a Trusted User is Active
+  a User is Active
   a User is Verified
+  a Trusted User is Trusted
+  a Trusted User is Verified
   a Trusted User is Verified
   a Verified User is Trusted
 

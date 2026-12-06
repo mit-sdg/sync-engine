@@ -1,6 +1,12 @@
 1:1: error: The concept has no `actions` section.
   Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.
-3:1: error: `Purpose` is not a section.
-  Did you mean `purpose`?
-10:1: error: The `principle` section is out of order.
+3:1: error: `State` is not a section.
+  Did you mean `state`?
+6:1: error: The `purpose` section is out of order.
   The sections go in this order: `purpose`, `principle`, `state`, `actions`, `queries`.
+12:1: error: `appendix` is not a section.
+  The sections are `purpose`, `principle`, `state`, `actions`, and `queries`; their content is indented.
+15:1: error: The `state` section appears more than once.
+  Merge the two into one section.
+17:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+  Start with a declaration such as `a set of Items` or put prose after `Rule:`.

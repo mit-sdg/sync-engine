@@ -1,0 +1,30 @@
+concept Example [Item]
+
+purpose
+  Show fields diagnostics.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a set of People (Person)
+  a Limits
+  a set of Lists with
+    a Limits
+    a Unknown Person
+    a Bad Unknown Type
+    a title Text
+    a title Name
+    a set of Produce
+    a set of People (Human)
+    an items seq of Item (Other)
+    an optional set of Tags
+    a unique set of Labels
+    a values seq of Value with
+      a Weight
+    a set of Parts with
+      a Name
+      a Name
+
+actions
+  act ()

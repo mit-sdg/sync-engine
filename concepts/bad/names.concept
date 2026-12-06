@@ -1,0 +1,24 @@
+concept Example [Item, Item]
+
+purpose
+  Show names diagnostics.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a set of Items (Product)
+  a set of People
+  a seq of Children
+  a Policy (Policies)
+  a Settings
+  an optional Settings
+  a set of Reviews
+  a seq of Reviews
+  a set of Reports (Review)
+  a Reviews
+  a Review
+  a Item
+
+actions
+  act ()

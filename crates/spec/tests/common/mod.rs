@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use spec::Reading;
 use spec::schema::Schema;
 use spec::written::{Declaration, Field, FieldKind, Member, Name, TopLevel};
-use spec::{Kind, Reading};
 
 /// The line number of the first state line in a file made by [`with_state`].
 pub const FIRST_STATE_LINE: usize = 10;
@@ -21,9 +21,9 @@ pub fn with_state(state: &[&str]) -> String {
     )
 }
 
-pub fn check(lines: &[&str]) -> (Schema, Vec<Kind>) {
+pub fn check(lines: &[&str]) -> (Schema, Vec<String>) {
     let reading = spec::read(&with_state(lines));
-    let diagnostics = kinds(&reading);
+    let diagnostics = located(&reading);
     (reading.schema.unwrap(), diagnostics)
 }
 
@@ -34,23 +34,27 @@ pub fn field_types(fields: &[spec::schema::Field]) -> Vec<(&str, spec::schema::T
         .collect()
 }
 
-/// Reads a concept with the given state lines and returns its state and the
-/// kinds of every diagnostic.
-pub fn read_state(state: &[&str]) -> (Vec<TopLevel>, Vec<Kind>) {
+/// Returns the written state and the locations and kinds of its diagnostics.
+pub fn read_state(state: &[&str]) -> (Vec<TopLevel>, Vec<String>) {
     let reading = spec::read(&with_state(state));
     let state = reading
         .concept
         .as_ref()
         .map(|concept| concept.state.clone())
         .unwrap_or_default();
-    (state, kinds(&reading))
+    (state, located(&reading))
 }
 
-pub fn kinds(reading: &Reading) -> Vec<Kind> {
+pub fn located(reading: &Reading) -> Vec<String> {
     reading
         .diagnostics
         .iter()
-        .map(|diagnostic| diagnostic.kind)
+        .map(|diagnostic| {
+            format!(
+                "{}:{} {:?}",
+                diagnostic.at.line, diagnostic.at.column, diagnostic.kind
+            )
+        })
         .collect()
 }
 

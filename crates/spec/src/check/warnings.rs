@@ -2,7 +2,7 @@
 
 use crate::errors::{self, Diagnostic, Position};
 use crate::hints::one_edit_apart;
-use crate::schema::{Owner, Schema, Set};
+use crate::schema::{Declared, Owner, Schema, Set};
 use crate::written::Name;
 
 pub(super) fn subset(
@@ -35,18 +35,23 @@ pub(super) fn value_type(
     at: Position,
     name: &str,
     schema: &Schema,
-    sets_without_singular: &[usize],
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let y_stem = name.strip_suffix('y');
-    if let Some(set) = sets_without_singular
+    if let Some(set) = schema
+        .sets
         .iter()
-        .map(|&index| &schema.sets[index])
-        .find(|set| {
-            set.name.strip_suffix("es") == Some(name)
-                || y_stem.is_some_and(|stem| set.name.strip_suffix("ies") == Some(stem))
-        })
+        .find(|set| set.declared == Declared::Written && set.name == name)
     {
+        diagnostics.push(errors::value_type_is_set_name(at, set));
+        return;
+    }
+    let y_stem = name.strip_suffix('y');
+    if let Some(set) = schema.sets.iter().find(|set| {
+        set.declared == Declared::Written
+            && set.name.strip_suffix('s') == Some(&set.member)
+            && (set.name.strip_suffix("es") == Some(name)
+                || y_stem.is_some_and(|stem| set.name.strip_suffix("ies") == Some(stem)))
+    }) {
         diagnostics.push(errors::implicit_set_singular(at, name, set));
         return;
     }
@@ -64,5 +69,30 @@ pub(super) fn value_type(
         known.find(|known| known.chars().count() >= 5 && one_edit_apart(name, known))
     {
         diagnostics.push(errors::near_value_type(at, name, known));
+    }
+}
+
+pub(super) struct PairField {
+    pub set: String,
+    pub name: String,
+    pub at: Position,
+}
+
+pub(super) fn pair_fields(
+    fields: Vec<PairField>,
+    schema: &Schema,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    // Check against the resolved element fields, including sets declared later.
+    for field in fields {
+        if let Some(set) = schema.sets.iter().find(|set| set.name == field.set)
+            && set.fields.iter().any(|element| element.name == field.name)
+        {
+            diagnostics.push(errors::pair_field_shadows_element_field(
+                field.at,
+                &field.name,
+                set,
+            ));
+        }
     }
 }

@@ -2,9 +2,11 @@
 
 mod common;
 
-use common::{FIRST_STATE_LINE, check, field_types, kinds, with_state};
+use common::{check, field_types, located, with_state};
+use spec::read;
+use spec::schema::SingletonCount;
 use spec::schema::{SubsetKind, Type};
-use spec::{Kind, Position, read};
+use spec::written::Collection;
 
 #[test]
 fn a_stage_is_created_for_each_classification_value() {
@@ -16,7 +18,7 @@ fn a_stage_is_created_for_each_classification_value() {
         "  a unique Code",
         "a set of Pinned Items",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let qualifiers: Vec<_> = schema
         .subsets
         .iter()
@@ -56,7 +58,7 @@ fn a_stage_classification_creates_stages_of_the_top_level_set() {
         "a set of Notices with",
         "  a Late Grade",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let late = schema
         .subsets
         .iter()
@@ -91,21 +93,14 @@ fn a_declared_stage_must_use_a_set() {
         "  a Published Item",
     ];
     let reading = read(&with_state(&state));
-    assert_eq!(kinds(&reading), [Kind::StageDeclaration; 3]);
-    for (diagnostic, (index, qualifier)) in
-        reading
-            .diagnostics
-            .iter()
-            .zip([(2, "Draft"), (3, "Published"), (4, "Archived")])
-    {
-        assert_eq!(
-            diagnostic.at,
-            Position {
-                line: FIRST_STATE_LINE + index,
-                column: state[index].find(qualifier).unwrap() + 3,
-            }
-        );
-    }
+    assert_eq!(
+        located(&reading),
+        [
+            "12:12 StageDeclaration",
+            "13:15 StageDeclaration",
+            "14:5 StageDeclaration"
+        ]
+    );
     let schema = reading.schema.unwrap();
     assert_eq!(schema.subsets.len(), 3);
     assert_eq!(
@@ -125,7 +120,7 @@ fn classification_types_can_be_shared_across_sets_and_keep_the_first_value_order
         "a set of Items with",
         "  a Status is Published or Draft",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(schema.classifications.len(), 1);
     assert_eq!(schema.classifications[0].values, ["Draft", "Published"]);
     assert_eq!(
@@ -151,7 +146,7 @@ fn a_classification_with_different_values_keeps_its_field_and_stages() {
         "  a Open Post",
         "  a Closed Post",
     ]);
-    assert_eq!(diagnostics, [Kind::ClassificationValuesDiffer]);
+    assert_eq!(diagnostics, ["13:7 ClassificationValuesDiffer"]);
     assert_eq!(schema.classifications[0].values, ["Draft", "Published"]);
     assert_eq!(
         field_types(&schema.sets[1].fields),
@@ -186,14 +181,7 @@ fn a_classification_with_a_repeated_value_keeps_each_distinct_stage() {
         "    Re\u{301}vise\u{301}, or Open",
         "  a Open Note",
     ]));
-    assert_eq!(kinds(&reading), [Kind::RepeatedClassificationValue]);
-    assert_eq!(
-        reading.diagnostics[0].at,
-        Position {
-            line: FIRST_STATE_LINE + 2,
-            column: 20
-        }
-    );
+    assert_eq!(located(&reading), ["12:20 RepeatedClassificationValue"]);
     let schema = reading.schema.unwrap();
     assert_eq!(schema.classifications[0].values, ["Open", "Révisé"]);
     assert_eq!(schema.subsets.len(), 2);
@@ -223,7 +211,7 @@ fn a_set_and_its_subsets_share_one_stage_namespace() {
         "  a Late Grade",
         "  a Draft Grade",
     ]);
-    assert_eq!(diagnostics, [Kind::SharedStageValue]);
+    assert_eq!(diagnostics, ["13:29 SharedStageValue"]);
     assert_eq!(
         field_types(&schema.subsets[0].fields),
         vec![("timeliness", Type::Classification("Timeliness".into()))]
@@ -274,18 +262,12 @@ fn a_classification_type_cannot_share_a_member_parameter_or_singleton_name() {
         }
         state.extend(["a set of Notices with", "  a High Order"]);
         let reading = read(&with_state(&state));
-        assert_eq!(
-            kinds(&reading),
-            [Kind::ClassificationTypeCollision],
-            "{state:?}"
-        );
-        assert_eq!(
-            reading.diagnostics[0].at,
-            Position {
-                line: FIRST_STATE_LINE + if first { 2 } else { 1 },
-                column: 12,
-            }
-        );
+        let expected = if first {
+            "12:12 ClassificationTypeCollision"
+        } else {
+            "11:12 ClassificationTypeCollision"
+        };
+        assert_eq!(located(&reading), [expected], "{state:?}");
         let schema = reading.schema.unwrap();
         let orders = schema.sets.iter().find(|set| set.name == "Orders").unwrap();
         assert_eq!(
@@ -323,7 +305,7 @@ fn a_stage_of_a_subset_classification_inherits_only_the_top_level_set_fields() {
         "  a sentAt Time",
         "  unique code",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(
         field_types(&schema.subsets[1].fields),
         vec![("sentAt", Type::Value("Time".into()))]
@@ -332,29 +314,66 @@ fn a_stage_of_a_subset_classification_inherits_only_the_top_level_set_fields() {
 }
 
 #[test]
-fn repeating_a_declaration_does_not_repeat_its_classification() {
-    for (declaration, duplicate, stages) in [
-        ("a set of Items with", Kind::DuplicateDeclaration, 2),
-        ("a Settings with", Kind::DuplicateDeclaration, 0),
-        ("a set of Ready Items with", Kind::DuplicateSubset, 2),
+fn repeated_declarations_keep_the_first_fields_and_collect_later_classifications() {
+    for (first, repeated, diagnostics) in [
+        (
+            "a set of Items with",
+            "a seq of Items (Product) with",
+            ["12:12 DuplicateDeclaration"],
+        ),
+        (
+            "a Settings with",
+            "an optional Settings with",
+            ["12:15 DuplicateDeclaration"],
+        ),
+        (
+            "a set of Ready Items with",
+            "a set of Ready Items with",
+            ["12:12 DuplicateSubset"],
+        ),
     ] {
-        let (schema, diagnostics) = check(&[
-            declaration,
+        let (schema, found) = check(&[
+            first,
+            "  a Title",
+            repeated,
             "  a Status is Draft or Final",
-            declaration,
-            "  a Status is Draft or Final",
+            "  a Unknown Person",
+            "  an optinal Label",
+            "  unique missing",
         ]);
-        assert_eq!(diagnostics, [duplicate], "{declaration}");
-        assert_eq!(schema.classifications.len(), 1);
+        assert_eq!(found, diagnostics, "{first}");
+        assert_eq!(schema.classifications[0].name, "Status");
+        let (fields, stages) = match first {
+            "a set of Items with" => {
+                assert_eq!(schema.sets[0].member, "Item");
+                assert_eq!(schema.sets[0].collection, Collection::Set);
+                (&schema.sets[0].fields, schema.subsets.as_slice())
+            }
+            "a Settings with" => {
+                assert_eq!(schema.singletons[0].count, SingletonCount::Exactly);
+                (&schema.singletons[0].fields, schema.subsets.as_slice())
+            }
+            _ => (&schema.subsets[0].fields, &schema.subsets[1..]),
+        };
         assert_eq!(
-            schema
-                .subsets
-                .iter()
-                .filter(|subset| matches!(subset.kind, SubsetKind::Stage { .. }))
-                .count(),
-            stages,
-            "{declaration}"
+            field_types(fields),
+            [("title", Type::Value("Title".into()))]
         );
+        if first == "a Settings with" {
+            assert!(stages.is_empty());
+        } else {
+            assert_eq!(stages.len(), 2);
+            for (stage, qualifier) in stages.iter().zip(["Draft", "Final"]) {
+                assert_eq!(stage.qualifier, qualifier);
+                assert_eq!(stage.set, "Items");
+                assert_eq!(
+                    stage.kind,
+                    SubsetKind::Stage {
+                        classification: "Status".into()
+                    }
+                );
+            }
+        }
     }
 }
 
@@ -365,7 +384,7 @@ fn repeating_a_field_does_not_repeat_its_classification() {
         "  a Status is Draft or Final",
         "  a Status is Draft or Final",
     ]);
-    assert_eq!(diagnostics, [Kind::DuplicateField]);
+    assert_eq!(diagnostics, ["12:5 DuplicateField"]);
     assert_eq!(schema.subsets.len(), 2);
 }
 
@@ -388,11 +407,12 @@ fn a_subset_repeating_its_sets_classification_reports_only_a_duplicate_field() {
             state.rotate_left(2);
         }
         let reading = read(&with_state(&state));
-        assert_eq!(kinds(&reading), [Kind::DuplicateField], "{state:?}");
-        assert_eq!(
-            reading.diagnostics[0].at.line,
-            FIRST_STATE_LINE + if subset_first { 1 } else { 3 }
-        );
+        let expected = if subset_first {
+            "11:5 DuplicateField"
+        } else {
+            "13:5 DuplicateField"
+        };
+        assert_eq!(located(&reading), [expected], "{state:?}");
         let schema = reading.schema.unwrap();
         assert_eq!(schema.classifications[0].values, ["Draft", "Final"]);
         assert_eq!(schema.subsets.len(), stages);
@@ -413,7 +433,7 @@ fn a_duplicate_field_still_registers_its_classification_type_and_stages() {
             "  a Hidden Note",
             "  a Visibility",
         ]);
-        assert_eq!(diagnostics, [Kind::DuplicateField], "{first_field}");
+        assert_eq!(diagnostics, ["12:5 DuplicateField"], "{first_field}");
         assert_eq!(
             field_types(&schema.sets[1].fields),
             [
@@ -432,19 +452,17 @@ fn a_duplicate_field_still_registers_its_classification_type_and_stages() {
 
 #[test]
 fn a_line_sharing_two_stage_values_reports_only_the_first_and_keeps_the_others() {
-    for (phase, continuation, line, column, stages) in [
+    for (phase, continuation, expected, stages) in [
         (
             "  a Phase is Open or Closed",
             "",
-            FIRST_STATE_LINE + 2,
-            16,
+            "12:16 SharedStageValue",
             2,
         ),
         (
             "  a Phase is Review,",
             "    Préparé, Open, or Closed",
-            FIRST_STATE_LINE + 3,
-            16,
+            "13:16 SharedStageValue",
             4,
         ),
     ] {
@@ -454,8 +472,7 @@ fn a_line_sharing_two_stage_values_reports_only_the_first_and_keeps_the_others()
             phase,
             continuation,
         ]));
-        assert_eq!(kinds(&reading), [Kind::SharedStageValue]);
-        assert_eq!(reading.diagnostics[0].at, Position { line, column });
+        assert_eq!(located(&reading), [expected]);
         let schema = reading.schema.unwrap();
         assert_eq!(schema.subsets.len(), stages);
         for subset in &schema.subsets[2..] {
@@ -479,7 +496,7 @@ fn sibling_subsets_can_have_classifications_with_the_same_field_name() {
         "a set of Notes with",
         "  a High Item",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(
         field_types(&schema.subsets[0].fields),
         [("status", Type::Classification("Visibility".into()))]
@@ -490,4 +507,64 @@ fn sibling_subsets_can_have_classifications_with_the_same_field_name() {
     );
     assert_eq!(schema.subsets[5].qualifier, "High");
     assert_eq!(schema.subsets[5].set, "Items");
+}
+
+#[test]
+fn a_subset_cannot_define_itself_as_a_stage() {
+    let (schema, diagnostics) = check(&[
+        "a set of Published Items with",
+        "  a Visibility is Published or Hidden",
+    ]);
+    assert_eq!(diagnostics, ["11:21 OwnSubsetAsStage"]);
+    assert_eq!(
+        schema.subsets[0].kind,
+        SubsetKind::Plain {
+            collection: Collection::Set
+        }
+    );
+    assert_eq!(schema.subsets[1].qualifier, "Hidden");
+    assert_eq!(
+        schema.subsets[1].kind,
+        SubsetKind::Stage {
+            classification: "Visibility".into()
+        }
+    );
+}
+
+#[test]
+fn a_duplicate_set_fields_block_contributes_classifications_quietly() {
+    let (schema, diagnostics) = check(&[
+        "a set of Notes with",
+        "  a set of Parts with",
+        "    a Kind is Whole or Broken",
+        "  a set of Parts with",
+        "    a Kind is Whole or Damaged",
+        "    a Shape is Round or Square",
+        "  a Shape",
+    ]);
+    assert_eq!(diagnostics, ["13:5 DuplicateField"]);
+    assert_eq!(schema.classifications[0].values, ["Whole", "Broken"]);
+    assert_eq!(
+        schema.sets[0].fields[1].ty,
+        Type::Classification("Shape".into())
+    );
+}
+
+#[test]
+fn a_repeated_block_cannot_claim_a_classification_before_an_earlier_line() {
+    let (schema, diagnostics) = check(&[
+        "a set of Items",
+        "a set of Posts with",
+        "  a Status is Open or Closed",
+        "a set of Items with",
+        "  a Status is Draft or Final",
+    ]);
+    assert_eq!(
+        diagnostics,
+        [
+            "13:12 DuplicateDeclaration",
+            "14:7 ClassificationValuesDiffer"
+        ]
+    );
+    assert_eq!(schema.classifications[0].values, ["Open", "Closed"]);
 }

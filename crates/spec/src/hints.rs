@@ -5,6 +5,9 @@ use crate::errors::Hint;
 
 /// A suggestion for a state line that matches no form.
 pub fn for_line(text: &str, top_level: bool) -> Option<Hint> {
+    if text == "Rule:" {
+        return Some(Hint::EmptyRule);
+    }
     let first = text.split_whitespace().next().unwrap_or("");
     if first != "Rule:" && ["rule:", "invariant:", "note:"].contains(&first.to_lowercase().as_str())
     {

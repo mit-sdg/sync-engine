@@ -1,0 +1,22 @@
+13:5: error: A field cannot hold the singleton `Limits`.
+  Use a value type or the member type of a set.
+14:5: error: `Unknown Person` does not name a member of a known subset.
+  Declare that subset, or use `Person` if the field need not require membership in it.
+15:5: error: A field type can have at most two words.
+  Use one type name or a qualifier followed by a member type, as in `a Verified User`.
+17:5: error: The field name `title` is already used in this block's scope.
+  Give this field a different name, or remove the repeated field.
+18:5: error: The collection field type `Produce` has no final `s` to remove.
+  Write the element type in parentheses, as in `a set of People (Person)`.
+19:22: error: The member type of `People` is `Person`.
+  Use `(Person)` or omit the name in parentheses.
+20:27: error: A collection field with a written name cannot specify a singular in parentheses.
+  Remove the name in parentheses and write the element type after `of`.
+21:5: error: A collection field cannot be optional.
+  Remove `optional`. An empty collection already means there are no elements.
+22:5: error: A collection field cannot be unique.
+  Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.
+23:5: error: Only set fields can have a `with` block.
+  Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.
+27:7: error: The field name `name` is already used in this block's scope.
+  Give this field a different name, or remove the repeated field.

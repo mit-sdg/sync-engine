@@ -1,0 +1,12 @@
+12:24: error: Another classification already defines the stage `Published Items`.
+  Give the shared value a different name in one of the classifications.
+15:17: error: The classification `Mood` lists `Calm` more than once.
+  List each value once.
+16:7: error: The classification type `Item` is already used by a member type, parameter, or singleton.
+  Give the classification type a different name.
+17:12: error: `Draft` is a classification value, so its stage must be declared as a set.
+  Write `a set of Draft Items` to add fields to the stage, or choose a different qualifier.
+19:7: error: The classification type `Status` already has different values.
+  Use the same values or give this classification type another name.
+21:21: error: A classification inside `Hidden Notes` cannot define that same subset as a stage.
+  Give the stage a different name, or move the classification to the parent set.

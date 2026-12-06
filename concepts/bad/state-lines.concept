@@ -1,0 +1,51 @@
+concept Example [Item]
+
+purpose
+  Show state lines diagnostics.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a set of Flags wiht
+    a Title !
+  a set of Open Flags
+  a set of Dismissed Flags
+  a Status is Draft, Published, or Archived
+  a Status is
+    Draft or Published
+  a set of Notes
+    a Body
+  a set of Tags with
+  rule: notes are short
+  Rule:
+  a set of Items with
+    a title text
+    unique title
+    Rule:
+    a sett of Tags
+    a sxt of Tags
+    a tags set of set of String
+    a value Score½
+    a State is Draft, Published
+    a State is Draft, Pending, Published
+    unique title, voter
+    unique title, voter, kind
+    unique and
+    a unique optional Email
+    a optional optional Email
+    a unique unique Email
+    a optional unique optional Email
+    a unique optional set of Tags
+    a unique optional Status is Draft or Published
+    a Title
+      a Item
+    a seq of Tags
+      a Item
+    a Kind is Direct or Group
+      a Item
+    Rule: This is
+      a Item
+
+actions
+  act ()

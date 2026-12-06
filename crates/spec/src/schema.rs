@@ -3,7 +3,7 @@
 use crate::written::Collection;
 
 /// What a concept's state means, with every name resolved.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Schema {
     pub concept: String,
     pub parameters: Vec<String>,

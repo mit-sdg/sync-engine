@@ -14,14 +14,7 @@ use crate::written::{Concept, Member, TopLevel};
 pub fn check(concept: &Concept, diagnostics: &mut Vec<Diagnostic>) -> Schema {
     let mut schema = Schema {
         concept: concept.name.text.clone(),
-        parameters: Vec::new(),
-        sets: Vec::new(),
-        singletons: Vec::new(),
-        subsets: Vec::new(),
-        classifications: Vec::new(),
-        containments: Vec::new(),
-        value_types: Vec::new(),
-        rules: Vec::new(),
+        ..Schema::default()
     };
     let names = names::collect(concept, &mut schema, diagnostics);
     classifications::collect(&names, &mut schema, diagnostics);
@@ -34,7 +27,7 @@ pub fn check(concept: &Concept, diagnostics: &mut Vec<Diagnostic>) -> Schema {
             TopLevel::Declaration(declaration) => {
                 collect_rules(&declaration.members, &mut schema.rules)
             }
-            TopLevel::Containment(_) => {}
+            TopLevel::Containment(_) | TopLevel::Unrecognized(_) => {}
         }
     }
     let blocks = schema
@@ -54,7 +47,7 @@ fn collect_rules(members: &[Member], rules: &mut Vec<String>) {
         match member {
             Member::Rule(rule) => rules.push(rule.text.clone()),
             Member::Field(field) => collect_rules(&field.members, rules),
-            Member::Unique(_) => {}
+            Member::Unique(_) | Member::Unrecognized(_) => {}
         }
     }
 }

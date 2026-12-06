@@ -1,0 +1,24 @@
+concept Example [Item]
+
+purpose
+  Show classifications diagnostics.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a set of Items with
+    a Status is Draft or Published
+    a Phase is Open or Published
+    a Mood is
+      Calm, Focused,
+      Ready, or Calm
+    a Item is Good or Bad
+  a seq of Draft Items
+  a set of Notes with
+    a Status is Draft, Published, or Archived
+  a set of Hidden Notes with
+    a Visibility is Hidden or Shown
+
+actions
+  act ()

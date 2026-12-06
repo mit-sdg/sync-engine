@@ -1,0 +1,20 @@
+  concept Example
+    stray text
+      more stray text
+
+purpose
+  Show indentation diagnostics.
+
+principle
+  Nothing happens.
+
+state
+  a set of Items with
+   a Title
+	a set of Notes with
+    a Body
+  a set of Tags with
+      a Label
+
+actions
+  act ()

@@ -1,0 +1,11 @@
+purpose
+  Show the missing-header diagnostic.
+
+principle
+  Nothing happens.
+
+state
+  a set of Notes
+
+actions
+  act ()

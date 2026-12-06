@@ -1,0 +1,2 @@
+1:1: error: This is not a concept header.
+  Write `concept Name` or `concept Name [Parameter, ...]`; names start with an uppercase letter.

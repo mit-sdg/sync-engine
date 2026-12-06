@@ -1,6 +1,6 @@
 //! Collects classification types and binds their stages before fields are checked.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::errors::{self, Diagnostic};
 use crate::schema::{ClassificationType, Schema, Subset, SubsetKind};
@@ -10,36 +10,46 @@ use super::fields::field_name;
 use super::names::{Names, Scope};
 
 pub(super) fn collect(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Vec<Diagnostic>) {
-    let mut collected = HashMap::new();
-    let mut set_names = vec![None; schema.sets.len()];
+    let mut set_names = vec![HashSet::new(); schema.sets.len()];
+    let mut local_names = vec![HashSet::new(); names.blocks.len()];
+    let mut declarations = Vec::new();
+    for (block_index, block) in names.blocks.iter().enumerate() {
+        for (index, &declaration) in block.declarations.iter().enumerate() {
+            declarations.push((block_index, block.scope, index, declaration));
+        }
+    }
     // Sets come first so subsets can see their inherited field names.
-    for block in &names.blocks {
-        let (set, inherited) = match block.scope {
-            Scope::Set(set) => (Some(set), None),
-            Scope::Subset { set, .. } => (Some(set), set_names[set].as_ref()),
-            Scope::Singleton(_) => (None, None),
+    // A repeated declaration stays at its written position within its pass.
+    declarations.sort_by_key(|&(_, scope, _, declaration)| {
+        (!matches!(scope, Scope::Set(_)), declaration.at)
+    });
+    for (block_index, scope, index, declaration) in declarations {
+        let local = &mut local_names[block_index];
+        let inherited = match scope {
+            Scope::Subset { set, .. } => Some(&set_names[set]),
+            _ => None,
         };
-        let local = collected.entry(block.scope).or_default();
         collect_block(
-            &block.declaration.members,
-            set,
+            &declaration.members,
+            Some(scope),
             inherited,
             local,
             schema,
             diagnostics,
         );
-        if let Scope::Set(set) = block.scope {
+        if let Scope::Set(set) = scope
+            && index == 0
+        {
             // A duplicate set declaration does not add inherited fields.
-            set_names[set].get_or_insert_with(|| local.clone());
+            set_names[set] = local.clone();
         }
     }
-    let mut declared = HashSet::new();
     for block in &names.blocks {
+        let declaration = block.declarations[0];
         if let Scope::Subset { subset, .. } = block.scope
-            && declared.insert(subset)
             && matches!(schema.subsets[subset].kind, SubsetKind::Stage { .. })
-            && block.declaration.count != Count::Set
-            && let Some(qualifier) = block.declaration.words.first()
+            && declaration.count != Count::Set
+            && let Some(qualifier) = declaration.words.first()
         {
             diagnostics.push(errors::stage_declaration(
                 qualifier.at,
@@ -52,7 +62,7 @@ pub(super) fn collect(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut 
 
 fn collect_block(
     members: &[Member],
-    set: Option<usize>,
+    scope: Option<Scope>,
     inherited: Option<&HashSet<String>>,
     local: &mut HashSet<String>,
     schema: &mut Schema,
@@ -65,15 +75,15 @@ fn collect_block(
         let name = field_name(field);
         let inherited_name = inherited.is_some_and(|names| names.contains(&name));
         let duplicate = !local.insert(name) || inherited_name;
+        // Keep types and stages available for references. The fields pass reports the duplicate.
+        let mut ignored = Vec::new();
+        let diagnostics = if duplicate {
+            &mut ignored
+        } else {
+            &mut *diagnostics
+        };
         if let FieldKind::Classification { type_name, values } = &field.kind {
-            // Keep types and stages available for references. The fields pass reports the duplicate.
-            let mut ignored = Vec::new();
-            let diagnostics = if duplicate {
-                &mut ignored
-            } else {
-                &mut *diagnostics
-            };
-            collect_classification(type_name, values, set, schema, diagnostics);
+            collect_classification(type_name, values, scope, schema, diagnostics);
         } else if !field.members.is_empty() {
             collect_block(
                 &field.members,
@@ -90,7 +100,7 @@ fn collect_block(
 fn collect_classification(
     type_name: &Name,
     values: &[Name],
-    set: Option<usize>,
+    scope: Option<Scope>,
     schema: &mut Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -134,20 +144,40 @@ fn collect_classification(
             values: distinct.iter().map(|value| value.text.clone()).collect(),
         });
     }
-    if let Some(set) = set {
-        let mut shared = None;
-        for value in distinct {
-            if !bind_stage(set, &value.text, name, schema) {
-                shared.get_or_insert(value);
-            }
-        }
-        if let Some(value) = shared {
-            diagnostics.push(errors::shared_stage_value(
+    let (set, own_subset) = match scope {
+        Some(Scope::Set(set)) => (set, None),
+        Some(Scope::Subset { set, subset }) => (set, Some(subset)),
+        _ => return,
+    };
+    bind_stages(set, own_subset, distinct, name, schema, diagnostics);
+}
+
+fn bind_stages(
+    set: usize,
+    own_subset: Option<usize>,
+    values: Vec<&Name>,
+    classification: &str,
+    schema: &mut Schema,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let mut shared = None;
+    for value in values {
+        if own_subset.is_some_and(|subset| schema.subsets[subset].qualifier == value.text) {
+            diagnostics.push(errors::own_subset_as_stage(
                 value.at,
                 &value.text,
                 &schema.sets[set].name,
             ));
+        } else if !bind_stage(set, &value.text, classification, schema) {
+            shared.get_or_insert(value);
         }
+    }
+    if let Some(value) = shared {
+        diagnostics.push(errors::shared_stage_value(
+            value.at,
+            &value.text,
+            &schema.sets[set].name,
+        ));
     }
 }
 

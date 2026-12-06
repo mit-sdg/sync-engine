@@ -3,10 +3,11 @@
 use crate::errors::{self, Diagnostic};
 use crate::schema::{Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind};
 use crate::written::{Collection, Concept, Count, Declaration, Name, TopLevel};
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use super::warnings;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Scope {
     Set(usize),
     Singleton(usize),
@@ -14,7 +15,7 @@ pub(super) enum Scope {
 }
 
 pub(super) struct Block<'a> {
-    pub declaration: &'a Declaration,
+    pub declarations: Vec<&'a Declaration>,
     pub scope: Scope,
 }
 
@@ -38,19 +39,21 @@ pub(super) fn collect<'a>(
     }
 
     let mut rejected = Vec::new();
-    let mut rejected_members = Vec::new();
     let mut blocks = Vec::new();
     for line in &concept.state {
+        if let TopLevel::Unrecognized(text) = line {
+            rejected.extend(rejected_words(&text.text));
+        }
         if let TopLevel::Declaration(declaration) = line
             && let [name] = declaration.words.as_slice()
             && let Some(collection) = collection(declaration.count)
         {
             let singular = declaration.singular.as_ref();
             if let Some(scope) = bind_set(name, singular, collection, schema, diagnostics) {
-                blocks.push(Block { declaration, scope });
+                add_block(&mut blocks, declaration, scope);
             } else {
                 rejected.push(name.text.clone());
-                rejected_members.extend(singular);
+                rejected.extend(singular.map(|name| name.text.clone()));
             }
         }
     }
@@ -69,12 +72,12 @@ pub(super) fn collect<'a>(
             });
         }
     }
-    rejected.extend(
-        rejected_members
-            .into_iter()
-            .filter(|name| !schema.sets.iter().any(|set| set.member == name.text))
-            .map(|name| name.text.clone()),
-    );
+    rejected.retain(|name| {
+        !schema
+            .sets
+            .iter()
+            .any(|set| set.member == *name || set.name == *name)
+    });
 
     for line in &concept.state {
         let TopLevel::Declaration(declaration) = line else {
@@ -86,10 +89,27 @@ pub(super) fn collect<'a>(
             _ => bind_subset(declaration, &rejected, schema, diagnostics),
         };
         if let Some(scope) = scope {
-            blocks.push(Block { declaration, scope });
+            add_block(&mut blocks, declaration, scope);
         }
     }
     Names { blocks, rejected }
+}
+
+fn add_block<'a>(blocks: &mut Vec<Block<'a>>, declaration: &'a Declaration, scope: Scope) {
+    if let Some(block) = blocks.iter_mut().find(|block| block.scope == scope) {
+        block.declarations.push(declaration);
+    } else {
+        blocks.push(Block {
+            declarations: vec![declaration],
+            scope,
+        });
+    }
+}
+
+pub(super) fn rejected_words(text: &str) -> impl Iterator<Item = String> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || is_combining_mark(c)))
+        .filter(|word| !word.is_empty())
+        .map(|word| word.nfc().collect())
 }
 
 fn bind_set(
@@ -143,6 +163,9 @@ fn bind_singleton(
     schema: &mut Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Scope> {
+    if let Some(singular) = &declaration.singular {
+        diagnostics.push(errors::singleton_singular(singular.at, &name.text));
+    }
     if let Some(index) = schema
         .singletons
         .iter()
@@ -158,9 +181,6 @@ fn bind_singleton(
     {
         diagnostics.push(errors::singleton_name_collision(name.at, &name.text));
         return None;
-    }
-    if let Some(singular) = &declaration.singular {
-        diagnostics.push(errors::singleton_singular(singular.at, &name.text));
     }
     let scope = Scope::Singleton(schema.singletons.len());
     schema.singletons.push(Singleton {
@@ -188,6 +208,9 @@ fn bind_subset(
         },
     };
     let is_collection = matches!(kind, SubsetKind::Plain { .. });
+    if let Some(singular) = &declaration.singular {
+        diagnostics.push(errors::subset_singular(singular.at));
+    }
     let Some(set) = schema.sets.iter().position(|set| {
         if is_collection {
             set.name == base.text
@@ -195,9 +218,6 @@ fn bind_subset(
             set.member == base.text
         }
     }) else {
-        if let Some(singular) = &declaration.singular {
-            diagnostics.push(errors::subset_singular(singular.at));
-        }
         if !rejected.contains(&base.text) {
             diagnostics.push(errors::unknown_subset_set(
                 base.at,
@@ -219,9 +239,6 @@ fn bind_subset(
             &parent.name,
         ));
         return Some(Scope::Subset { set, subset });
-    }
-    if let Some(singular) = &declaration.singular {
-        diagnostics.push(errors::subset_singular(singular.at));
     }
     warnings::subset(qualifier, base, parent, &schema.sets, diagnostics);
     let subset = schema.subsets.len();

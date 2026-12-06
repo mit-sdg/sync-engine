@@ -2,40 +2,76 @@
 
 mod common;
 
-use common::{kinds, read_state, with_state};
-use spec::Kind;
+use common::{located, read_state, with_state};
+use spec::schema::{Declared, Type};
 use spec::written::{Member, TopLevel};
 
 #[test]
-fn a_tab_in_indentation_is_reported_once() {
-    let source = with_state(&["a set of Items with", "  a Title"])
-        .replace("  a set of Items with", "\ta set of Items with");
-    let reading = spec::read(&source);
-    assert_eq!(kinds(&reading), [Kind::TabInIndentation]);
-}
-
-#[test]
-fn indentation_must_be_whole_levels_of_two_spaces() {
-    let (_, kinds) = read_state(&["a set of Items with", "   a Title"]);
-    assert!(kinds.contains(&Kind::OddIndentation));
-}
-
-#[test]
-fn indentation_goes_one_level_at_a_time() {
-    let (_, kinds) = read_state(&["a set of Items with", "      a Title"]);
-    assert!(kinds.contains(&Kind::IndentationJump));
+fn indentation_errors_recover_the_written_set_and_field_depths() {
+    let base = with_state(&[
+        "a set of Items with",
+        "  a set of Tags with",
+        "    a Code",
+        "  a Title",
+    ]);
+    for (original, changed, diagnostic) in [
+        (
+            "  a set of Items",
+            "\ta set of Items",
+            "10:1 TabInIndentation",
+        ),
+        (
+            "  a set of Items",
+            "\u{a0}\u{a0}a set of Items",
+            "10:1 TabInIndentation",
+        ),
+        (
+            "  a set of Items",
+            "\u{3000}\u{3000}a set of Items",
+            "10:1 TabInIndentation",
+        ),
+        (
+            "  a set of Items",
+            "\t\u{a0}a set of Items",
+            "10:1 TabInIndentation",
+        ),
+        (
+            "    a set of Tags",
+            "         a set of Tags",
+            "11:1 OddIndentation",
+        ),
+        ("      a Code", "\t\t\ta Code", "12:1 TabInIndentation"),
+        ("      a Code", "        a Code", "12:1 IndentationJump"),
+    ] {
+        let reading = spec::read(&base.replace(original, changed));
+        assert_eq!(located(&reading), [diagnostic], "{changed:?}");
+        let schema = reading.schema.unwrap();
+        let items = &schema.sets[0];
+        assert_eq!(items.name, "Items");
+        assert_eq!(items.declared, Declared::Written);
+        let [tags, title] = items.fields.as_slice() else {
+            panic!("expected two fields on Items");
+        };
+        assert_eq!(tags.name, "tags");
+        assert_eq!(title.name, "title");
+        let Type::Collection { fields, .. } = &tags.ty else {
+            panic!("expected a set field");
+        };
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "code");
+    }
 }
 
 #[test]
 fn comments_and_blank_lines_do_not_end_a_block() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Items with",
         "  a Title -- the item's title",
         "",
         "  -- a whole-line comment",
         "  a Body",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let TopLevel::Declaration(items) = &state[0] else {
         panic!("expected a declaration")
     };
@@ -49,30 +85,21 @@ fn comments_and_blank_lines_do_not_end_a_block() {
 }
 
 #[test]
-fn indentation_allows_only_ascii_spaces() {
-    for indent in ["\u{00a0}\u{00a0}", "\u{3000}\u{3000}", "\t\u{00a0}"] {
-        let source = with_state(&["a set of Items"])
-            .replace("  a set of Items", &format!("{indent}a set of Items"));
-        let reading = spec::read(&source);
-        assert_eq!(kinds(&reading), [Kind::TabInIndentation], "{source}");
-        assert!(
-            reading
-                .schema
-                .unwrap()
-                .sets
-                .iter()
-                .any(|set| set.name == "Items")
-        );
-    }
-}
-
-#[test]
 fn a_jump_on_the_first_state_line_keeps_later_state_lines() {
-    let (state, kinds) = read_state(&["  a set of Notes", "???", "a set of Logs"]);
-    assert_eq!(kinds, [Kind::IndentationJump, Kind::UnrecognizedLine]);
-    let [TopLevel::Declaration(notes), TopLevel::Declaration(logs)] = state.as_slice() else {
-        panic!("expected both declarations");
+    let (state, diagnostics) = read_state(&["  a set of Notes", "???", "a set of Logs"]);
+    assert_eq!(
+        diagnostics,
+        ["10:1 IndentationJump", "11:3 UnrecognizedLine"]
+    );
+    let [
+        TopLevel::Declaration(notes),
+        TopLevel::Unrecognized(line),
+        TopLevel::Declaration(logs),
+    ] = state.as_slice()
+    else {
+        panic!("expected both declarations and the unrecognized line");
     };
     assert_eq!(notes.words[0].text, "Notes");
+    assert_eq!(line.text, "???");
     assert_eq!(logs.words[0].text, "Logs");
 }

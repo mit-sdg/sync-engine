@@ -6,10 +6,12 @@ use std::fmt;
 mod checking;
 mod reading;
 mod uniqueness_and_containment;
+mod warnings;
 
 pub use checking::*;
 pub use reading::*;
 pub use uniqueness_and_containment::*;
+pub use warnings::*;
 
 /// Where something is in a `.concept` file. Lines and columns start at 1, and
 /// columns count characters, not bytes.
@@ -70,6 +72,7 @@ pub enum Kind {
     ClassificationTypeCollision,
     RepeatedClassificationValue,
     SharedStageValue,
+    OwnSubsetAsStage,
     /// A bug in this crate, never a mistake in the file.
     Internal,
     // Checking: uniqueness and containment
@@ -92,6 +95,8 @@ pub enum Kind {
     KeywordLikeField,
     NearValueType,
     ImplicitSetSingular,
+    PairFieldShadowsElementField,
+    ValueTypeIsSetName,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,6 +136,7 @@ pub enum Hint {
     },
     /// Prose that starts with something close to `Rule:`.
     RuleMarker,
+    EmptyRule,
     ModifierOrder,
     /// A classification written at the top level instead of inside a set.
     ClassificationOutsideSet,

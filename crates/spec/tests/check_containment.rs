@@ -2,9 +2,9 @@
 
 mod common;
 
-use common::{FIRST_STATE_LINE, check, kinds, with_state};
+use common::{check, located, with_state};
 use spec::schema::ContainmentRule;
-use spec::{Kind, Position, Severity, read};
+use spec::{Severity, read};
 
 fn containment(set: &str, subject: Option<&str>, target: &str) -> ContainmentRule {
     ContainmentRule {
@@ -28,7 +28,7 @@ fn containment_resolves_plain_subsets_singleton_subsets_and_stages_in_source_ord
         "a set of Pinned Items",
         "a set of Visible Items",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(
         schema.containments,
         [
@@ -41,43 +41,6 @@ fn containment_resolves_plain_subsets_singleton_subsets_and_stages_in_source_ord
 }
 
 #[test]
-fn a_containment_subject_takes_at_most_one_qualifier() {
-    let (_, diagnostics) = check(&["a Trusted Verified User is Verified"]);
-    assert_eq!(diagnostics, [Kind::ContainmentSubjectWordCount]);
-}
-
-#[test]
-fn a_containment_subject_must_use_a_known_member_type() {
-    let (_, diagnostics) = check(&["a Limits", "a Limits is Verified"]);
-    assert_eq!(diagnostics, [Kind::UnknownContainmentMember]);
-}
-
-#[test]
-fn a_qualified_containment_subject_must_be_a_subset_of_its_set() {
-    let (_, diagnostics) = check(&[
-        "a set of Users",
-        "a set of Verified Users",
-        "a set of Accounts",
-        "a set of Active Accounts",
-        "a Active User is Verified",
-    ]);
-    assert_eq!(diagnostics, [Kind::UnknownContainmentSubject]);
-}
-
-#[test]
-fn a_containment_target_must_be_a_subset_of_the_subjects_set() {
-    let (_, diagnostics) = check(&[
-        "a set of Users",
-        "a set of Trusted Users",
-        "a set of Accounts",
-        "a set of Active Accounts",
-        "a Trusted User is Active",
-        "a User is Active",
-    ]);
-    assert_eq!(diagnostics, [Kind::UnknownContainmentTarget; 2]);
-}
-
-#[test]
 fn containment_with_a_member_type_warns_and_records_the_whole_set_as_subject() {
     let reading = read(&with_state(&[
         "a set of Grades with",
@@ -86,9 +49,8 @@ fn containment_with_a_member_type_warns_and_records_the_whole_set_as_subject() {
         "a Grade is Released",
         "a Grade Grade is Released",
     ]));
-    assert_eq!(kinds(&reading), [Kind::WholeSetContainment]);
+    assert_eq!(located(&reading), ["13:5 WholeSetContainment"]);
     assert_eq!(reading.diagnostics[0].severity, Severity::Warning);
-    assert_eq!(reading.diagnostics[0].at.line, FIRST_STATE_LINE + 3);
     assert_eq!(
         reading.schema.unwrap().containments,
         [
@@ -105,7 +67,10 @@ fn containment_subjects_using_a_set_name_suggest_the_declared_member_type() {
         "a Trusted People is Verified",
         "a People is Verified",
     ]));
-    assert_eq!(kinds(&reading), [Kind::ContainmentSetName; 2]);
+    assert_eq!(
+        located(&reading),
+        ["11:13 ContainmentSetName", "12:5 ContainmentSetName"]
+    );
     assert_eq!(
         reading.diagnostics[0].hint.as_deref(),
         Some("Write the member type: `a Trusted Person is Verified`.")
@@ -130,9 +95,8 @@ fn reverse_containment_warns_once_when_two_subsets_of_the_same_set_become_equal(
         "a Verified Account is Trusted",
         "a Verified User is Trusted",
     ]));
-    assert_eq!(kinds(&reading), [Kind::EqualContainmentSubsets]);
+    assert_eq!(located(&reading), ["18:3 EqualContainmentSubsets"]);
     assert_eq!(reading.diagnostics[0].severity, Severity::Warning);
-    assert_eq!(reading.diagnostics[0].at.line, FIRST_STATE_LINE + 8);
     assert_eq!(
         reading.schema.unwrap().containments,
         [
@@ -150,7 +114,7 @@ fn containment_skips_rejected_member_types() {
         "an Open Thing is Kept",
         "a Thing is Kept",
     ]);
-    assert_eq!(diagnostics, [Kind::ParameterSetName]);
+    assert_eq!(diagnostics, ["10:12 ParameterSetName"]);
     assert!(schema.containments.is_empty());
 }
 
@@ -163,7 +127,7 @@ fn containment_resolves_stages_of_a_classification_with_repeated_values() {
         "a Trusted User is Verified",
         "a Pending User is Trusted",
     ]);
-    assert_eq!(diagnostics, [Kind::RepeatedClassificationValue]);
+    assert_eq!(diagnostics, ["11:26 RepeatedClassificationValue"]);
     assert_eq!(
         schema.containments,
         [
@@ -182,9 +146,7 @@ fn a_repeated_containment_sentence_is_recorded_once() {
         "a Trusted User is Verified",
         "a Trusted User is Verified",
     ]));
-    assert_eq!(kinds(&reading), [Kind::RepeatedContainment]);
-    assert_eq!(reading.diagnostics[0].at.line, FIRST_STATE_LINE + 4);
-    assert_eq!(reading.diagnostics[0].at.column, 3);
+    assert_eq!(located(&reading), ["14:3 RepeatedContainment"]);
     assert_eq!(
         reading.schema.unwrap().containments,
         [containment("Users", Some("Trusted"), "Verified")]
@@ -201,7 +163,7 @@ fn repeating_whole_set_containment_does_not_repeat_its_warning() {
     ]);
     assert_eq!(
         diagnostics,
-        [Kind::WholeSetContainment, Kind::RepeatedContainment]
+        ["12:5 WholeSetContainment", "13:3 RepeatedContainment"]
     );
     assert_eq!(
         schema.containments,
@@ -216,13 +178,19 @@ fn a_subset_cannot_contain_itself() {
         "a set of Trusted Users",
         "a Trusted User is Trusted",
     ]));
-    assert_eq!(kinds(&reading), [Kind::SelfContainment]);
-    assert_eq!(
-        reading.diagnostics[0].at,
-        Position {
-            line: FIRST_STATE_LINE + 2,
-            column: 21
-        }
-    );
+    assert_eq!(located(&reading), ["12:21 SelfContainment"]);
     assert!(reading.schema.unwrap().containments.is_empty());
+}
+
+#[test]
+fn a_known_set_allows_both_containment_names_to_be_checked() {
+    let (schema, diagnostics) = check(&["a set of Users", "a Ghost User is Missing"]);
+    assert_eq!(
+        diagnostics,
+        [
+            "11:5 UnknownContainmentSubject",
+            "11:19 UnknownContainmentTarget"
+        ]
+    );
+    assert!(schema.containments.is_empty());
 }

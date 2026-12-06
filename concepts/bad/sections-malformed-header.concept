@@ -1,0 +1,13 @@
+concept example
+
+purpose
+  Show sections malformed header diagnostics.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a set of Notes
+
+actions
+  act ()

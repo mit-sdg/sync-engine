@@ -1,22 +1,58 @@
-concept Warnings [Item]
+concept Example [Item]
 
 purpose
-  Show how near misses in names are reported.
+  Show warnings diagnostics.
 
 principle
-  Each warning leaves the state as written.
+  Each mistake has a suggested fix.
 
 state
-  a set of Ingredients
-  a set of Recipes
+  a set of Recipes with
+    a set of Ingredients with
+      an Amount
+      a Label
+  a set of Ingredients with
+    an Amount
+  a set of Fresh Ingredients
+  a set of Ingredient Ingredients
+  a set of RecipeIngredients
   a set of Recipe Ingredients
   a set of Item Ingredients
   a set of Categories (Category)
   a set of Companies
+  a set of Classes
+  a set of Boxes
   a set of Notes with
     an optinal Text
+    a set of Tags with
+      a Optinal
     a Catgory
     a Company
+    a Class
+    a Box
+    a pinned set of Notes
+
+  a set of People (Person)
+  a set of Votes with
+    a set of Pesrons
+    a source Pesron
+    a Category
+    a owner Item
+    an optional Text
+    a unique Token
+    a seat Number
+    a sex Text
+    a Code
+    a Mode is Low or High
+    a Time is Early or Late
+    a Times
+    a Modl
+    a Model is Basic or Advanced
+    a X
+    a Voter
+  a set of Countries (Nation)
+  a Limits with
+    a Country
 
 actions
   act ()

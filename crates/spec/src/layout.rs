@@ -164,22 +164,25 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
             line
         });
     let mut sections: Vec<Section> = Vec::new();
+    let mut current: Option<usize> = None;
+    let mut previous = None;
     let mut skipping = false;
     for (line, diagnostic) in lines {
         let body = line.is_blank() || line.depth > 0;
         if body && skipping {
             continue;
         }
-        diagnostics.extend(diagnostic);
         if body {
-            if let Some(section) = sections.last_mut() {
-                section.lines.push(line);
+            if let Some(index) = current {
+                diagnostics.extend(diagnostic);
+                sections[index].lines.push(line);
             } else if !line.is_blank() {
                 diagnostics.push(errors::line_outside_section(line.position(0)));
                 skipping = true;
             }
             continue;
         }
+        diagnostics.extend(diagnostic);
         let at = line.position(0);
         let text = line.parsed_text();
         let name = SectionName::named(text).or_else(|| {
@@ -190,11 +193,24 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
         });
         skipping = name.is_none();
         if let Some(name) = name {
-            sections.push(Section {
-                name,
-                at,
-                lines: Vec::new(),
-            });
+            current = Some(
+                if let Some(index) = sections.iter().position(|s| s.name == name) {
+                    diagnostics.push(errors::duplicate_section(at, name.keyword()));
+                    index
+                } else {
+                    if previous.is_some_and(|previous| previous > name) {
+                        diagnostics.push(errors::section_out_of_order(at, name.keyword()));
+                    }
+                    let index = sections.len();
+                    sections.push(Section {
+                        name,
+                        at,
+                        lines: Vec::new(),
+                    });
+                    index
+                },
+            );
+            previous = Some(name);
         }
     }
     let header_at = header
@@ -203,31 +219,12 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
     if header.is_none() {
         diagnostics.push(errors::missing_header(header_at));
     }
-    check_order(&sections, header_at, diagnostics);
-    Layout { header, sections }
-}
-
-/// Sections appear once each, in order, and all but `queries` are present.
-fn check_order(sections: &[Section], header_at: Position, diagnostics: &mut Vec<Diagnostic>) {
-    for (index, section) in sections.iter().enumerate() {
-        let earlier = &sections[..index];
-        if earlier.iter().any(|other| other.name == section.name) {
-            diagnostics.push(errors::duplicate_section(
-                section.at,
-                section.name.keyword(),
-            ));
-        } else if earlier.iter().any(|other| other.name > section.name) {
-            diagnostics.push(errors::section_out_of_order(
-                section.at,
-                section.name.keyword(),
-            ));
-        }
-    }
     for name in SectionName::ALL {
         if name != SectionName::Queries && !sections.iter().any(|section| section.name == name) {
             diagnostics.push(errors::missing_section(header_at, name.keyword()));
         }
     }
+    Layout { header, sections }
 }
 
 impl Section {
@@ -241,29 +238,29 @@ impl Section {
     pub fn raw(&self) -> Text {
         Text {
             text: raw(&self.lines),
-            at: self.at,
+            at: self
+                .lines
+                .iter()
+                .find(|line| !line.is_blank())
+                .map_or(self.at, |line| line.position(0)),
         }
     }
 }
 
 /// Prose: lines joined into paragraphs, with blank lines between paragraphs.
 fn prose(lines: &[Line]) -> String {
-    let mut paragraphs: Vec<String> = Vec::new();
-    let mut current: Vec<&str> = Vec::new();
-    for line in lines {
-        if line.text.is_empty() {
-            if !current.is_empty() {
-                paragraphs.push(current.join(" "));
-                current.clear();
-            }
-        } else {
-            current.push(&line.text);
-        }
-    }
-    if !current.is_empty() {
-        paragraphs.push(current.join(" "));
-    }
-    paragraphs.join("\n\n")
+    lines
+        .split(|line| line.text.is_empty())
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(|paragraph| {
+            paragraph
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// Raw text: comments removed, with indentation relative to the section.

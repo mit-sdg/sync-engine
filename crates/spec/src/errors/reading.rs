@@ -122,6 +122,7 @@ pub fn unrecognized_line(at: Position, top_level: bool, hint: Option<Hint>) -> D
         }
         Some(Hint::ModifierOrder) => "Write `optional` before `unique`, each at most once.".into(),
         Some(Hint::RuleMarker) => "Prose goes on a line that starts with `Rule:`.".to_string(),
+        Some(Hint::EmptyRule) => "Write the rule after `Rule:`.".into(),
         Some(Hint::ClassificationOutsideSet) => {
             "A classification is a field: put it inside a set, under `a set of ... with`."
                 .to_string()

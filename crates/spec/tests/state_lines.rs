@@ -3,14 +3,14 @@
 mod common;
 
 use common::{
-    FIRST_STATE_LINE, classification, declarations, fields, kinds, read_state, texts, with_state,
+    FIRST_STATE_LINE, classification, declarations, fields, located, read_state, texts, with_state,
 };
+use spec::Position;
 use spec::written::{Collection, Count, FieldKind, Member, TopLevel};
-use spec::{Kind, Position};
 
 #[test]
 fn a_declaration_is_a_count_and_a_name() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Items with",
         "  a Title",
         "a seq of Reviews with",
@@ -21,7 +21,7 @@ fn a_declaration_is_a_count_and_a_name() {
         "a set of Categories (Category) with",
         "  a unique Name",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let declarations = declarations(&state);
     let counts: Vec<Count> = declarations
         .iter()
@@ -49,7 +49,7 @@ fn a_declaration_is_a_count_and_a_name() {
 
 #[test]
 fn a_field_names_its_type_and_may_name_itself() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Accounts with",
         "  a Title",
         "  a publishedAt Time",
@@ -58,7 +58,7 @@ fn a_field_names_its_type_and_may_name_itself() {
         "a set of Users",
         "a set of Verified Users",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let fields = fields(declarations(&state)[0]);
     assert!(fields[0].name.is_none());
     assert_eq!(
@@ -78,14 +78,14 @@ fn a_field_names_its_type_and_may_name_itself() {
 
 #[test]
 fn a_collection_field_is_a_set_or_seq_and_may_have_fields() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Wholes with",
         "  a set of Tags",
         "  an items seq of Item",
         "  a set of Parts with",
         "    an Amount",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let fields = fields(declarations(&state)[0]);
     let collections: Vec<Collection> = fields
         .iter()
@@ -104,7 +104,7 @@ fn a_collection_field_is_a_set_or_seq_and_may_have_fields() {
 
 #[test]
 fn a_classification_lists_its_values() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Items with",
         "  a Status is Draft, Published, or Archived",
         "a set of Shares with",
@@ -112,7 +112,7 @@ fn a_classification_lists_its_values() {
         "a set of Reports with",
         "  an optional workflow Outcome is Upheld or Dismissed",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let declarations = declarations(&state);
     assert_eq!(
         texts(classification(declarations[0]).1),
@@ -132,13 +132,13 @@ fn a_classification_lists_its_values() {
 
 #[test]
 fn a_classification_can_wrap_after_is_or_a_comma() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Submissions with",
         "  a Stage is",
         "    Draft, Submitted, InReview,",
         "    Returned, or Accepted",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let (_, values) = classification(declarations(&state)[0]);
     assert_eq!(
         texts(values),
@@ -148,7 +148,7 @@ fn a_classification_can_wrap_after_is_or_a_comma() {
 
 #[test]
 fn comments_do_not_interrupt_a_wrapped_classification() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Items with -- a declaration",
         "  a Status is -- a field",
         "         -- a comment at an odd indentation",
@@ -156,7 +156,7 @@ fn comments_do_not_interrupt_a_wrapped_classification() {
         "-- a comment at declaration depth",
         "    or Published -- another value",
     ]);
-    assert!(kinds.is_empty());
+    assert_eq!(diagnostics, Vec::<String>::new());
     let (_, values) = classification(declarations(&state)[0]);
     assert_eq!(texts(values), ["Draft", "Published"]);
     assert_eq!(
@@ -180,9 +180,10 @@ fn each_classification_continuation_reports_only_its_first_nested_line() {
         "      third unexpected line",
         "  a Title",
     ]));
-    assert_eq!(kinds(&reading), [Kind::UnexpectedIndent; 2]);
-    assert_eq!(reading.diagnostics[0].at.line, FIRST_STATE_LINE + 3);
-    assert_eq!(reading.diagnostics[1].at.line, FIRST_STATE_LINE + 6);
+    assert_eq!(
+        located(&reading),
+        ["13:9 UnexpectedIndent", "16:9 UnexpectedIndent"]
+    );
     let concept = reading.concept.unwrap();
     let declarations = declarations(&concept.state);
     assert_eq!(
@@ -194,7 +195,7 @@ fn each_classification_continuation_reports_only_its_first_nested_line() {
 
 #[test]
 fn a_unique_line_lists_fields() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Reactions with",
         "  a Person",
         "  a Target",
@@ -204,7 +205,7 @@ fn a_unique_line_lists_fields() {
         "  unique person, target, and kind",
         "  unique person, target and time",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let lists: Vec<Vec<&str>> = declarations(&state)[0]
         .members
         .iter()
@@ -220,14 +221,14 @@ fn a_unique_line_lists_fields() {
 
 #[test]
 fn containment_and_rule_lines_sit_at_the_top_level() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "a set of Trusted Users",
         "a Trusted User is Verified",
         "Rule: a list holds at most 100 items",
         "a set of Users",
         "a set of Verified Users",
     ]);
-    assert_eq!(kinds, vec![]);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let TopLevel::Containment(containment) = &state[1] else {
         panic!("expected containment")
     };
@@ -241,12 +242,12 @@ fn containment_and_rule_lines_sit_at_the_top_level() {
 
 #[test]
 fn top_level_and_block_rules_keep_double_hyphens() {
-    let (state, kinds) = read_state(&[
+    let (state, diagnostics) = read_state(&[
         "Rule:   a score is 0--100   ",
         "a set of Items with",
         "  Rule:   -- a rule can start with double hyphens   ",
     ]);
-    assert!(kinds.is_empty());
+    assert_eq!(diagnostics, Vec::<String>::new());
     let [TopLevel::Rule(top), TopLevel::Declaration(items)] = state.as_slice() else {
         panic!("expected a top-level rule and a declaration");
     };
@@ -259,38 +260,24 @@ fn top_level_and_block_rules_keep_double_hyphens() {
 
 #[test]
 fn names_may_be_in_any_cased_script() {
-    let (_, kinds) = read_state(&[
+    let (_, diagnostics) = read_state(&[
         "a set of Kitablar (Kitab) with",
         "  a Başlıq",
         "  a müəllif Müəllif",
     ]);
-    assert_eq!(kinds, vec![]);
-}
-
-#[test]
-fn a_block_needs_with_and_with_needs_a_block() {
-    let (_, kinds) = read_state(&["a set of Items", "  a Title"]);
-    assert_eq!(kinds, vec![Kind::MissingWith]);
-    let (_, kinds) = read_state(&["a set of Items with"]);
-    assert_eq!(kinds, vec![Kind::EmptyWith]);
+    assert_eq!(diagnostics, Vec::<String>::new());
 }
 
 #[test]
 fn nothing_is_indented_under_a_field_without_a_block_or_a_rule() {
-    for line in [
-        "a Title",
-        "a seq of Tags",
-        "a Kind is Direct or Group",
-        "Rule: This is",
-        "Rule: First,",
-    ] {
+    for line in ["Rule: This is", "Rule: First,"] {
         let (state, found) = read_state(&[
             "a set of Items with",
             &format!("  {line}"),
             "    a Person",
             "    a Title",
         ]);
-        assert_eq!(found, [Kind::UnexpectedIndent], "{line}");
+        assert_eq!(found, ["12:7 UnexpectedIndent"], "{line}");
         if let Some(text) = line.strip_prefix("Rule: ") {
             let [Member::Rule(rule)] = declarations(&state)[0].members.as_slice() else {
                 panic!("expected one rule");
@@ -301,25 +288,6 @@ fn nothing_is_indented_under_a_field_without_a_block_or_a_rule() {
 }
 
 #[test]
-fn a_near_miss_keyword_gets_a_suggestion() {
-    let reading = spec::read(&with_state(&["a set of Items wiht", "  a Title"]));
-    let hint = reading.diagnostics[0].hint.clone().unwrap_or_default();
-    assert_eq!(reading.diagnostics[0].kind, Kind::UnrecognizedLine);
-    assert!(hint.contains("`with`"), "hint was: {hint}");
-
-    let reading = spec::read(&with_state(&["a set of Items with", "  a sett of Tags"]));
-    let hint = reading.diagnostics[0].hint.clone().unwrap_or_default();
-    assert!(hint.contains("`set`"), "hint was: {hint}");
-}
-
-#[test]
-fn a_classification_at_the_top_level_says_where_it_goes() {
-    let reading = spec::read(&with_state(&["a Status is Draft, Published, or Archived"]));
-    let hint = reading.diagnostics[0].hint.clone().unwrap_or_default();
-    assert!(hint.contains("inside a set"), "hint was: {hint}");
-}
-
-#[test]
 fn two_unrelated_mistakes_give_two_messages() {
     let reading = spec::read(&with_state(&[
         "a set of Items with",
@@ -327,71 +295,34 @@ fn two_unrelated_mistakes_give_two_messages() {
         "a set of Tags with",
         "  a sett of Tags",
     ]));
-    let lines: Vec<usize> = reading
-        .diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.at.line)
-        .collect();
-    assert_eq!(lines, vec![FIRST_STATE_LINE + 1, FIRST_STATE_LINE + 3]);
+    assert_eq!(
+        located(&reading),
+        ["11:5 UnrecognizedLine", "13:5 UnrecognizedLine"]
+    );
 }
 
 #[test]
-fn optional_precedes_unique_and_each_modifier_appears_at_most_once() {
-    for modifiers in [
-        "unique optional",
-        "optional optional",
-        "unique unique",
-        "optional unique optional",
-    ] {
-        for field in ["Email", "set of Tags", "Status is Draft or Published"] {
-            let source = with_state(&["a set of Items with", &format!("  a {modifiers} {field}")]);
-            let reading = spec::read(&source);
-            assert_eq!(kinds(&reading), [Kind::UnrecognizedLine], "{source}");
-            assert_eq!(
-                reading.diagnostics[0].hint.as_deref(),
-                Some("Write `optional` before `unique`, each at most once.")
-            );
-        }
-    }
-
+fn a_classification_accepts_optional_then_unique() {
     let (state, found) = read_state(&[
         "a set of Items with",
         "  an optional unique Status is Draft or Published",
     ]);
-    assert_eq!(found, []);
+    assert_eq!(found, Vec::<String>::new());
     let (field, _) = classification(declarations(&state)[0]);
     assert!(field.optional && field.unique);
 }
 
 #[test]
-fn a_classification_list_needs_a_final_or() {
-    for list in ["Draft, Published", "Draft, Pending, Published"] {
-        let (_, found) = read_state(&["a set of Items with", &format!("  a Status is {list}")]);
-        assert_eq!(found, [Kind::UnrecognizedLine], "{list}");
-    }
+fn a_classification_list_accepts_or_without_a_preceding_comma() {
     let (state, found) = read_state(&[
         "a set of Items with",
         "  a Status is Draft, Pending or Published",
     ]);
-    assert_eq!(found, []);
+    assert_eq!(found, Vec::<String>::new());
     assert_eq!(
         texts(classification(declarations(&state)[0]).1),
         ["Draft", "Pending", "Published"]
     );
-}
-
-#[test]
-fn a_unique_field_list_needs_a_final_and() {
-    for list in ["item, voter", "item, voter, kind"] {
-        let (_, found) = read_state(&[
-            "a set of Votes with",
-            "  an Item",
-            "  a Voter",
-            "  a Kind",
-            &format!("  unique {list}"),
-        ]);
-        assert_eq!(found, [Kind::UnrecognizedLine], "{list}");
-    }
 }
 
 #[test]
@@ -404,14 +335,7 @@ fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
         "  Rule: cafe\u{301}",
         "  a Voter",
     ]));
-    assert_eq!(kinds(&reading), [Kind::UnknownUniqueField]);
-    assert_eq!(
-        reading.diagnostics[0].at,
-        Position {
-            line: FIRST_STATE_LINE + 3,
-            column: 22
-        }
-    );
+    assert_eq!(located(&reading), ["13:22 UnknownUniqueField"]);
     let concept = reading.concept.unwrap();
     let declarations = declarations(&concept.state);
     let [Member::Field(field), _, _, Member::Rule(rule), _] = declarations[0].members.as_slice()
@@ -420,4 +344,80 @@ fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
     };
     assert_eq!(field.name.as_ref().unwrap().text, "café");
     assert_eq!(rule.text, "cafe\u{301}");
+}
+
+#[test]
+fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
+    let reading = spec::read(&with_state(&[
+        "a set of Flags wiht",
+        "  a Title !",
+        "a set of Open Flags",
+        "a set of Notes with",
+        "  a title text",
+        "    a Hidden !",
+        "    a Body",
+        "  unique title",
+        "a set of New Notes with",
+        "  unique title",
+    ]));
+    assert_eq!(
+        located(&reading),
+        [
+            "10:3 UnrecognizedLine",
+            "11:5 UnrecognizedLine",
+            "14:5 UnrecognizedLine",
+            "15:7 UnrecognizedLine",
+        ]
+    );
+    let concept = reading.concept.unwrap();
+    let [
+        TopLevel::Unrecognized(flags),
+        _,
+        TopLevel::Declaration(notes),
+        _,
+    ] = concept.state.as_slice()
+    else {
+        panic!("expected the unrecognized declaration and three declarations");
+    };
+    let [Member::Unrecognized(field), Member::Unique(_)] = notes.members.as_slice() else {
+        panic!("expected the unrecognized field and the unique line");
+    };
+    assert_eq!(flags.text, "a set of Flags wiht");
+    assert_eq!(
+        flags.at,
+        Position {
+            line: 10,
+            column: 3
+        }
+    );
+    assert_eq!(field.text, "a title text");
+    assert_eq!(
+        field.at,
+        Position {
+            line: 14,
+            column: 5
+        }
+    );
+    let schema = reading.schema.unwrap();
+    assert_eq!(schema.subsets.len(), 1);
+    assert!(schema.subsets[0].uniques.is_empty());
+    assert!(schema.sets[0].fields.is_empty());
+}
+
+#[test]
+fn keyword_prefixes_and_decimal_digits_are_allowed_in_names() {
+    let (schema, diagnostics) = common::check(&[
+        "a set of Notes with",
+        "  an android Device",
+        "  an order Number",
+        "  an island Name",
+        "  a score٢ Score٢",
+    ]);
+    assert_eq!(diagnostics, Vec::<String>::new());
+    let fields: Vec<_> = schema.sets[0]
+        .fields
+        .iter()
+        .map(|field| field.name.as_str())
+        .collect();
+    assert_eq!(fields, ["android", "order", "island", "score٢"]);
 }

@@ -1,7 +1,6 @@
 // The line forms of a `.concept` file.
 //
-// The grammar reads the line's parsed text. The reader takes Rule: prose
-// from the full line using the grammar's offset.
+// The grammar reads the line's parsed text, or the full line for Rule: prose.
 
 // The header ------------------------------------------------------------------
 
@@ -41,11 +40,11 @@ values         = { type_name ~ ((sp? ~ "," ~ sp ~ type_name)* ~ (sp? ~ ",")? ~ s
 
 // `unique item and voter`, `unique person, target, and kind`
 unique_line = { "unique" ~ end ~ sp ~ field_names }
-field_names = _{ field_name ~ ((sp? ~ "," ~ sp ~ field_name)* ~ (sp? ~ ",")? ~ sp ~ "and" ~ end ~ sp ~ field_name)? }
+field_names = _{ field_reference ~ ((sp? ~ "," ~ sp ~ field_reference)* ~ (sp? ~ ",")? ~ sp ~ "and" ~ end ~ sp ~ field_reference)? }
 
 // `Rule: a published item has at least one step`
 rule_line = { "Rule:" ~ sp? ~ rule_text }
-rule_text = { ANY* }
+rule_text = { ANY+ }
 
 // Words -----------------------------------------------------------------------
 
@@ -54,16 +53,17 @@ type_words = { type_name ~ (sp ~ type_name)* }
 
 // Types and sets start with an uppercase letter, fields with a lowercase one,
 // in any cased script.
-type_name  = @{ UPPERCASE_LETTER ~ name_char* }
-field_name = @{ !keyword ~ LOWERCASE_LETTER ~ name_char* }
-name_char  = _{ LETTER | MARK | NUMBER | "_" }
+type_name       = @{ UPPERCASE_LETTER ~ name_char* }
+field_name      = @{ !keyword ~ field_reference }
+field_reference = @{ !("and" ~ end) ~ LOWERCASE_LETTER ~ name_char* }
+name_char       = _{ LETTER | MARK | DECIMAL_NUMBER | "_" }
 
 with     = { "with" ~ end }
 optional = { "optional" ~ end }
 unique   = { "unique" ~ end }
 set      = { "set" ~ end }
 seq      = { "seq" ~ end }
-article  = _{ ("an" | "a") ~ end }
+article  = _{ "an" | "a" }
 
 // Each keyword carries its own word-boundary check, so that `and` is not read
 // as `an` followed by `d`.

@@ -1,0 +1,19 @@
+concept Example [Item]
+
+purpose
+  Show subsets diagnostics.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a set of Trusted Verified Items
+  a set of Pinned Item
+  a Featured Items
+  a set of Ready Reports
+  a set of Pinned Items
+  a seq of Pinned Items
+  a set of Published Items (Item)
+
+actions
+  act ()

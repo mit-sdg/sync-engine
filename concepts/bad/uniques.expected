@@ -1,0 +1,15 @@
+11:5: error: The singleton's field `code` cannot be unique.
+  Remove `unique` from the field.
+12:5: error: The singleton's field `mode` cannot be unique.
+  Remove `unique` from the field.
+13:5: error: A singleton cannot have a `unique` line in its own block.
+  Remove the line. A singleton has at most one member.
+19:12: error: The field `nickname` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
+20:12: error: A collection field cannot be unique.
+  Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.
+21:22: error: The field `title` appears more than once in this `unique` line.
+  List each field once.
+23:5: error: These fields are already made unique in this block.
+  Keep one `unique` line or modifier for these fields.
+24:12: warning: The field `label` is optional. Members without it never collide under this `unique` line.

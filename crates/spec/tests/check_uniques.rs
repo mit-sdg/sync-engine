@@ -2,9 +2,9 @@
 
 mod common;
 
-use common::{FIRST_STATE_LINE, check, kinds, with_state};
+use common::{check, located, with_state};
+use spec::read;
 use spec::schema::Type;
-use spec::{Kind, Position, Severity, read};
 
 #[test]
 fn unique_modifiers_are_recorded_before_unique_lines() {
@@ -16,7 +16,7 @@ fn unique_modifiers_are_recorded_before_unique_lines() {
         "  a Kind is Approval or Objection",
         "  unique item, voter, and kind",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let uniques = &schema.sets[0].uniques;
     assert_eq!(uniques.len(), 3);
     assert_eq!(uniques[0].fields, ["voter"]);
@@ -39,7 +39,7 @@ fn unique_lines_in_subsets_use_local_and_set_fields() {
         "  an Email",
         "  a Status is Active or Inactive",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     assert!(schema.sets[0].uniques.is_empty());
     assert_eq!(schema.subsets[0].qualifier, "Verified");
     assert_eq!(schema.subsets[0].uniques[0].fields, ["email", "verifiedOn"]);
@@ -66,22 +66,15 @@ fn unique_lines_report_out_of_scope_names_at_their_positions() {
         "  unique name and verifiedOn",
     ];
     let reading = read(&with_state(&state));
-    assert_eq!(kinds(&reading), [Kind::UnknownUniqueField; 4]);
-    for (diagnostic, (line, name)) in reading.diagnostics.iter().zip([
-        (3, "verifiedOn"),
-        (6, "name"),
-        (9, "label"),
-        (11, "verifiedOn"),
-    ]) {
-        assert_eq!(diagnostic.severity, Severity::Error);
-        assert_eq!(
-            diagnostic.at,
-            Position {
-                line: FIRST_STATE_LINE + line,
-                column: state[line].find(name).unwrap() + 3
-            }
-        );
-    }
+    assert_eq!(
+        located(&reading),
+        [
+            "13:21 UnknownUniqueField",
+            "16:24 UnknownUniqueField",
+            "19:23 UnknownUniqueField",
+            "21:21 UnknownUniqueField"
+        ]
+    );
     let schema = reading.schema.unwrap();
     assert!(schema.sets[0].uniques.is_empty());
     assert!(
@@ -111,7 +104,15 @@ fn unique_lines_warn_about_optional_fields_and_keep_the_constraint() {
         "  an optional Region",
         "  unique email and region",
     ]);
-    assert_eq!(diagnostics, [Kind::OptionalUniqueField; 4]);
+    assert_eq!(
+        diagnostics,
+        [
+            "14:12 OptionalUniqueField",
+            "17:14 OptionalUniqueField",
+            "20:12 OptionalUniqueField",
+            "20:22 OptionalUniqueField"
+        ]
+    );
     assert_eq!(schema.sets[0].uniques[0].fields, ["name"]);
     assert_eq!(schema.sets[0].uniques[1].fields, ["email", "name"]);
     assert_eq!(schema.subsets[0].uniques[0].fields, ["email", "region"]);
@@ -133,37 +134,14 @@ fn unique_lines_reject_collection_fields_in_their_scope() {
         "a set of Pinned Notes with",
         "  unique title and items",
     ]));
-    assert_eq!(kinds(&reading), [Kind::UniqueCollection; 2]);
     assert_eq!(
-        reading.diagnostics[0].at,
-        Position {
-            line: FIRST_STATE_LINE + 5,
-            column: 12
-        }
-    );
-    assert_eq!(
-        reading.diagnostics[1].at,
-        Position {
-            line: FIRST_STATE_LINE + 7,
-            column: 22
-        }
+        located(&reading),
+        ["15:12 UniqueCollection", "17:22 UniqueCollection"]
     );
     let schema = reading.schema.unwrap();
     assert_eq!(schema.sets[0].uniques.len(), 1);
     assert_eq!(schema.sets[0].uniques[0].fields, ["title"]);
     assert!(schema.subsets[0].uniques.is_empty());
-}
-
-#[test]
-fn singleton_blocks_reject_unique_lines() {
-    let (_, diagnostics) = check(&[
-        "a Blocklist with",
-        "  a Name",
-        "  unique name",
-        "an optional Limits with",
-        "  unique missing",
-    ]);
-    assert_eq!(diagnostics, [Kind::UniqueSingletonLine; 2]);
 }
 
 #[test]
@@ -177,7 +155,7 @@ fn set_fields_of_a_singleton_can_have_unique_lines() {
         "      a Label",
         "      unique label",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     let Type::Collection {
         fields, uniques, ..
     } = &schema.singletons[0].fields[0].ty
@@ -204,7 +182,7 @@ fn a_unique_line_skips_an_unresolved_field_but_reports_an_independent_unknown_na
     ]);
     assert_eq!(
         diagnostics,
-        [Kind::UnknownUniqueField, Kind::UnknownSubsetMember]
+        ["12:22 UnknownUniqueField", "14:5 UnknownSubsetMember"]
     );
     assert!(schema.sets[0].uniques.is_empty());
     assert!(schema.subsets[0].uniques.is_empty());
@@ -217,34 +195,17 @@ fn a_unique_modifier_can_apply_to_optional_and_classification_fields() {
         "  an optional unique Code",
         "  a unique State is Draft or Published",
     ]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(schema.sets[0].uniques[0].fields, ["code"]);
     assert_eq!(schema.sets[0].uniques[1].fields, ["state"]);
     assert!(schema.sets[0].fields[0].optional);
 }
 
 #[test]
-fn a_unique_modifier_cannot_apply_to_a_singletons_own_fields() {
-    let (_, diagnostics) = check(&[
-        "a Limits with",
-        "  a unique Code",
-        "  a unique Mode is Low or High",
-    ]);
-    assert_eq!(diagnostics, [Kind::UniqueSingletonField; 2]);
-}
-
-#[test]
 fn a_unique_line_keeps_a_repeated_field_once() {
     let state = ["a set of Votes with", "  unique item and item", "  an Item"];
     let reading = read(&with_state(&state));
-    assert_eq!(kinds(&reading), [Kind::RepeatedUniqueField]);
-    assert_eq!(
-        reading.diagnostics[0].at,
-        Position {
-            line: FIRST_STATE_LINE + 1,
-            column: state[1].rfind("item").unwrap() + 3,
-        }
-    );
+    assert_eq!(located(&reading), ["11:21 RepeatedUniqueField"]);
     let schema = reading.schema.unwrap();
     assert_eq!(schema.sets[0].uniques.len(), 1);
     assert_eq!(schema.sets[0].uniques[0].fields, ["item"]);
@@ -260,14 +221,7 @@ fn two_unique_lines_with_the_same_fields_in_different_orders_are_repeated() {
         "  unique email and name",
     ];
     let reading = read(&with_state(&state));
-    assert_eq!(kinds(&reading), [Kind::RepeatedUnique]);
-    assert_eq!(
-        reading.diagnostics[0].at,
-        Position {
-            line: FIRST_STATE_LINE + 4,
-            column: 5
-        }
-    );
+    assert_eq!(located(&reading), ["14:5 RepeatedUnique"]);
     let schema = reading.schema.unwrap();
     assert_eq!(schema.sets[0].uniques.len(), 1);
     assert_eq!(schema.sets[0].uniques[0].fields, ["name", "email"]);
@@ -275,14 +229,18 @@ fn two_unique_lines_with_the_same_fields_in_different_orders_are_repeated() {
 
 #[test]
 fn a_unique_line_and_modifier_for_the_same_field_are_repeated_in_either_order() {
-    for lines in [
-        ["  a unique Email", "  unique email"],
-        ["  unique email", "  a unique Email"],
+    for (lines, expected) in [
+        (
+            ["  a unique Email", "  unique email"],
+            "12:5 RepeatedUnique",
+        ),
+        (
+            ["  unique email", "  a unique Email"],
+            "11:5 RepeatedUnique",
+        ),
     ] {
         let reading = read(&with_state(&["a set of Users with", lines[0], lines[1]]));
-        assert_eq!(kinds(&reading), [Kind::RepeatedUnique]);
-        let line = FIRST_STATE_LINE + if lines[0] == "  unique email" { 1 } else { 2 };
-        assert_eq!(reading.diagnostics[0].at, Position { line, column: 5 });
+        assert_eq!(located(&reading), [expected]);
         let schema = reading.schema.unwrap();
         assert_eq!(schema.sets[0].uniques.len(), 1);
         assert_eq!(schema.sets[0].uniques[0].fields, ["email"]);
@@ -292,7 +250,23 @@ fn a_unique_line_and_modifier_for_the_same_field_are_repeated_in_either_order() 
 #[test]
 fn a_derived_field_name_is_normalized_after_lowercasing() {
     let (schema, diagnostics) = check(&["a set of Notes with", "  a J̌", "  unique ǰ"]);
-    assert_eq!(diagnostics, []);
+    assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(schema.sets[0].fields[0].name, "ǰ");
     assert_eq!(schema.sets[0].uniques[0].fields, ["ǰ"]);
+}
+
+#[test]
+fn keyword_field_names_can_be_referenced_by_unique_lines() {
+    let (schema, diagnostics) = check(&[
+        "a set of Notes with",
+        "  a Set",
+        "  a Title",
+        "  a Andover",
+        "  unique set, title, and andover",
+    ]);
+    assert_eq!(diagnostics, Vec::<String>::new());
+    assert_eq!(
+        schema.sets[0].uniques[0].fields,
+        ["set", "title", "andover"]
+    );
 }

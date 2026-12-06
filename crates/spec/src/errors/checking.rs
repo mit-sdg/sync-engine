@@ -1,9 +1,8 @@
 //! Messages for checking a concept.
 
-use crate::schema::{Owner, Set};
-use crate::written::{Collection, Name};
+use crate::written::Collection;
 
-use super::{Diagnostic, Kind, Position, error, warning};
+use super::{Diagnostic, Kind, Position, error};
 
 pub fn duplicate_parameter(at: Position, name: &str) -> Diagnostic {
     error(
@@ -233,6 +232,17 @@ pub fn shared_stage_value(at: Position, value: &str, set: &str) -> Diagnostic {
     )
 }
 
+pub fn own_subset_as_stage(at: Position, value: &str, set: &str) -> Diagnostic {
+    error(
+        Kind::OwnSubsetAsStage,
+        at,
+        format!(
+            "A classification inside `{value} {set}` cannot define that same subset as a stage."
+        ),
+        "Give the stage a different name, or move the classification to the parent set.",
+    )
+}
+
 pub fn subset_singular(at: Position) -> Diagnostic {
     error(
         Kind::SubsetSingular,
@@ -251,62 +261,7 @@ pub fn named_collection_singular(at: Position) -> Diagnostic {
     )
 }
 
-pub fn accidental_subset(qualifier: &Name, base: &str, parent: &Set, owner: &Set) -> Diagnostic {
-    let qualifier_text = &qualifier.text;
-    let parent = &parent.name;
-    let owner_name = &owner.name;
-    let owner_collection = collection_keyword(owner.collection);
-    let role = match owner.owner {
-        Owner::Concept => format!("the member type of `{owner_name}`"),
-        Owner::Parameter => "a parameter".into(),
-    };
-    warning(
-        Kind::AccidentalSubset,
-        qualifier.at,
-        format!(
-            "`{qualifier_text} {base}` declares a subset of `{parent}`. The qualifier `{qualifier_text}` is also {role}."
-        ),
-        Some(format!(
-            "To record an amount for each pair, use a set field with a `with` block.\n    a {owner_collection} of {owner_name} with\n      a set of {parent} with\n        an Amount\n  For a new type, write its name as one word, such as `{qualifier_text}{base}`."
-        )),
-    )
-}
-
-pub fn keyword_like_field(at: Position, name: &str, keyword: &str) -> Diagnostic {
-    warning(
-        Kind::KeywordLikeField,
-        at,
-        format!("`{name}` is read as a field name."),
-        Some(format!("Did you mean the keyword `{keyword}`?")),
-    )
-}
-
-pub fn near_value_type(at: Position, name: &str, known: &str) -> Diagnostic {
-    warning(
-        Kind::NearValueType,
-        at,
-        format!("`{name}` is read as a value type."),
-        Some(format!("Did you mean `{known}`?")),
-    )
-}
-
-pub fn implicit_set_singular(at: Position, name: &str, set: &Set) -> Diagnostic {
-    let plural = &set.name;
-    let collection = collection_keyword(set.collection);
-    warning(
-        Kind::ImplicitSetSingular,
-        at,
-        format!(
-            "`{name}` is read as a value type. The member type of `{plural}` is `{}`.",
-            set.member
-        ),
-        Some(format!(
-            "If you meant a member of `{plural}`, write `a {collection} of {plural} ({name})`."
-        )),
-    )
-}
-
-fn collection_keyword(collection: Collection) -> &'static str {
+pub(super) fn collection_keyword(collection: Collection) -> &'static str {
     match collection {
         Collection::Set => "set",
         Collection::Seq => "seq",

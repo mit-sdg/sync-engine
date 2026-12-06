@@ -37,7 +37,7 @@ pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Diagnostic> {
 
 pub fn top_line(line: &Line) -> Result<TopLevel, Diagnostic> {
     let at = |offset| line.position(offset);
-    let pair = form(Rule::top_line, line.parsed_text(), at(0))?;
+    let pair = form(Rule::top_line, state_text(line), at(0))?;
     let top = match pair.as_rule() {
         Rule::declaration => declaration(pair, &at).map(TopLevel::Declaration),
         Rule::containment => containment(pair, &at).map(TopLevel::Containment),
@@ -49,7 +49,7 @@ pub fn top_line(line: &Line) -> Result<TopLevel, Diagnostic> {
 
 pub fn member_line(line: &Line) -> Result<Member, Diagnostic> {
     let at = |offset| line.position(offset);
-    let pair = form(Rule::member_line, line.parsed_text(), at(0))?;
+    let pair = form(Rule::member_line, state_text(line), at(0))?;
     let member = match pair.as_rule() {
         Rule::field | Rule::classification => field(pair, &at).map(Member::Field),
         Rule::unique_line => {
@@ -162,12 +162,19 @@ fn field(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Field> {
 }
 
 fn rule_text(pair: Pair<Rule>, line: &Line) -> Option<Text> {
-    // Use the grammar's offset into the original line so prose keeps its `--`.
-    let start = child(&pair, Rule::rule_text)?.as_span().start();
     Some(Text {
-        text: line.text.get(start..)?.trim().to_string(),
+        text: child(&pair, Rule::rule_text)?.as_str().trim().to_string(),
         at: line.position(0),
     })
+}
+
+fn state_text(line: &Line) -> &str {
+    // Rule prose keeps double hyphens, even at the start of the rule text.
+    if line.text.starts_with("Rule:") {
+        &line.text
+    } else {
+        line.parsed_text()
+    }
 }
 
 fn child<'a>(pair: &Pair<'a, Rule>, rule: Rule) -> Option<Pair<'a, Rule>> {
@@ -186,7 +193,7 @@ fn name_of(pair: &Pair<Rule>, at: &impl Fn(usize) -> Position) -> Name {
 fn names(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Vec<Name>> {
     let names: Vec<_> = pair
         .into_inner()
-        .filter(|part| matches!(part.as_rule(), Rule::type_name | Rule::field_name))
+        .filter(|part| matches!(part.as_rule(), Rule::type_name | Rule::field_reference))
         .map(|part| name_of(&part, at))
         .collect();
     (!names.is_empty()).then_some(names)
