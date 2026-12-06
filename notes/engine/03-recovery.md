@@ -14,6 +14,16 @@ acceptable. "One mistake, one message" stays the aim, but no longer justifies
 more recovery code; simplifications that remove recovery code at the cost of
 a few extra messages are welcome.
 
+**What changed after the priority was set (round 6).** The follow-on
+suppression machinery (`needs` and `declares` on problems, failed bindings,
+`recover/names.rs`) was removed: measured over about 1,000 ordinary mistakes,
+line repair already prevented the cascades it was for. A wrap is joined only
+when the whole classification parses. The mistakes test now checks that every
+mistake gets at least one message, at its line or its opener, and that clear
+repairs keep the schema. The sections below describe the design as built
+before that; where they mention failed bindings or the resolver's failure
+states, those are gone.
+
 ## The goal
 
 When a `.concept` file has mistakes:

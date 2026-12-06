@@ -8,13 +8,16 @@ line forms.
 ```text
 .concept text
    │
-   ▼  layout.rs     hand-written: lines, indentation, comments, locations, the header line, the five sections
-   ▼  grammar.rs    reads each line with concept.pest; the only module that sees pest
-   ▼  state.rs      the tree of state lines, the blocks under declarations and set fields, wrapped classifications
-   ▼  check/        names, plurals, subsets, classifications, uniqueness, warnings
-   ▼  schema.rs     the checked result
+   ▼  core/layout.rs    lines, indentation characters, comments, the header line, the sections
+   ▼  core/grammar.rs   each line with concept.pest; the only module that sees pest
+   ▼  core/wrap.rs      wrapped classifications
+   ▼  core/tree.rs      the blocks of state lines
+   ▼  core/check/       names, plurals, subsets, stages, fields, uniqueness, containment, warnings
+   ▼  schema.rs         the checked result
 
-errors/ holds every message; hints.rs finds near misses for suggestions.
+recover/ repairs a broken line (line.rs) and chooses the block structure when
+indentation is wrong (structure.rs); report/ decides which problems to show
+and holds every message's wording.
 ```
 
 ## The layout reader
@@ -50,7 +53,7 @@ The reader owns everything that grammar tools handle badly:
   queries as raw text with locations;
 - keeping each line's original text and location.
 
-`state.rs` builds the tree of state lines from indentation alone, starting at
+`core/tree.rs` builds the tree of state lines from indentation alone, starting at
 depth 0, so a jump on the first line never hides the lines after it. Only a
 declaration or a set field takes a block (a line ending in `with`); lines
 indented under anything else are reported as unexpected indentation.
@@ -117,7 +120,7 @@ How its weak points are handled:
 | --- | --- |
 | Walking pest's untyped parse tree is long and can hide panics | Confined to `grammar.rs`, which converts the tree into typed data. A broken assumption becomes an internal-error diagnostic, never a panic. A no-panic test feeds random text through the entry point. |
 | Keywords and field names are both lowercase words | The grammar's keyword rule requires a word boundary after each keyword. |
-| pest's raw errors list expected rules | Never shown to users. Common mistakes get specific messages, with suggestions, in `errors.rs`. |
+| pest's raw errors list expected rules | Never shown to users. Common mistakes get specific messages, with suggestions, in `report/messages`. |
 | Indentation in pest is hard to read | Not done in pest; the layout reader does it. |
 
 ## Build cost

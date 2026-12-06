@@ -169,9 +169,9 @@ pub struct ContainmentRule {
 
 ```text
 check/mod.rs             check(&Concept, &mut Vec<Diagnostic>) -> Schema; runs the passes in order
-check/names.rs           sets, singletons, parameters, plurals, subset declarations
+core/check/names.rs      sets, singletons, parameters, plurals, subset declarations
 check/classifications.rs classification types and stages
-check/fields.rs          one pass per block: fields, uniqueness, field warnings
+core/check/fields.rs     one pass per block: fields, uniqueness, field warnings
 check/types.rs           resolving type words and collection elements
 check/containment.rs     containment sentences
 check/warnings.rs        the near-miss warnings, called from the passes above
@@ -179,7 +179,7 @@ check/warnings.rs        the near-miss warnings, called from the passes above
 
 The steps below are the rules, grouped by topic. The code runs fewer passes
 than there are steps (see "Order of work"). Message wording goes in
-`errors/`, with a new `Kind` per message.
+`report/messages`, with a new `Kind` per message.
 
 ### Step 1: names
 
