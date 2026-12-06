@@ -24,9 +24,16 @@ The reader owns everything that grammar tools handle badly:
 - rejecting indentation that is not ASCII spaces (a tab, a no-break space, an
   ideographic space), indentation that is not a multiple of two spaces, and
   jumps of more than one level, once per line;
+- reading the first non-blank line at the left margin whatever its
+  indentation, with one message if it is indented, so an indented header is
+  still parsed and the concept still checked;
+- skipping one leading byte-order mark;
 - stripping `--` comments, and keeping blank and comment-only lines from
   changing the indentation;
-- splitting the file into the header and the five sections;
+- splitting the file into the header and the five sections. Every
+  left-margin line ends the current section; the body of an unknown heading
+  is skipped, unless the heading is one edit from a section name (`State`),
+  in which case it is read as that section;
 - keeping purpose and principle as prose with paragraph breaks, and actions and
   queries as raw text with locations;
 - keeping each line's original text and location.

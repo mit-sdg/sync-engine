@@ -33,8 +33,13 @@ and give no second message. A repeated declaration takes the first one's
 place; a classification that breaks a rule still gives its field a type and
 still adds the stages that don't clash. Only a set declaration that cannot be
 kept (a reserved parameter name, a second set with the same member type, a
-missing singular) is dropped; the words it wrote go on one list, and an
-"unknown name" error is skipped when the unknown word is on that list.
+missing singular) is dropped; the words it wrote go on one list (a member
+type owned by a kept set is left off), and an "unknown name" error is skipped
+when the unknown word is on that list. The list is consulted only when a
+lookup fails: if `Item`'s set is found but has no `Trusted` subset,
+`a Trusted Item` is always an error. A classification line whose field was
+already collected for the same set (a repeated block or field) is skipped, so
+it adds no stage errors of its own.
 
 ## The schema (`schema.rs`)
 
@@ -260,7 +265,9 @@ blocks of set fields.
   - The same type name used in two places must have the same values; otherwise
     error ("give the second one another name").
   - Two classifications on one set (including its stages' classifications)
-    must not share a value, since both would name the same subset.
+    must not share a value, since both would name the same subset. One
+    message per line, at the first shared value; the other values still
+    become stages.
   - A classification type must not share a name with a set's member type, a
     parameter, or a singleton (`a Priority is Low or High` beside
     `a set of Priorities (Priority)`): one type name means one type.
@@ -277,7 +284,9 @@ blocks of set fields.
   optional: members without it never collide.
 - Error: a field named twice in one line (`unique item and item`); the same
   fields made unique twice in one block, in any order, by modifier or line
-  (`a unique Email` and `unique email`). Each is recorded once.
+  (`a unique Email` and `unique email`). Each is recorded once. A block's
+  uniques are its `unique` modifiers in field order, then its `unique` lines
+  in order, so when a line repeats a modifier, the line gets the error.
 - **Containment.** `a Q M is T`:
   - `Q M` must be a subset of the set whose member is `M`; error otherwise;
   - `T` must be the qualifier of a subset of the same set; error otherwise;
@@ -287,7 +296,9 @@ blocks of set fields.
   - when the subject's last word is a set's plural name
     (`a Trusted Users is Verified`), the error suggests the member type;
   - a warning when two sentences make two subsets equal;
-  - error: the same sentence written twice (recorded once).
+  - error: the same sentence written twice (recorded once);
+  - error: a subject that is its own target (`a Trusted User is Trusted`),
+    which says nothing (not recorded).
 
 ### Step 5: near misses (warnings)
 
