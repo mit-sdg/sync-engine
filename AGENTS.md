@@ -23,8 +23,10 @@ The full list, with reasons, is in `notes/engine/code-guidelines.md`. In short:
 6. Keep "what was written" and the checked schema as separate types.
 7. Errors are values, collected in source order, each with a stable `Kind`;
    nothing panics; suppress errors caused only by an earlier one.
-8. Comments say why. Don't point to doc files unless the doc is the source of
-   truth for what the code implements (for example `notes/ssf/` for SSF meaning).
+8. Few, short comments. A doc comment says what the item is, without extra
+   detail; leave out comments the code already says; a line comment says why,
+   only where it is not obvious. Don't point to doc files unless the doc is the
+   source of truth (for example `notes/ssf/` for SSF meaning).
 9. Test real `.concept` text through `spec::read`.
 10. Default `rustfmt` and `clippy`; no `unwrap`, `expect`, or `panic` outside tests.
 11. No line-count target; justify growth by the rule or need it serves.

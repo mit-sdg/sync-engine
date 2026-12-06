@@ -23,10 +23,14 @@ them.
    first one, and nothing panics. Each error has a stable kind, so tests match
    the kind rather than the wording. Errors caused only by an earlier bad line
    are suppressed.
-8. **Comments say why, not what.** Code does not point to doc files, unless
+8. **Few, short comments.** A doc comment says what the item is, and stops
+   there: "A position in a `.concept` file.", not a list of every detail
+   ("lines and columns start at 1, and columns count characters, not bytes").
+   Code that explains itself gets no comment. A line comment says why, only
+   where the reason is not obvious. Code does not point to doc files, unless
    the doc is the source of truth for what the code implements (for example
    `notes/ssf/` for what an SSF form means). Style guidelines are never cited
-   from code.
+   from code. (Tightened by the lead designer on 2026-12-06.)
 9. **Tests use real `.concept` text through the public entry point,**
    including files of expected messages for bad specs, a no-panic test, a test
    that two unrelated mistakes give two messages, and Unicode columns.
