@@ -48,11 +48,13 @@ drops `publishedAt`, and so on.
   written" with positions. 30 tests: every rule's form, the eleven example
   concepts, expected messages for bad files, and random input that must never
   panic.
-- **In progress: checking** ([02-checking.md](02-checking.md)). Implemented by
-  GPT-6.2 Sol workers from that design: first the schema and steps 1–3
-  ([tasks/check-1-names-subsets-fields.md](tasks/check-1-names-subsets-fields.md)),
-  then steps 4 (uniqueness and containment) and 5 (near-miss warnings) in
-  parallel.
+- **Done (2026-12-06): checking** ([02-checking.md](02-checking.md)). The
+  `spec` crate turns what was written into a checked schema: names and
+  plurals, subsets and stages, fields and classifications, uniqueness,
+  containment, and near-miss warnings. Implemented by GPT-6.2 Sol workers
+  from the design (briefs in [tasks/](tasks/)), steps 4 and 5 in parallel.
+  83 tests.
+- **Next: decision 6, generating Rust from the schema.**
 
 ## After the first milestone
 
