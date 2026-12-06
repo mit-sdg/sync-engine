@@ -6,7 +6,8 @@ saved verbatim. Later rounds on the same question are numbered within the
 folder (`1-brief.md`, `2-revised-brief.md`, `3-final-brief.md`).
 
 Advisors read only the brief file and answer directly; they do not explore the
-repository. The decision itself is recorded in the topic file listed below,
+repository (code reviews are the exception: reviewers read the code but do not
+edit it). The decision itself is recorded in the topic file listed below,
 not here.
 
 | # | Date | Question | Advisors | Outcome | Recorded in |
@@ -22,3 +23,4 @@ not here.
 
 Gemini 4 Neon ran out of quota on 2026-12-05 (reset about 73 hours later), so
 Fable 5.2 took its place.
+| [09](09-code-review/) | 2026-12-06 | Code review of the `spec` crate: bugs, and simpler, shorter code (rounds in progress) | Opus 5.5, GPT-6.2 Astra, Fable 5.2 | Round 1: about 20 bugs (explicit singular drops the qualifier, modifier order, wrapped classifications, dropped state lines, classification type collisions); fold uniques and warnings into one pass per block; keep rejected things instead of tracking them; one subset index; merge the layout modules. Applied through tasks review-1a and review-1b. | [engine/tasks/](../engine/tasks/), [engine/02-checking.md](../engine/02-checking.md) |
