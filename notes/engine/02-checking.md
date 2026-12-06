@@ -274,6 +274,10 @@ blocks of set fields.
   - A classification type must not share a name with a set's member type, a
     parameter, or a singleton (`a Priority is Low or High` beside
     `a set of Priorities (Priority)`): one type name means one type.
+  - A classification on a subset must not have that subset's own qualifier
+    as a value (`a set of Published Items with` / `a Visibility is Published
+    or Hidden`): membership would be decided by a field only its members
+    have.
 - **`unique` modifier.** Adds a one-field `Unique` to the block. Error on a
   singleton's own field.
 
@@ -298,6 +302,8 @@ blocks of set fields.
     (`ContainmentRule.subject` is `None`);
   - when the subject's last word is a set's plural name
     (`a Trusted Users is Verified`), the error suggests the member type;
+  - the subject qualifier and the target are checked independently, so two
+    bad names give two messages;
   - a warning when two sentences make two subsets equal;
   - error: the same sentence written twice (recorded once);
   - error: a subject that is its own target (`a Trusted User is Trusted`),
@@ -317,6 +323,14 @@ blocks of set fields.
   least five letters long. Shorter names differ by one letter all the time
   (`Code` and `Mode`, `Note` and `Node`), so warning on them would mostly be
   wrong.
+- **Pair fields that shadow element fields.** A field inside a set field's
+  `with` block with the same name as a field of the element's own set
+  (`an Amount` on Ingredients and inside Recipes' `a set of Ingredients
+  with`): one indentation level is the whole difference in meaning. Both
+  fields are kept.
+- **A value type named like a set.** A value type equal to a declared set's
+  plural name (`a pinned set of Notes`, where a named collection takes its
+  words as the element type): suggest the member type (`Note`).
 - **Irregular plurals.** When a set has no explicit singular and its name is
   the value type with a final `y` replaced by `ies` (`a Category` beside
   `a set of Categories`) or the value type plus `es` (`a Class` beside

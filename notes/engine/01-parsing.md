@@ -39,7 +39,11 @@ The reader owns everything that grammar tools handle badly:
   in which case it is read as that section. The first line is the header
   only if it is neither a section keyword nor one edit from one, so a
   header-less file starting with `purpse` reads that line as `purpose`.
-  Indented lines before the first section get one message per run;
+  Indented lines before the first section get one message per run (and no
+  indentation message). A repeated section is reported and its lines are
+  appended to the first one, so nothing in it is hidden. Section order is
+  checked against the section just before, so one moved section gives one
+  message;
 - keeping purpose and principle as prose with paragraph breaks, and actions and
   queries as raw text with locations;
 - keeping each line's original text and location.
@@ -54,6 +58,11 @@ A line is parsed on its own first. Only when it fails **and** ends in ` is` or
 (`a Stage is` / `  Draft or Published`). Each name on a continuation line keeps
 its own line and column, and anything indented under a continuation line is
 unexpected indentation.
+
+A line that matches no form is kept in "what was written" as unrecognized,
+and the lines under it are still read for their own syntax errors. The
+checker treats its words as names that failed (no "unknown name" errors for
+them). `Rule:` needs text after it.
 
 A malformed header does not stop reading: the sections and state lines are
 still read and their syntax errors reported. Only checking needs a valid
