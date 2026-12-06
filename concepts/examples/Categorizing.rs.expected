@@ -1,0 +1,14 @@
+/// Group items under named categories.
+pub mod categorizing {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Item(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct CategoryId(::engine::Ref);
+
+    pub struct Category {
+        pub name: values::Name,
+        // Storage may change the collection representation.
+        pub items: ::std::collections::HashSet<Item>,
+    }
+}

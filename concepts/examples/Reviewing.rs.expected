@@ -1,0 +1,18 @@
+/// Let people rate and review things, one review each.
+pub mod reviewing {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Reviewer(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Item(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct ReviewId(::engine::Ref);
+
+    pub struct Review {
+        pub item: Item,
+        pub reviewer: Reviewer,
+        pub rating: values::Rating,
+        pub note: ::std::option::Option<values::Note>,
+    }
+}

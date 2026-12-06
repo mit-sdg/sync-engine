@@ -1,0 +1,19 @@
+/// Keep people signed in for a while, without them proving who they are on every request.
+pub mod sessioning {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Subject(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct SessionId(::engine::Ref);
+
+    pub struct Session {
+        pub subject: Subject,
+        pub token: values::Token,
+        pub started_at: values::Time,
+        pub expires_at: values::Time,
+    }
+
+    pub struct Limits {
+        pub session_lifetime: values::Duration,
+    }
+}

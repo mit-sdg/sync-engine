@@ -1,0 +1,21 @@
+/// Build trust among users without a central authority.
+pub mod vouching {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct User(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct VouchId(::engine::Ref);
+
+    pub struct UserFields {
+        pub reputation: values::Reputation,
+    }
+
+    pub struct Vouch {
+        pub sponsor: User,
+        pub candidate: User,
+    }
+
+    pub struct VerifiedUser {
+        pub verified_on: values::Time,
+    }
+}

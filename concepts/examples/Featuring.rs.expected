@@ -1,0 +1,9 @@
+/// Highlight one item at a time.
+pub mod featuring {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Item(::engine::Ref);
+
+    pub struct FeaturedItem {
+        pub featured_at: values::Time,
+    }
+}

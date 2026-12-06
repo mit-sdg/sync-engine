@@ -1,0 +1,43 @@
+/// Let people flag content, and let moderators decide each flag.
+pub mod flagging {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Reporter(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Target(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct FlagId(::engine::Ref);
+
+    pub struct Flag {
+        pub reporter: Reporter,
+        pub target: Target,
+        pub reason: values::Reason,
+        pub stage: FlagStage,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum Stage {
+        Open,
+        Upheld,
+        Dismissed,
+    }
+
+    pub enum FlagStage {
+        Open,
+        Upheld,
+        Dismissed {
+            explanation: values::Explanation,
+        },
+    }
+
+    impl FlagStage {
+        pub fn kind(&self) -> Stage {
+            match self {
+                Self::Open => Stage::Open,
+                Self::Upheld => Stage::Upheld,
+                Self::Dismissed { .. } => Stage::Dismissed,
+            }
+        }
+    }
+}

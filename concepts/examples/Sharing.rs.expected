@@ -1,0 +1,43 @@
+/// Share something either with one person or with a whole circle.
+pub mod sharing {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Item(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Person(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Circle(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct ShareId(::engine::Ref);
+
+    pub struct Share {
+        pub item: Item,
+        pub kind: ShareKind,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum Kind {
+        Direct,
+        Group,
+    }
+
+    pub enum ShareKind {
+        Direct {
+            person: Person,
+        },
+        Group {
+            circle: Circle,
+        },
+    }
+
+    impl ShareKind {
+        pub fn kind(&self) -> Kind {
+            match self {
+                Self::Direct { .. } => Kind::Direct,
+                Self::Group { .. } => Kind::Group,
+            }
+        }
+    }
+}
