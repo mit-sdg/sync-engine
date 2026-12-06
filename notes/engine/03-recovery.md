@@ -250,8 +250,13 @@ report/    turns raw problems into diagnostics: which to show (one per
   not parse goes to `recover::line` and comes back repaired (plus a repair
   fact); inconsistent indentation goes to `recover::structure` and comes back
   as a corrected tree.
-- The checker reports every unknown name it meets; `report` drops those whose
-  cause `recover` recorded as failed. Suppression leaves the checker.
+- The checker reports every unknown name it meets; `report` drops those an
+  earlier failure explains. Suppression leaves the checker. Each raw problem
+  carries `needs` (names it looked up and did not find) and `declares` (names
+  the failed construct would have declared). In emission order, a problem
+  whose `needs` are all failed is dropped, and every problem's `declares`
+  become failed, which is how failure propagates. Then at most one error per
+  line, then sorting.
 - Different users of the crate can choose the report policy (an editor shows
   everything with hints; an engine build stops at the first error; tests can
   look at raw problems).
