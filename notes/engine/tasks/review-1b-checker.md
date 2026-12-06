@@ -157,8 +157,9 @@ Same rules as today, without the rejected-stage checks (stages are now kept).
 
 ### Messages
 
-Put every new message in `errors/checking.rs`, in the style of its neighbors,
-with a hint that says what to do. New kinds: `ClassificationTypeCollision`,
+Put each new message next to its neighbors (`errors/checking.rs` for names,
+classifications, and fields; `errors/rules.rs` for uniqueness and
+containment), in the same style, with a hint that says what to do. New kinds: `ClassificationTypeCollision`,
 `RepeatedUniqueField`, `RepeatedUnique`, `CollectionSingularMismatch`,
 `RepeatedContainment`.
 
