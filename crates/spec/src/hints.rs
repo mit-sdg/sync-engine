@@ -10,6 +10,9 @@ pub fn for_line(text: &str, top_level: bool) -> Option<Hint> {
     {
         return Some(Hint::RuleMarker);
     }
+    if !top_level && misplaced_modifiers(text) {
+        return Some(Hint::ModifierOrder);
+    }
     for word in text.split_whitespace() {
         if let Some(keyword) = near_keyword(word) {
             return Some(Hint::Keyword {
@@ -22,6 +25,20 @@ pub fn for_line(text: &str, top_level: bool) -> Option<Hint> {
         return Some(Hint::ClassificationOutsideSet);
     }
     None
+}
+
+fn misplaced_modifiers(text: &str) -> bool {
+    let mut words = text.split(' ').filter(|word| !word.is_empty());
+    if !matches!(words.next(), Some("a" | "an")) {
+        return false;
+    }
+    if words.clone().next() == Some("optional") {
+        words.next();
+    }
+    if words.clone().next() == Some("unique") {
+        words.next();
+    }
+    matches!(words.next(), Some("optional" | "unique"))
 }
 
 /// The section keyword that `text` is probably meant to be.

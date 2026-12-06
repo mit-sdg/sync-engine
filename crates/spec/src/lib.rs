@@ -13,17 +13,15 @@ mod check;
 mod errors;
 mod grammar;
 mod hints;
-mod lines;
+mod layout;
 pub mod schema;
-mod sections;
 mod state;
 pub mod written;
 
 pub use errors::{Diagnostic, Kind, Position, Severity};
 
+use layout::{Layout, Section, SectionName};
 use schema::Schema;
-use sections::{Layout, Section, SectionName};
-use unicode_normalization::UnicodeNormalization;
 use written::{Concept, Text};
 
 /// What reading a `.concept` file produced.
@@ -39,10 +37,8 @@ pub struct Reading {
 
 /// Reads the text of a `.concept` file.
 pub fn read(source: &str) -> Reading {
-    let source: String = source.nfc().collect();
     let mut diagnostics = Vec::new();
-    let lines = lines::read_lines(&source, &mut diagnostics);
-    let layout = sections::split(lines, &mut diagnostics);
+    let layout = layout::read(source, &mut diagnostics);
     let concept = concept(&layout, &mut diagnostics);
     let schema = concept
         .as_ref()
@@ -56,36 +52,40 @@ pub fn read(source: &str) -> Reading {
 }
 
 fn concept(layout: &Layout, diagnostics: &mut Vec<Diagnostic>) -> Option<Concept> {
-    let header = layout.header.as_ref()?;
-    let (name, parameters) = grammar::header(header, diagnostics)?;
-    let start = header.position(0);
-    let section = |wanted: SectionName| {
-        layout
-            .sections
-            .iter()
-            .find(|section| section.name == wanted)
-    };
-    let text = |found: Option<&Section>, join: fn(&[lines::Line]) -> String| match found {
-        Some(section) => Text {
-            text: join(&section.lines),
-            at: section.at,
+    let header = layout
+        .header
+        .as_ref()
+        .and_then(|line| match grammar::header(line) {
+            Ok(header) => Some(header),
+            Err(error) => {
+                diagnostics.push(error);
+                None
+            }
+        });
+    let state = layout
+        .section(SectionName::State)
+        .map_or_else(Vec::new, |section| state::read(&section.lines, diagnostics));
+    let (name, parameters) = header?;
+    let empty = Text {
+        text: String::new(),
+        at: Position {
+            line: name.at.line,
+            column: 1,
         },
-        None => Text {
-            text: String::new(),
-            at: start,
-        },
-    };
-    let state = match section(SectionName::State) {
-        Some(section) => state::state(&lines::tree(&section.lines), diagnostics),
-        None => Vec::new(),
     };
     Some(Concept {
         name,
         parameters,
-        purpose: text(section(SectionName::Purpose), sections::prose),
-        principle: text(section(SectionName::Principle), sections::prose),
+        purpose: layout
+            .section(SectionName::Purpose)
+            .map_or_else(|| empty.clone(), Section::prose),
+        principle: layout
+            .section(SectionName::Principle)
+            .map_or_else(|| empty.clone(), Section::prose),
         state,
-        actions: text(section(SectionName::Actions), sections::raw),
-        queries: section(SectionName::Queries).map(|found| text(Some(found), sections::raw)),
+        actions: layout
+            .section(SectionName::Actions)
+            .map_or(empty, Section::raw),
+        queries: layout.section(SectionName::Queries).map(Section::raw),
     })
 }

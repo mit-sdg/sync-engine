@@ -1,58 +1,83 @@
-//! Reads the state section: each line through the grammar, and the blocks of
-//! lines indented under declarations and set fields.
+//! Reads the state section and the blocks under declarations and set fields.
 
-use crate::errors::{self, Diagnostic};
+use crate::errors::{self, Diagnostic, Kind};
 use crate::grammar;
-use crate::lines::{Line, Node};
-use crate::written::{Collection, FieldKind, Member, TopLevel};
+use crate::layout::Line;
+use crate::written::{Collection, Field, FieldKind, Member, TopLevel};
 
-/// Reads the top-level state lines and the blocks under them.
-pub fn state(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) -> Vec<TopLevel> {
-    nodes
+struct Node<'a> {
+    line: &'a Line,
+    children: Vec<Node<'a>>,
+}
+
+pub fn read(lines: &[Line], diagnostics: &mut Vec<Diagnostic>) -> Vec<TopLevel> {
+    let mut lines = lines.iter().filter(|line| !line.is_blank()).peekable();
+    nodes_at(&mut lines, 0)
         .iter()
-        .filter_map(|node| top_level(node, diagnostics))
+        .filter_map(|node| {
+            let mut top = report(grammar::top_line(node.line), diagnostics)?;
+            match &mut top {
+                TopLevel::Declaration(declaration) => {
+                    declaration.members = block(node, declaration.with, diagnostics);
+                }
+                TopLevel::Containment(_) | TopLevel::Rule(_) => no_block(node, diagnostics),
+            }
+            Some(top)
+        })
         .collect()
 }
 
-fn top_level(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<TopLevel> {
-    let mut top = grammar::top_line(&node.line, diagnostics)?;
-    match &mut top {
-        TopLevel::Declaration(declaration) => {
-            declaration.members = block(node, declaration.with, diagnostics)
-        }
-        TopLevel::Containment(_) | TopLevel::Rule(_) => no_block(node, diagnostics),
+/// Reads successive lines at this depth or deeper. Starting at zero lets a
+/// jump on the first line leave the later, shallower declarations in the tree.
+fn nodes_at<'a>(
+    lines: &mut std::iter::Peekable<impl Iterator<Item = &'a Line>>,
+    depth: usize,
+) -> Vec<Node<'a>> {
+    let mut nodes = Vec::new();
+    while let Some(line) = lines.next_if(|line| line.depth >= depth) {
+        let children = nodes_at(lines, line.depth + 1);
+        nodes.push(Node { line, children });
     }
-    Some(top)
+    nodes
 }
 
 fn member(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Member> {
-    if wraps(node) {
-        return wrapped_classification(node, diagnostics);
+    let parsed = grammar::member_line(node.line);
+    let text = &node.line.text;
+    if let Err(error) = &parsed
+        && error.kind == Kind::UnrecognizedLine
+        && !node.children.is_empty()
+        && (text.ends_with(" is") || text.ends_with(','))
+    {
+        return wrapped_classification(node, diagnostics).map(Member::Field);
     }
-    let mut member = grammar::member_line(&node.line, diagnostics)?;
+    let mut member = report(parsed, diagnostics)?;
     match &mut member {
-        Member::Field(field)
-            if matches!(
-                field.kind,
-                FieldKind::Collection {
-                    collection: Collection::Seq,
-                    ..
-                }
-            ) && (field.with || !node.children.is_empty()) =>
-        {
-            // The block cannot describe sequence positions, so reading it would add misleading errors.
-            diagnostics.push(errors::seq_field_block(field.at));
-        }
-        Member::Field(field) => field.members = block(node, field.with, diagnostics),
-        Member::Classification(_) | Member::Unique(_) | Member::Rule(_) => {
-            no_block(node, diagnostics)
-        }
+        Member::Field(field) => match field.kind {
+            FieldKind::Collection {
+                collection: Collection::Set,
+                ..
+            } => {
+                field.members = block(node, field.with, diagnostics);
+            }
+            FieldKind::Collection {
+                collection: Collection::Seq,
+                ..
+            } if field.with => {
+                diagnostics.push(errors::seq_field_block(field.at));
+            }
+            _ => no_block(node, diagnostics),
+        },
+        Member::Unique(_) | Member::Rule(_) => no_block(node, diagnostics),
     }
     Some(member)
 }
 
-/// The lines under a declaration or set field. They are read even when `with`
-/// is missing, so that their own mistakes are reported too.
+fn report<T>(parsed: Result<T, Diagnostic>, diagnostics: &mut Vec<Diagnostic>) -> Option<T> {
+    parsed.map_err(|error| diagnostics.push(error)).ok()
+}
+
+/// Read blocks even when `with` is missing so that independent mistakes are reported.
 fn block(node: &Node, with: bool, diagnostics: &mut Vec<Diagnostic>) -> Vec<Member> {
     let at = node.line.position(0);
     if with && node.children.is_empty() {
@@ -73,29 +98,21 @@ fn no_block(node: &Node, diagnostics: &mut Vec<Diagnostic>) {
     }
 }
 
-/// A classification can wrap after `is` or after a comma. Its continuation
-/// lines are indented under it, since a classification has no block of its
-/// own.
-fn wraps(node: &Node) -> bool {
-    let text = &node.line.text;
-    !node.children.is_empty() && (text.ends_with(" is") || text.ends_with(','))
-}
-
-fn wrapped_classification(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Member> {
+fn wrapped_classification(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Field> {
     let mut text = node.line.text.clone();
+    let mut starts = vec![(0, node.line)];
     for child in &node.children {
         text.push(' ');
+        starts.push((text.len(), child.line));
         text.push_str(&child.line.text);
-    }
-    let line = Line {
-        text,
-        ..node.line.clone()
-    };
-    match grammar::member_line(&line, diagnostics)? {
-        classification @ Member::Classification(_) => Some(classification),
-        _ => {
-            diagnostics.push(errors::unrecognized_line(line.position(0), false, None));
-            None
+        for nested in &child.children {
+            diagnostics.push(errors::unexpected_indent(nested.line.position(0)));
         }
     }
+    let at = |offset| {
+        let index = starts.partition_point(|&(start, _)| start <= offset) - 1;
+        let (start, line) = starts[index];
+        line.position(offset - start)
+    };
+    report(grammar::wrapped_classification(&text, at), diagnostics)
 }

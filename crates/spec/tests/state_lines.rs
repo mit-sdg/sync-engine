@@ -2,47 +2,11 @@
 
 mod common;
 
-use common::{FIRST_STATE_LINE, read_state, with_state};
-use spec::Kind;
-use spec::written::{
-    Classification, Collection, Count, Declaration, Field, FieldKind, Member, Name, TopLevel,
+use common::{
+    FIRST_STATE_LINE, classification, declarations, fields, read_state, texts, with_state,
 };
-
-fn texts(names: &[Name]) -> Vec<&str> {
-    names.iter().map(|name| name.text.as_str()).collect()
-}
-
-fn declarations(state: &[TopLevel]) -> Vec<&Declaration> {
-    state
-        .iter()
-        .filter_map(|top| match top {
-            TopLevel::Declaration(declaration) => Some(declaration),
-            _ => None,
-        })
-        .collect()
-}
-
-fn fields(declaration: &Declaration) -> Vec<&Field> {
-    declaration
-        .members
-        .iter()
-        .filter_map(|member| match member {
-            Member::Field(field) => Some(field),
-            _ => None,
-        })
-        .collect()
-}
-
-fn classification(declaration: &Declaration) -> &Classification {
-    declaration
-        .members
-        .iter()
-        .find_map(|member| match member {
-            Member::Classification(classification) => Some(classification),
-            _ => None,
-        })
-        .expect("a classification")
-}
+use spec::Kind;
+use spec::written::{Collection, Count, FieldKind, Member, TopLevel};
 
 #[test]
 fn a_declaration_is_a_count_and_a_name() {
@@ -127,7 +91,7 @@ fn a_collection_field_is_a_set_or_seq_and_may_have_fields() {
         .iter()
         .filter_map(|field| match &field.kind {
             FieldKind::Collection { collection, .. } => Some(*collection),
-            FieldKind::Value { .. } => None,
+            _ => None,
         })
         .collect();
     assert_eq!(
@@ -151,14 +115,14 @@ fn a_classification_lists_its_values() {
     assert_eq!(kinds, vec![]);
     let declarations = declarations(&state);
     assert_eq!(
-        texts(&classification(declarations[0]).values),
+        texts(classification(declarations[0]).1),
         vec!["Draft", "Published", "Archived"]
     );
     assert_eq!(
-        texts(&classification(declarations[1]).values),
+        texts(classification(declarations[1]).1),
         vec!["Direct", "Group"]
     );
-    let outcome = classification(declarations[2]);
+    let (outcome, _) = classification(declarations[2]);
     assert!(outcome.optional);
     assert_eq!(
         outcome.name.as_ref().map(|name| name.text.as_str()),
@@ -175,7 +139,7 @@ fn a_classification_can_wrap_after_is_or_a_comma() {
         "    Returned, or Accepted",
     ]);
     assert_eq!(kinds, vec![]);
-    let values = &classification(declarations(&state)[0]).values;
+    let (_, values) = classification(declarations(&state)[0]);
     assert_eq!(
         texts(values),
         vec!["Draft", "Submitted", "InReview", "Returned", "Accepted"]

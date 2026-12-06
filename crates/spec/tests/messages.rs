@@ -6,23 +6,16 @@
 
 mod common;
 
-use common::concepts_path;
+use common::concept_files;
 
 #[test]
 fn messages_for_bad_concepts_match_the_expected_files() {
-    let mut files: Vec<_> = std::fs::read_dir(concepts_path("bad"))
-        .expect("the bad folder")
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "concept")
-        })
-        .collect();
-    files.sort();
+    let files = concept_files("bad");
     assert!(!files.is_empty());
     let update = std::env::var_os("UPDATE_EXPECTED").is_some();
     for path in files {
-        let source = std::fs::read_to_string(&path).expect("a readable file");
+        let source = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let messages: Vec<String> = spec::read(&source)
             .diagnostics
             .iter()

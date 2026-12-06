@@ -4,7 +4,7 @@
 
 use crate::errors::Position;
 
-/// A name as written, and where it is.
+/// A name normalized to NFC, and its position in the source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Name {
     pub text: String,
@@ -12,7 +12,7 @@ pub struct Name {
 }
 
 /// Text kept as written: purpose and principle, and actions and queries until
-/// their syntax is designed.
+/// their syntax is designed, as well as `Rule:` lines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text {
     pub text: String,
@@ -35,7 +35,7 @@ pub struct Concept {
 pub enum TopLevel {
     Declaration(Declaration),
     Containment(Containment),
-    Rule(RuleLine),
+    Rule(Text),
 }
 
 /// How many members a top-level declaration has: the words before its name.
@@ -78,9 +78,8 @@ pub struct Containment {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Member {
     Field(Field),
-    Classification(Classification),
     Unique(UniqueLine),
-    Rule(RuleLine),
+    Rule(Text),
 }
 
 /// `a Title`, `a publishedAt Time`, `an optional unique Phone`, `a set of Tags`,
@@ -108,6 +107,8 @@ pub enum FieldKind {
         words: Vec<Name>,
         singular: Option<Name>,
     },
+    /// `a Status is Draft, Published, or Archived`
+    Classification { type_name: Name, values: Vec<Name> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,27 +117,9 @@ pub enum Collection {
     Seq,
 }
 
-/// `a Status is Draft, Published, or Archived`
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Classification {
-    pub optional: bool,
-    pub unique: bool,
-    pub name: Option<Name>,
-    pub type_name: Name,
-    pub values: Vec<Name>,
-    pub at: Position,
-}
-
 /// `unique item and voter`, `unique person, target, and kind`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UniqueLine {
     pub fields: Vec<Name>,
-    pub at: Position,
-}
-
-/// `Rule: a published item has at least one step`
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RuleLine {
-    pub text: String,
     pub at: Position,
 }

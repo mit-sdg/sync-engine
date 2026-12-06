@@ -120,3 +120,32 @@ fn every_section_but_queries_is_required() {
         vec![Kind::MissingSection]
     );
 }
+
+#[test]
+fn an_indented_header_gets_one_diagnostic() {
+    for (indent, kind) in [
+        ("  ", Kind::MissingHeader),
+        ("   ", Kind::OddIndentation),
+        ("    ", Kind::IndentationJump),
+        ("\t", Kind::TabInIndentation),
+    ] {
+        let reading = spec::read(&format!("{indent}{COMPLETE}"));
+        assert_eq!(kinds(&reading), [kind]);
+        assert!(reading.concept.is_none());
+    }
+}
+
+#[test]
+fn a_malformed_header_does_not_hide_state_syntax_errors() {
+    let source = COMPLETE
+        .replace("concept Publishing", "concept publishing")
+        .replace("a Title", "???")
+        .replace("a set of Items with", "a set of People with");
+    let reading = spec::read(&source);
+    assert_eq!(
+        kinds(&reading),
+        [Kind::MalformedHeader, Kind::UnrecognizedLine]
+    );
+    assert!(reading.concept.is_none());
+    assert!(reading.schema.is_none());
+}

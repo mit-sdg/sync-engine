@@ -5,9 +5,11 @@ use std::fmt;
 
 mod checking;
 mod reading;
+mod rules;
 
 pub use checking::*;
 pub use reading::*;
+pub use rules::*;
 
 /// Where something is in a `.concept` file. Lines and columns start at 1, and
 /// columns count characters, not bytes.
@@ -122,6 +124,7 @@ pub enum Hint {
     },
     /// Prose that starts with something close to `Rule:`.
     RuleMarker,
+    ModifierOrder,
     /// A classification written at the top level instead of inside a set.
     ClassificationOutsideSet,
 }
@@ -132,6 +135,16 @@ fn error(kind: Kind, at: Position, message: impl Into<String>, hint: Option<Stri
         severity: Severity::Error,
         at,
         message: message.into(),
+        hint,
+    }
+}
+
+fn warning(kind: Kind, at: Position, message: String, hint: Option<String>) -> Diagnostic {
+    Diagnostic {
+        kind,
+        severity: Severity::Warning,
+        at,
+        message,
         hint,
     }
 }

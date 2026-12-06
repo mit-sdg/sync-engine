@@ -1,12 +1,12 @@
 //! Messages for reading the file and its state lines.
 
-use super::{Diagnostic, Hint, Kind, Position, error};
+use super::{Diagnostic, Hint, Kind, Position, Severity, error};
 
 pub fn tab_in_indentation(at: Position) -> Diagnostic {
     error(
         Kind::TabInIndentation,
         at,
-        "This line is indented with a tab.",
+        "This line is indented with a tab or a non-standard space.",
         Some("Indent with two spaces per level.".into()),
     )
 }
@@ -115,6 +115,7 @@ pub fn unrecognized_line(at: Position, top_level: bool, hint: Option<Hint>) -> D
         Hint::Keyword { written, keyword } => {
             format!("Did you mean `{keyword}` instead of `{written}`?")
         }
+        Hint::ModifierOrder => "Write `optional` before `unique`, each at most once.".into(),
         Hint::RuleMarker => "Prose goes on a line that starts with `Rule:`.".to_string(),
         Hint::ClassificationOutsideSet => {
             "A classification is a field: put it inside a set, under `a set of ... with`."
@@ -152,12 +153,22 @@ pub fn unexpected_indent(at: Position) -> Diagnostic {
 }
 
 pub fn internal(at: Position, what: &str) -> Diagnostic {
-    error(
-        Kind::Internal,
+    Diagnostic {
+        kind: Kind::Internal,
+        severity: Severity::Error,
         at,
-        format!(
+        message: format!(
             "Internal error while reading this line ({what}). This is a bug in the reader, not in the file."
         ),
-        None,
+        hint: None,
+    }
+}
+
+pub fn seq_field_block(at: Position) -> Diagnostic {
+    error(
+        Kind::SeqFieldBlock,
+        at,
+        "Only set fields can have a `with` block.",
+        Some("Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.".into()),
     )
 }

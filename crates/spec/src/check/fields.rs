@@ -72,12 +72,13 @@ pub(super) fn set_members<'a>(names: &Names<'a>, set: usize) -> &'a [Member] {
 
 pub(super) fn name(member: &Member) -> Option<String> {
     match member {
-        Member::Classification(line) => Some(field_name(
-            line.name.as_ref(),
-            std::slice::from_ref(&line.type_name),
-        )),
         Member::Field(field) => {
-            let (FieldKind::Value { words } | FieldKind::Collection { words, .. }) = &field.kind;
+            let words = match &field.kind {
+                FieldKind::Value { words } | FieldKind::Collection { words, .. } => {
+                    words.as_slice()
+                }
+                FieldKind::Classification { type_name, .. } => std::slice::from_ref(type_name),
+            };
             Some(field_name(field.name.as_ref(), words))
         }
         _ => None,
@@ -117,27 +118,16 @@ fn check_block(
     let mut uniques = Vec::new();
     for member in members {
         let Some(name) = name(member) else { continue };
-        let (at, optional, unique) = match member {
-            Member::Field(line) => (line.at, line.optional, line.unique),
-            Member::Classification(line) => (line.at, line.optional, line.unique),
-            _ => continue,
+        let Member::Field(line) = member else {
+            continue;
         };
+        let (at, optional, unique) = (line.at, line.optional, line.unique);
         if !names.insert(name.clone()) {
             diagnostics.push(errors::duplicate_field(at, &name));
             continue;
         }
-        let field_type = match member {
-            Member::Classification(line) => {
-                if types.classifications.rejected_fields.contains(&at) {
-                    None
-                } else {
-                    Some(Type::Classification(line.type_name.text.clone()))
-                }
-            }
-            Member::Field(line) => type_of(line, types, diagnostics),
-            _ => None,
-        };
-        let collection = matches!(member, Member::Field(line) if matches!(line.kind, FieldKind::Collection { .. }));
+        let field_type = type_of(line, types, diagnostics);
+        let collection = matches!(line.kind, FieldKind::Collection { .. });
         if unique && !collection && matches!(uniqueness, Uniqueness::Singleton) {
             diagnostics.push(errors::unique_singleton_field(at, &name));
         }
@@ -162,6 +152,13 @@ fn type_of(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Type> {
     match &line.kind {
+        FieldKind::Classification { type_name, .. } => {
+            if types.classifications.rejected_fields.contains(&line.at) {
+                None
+            } else {
+                Some(Type::Classification(type_name.text.clone()))
+            }
+        }
         FieldKind::Value { words } => types.resolve(
             words.iter().map(|word| word.text.as_str()),
             line.at,

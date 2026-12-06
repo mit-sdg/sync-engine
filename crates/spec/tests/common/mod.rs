@@ -2,7 +2,9 @@
 
 #![allow(dead_code)]
 
-use spec::written::TopLevel;
+use std::path::{Path, PathBuf};
+
+use spec::written::{Declaration, Field, FieldKind, Member, Name, TopLevel};
 use spec::{Kind, Reading};
 
 /// The line number of the first state line in a file made by [`with_state`].
@@ -39,8 +41,66 @@ pub fn kinds(reading: &Reading) -> Vec<Kind> {
 }
 
 /// The path of a file under the workspace's `concepts/` folder.
-pub fn concepts_path(relative: &str) -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+pub fn concepts_path(relative: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../concepts")
         .join(relative)
+}
+
+/// Finds the concept fixtures in path order.
+pub fn concept_files(dir: &str) -> Vec<PathBuf> {
+    let directory = concepts_path(dir);
+    let entries = std::fs::read_dir(&directory)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", directory.display()));
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry
+            .unwrap_or_else(|error| {
+                panic!("cannot read an entry in {}: {error}", directory.display())
+            })
+            .path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "concept")
+        {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+pub fn texts(names: &[Name]) -> Vec<&str> {
+    names.iter().map(|name| name.text.as_str()).collect()
+}
+
+pub fn declarations(state: &[TopLevel]) -> Vec<&Declaration> {
+    state
+        .iter()
+        .filter_map(|top| match top {
+            TopLevel::Declaration(declaration) => Some(declaration),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn fields(declaration: &Declaration) -> Vec<&Field> {
+    declaration
+        .members
+        .iter()
+        .filter_map(|member| match member {
+            Member::Field(field) => Some(field),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn classification(declaration: &Declaration) -> (&Field, &[Name]) {
+    fields(declaration)
+        .into_iter()
+        .find_map(|field| match &field.kind {
+            FieldKind::Classification { values, .. } => Some((field, values.as_slice())),
+            _ => None,
+        })
+        .expect("a classification")
 }

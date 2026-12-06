@@ -2,22 +2,15 @@
 
 mod common;
 
-use common::concepts_path;
+use common::concept_files;
 
 #[test]
 fn every_example_concept_reads_cleanly() {
-    let mut files: Vec<_> = std::fs::read_dir(concepts_path("examples"))
-        .expect("the examples folder")
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "concept")
-        })
-        .collect();
-    files.sort();
+    let files = concept_files("examples");
     assert_eq!(files.len(), 11);
     for path in files {
-        let source = std::fs::read_to_string(&path).expect("a readable file");
+        let source = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let reading = spec::read(&source);
         let messages: Vec<String> = reading
             .diagnostics

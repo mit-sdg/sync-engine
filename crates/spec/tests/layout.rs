@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{read_state, with_state};
+use common::{kinds, read_state, with_state};
 use spec::Kind;
 use spec::written::{Member, TopLevel};
 
@@ -11,12 +11,7 @@ fn a_tab_in_indentation_is_reported_once() {
     let source = with_state(&["a set of Items with", "  a Title"])
         .replace("  a set of Items with", "\ta set of Items with");
     let reading = spec::read(&source);
-    let kinds: Vec<Kind> = reading
-        .diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.kind)
-        .collect();
-    assert_eq!(kinds, vec![Kind::TabInIndentation]);
+    assert_eq!(kinds(&reading), [Kind::TabInIndentation]);
 }
 
 #[test]
@@ -51,4 +46,33 @@ fn comments_and_blank_lines_do_not_end_a_block() {
             .iter()
             .all(|member| matches!(member, Member::Field(_)))
     );
+}
+
+#[test]
+fn indentation_allows_only_ascii_spaces() {
+    for indent in ["\u{00a0}\u{00a0}", "\u{3000}\u{3000}", "\t\u{00a0}"] {
+        let source = with_state(&["a set of Items"])
+            .replace("  a set of Items", &format!("{indent}a set of Items"));
+        let reading = spec::read(&source);
+        assert_eq!(kinds(&reading), [Kind::TabInIndentation], "{source}");
+        assert!(
+            reading
+                .schema
+                .unwrap()
+                .sets
+                .iter()
+                .any(|set| set.name == "Items")
+        );
+    }
+}
+
+#[test]
+fn a_jump_on_the_first_state_line_keeps_later_state_lines() {
+    let (state, kinds) = read_state(&["  a set of Notes", "???", "a set of Logs"]);
+    assert_eq!(kinds, [Kind::IndentationJump, Kind::UnrecognizedLine]);
+    let [TopLevel::Declaration(notes), TopLevel::Declaration(logs)] = state.as_slice() else {
+        panic!("expected both declarations");
+    };
+    assert_eq!(notes.words[0].text, "Notes");
+    assert_eq!(logs.words[0].text, "Logs");
 }

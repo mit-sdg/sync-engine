@@ -48,7 +48,7 @@ fn collect_rules(members: &[Member], rules: &mut Vec<String>) {
         match member {
             Member::Rule(rule) => rules.push(rule.text.clone()),
             Member::Field(field) => collect_rules(&field.members, rules),
-            Member::Classification(_) | Member::Unique(_) => {}
+            Member::Unique(_) => {}
         }
     }
 }

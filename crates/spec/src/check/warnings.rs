@@ -81,29 +81,28 @@ impl<'schema> Warnings<'schema, '_> {
             let Some(field) = fields.next_if(|field| field.name == name) else {
                 continue;
             };
-            match member {
-                Member::Field(written) => {
-                    let (FieldKind::Value { words } | FieldKind::Collection { words, .. }) =
-                        &written.kind;
-                    if let Some(name) = written.name.as_ref().or_else(|| words.first()) {
-                        self.check_keyword(name.at, &field.name);
+            let Member::Field(written) = member else {
+                continue;
+            };
+            let type_name = match &written.kind {
+                FieldKind::Value { words } | FieldKind::Collection { words, .. } => words.first(),
+                FieldKind::Classification { type_name, .. } => Some(type_name),
+            };
+            if let Some(name) = written.name.as_ref().or(type_name) {
+                self.check_keyword(name.at, &field.name);
+            }
+            if matches!(written.kind, FieldKind::Classification { .. }) {
+                continue;
+            }
+            match &field.ty {
+                Type::Value(name) => self.check_value(written.at, name),
+                Type::Collection {
+                    element, fields, ..
+                } => {
+                    if let Type::Value(name) = element.as_ref() {
+                        self.check_value(written.at, name);
                     }
-                    match &field.ty {
-                        Type::Value(name) => self.check_value(written.at, name),
-                        Type::Collection {
-                            element, fields, ..
-                        } => {
-                            if let Type::Value(name) = element.as_ref() {
-                                self.check_value(written.at, name);
-                            }
-                            self.check_fields(&written.members, fields);
-                        }
-                        _ => {}
-                    }
-                }
-                Member::Classification(written) => {
-                    let name = written.name.as_ref().unwrap_or(&written.type_name);
-                    self.check_keyword(name.at, &field.name);
+                    self.check_fields(&written.members, fields);
                 }
                 _ => {}
             }
