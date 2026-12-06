@@ -33,7 +33,10 @@ The reader owns everything that grammar tools handle badly:
 - splitting the file into the header and the five sections. Every
   left-margin line ends the current section; the body of an unknown heading
   is skipped, unless the heading is one edit from a section name (`State`),
-  in which case it is read as that section;
+  in which case it is read as that section. The first line is the header
+  only if it is neither a section keyword nor one edit from one, so a
+  header-less file starting with `purpse` reads that line as `purpose`.
+  Indented lines before the first section get one message per run;
 - keeping purpose and principle as prose with paragraph breaks, and actions and
   queries as raw text with locations;
 - keeping each line's original text and location.

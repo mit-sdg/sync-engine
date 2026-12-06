@@ -37,9 +37,12 @@ missing singular) is dropped; the words it wrote go on one list (a member
 type owned by a kept set is left off), and an "unknown name" error is skipped
 when the unknown word is on that list. The list is consulted only when a
 lookup fails: if `Item`'s set is found but has no `Trusted` subset,
-`a Trusted Item` is always an error. A classification line whose field was
-already collected for the same set (a repeated block or field) is skipped, so
-it adds no stage errors of its own.
+`a Trusted Item` is always an error. A classification on a field whose name
+is already taken (in its block, or for a subset, in its set) is still
+collected, so its type and its stages that don't clash exist, but quietly:
+the duplicate field is its only message. Classifications are collected in
+block order (sets first, as fields are checked), so a type's value order
+comes from the first line in that order.
 
 ## The schema (`schema.rs`)
 
