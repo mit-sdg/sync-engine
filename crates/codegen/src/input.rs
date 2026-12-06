@@ -52,11 +52,20 @@ pub(crate) fn read(path: &Path) -> Result<Input, String> {
     }
     let concept = if problems.is_empty() {
         schema
-            .map(|schema| Concept {
-                schema,
-                purpose: concept.map_or_else(String::new, |concept| concept.purpose.text),
-            })
             .ok_or_else(|| errors::missing_schema(path))
+            .and_then(|schema| {
+                if path
+                    .file_stem()
+                    .is_some_and(|stem| stem == schema.concept.as_str())
+                {
+                    Ok(Concept {
+                        schema,
+                        purpose: concept.map_or_else(String::new, |concept| concept.purpose.text),
+                    })
+                } else {
+                    Err(errors::concept_name(path, &schema.concept))
+                }
+            })
     } else {
         Err(problems.join("\n"))
     };

@@ -6,9 +6,164 @@ pub mod categorizing {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct CategoryId(::engine::Ref);
 
+    #[derive(Clone)]
     pub struct Category {
         pub name: values::Name,
-        // Storage may change the collection representation.
-        pub items: ::std::collections::HashSet<Item>,
+        pub items: ::engine::Set<Item>,
     }
+
+    mod state_access {
+        #[allow(unused_imports)]
+        use super::*;
+        #[allow(unused_imports)]
+        use ::std::option::Option::{None as __None, Some as __Some};
+        #[allow(unused_imports)]
+        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+        #[derive(Clone)]
+        pub struct State {
+            relations: ::engine::Relations,
+            origin_0: ::engine::Origin,
+            data_0: ::engine::Rows<::std::option::Option<Category>>,
+        }
+
+        impl State {
+            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
+                let state = Self {
+                    relations: ::engine::Relations::new(store),
+                    origin_0: ::engine::Origin::new(store)?,
+                    data_0: ::engine::Rows::new(store),
+                };
+                let startup = state.clone();
+                store.on_startup(move |flow| startup.startup(flow));
+                __Ok(state)
+            }
+            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
+                if !self.relations.belongs_to(flow) {
+                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Categorizing", vec![])));
+                }
+                __Ok(Tx { state: self, flow })
+            }
+            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            }
+        }
+
+        pub struct Tx<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+
+        impl<'store> Tx<'_, 'store> {
+            pub fn now(&self) -> u64 { self.flow.now() }
+            pub fn random(&mut self) -> u64 { self.flow.random() }
+            pub fn categories(&mut self) -> CategoryAccess<'_, 'store> { CategoryAccess { state: self.state, flow: self.flow } }
+            pub fn category_items(&mut self, id: CategoryId) -> CategoryItemsCollection<'_, 'store> { CategoryItemsCollection { state: self.state, flow: self.flow, id } }
+        }
+
+        #[derive(Clone, Copy)]
+        pub struct CategoryView<'a> { _row: &'a Category }
+        impl<'a> CategoryView<'a> {
+            pub fn name(&self) -> &'a values::Name { &self._row.name }
+            pub fn items(&self) -> &'a ::engine::Set<Item> { &self._row.items }
+        }
+
+        pub struct CategoryAccess<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+        impl CategoryAccess<'_, '_> {
+            pub fn add(&mut self, row: Category) -> CategoryId {
+                let id = self.reserve();
+                self.fill(id, row);
+                id
+            }
+            pub fn reserve(&mut self) -> CategoryId {
+                let id = self.state.origin_0.allocate(self.flow);
+                self.state.data_0.put(self.flow, id, __Some(__None));
+                self.state.refresh_0(self.flow, id);
+                CategoryId(id)
+            }
+            pub fn fill(&mut self, id: CategoryId, row: Category) {
+                if !matches!(self.state.data_0.get(self.flow, id.0), __Some(__None)) {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::NoReservation, "Categories", vec![::engine::Subject::member(id.0)]));
+                    return;
+                }
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn get(&self, id: CategoryId) -> ::std::option::Option<CategoryView<'_>> {
+                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| CategoryView { _row: row })
+            }
+            pub fn contains(&self, id: CategoryId) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
+            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = CategoryId> + '_ { self.state.relations.members(self.flow, 0).map(CategoryId) }
+            pub fn remove(&mut self, id: CategoryId) -> bool {
+                if !self.contains(id) { return false; }
+                self.state.data_0.put(self.flow, id.0, __None);
+                self.state.refresh_0(self.flow, id.0);
+                true
+            }
+            pub fn set_name(&mut self, id: CategoryId, value: values::Name) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Categories", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.name = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn set_items(&mut self, id: CategoryId, value: ::engine::Set<Item>) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Categories", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.items = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            /// Records a fault if the key is ambiguous during this flow.
+            pub fn find_by_name(&mut self, name: &values::Name) -> ::std::option::Option<CategoryId> {
+                self.state.relations.find(self.flow, 2, __None, vec![::engine::KeyPart::new(name)], "Categories: unique name")?.id().map(CategoryId)
+            }
+        }
+
+        pub struct CategoryItemsCollection<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+            id: CategoryId,
+        }
+        impl CategoryItemsCollection<'_, '_> {
+            fn collection(&self) -> ::std::option::Option<&::engine::Set<Item>> {
+                let row = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?;
+                __Some(&row.items)
+            }
+            fn change<__Output>(&mut self, edit: impl ::std::ops::FnOnce(&mut ::engine::Set<Item>) -> __Output) -> ::std::option::Option<__Output> {
+                let mut row: Category = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?.clone();
+                let result = edit(&mut row.items);
+                self.state.data_0.put(self.flow, self.id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, self.id.0);
+                __Some(result)
+            }
+            pub fn add(&mut self, element: Item) -> bool { self.change(|set| set.insert(element)).unwrap_or(false) }
+            pub fn remove(&mut self, element: Item) -> bool { self.change(|set| set.remove(&element)).unwrap_or(false) }
+            pub fn contains(&self, element: Item) -> bool { self.collection().is_some_and(|set| set.contains(&element)) }
+            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = &Item> { self.collection().into_iter().flat_map(|set| set.iter()) }
+        }
+
+        impl State {
+            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
+                let _subject = ::engine::Subject::row(0, id);
+                let mut facts = ::engine::Facts::default();
+                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
+                if matches!(self.data_0.get(flow, id), __Some(__None)) { facts.missing("Categories", &_subject); }
+                if let __Some(_row) = base {
+                    facts.present(0, id);
+                    for _element in _row.items.iter() {
+                    }
+                    facts.unique(2, __None, vec![::engine::KeyPart::new(&_row.name)], "Categories: unique name", &_subject);
+                }
+                self.relations.replace(flow, _subject, facts);
+            }
+        }
+
+    }
+    pub use state_access::*;
 }

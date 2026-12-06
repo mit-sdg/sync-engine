@@ -76,12 +76,31 @@ pub(crate) fn identifier(name: &str) -> String {
     }
     match name.as_str() {
         "crate" | "self" | "Self" | "super" => format!("_{name}"),
-        "as" | "async" | "await" | "become" | "box" | "break" | "const" | "continue" | "do"
-        | "dyn" | "else" | "enum" | "extern" | "false" | "final" | "fn" | "for" | "gen" | "if"
-        | "impl" | "in" | "let" | "loop" | "macro" | "match" | "mod" | "move" | "mut"
-        | "override" | "priv" | "pub" | "ref" | "return" | "static" | "struct" | "trait"
-        | "true" | "try" | "type" | "typeof" | "union" | "unsafe" | "unsized" | "use"
-        | "virtual" | "where" | "while" | "yield" => format!("r#{name}"),
+        "abstract" | "as" | "async" | "await" | "become" | "box" | "break" | "const"
+        | "continue" | "do" | "dyn" | "else" | "enum" | "extern" | "false" | "final" | "fn"
+        | "for" | "gen" | "if" | "impl" | "in" | "let" | "loop" | "macro" | "match" | "mod"
+        | "move" | "mut" | "override" | "priv" | "pub" | "ref" | "return" | "static" | "struct"
+        | "trait" | "true" | "try" | "type" | "typeof" | "union" | "unsafe" | "unsized" | "use"
+        | "virtual" | "where" | "while" | "yield" | "macro_rules" | "raw" | "safe" => {
+            format!("r#{name}")
+        }
         _ => name,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identifier;
+
+    #[test]
+    fn rust_2024_keywords_are_raw_when_rust_allows_it() {
+        let raw = "as break const continue else enum extern false fn for if impl in let loop match mod move mut pub ref return static struct trait true type unsafe use where while async await dyn abstract become box do final gen macro override priv try typeof unsized virtual yield macro_rules raw safe union";
+        for keyword in raw.split_whitespace() {
+            assert_eq!(identifier(keyword), format!("r#{keyword}"));
+        }
+        // Rust rejects these four even with the raw identifier prefix.
+        for keyword in ["crate", "self", "Self", "super"] {
+            assert_eq!(identifier(keyword), format!("_{keyword}"));
+        }
     }
 }

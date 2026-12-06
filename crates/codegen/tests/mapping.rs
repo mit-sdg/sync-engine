@@ -54,6 +54,9 @@ state
   a set of Posts with
     a Self
     a type Time
+    an abstract Time
+    a final Time
+    an override Time
     a nəşrVaxtı Time
     a nəşr_vaxtı Time
     a aͺCode Time
@@ -67,6 +70,9 @@ actions
         "pub struct _Self(::engine::Ref);",
         "pub _self: _Self,",
         "pub r#type: values::Time,",
+        "pub r#abstract: values::Time,",
+        "pub r#final: values::Time,",
+        "pub r#override: values::Time,",
         "pub nəşr_vaxtı: values::Time,",
         "pub nəşr_vaxtı_2: values::Time,",
         "_37a_",

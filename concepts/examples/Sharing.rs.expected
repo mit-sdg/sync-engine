@@ -12,6 +12,7 @@ pub mod sharing {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct ShareId(::engine::Ref);
 
+    #[derive(Clone)]
     pub struct Share {
         pub item: Item,
         pub kind: ShareKind,
@@ -23,6 +24,7 @@ pub mod sharing {
         Group,
     }
 
+    #[derive(Clone)]
     pub enum ShareKind {
         Direct {
             person: Person,
@@ -40,4 +42,138 @@ pub mod sharing {
             }
         }
     }
+
+    mod state_access {
+        #[allow(unused_imports)]
+        use super::*;
+        #[allow(unused_imports)]
+        use ::std::option::Option::{None as __None, Some as __Some};
+        #[allow(unused_imports)]
+        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+        #[derive(Clone)]
+        pub struct State {
+            relations: ::engine::Relations,
+            origin_0: ::engine::Origin,
+            data_0: ::engine::Rows<::std::option::Option<Share>>,
+        }
+
+        impl State {
+            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
+                let state = Self {
+                    relations: ::engine::Relations::new(store),
+                    origin_0: ::engine::Origin::new(store)?,
+                    data_0: ::engine::Rows::new(store),
+                };
+                let startup = state.clone();
+                store.on_startup(move |flow| startup.startup(flow));
+                __Ok(state)
+            }
+            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
+                if !self.relations.belongs_to(flow) {
+                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Sharing", vec![])));
+                }
+                __Ok(Tx { state: self, flow })
+            }
+            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            }
+        }
+
+        pub struct Tx<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+
+        impl<'store> Tx<'_, 'store> {
+            pub fn now(&self) -> u64 { self.flow.now() }
+            pub fn random(&mut self) -> u64 { self.flow.random() }
+            pub fn shares(&mut self) -> ShareAccess<'_, 'store> { ShareAccess { state: self.state, flow: self.flow } }
+        }
+
+        #[derive(Clone, Copy)]
+        pub struct ShareView<'a> { _row: &'a Share }
+        impl<'a> ShareView<'a> {
+            pub fn item(&self) -> &'a Item { &self._row.item }
+            pub fn kind(&self) -> &'a ShareKind { &self._row.kind }
+        }
+
+        pub struct ShareAccess<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+        impl ShareAccess<'_, '_> {
+            pub fn add(&mut self, row: Share) -> ShareId {
+                let id = self.reserve();
+                self.fill(id, row);
+                id
+            }
+            pub fn reserve(&mut self) -> ShareId {
+                let id = self.state.origin_0.allocate(self.flow);
+                self.state.data_0.put(self.flow, id, __Some(__None));
+                self.state.refresh_0(self.flow, id);
+                ShareId(id)
+            }
+            pub fn fill(&mut self, id: ShareId, row: Share) {
+                if !matches!(self.state.data_0.get(self.flow, id.0), __Some(__None)) {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::NoReservation, "Shares", vec![::engine::Subject::member(id.0)]));
+                    return;
+                }
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn get(&self, id: ShareId) -> ::std::option::Option<ShareView<'_>> {
+                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| ShareView { _row: row })
+            }
+            pub fn contains(&self, id: ShareId) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
+            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = ShareId> + '_ { self.state.relations.members(self.flow, 0).map(ShareId) }
+            pub fn remove(&mut self, id: ShareId) -> bool {
+                if !self.contains(id) { return false; }
+                self.state.data_0.put(self.flow, id.0, __None);
+                self.state.refresh_0(self.flow, id.0);
+                true
+            }
+            pub fn set_item(&mut self, id: ShareId, value: Item) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Shares", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.item = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn set_kind(&mut self, id: ShareId, value: ShareKind) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Shares", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.kind = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn direct(&self) -> impl ::std::iter::Iterator<Item = ShareId> + '_ { self.state.relations.members(self.flow, 4).map(ShareId) }
+            pub fn group(&self) -> impl ::std::iter::Iterator<Item = ShareId> + '_ { self.state.relations.members(self.flow, 5).map(ShareId) }
+        }
+
+        impl State {
+            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
+                let _subject = ::engine::Subject::row(0, id);
+                let mut facts = ::engine::Facts::default();
+                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
+                if matches!(self.data_0.get(flow, id), __Some(__None)) { facts.missing("Shares", &_subject); }
+                if let __Some(_row) = base {
+                    facts.present(0, id);
+                    match &_row.kind {
+                        ShareKind::Direct { person: _field_4_0 } => {
+                            facts.present(4, id);
+                        },
+                        ShareKind::Group { circle: _field_5_0 } => {
+                            facts.present(5, id);
+                        },
+                    }
+                }
+                self.relations.replace(flow, _subject, facts);
+            }
+        }
+
+    }
+    pub use state_access::*;
 }

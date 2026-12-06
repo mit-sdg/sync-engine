@@ -1,7 +1,7 @@
 # codegen
 
-`codegen` turns a checked SSF schema into Rust types. It does not generate
-storage, transactions, or action implementations yet.
+`codegen` turns a checked SSF schema into Rust types and typed accessors for
+the in-memory store. Actions are still hand-written Rust functions.
 
 From the workspace root, print an example module:
 
@@ -14,8 +14,10 @@ The module includes a fieldless `Status` enum and an `ItemStatus` enum whose
 `ItemStatus`; `ItemStatus::kind()` returns the fieldless `Status`.
 
 A build script calls `codegen::build(concepts_dir, out_dir)` to read the
-concepts and write one Rust file per concept. Include each file inside its
-concept module beside that module's hand-written `values` module. See
+concepts and write one Rust file per concept. File stems must match concept
+names. Use a separate output directory per input tree: the build helper tracks
+its outputs there and removes stale ones. Include each generated file inside
+its concept module beside the hand-written `values` module. See
 [`examples-app`](../examples-app/) for the layout.
 
 `cargo test -p codegen` checks diagnostics and the printed example modules.

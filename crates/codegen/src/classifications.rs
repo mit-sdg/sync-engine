@@ -2,7 +2,7 @@
 
 use spec::schema::{Field, Schema, Subset, SubsetKind, Type};
 
-use crate::names::{Names, identifier};
+use crate::names::Names;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Scope<'a> {
@@ -114,7 +114,7 @@ fn stages_in<'a>(
                 scope,
                 field: &field.name,
                 kind,
-                name: names.claim(&format!("{owner}{}", identifier(name))),
+                name: names.claim(&format!("{owner}{name}")),
             });
         }
     }
