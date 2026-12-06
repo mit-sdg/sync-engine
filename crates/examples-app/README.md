@@ -1,6 +1,6 @@
 # examples-app
 
-A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` as plain Rust actions in real flows.
+A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts in `crates/examples-app/concepts/fixtures/`. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` as plain Rust actions in real flows.
 
 ## Status
 
@@ -27,7 +27,7 @@ Tests write actions against the generated `Tx` facade and run them inside a flow
 
 ```rust
 fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    let published_at = publishing::values::Time(tx.now());
+    let published_at = tx.now();
     tx.items()
         .set_status(item, publishing::ItemStatus::Published { published_at });
 }

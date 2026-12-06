@@ -11,6 +11,7 @@ mod classifications;
 mod collections;
 mod errors;
 mod facts;
+mod format;
 mod input;
 mod model;
 mod names;
@@ -24,6 +25,7 @@ use spec::schema::Schema;
 pub use build::build;
 
 /// Generates a Rust module from a checked schema.
+/// Handwritten value types must be plain data that cannot change through shared references.
 pub fn generate(schema: &Schema) -> String {
     let mut source = String::new();
     rules(schema, "///", &mut source);

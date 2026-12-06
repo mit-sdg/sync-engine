@@ -34,10 +34,10 @@ fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
     let labels = engine::Origin::new(&mut store).unwrap();
     let (one, two) = store
         .startup(0, 0, |flow| {
-            let label = Label(labels.allocate(flow));
+            let label = Label::bind(labels.allocate(flow));
             let mut tx = state.tx(flow)?;
-            let badge = tx.badges().add(Badge {});
-            assert!(tx.badges().get(badge).is_some());
+            let badge = tx.badges().add();
+            assert!(tx.badges().contains(badge));
             let marker = tx.markers().add(Marker { label });
             assert_eq!(*tx.markers().get(marker).unwrap().label(), label);
             assert!(tx.defaults().try_get().unwrap().parts().is_empty());
@@ -71,9 +71,9 @@ fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
             assert_eq!(tx.tasks().iter().collect::<Vec<_>>(), [one, three, two]);
             tx.tasks().set_alias(three, Some(Alias(3)));
             assert_eq!(tx.tasks().find_by_alias(&Alias(3)), Some(three));
-            tx.task_trail(one).append(two);
-            tx.task_trail(one).append(three);
-            tx.task_trail(one).append(two);
+            assert!(tx.task_trail(one).append(two));
+            assert!(tx.task_trail(one).append(three));
+            assert!(tx.task_trail(one).append(two));
             assert!(tx.task_trail(one).move_before(2, 0));
             assert_eq!(
                 tx.task_trail(one).iter().copied().collect::<Vec<_>>(),
@@ -97,7 +97,7 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
             let review = tx.reviews().add(Review { done_task: child });
             tx.root_task().set(root);
             tx.featured_task().set(child);
-            tx.done_task_notes(root).append(child);
+            assert!(tx.done_task_notes(root).append(child));
             Ok::<_, Fault>((root, child, review))
         })
         .unwrap();
@@ -110,22 +110,14 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
         FaultKind::Promise(Promise::SubsetMember),
         "Reviews.doneTask",
     );
-    assert!(
-        problem
-            .members
-            .iter()
-            .any(|member| member.id() == Some(child.0))
-    );
-    assert!(
-        problem
-            .members
-            .iter()
-            .any(|member| member.id() == Some(review.0))
+    assert_eq!(
+        problem.to_string(),
+        "Referenced member is not in its subset (Reviews.doneTask): Reviews#1: Tasks#2"
     );
 
     fault(
         store.flow(2, 0, |flow| {
-            state.tx(flow)?.tasks().remove(child);
+            assert!(state.tx(flow)?.tasks().remove(child));
             Ok(())
         }),
         FaultKind::Promise(Promise::SetMember),
@@ -136,9 +128,9 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
         .flow(3, 0, |flow| {
             let mut tx = state.tx(flow)?;
             assert_eq!(tx.featured_task().get(), Some(child));
-            tx.reviews().remove(review);
+            assert!(tx.reviews().remove(review));
             tx.done_task_notes(root).remove(0);
-            tx.tasks().remove(child);
+            assert!(tx.tasks().remove(child));
             assert_eq!(tx.featured_task().get(), None);
             Ok::<_, Fault>(())
         })
@@ -146,7 +138,7 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
 
     fault(
         store.flow(4, 0, |flow| {
-            state.tx(flow)?.tasks().remove(root);
+            assert!(state.tx(flow)?.tasks().remove(root));
             Ok(())
         }),
         FaultKind::Promise(Promise::Required),
@@ -181,8 +173,8 @@ fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
                 code: Code(12),
                 readiness: PartReadiness::Waiting,
             });
-            tx.task_parts(one).set(bolts, TaskPart { step: Step(1) });
-            tx.task_parts(two).set(wire, TaskPart { step: Step(1) });
+            assert!(tx.task_parts(one).set(bolts, TaskPart { step: Step(1) }));
+            assert!(tx.task_parts(two).set(wire, TaskPart { step: Step(1) }));
             tx.flagged_tasks().add(one);
             tx.flagged_tasks().add(two);
             Ok::<_, Fault>((one, two, bolts, wire))
@@ -192,7 +184,7 @@ fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
     fault(
         store.flow(1, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            tx.task_parts(one).set(wire, TaskPart { step: Step(1) });
+            assert!(tx.task_parts(one).set(wire, TaskPart { step: Step(1) }));
             Ok(())
         }),
         FaultKind::Promise(Promise::Unique),
@@ -216,9 +208,9 @@ fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
             assert_eq!(tx.task_parts(two).find_by_step(&Step(1)), Some(wire));
             assert!(tx.task_parts(one).get(wire).is_none());
             assert_eq!(tx.flagged_tasks().find_by_priority(&Code(2)), Some(two));
-            tx.tasks().remove(two);
+            assert!(tx.tasks().remove(two));
             assert!(!tx.flagged_tasks().contains(two));
-            tx.parts().remove(wire);
+            assert!(tx.parts().remove(wire));
             Ok::<_, Fault>(())
         })
         .unwrap();
@@ -234,14 +226,16 @@ fn nested_pair_keys_are_scoped_to_each_parent_pair() {
             let root = tx.tasks().append(task(1, None));
             tx.root_task().set(root);
             for (code, step) in [(Code(1), Step(10)), (Code(2), Step(20))] {
-                tx.defaults_codes().set(
+                assert!(tx.defaults_codes().set(
                     code.clone(),
                     DefaultsCode {
                         steps: engine::Pairs::new(),
                     },
+                ));
+                assert!(
+                    tx.defaults_code_steps(code)
+                        .set(step, DefaultsCodeStep { owner: Code(3) })
                 );
-                tx.defaults_code_steps(code)
-                    .set(step, DefaultsCodeStep { owner: Code(3) });
             }
             Ok::<_, Fault>(())
         })
@@ -249,8 +243,10 @@ fn nested_pair_keys_are_scoped_to_each_parent_pair() {
     fault(
         store.flow(1, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            tx.defaults_code_steps(Code(1))
-                .set(Step(11), DefaultsCodeStep { owner: Code(3) });
+            assert!(
+                tx.defaults_code_steps(Code(1))
+                    .set(Step(11), DefaultsCodeStep { owner: Code(3) })
+            );
             Ok(())
         }),
         FaultKind::Promise(Promise::Unique),
@@ -314,6 +310,151 @@ fn a_flow_rolls_back_more_than_one_concept() {
                 &Code(1)
             );
             assert_eq!(second.tx(flow)?.tasks().get(two).unwrap().next(), &None);
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_collection_write_outside_its_stage_faults() {
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store).unwrap();
+    let (root, child) = store
+        .startup(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let root = tx.tasks().append(task(1, None));
+            let child = tx.tasks().append(task(2, None));
+            tx.root_task().set(root);
+            Ok::<_, Fault>((root, child))
+        })
+        .unwrap();
+
+    for remove in [false, true] {
+        let problem = fault(
+            store.flow(0, 0, |flow| {
+                let mut tx = state.tx(flow)?;
+                if remove {
+                    assert!(tx.tasks().remove(child));
+                } else {
+                    tx.tasks().set_status(child, TaskStatus::Todo);
+                }
+                assert!(!tx.done_task_notes(child).append(root));
+                Ok(())
+            }),
+            FaultKind::MissingMember,
+            "Tasks",
+        );
+        assert_eq!(
+            problem.to_string(),
+            "No such member to change (Tasks): Tasks#2"
+        );
+    }
+    store
+        .flow(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            assert!(tx.tasks().done().any(|id| id == child));
+            assert_eq!(tx.done_task_notes(child).iter().count(), 0);
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_field_seq_uses_pre_move_indices_and_rolls_back_a_refused_move() {
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store).unwrap();
+    let (one, two, three) = store
+        .startup(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let one = tx.tasks().append(task(1, None));
+            let two = tx.tasks().append(task(2, None));
+            let three = tx.tasks().append(task(3, None));
+            tx.root_task().set(one);
+            let mut trail = tx.task_trail(one);
+            for id in [one, two, three, two] {
+                assert!(trail.append(id));
+            }
+            assert!(trail.move_before(0, 3));
+            assert_eq!(
+                trail.iter().copied().collect::<Vec<_>>(),
+                [two, three, one, two]
+            );
+            assert!(trail.move_before(2, 0));
+            assert!(trail.move_before(1, 1));
+            assert!(!trail.move_before(0, 4));
+            assert_eq!(
+                trail.iter().copied().collect::<Vec<_>>(),
+                [one, two, three, two]
+            );
+            Ok::<_, Fault>((one, two, three))
+        })
+        .unwrap();
+
+    assert_eq!(
+        store.flow(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            assert!(tx.task_trail(one).move_before(3, 0));
+            Err::<(), _>(Fault::new(FaultKind::MissingMember, "refused", vec![]))
+        }),
+        Err(Failure::Refused(Fault::new(
+            FaultKind::MissingMember,
+            "refused",
+            vec![]
+        )))
+    );
+    store
+        .flow(0, 0, |flow| {
+            assert_eq!(
+                state
+                    .tx(flow)?
+                    .task_trail(one)
+                    .iter()
+                    .copied()
+                    .collect::<Vec<_>>(),
+                [one, two, three, two]
+            );
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_panicking_action_rolls_back_and_leaves_the_store_usable() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    fn action(tx: &mut Tx<'_>, id: TaskId) {
+        tx.tasks().set_priority(id, Code(99));
+        assert!(tx.task_trail(id).append(id));
+        panic!("action panic");
+    }
+
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store).unwrap();
+    let id = store
+        .startup(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let id = tx.tasks().append(task(1, None));
+            tx.root_task().set(id);
+            tx.flagged_tasks().add(id);
+            Ok::<_, Fault>(id)
+        })
+        .unwrap();
+
+    let panicked = catch_unwind(AssertUnwindSafe(|| {
+        store.flow(0, 0, |flow| {
+            action(&mut state.tx(flow)?, id);
+            Ok::<_, Fault>(())
+        })
+    }));
+    assert!(panicked.is_err());
+    store
+        .flow(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            assert_eq!(tx.tasks().get(id).unwrap().priority(), &Code(1));
+            assert_eq!(tx.task_trail(id).iter().count(), 0);
+            assert_eq!(tx.flagged_tasks().find_by_priority(&Code(99)), None);
+            assert_eq!(tx.flagged_tasks().find_by_priority(&Code(1)), Some(id));
+            tx.tasks().set_priority(id, Code(2));
             Ok::<_, Fault>(())
         })
         .unwrap();

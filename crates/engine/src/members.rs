@@ -2,6 +2,8 @@ use std::rc::Rc;
 
 use crate::{Facts, Flow, Key, Ref, Relations, RowRef, Store, flow::Slot};
 
+pub type CollectRow<T> = Box<dyn Fn(&T, &Flow, Ref, &mut Facts)>;
+
 type Collect = Box<dyn Fn(&Flow, Ref, &mut Facts)>;
 type Remove = Rc<dyn Fn(&mut Flow, Ref)>;
 

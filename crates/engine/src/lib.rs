@@ -20,7 +20,7 @@ mod single_subset;
 mod table;
 
 pub use errors::{Fault, FaultKind, Promise};
-pub use flow::{Failure, Flow, Store};
+pub use flow::{Failure, Flow, Store, Time};
 pub use identity::{Origin, Ref};
 pub use keys::{Key, KeyPart};
 pub use members::Members;
@@ -32,7 +32,9 @@ pub use single::{Count, Single, SingleTx};
 pub use single_subset::{SingleSubset, SingleSubsetTx};
 pub use table::{Table, TableOrder, TableTx};
 
-/// The references, memberships, and unique keys contributed by a row.
+/// The facts contributed by a row.
 pub trait Row {
     fn facts(&self, _facts: &mut Facts) {}
 }
+
+impl Row for () {}

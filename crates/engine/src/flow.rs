@@ -1,13 +1,17 @@
 use std::{any::Any, collections::BTreeMap, marker::PhantomData, rc::Rc};
 
 use crate::{
-    Fault, FaultKind,
-    identity::namespace,
+    Fault, FaultKind, Key, Ref, RowRef,
+    identity::{exhausted, namespace},
     relations::{Relations, Touched},
 };
 
 type Undo = Box<dyn FnOnce(&mut Slots)>;
 type Startup = Rc<dyn Fn(&mut Flow)>;
+
+/// The time supplied to a flow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Time(pub u64);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure<E> {
@@ -18,6 +22,7 @@ pub enum Failure<E> {
 pub struct Store {
     slots: Slots,
     startup: Vec<Startup>,
+    origins: u32,
     ready: bool,
 }
 
@@ -29,6 +34,7 @@ impl Store {
                 values: vec![],
             },
             startup: vec![],
+            origins: 0,
             ready: false,
         })
     }
@@ -82,7 +88,7 @@ impl Store {
                 undo: vec![],
                 touched: BTreeMap::new(),
                 fault: None,
-                now,
+                now: Time(now),
                 random: seed,
                 mode,
             },
@@ -114,13 +120,18 @@ impl Store {
         self.slots.get_mut(slot)
     }
 
+    pub(crate) fn next_origin(&mut self) -> Result<u32, Fault> {
+        self.origins = self.origins.checked_add(1).ok_or_else(exhausted)?;
+        Ok(self.origins)
+    }
+
     pub(crate) fn require_startup(&mut self) {
         self.ready = false;
     }
 }
 
 pub(crate) struct Slots {
-    namespace: u64,
+    namespace: u32,
     values: Vec<Box<dyn Any>>,
 }
 
@@ -147,7 +158,7 @@ impl Slots {
 }
 
 pub(crate) struct Slot<T> {
-    namespace: u64,
+    pub(crate) namespace: u32,
     pub(crate) index: usize,
     ty: PhantomData<fn() -> T>,
 }
@@ -169,13 +180,13 @@ pub struct Flow {
     undo: Vec<Undo>,
     touched: BTreeMap<usize, (Relations, Touched)>,
     fault: Option<Fault>,
-    now: u64,
+    now: Time,
     random: u64,
     mode: Mode,
 }
 
 impl Flow {
-    pub fn now(&self) -> u64 {
+    pub fn now(&self) -> Time {
         self.now
     }
 
@@ -194,6 +205,15 @@ impl Flow {
 
     pub fn fault(&mut self, fault: Fault) -> Fault {
         record_fault(&mut self.fault, fault)
+    }
+
+    pub fn missing_member(&mut self, key: Key, id: Option<Ref>) {
+        let member = id.map_or_else(|| RowRef::singleton(key), |id| RowRef::row(key, id));
+        self.fault(Fault::new(
+            FaultKind::MissingMember,
+            key.declaration(),
+            vec![member],
+        ));
     }
 
     pub(crate) fn slot<T: 'static>(&self, slot: Slot<T>) -> Option<&T> {

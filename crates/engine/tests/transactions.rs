@@ -1,6 +1,6 @@
 use engine::{
     Count, Facts, Failure, Fault, FaultKind, Key, Promise, Ref, Relations, Row, RowRef, Single,
-    Store, Table, TableOrder,
+    Store, Table, TableOrder, Time,
 };
 
 const THINGS: Key = Key::new("Things");
@@ -42,7 +42,7 @@ fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
     let mut failed = first;
     let mut draw = 0;
     let result = store.flow(7, 42, |flow| -> Result<(), &str> {
-        assert_eq!(flow.now(), 7);
+        assert_eq!(flow.now(), Time(7));
         draw = flow.random();
         let mut things = things.tx(flow);
         failed = things.add(Thing("two"));
@@ -132,7 +132,7 @@ fn observing_a_mid_swap_duplicate_faults_but_an_unobserved_swap_commits() {
 }
 
 const TASKS: Key = Key::new("Tasks");
-const DONE: Key = Key::new("Done Tasks");
+const DONE: Key = Key::within("Done Tasks", "Tasks");
 const REVIEWS: Key = Key::new("Reviews");
 
 #[derive(Clone)]
@@ -183,7 +183,7 @@ fn promises_one_and_three_report_the_source_and_the_removed_member() {
         assert_eq!(fault.declaration, "Reviews.doneTask");
         assert_eq!(
             fault.members,
-            [RowRef::row(REVIEWS, review), RowRef::member(task)]
+            [RowRef::row(REVIEWS, review), RowRef::row(TASKS, task)]
         );
     }
 }
@@ -206,7 +206,7 @@ fn filling_a_filled_slot_and_updating_a_removed_row_fault() {
         Err(Failure::Fault(Fault::new(
             FaultKind::NoReservation,
             "Things",
-            vec![RowRef::member(id)]
+            vec![RowRef::row(THINGS, id)]
         )))
     );
     let result = store.flow(0, 0, |flow| {
@@ -220,7 +220,7 @@ fn filling_a_filled_slot_and_updating_a_removed_row_fault() {
         Err(Failure::Fault(Fault::new(
             FaultKind::MissingMember,
             "Things",
-            vec![RowRef::member(id)]
+            vec![RowRef::row(THINGS, id)]
         )))
     );
     store
@@ -229,4 +229,23 @@ fn filling_a_filled_slot_and_updating_a_removed_row_fault() {
             Ok::<_, Fault>(())
         })
         .unwrap();
+}
+
+#[test]
+fn origin_numbers_are_store_local_but_references_do_not_alias() {
+    fn first_member() -> Ref {
+        let mut store = Store::new().unwrap();
+        let (_, table) = things(&mut store, TableOrder::Set);
+        store
+            .startup(0, 0, |flow| {
+                Ok::<_, Fault>(table.tx(flow).add(Thing("first")))
+            })
+            .unwrap()
+    }
+
+    let one = first_member();
+    let two = first_member();
+    assert_ne!(one, two);
+    assert_eq!(format!("{one:?}"), format!("{two:?}"));
+    assert_eq!(RowRef::row(THINGS, one).to_string(), "Things#1");
 }

@@ -2,60 +2,62 @@
 
 use std::fmt::Write;
 
-use spec::schema::Owner;
+use spec::{schema::SingletonCount, written::Collection};
 
 use crate::{
     collections, facts,
-    model::{BlockId, Location, Model, bare, field_setter},
+    format::{chain, method},
+    model::{BlockId, BlockKind, Model, OPTION, bare, field_setter},
     names::{Names, snake},
-    render::{row_type, stage_block},
     state,
 };
 
 pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kind<'_>]) -> String {
     let mut out = String::new();
-    facts::render(model, &mut out);
-    state::render(model, &mut out);
-    let state = model.tx_state_field();
-    let _ = writeln!(
-        out,
-        "pub struct Tx<'a> {{ {state}: &'a State, flow: &'a mut engine::Flow }}\n\nimpl Tx<'_> {{"
-    );
-    method(&mut out, "now(&self) -> u64", "self.flow.now()");
-    method(&mut out, "random(&mut self) -> u64", "self.flow.random()");
-    for (_, block) in model
+    let collectors = facts::render(model, &mut out);
+    state::render(model, &collectors, &mut out);
+    out.push_str("pub struct Tx<'a> {\n");
+    if model
         .blocks
         .iter()
-        .enumerate()
-        .filter(|(id, _)| model.stored(*id))
+        .any(|block| block.kind.storage().is_some())
+    {
+        out.push_str("    state: &'a State,\n");
+    }
+    out.push_str("    flow: &'a mut engine::Flow,\n}\n\nimpl Tx<'_> {\n");
+    method(&mut out, "now(&self) -> engine::Time", "self.flow.now()");
+    method(&mut out, "random(&mut self) -> u64", "self.flow.random()");
+    for block in model
+        .blocks
+        .iter()
+        .filter(|block| block.kind.storage().is_some())
     {
         let name = &block.method;
         let access = &block.access;
         method(
             &mut out,
             &format!("{name}(&mut self) -> {access}<'_>"),
-            &format!("{access}(self.{state}.{name}.tx(self.flow))"),
+            &format!("{access}(self.state.{name}.tx(self.flow))"),
         );
     }
     let collections = collections::names(model, kinds);
     for field in &collections {
-        field.factory(&mut out);
+        field.factory(model, &mut out);
     }
     out.push_str("}\n\n");
 
     for (id, block) in model.blocks.iter().enumerate() {
-        let row = row_type(model, id);
-        if (model.stored(id) || matches!(block.at, Location::Pair { .. })) && row != "()" {
+        let row = block.row_type();
+        if !block.view.is_empty() {
             view(model, id, &mut out);
         }
-        if !model.stored(id) {
+        let Some(storage) = block.kind.storage() else {
             continue;
-        }
+        };
         let access = &block.access;
-        let storage = state::storage(model, id);
         let _ = writeln!(
             out,
-            "pub struct {access}<'a>(engine::{storage}Tx<'a, {row}>);\nimpl {access}<'_> {{"
+            "pub struct {access}<'a>(engine::{storage}Tx<'a, {row}>);\n\nimpl {access}<'_> {{"
         );
         if storage == "Table" {
             table(model, id, &mut out);
@@ -65,8 +67,9 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
         lookups(model, id, &mut out);
         out.push_str("}\n\n");
     }
+    let edit_result = model.names.claim("EditResult");
     for field in &collections {
-        field.render(model, &mut out);
+        field.render(model, &edit_result, &mut out);
     }
     out
 }
@@ -75,43 +78,40 @@ fn view(model: &Model<'_>, id: BlockId, out: &mut String) {
     let block = &model.blocks[id];
     let view = &block.view;
     let row = &block.row;
-    let field = if block.fields.is_empty() {
-        "_row"
-    } else {
-        "row"
-    };
     let _ = writeln!(
         out,
-        "#[derive(Clone, Copy)]\npub struct {view}<'a> {{ {field}: &'a {row} }}"
+        "#[derive(Clone, Copy)]\npub struct {view}<'a>(&'a {row});\n"
     );
-    if !block.fields.is_empty() {
-        let _ = writeln!(out, "impl<'a> {view}<'a> {{");
-        for field in &block.fields {
-            let name = &field.name;
-            method(
-                out,
-                &format!("{name}(&self) -> &'a {}", field.ty),
-                &format!("&self.row.{name}"),
-            );
-        }
-        out.push_str("}\n");
+    let _ = writeln!(out, "impl<'a> {view}<'a> {{");
+    for field in &block.fields {
+        let name = &field.name;
+        method(
+            out,
+            &format!("{name}(&self) -> &'a {}", field.ty),
+            &format!("&self.0.{name}"),
+        );
     }
-    out.push('\n');
+    out.push_str("}\n\n");
 }
 
 fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
-    let Some(base) = model.base(id) else { return };
-    let identity = &model.identities[base];
     let block = &model.blocks[id];
-    let row = row_type(model, id);
-    let owned = base == id && model.schema.sets[base].owner == Owner::Concept;
-    let ordered = model.seq(id);
-    if owned {
+    let Some(base) = block.base else { return };
+    let identity = &model.identities[base];
+    let row = block.row_type();
+    let ordered = matches!(
+        block.kind,
+        BlockKind::OwnedSet(Collection::Seq)
+            | BlockKind::ParameterSet(Collection::Seq)
+            | BlockKind::Subset(Collection::Seq)
+    );
+    if matches!(block.kind, BlockKind::OwnedSet(_)) {
+        let (parameter, value) = row_argument(row);
         let add = if ordered { "append" } else { "add" };
         method(
             out,
-            &format!("{add}(&mut self, row: {row}) -> {identity}"),
-            &format!("{identity}(self.0.add(row))"),
+            &format!("{add}(&mut self{parameter}) -> {identity}"),
+            &format!("{identity}(self.0.add({value}))"),
         );
         method(
             out,
@@ -120,8 +120,8 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
         );
         method(
             out,
-            &format!("fill(&mut self, id: {identity}, row: {row})"),
-            "self.0.fill(id.0, row);",
+            &format!("fill(&mut self, id: {identity}{parameter})"),
+            &format!("self.0.fill(id.0, {value});"),
         );
     } else {
         let verb = if base == id {
@@ -137,21 +137,13 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
             &format!("{verb}(&mut self, id: {identity}{parameter})"),
             &format!("self.0.set(id.0, {value});"),
         );
-        if base == id && ordered {
-            method(
-                out,
-                &format!("append(&mut self, id: {identity}, row: {row})"),
-                "self.set(id, row);",
-            );
-        }
     }
     if row != "()" {
         let view = &block.view;
-        let init = view_init(block);
         method(
             out,
-            &format!("get(&self, id: {identity}) -> {}<{view}<'_>>", model.option),
-            &format!("self.0.get(id.0).map(|row| {view} {{ {init} }})"),
+            &format!("get(&self, id: {identity}) -> {OPTION}<{view}<'_>>"),
+            &format!("self.0.get(id.0).map({view})"),
         );
     }
     method(
@@ -185,20 +177,8 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
                 field_setter(field),
                 field.ty
             ),
-            &format!(
-                "self.0.update(id.0, |{row}| {row}.{name} = value);",
-                row = row_local(&block.owner)
-            ),
+            &format!("self.0.update(id.0, |row| row.{name} = value);"),
         );
-    }
-}
-
-fn row_local(owner: &str) -> String {
-    let name = snake(owner);
-    if name == "value" {
-        "row".into()
-    } else {
-        crate::names::identifier(&name)
     }
 }
 
@@ -210,76 +190,76 @@ fn row_argument(row: &str) -> (String, &'static str) {
     }
 }
 
-pub(crate) fn view_init(block: &crate::model::Block<'_>) -> &'static str {
-    if block.fields.is_empty() {
-        "_row: row"
-    } else {
-        "row"
-    }
-}
-
 fn singleton(model: &Model<'_>, id: BlockId, out: &mut String) {
     let block = &model.blocks[id];
     let view = &block.view;
-    let row = row_type(model, id);
-    let init = view_init(block);
-    let option = model.option;
-    let (ty, map, set, value) = if let Some(base) = model.base(id) {
+    let row = block.row_type();
+    let required = block.kind.count() == Some(&SingletonCount::Exactly);
+    let (ty, map, set, value) = if let Some(base) = block.base {
         let identity = &model.identities[base];
         if row != "()" {
-            method(
-                out,
-                &format!("fields(&self) -> {option}<{view}<'_>>"),
-                &format!("self.0.fields().map(|row| {view} {{ {init} }})"),
-            );
+            if required {
+                method(
+                    out,
+                    &format!("fields(&mut self) -> Result<{view}<'_>, engine::Fault>"),
+                    &format!("self.0.required_fields().map({view})"),
+                );
+            } else {
+                method(
+                    out,
+                    &format!("fields(&self) -> {OPTION}<{view}<'_>>"),
+                    &format!("self.0.fields().map({view})"),
+                );
+            }
         }
         let (param, value) = row_argument(row);
         (
             identity.clone(),
-            identity.clone(),
-            format!("id: {identity}{param}"),
+            format!(".map({identity})"),
+            format!(", id: {identity}{param}"),
             format!("id.0, {value}"),
         )
+    } else if row == "()" {
+        ("()".into(), ".copied()".into(), String::new(), "()".into())
     } else {
         (
             format!("{view}<'_>"),
-            format!("|row| {view} {{ {init} }}"),
-            format!("row: {row}"),
+            format!(".map({view})"),
+            ", row: ".to_owned() + row,
             "row".into(),
         )
     };
-    if model.exactly(id) {
+    if required {
         method(
             out,
             &format!("get(&mut self) -> Result<{ty}, engine::Fault>"),
-            &format!("self.0.get().map({map})"),
+            &format!("self.0.get(){map}"),
         );
         method(
             out,
-            &format!("try_get(&mut self) -> {option}<{ty}>"),
-            &format!("self.0.try_get().map({map})"),
+            &format!("try_get(&mut self) -> {OPTION}<{ty}>"),
+            &format!("self.0.try_get(){map}"),
         );
     } else {
         method(
             out,
-            &format!("get(&self) -> {option}<{ty}>"),
-            &format!("self.0.optional().map({map})"),
+            &format!("get(&self) -> {OPTION}<{ty}>"),
+            &format!("self.0.optional(){map}"),
         );
         method(out, "clear(&mut self)", "self.0.clear();");
     }
     method(
         out,
-        &format!("set(&mut self, {set})"),
+        &format!("set(&mut self{set})"),
         &format!("self.0.set({value});"),
     );
 }
 
 fn lookups(model: &Model<'_>, block: BlockId, out: &mut String) {
-    let Some(base) = model.base(block) else {
+    let Some(base) = model.blocks[block].base else {
         return;
     };
     let identity = &model.identities[base];
-    let option = model.option;
     let mut names = Names::default();
     for name in [
         "get",
@@ -303,25 +283,20 @@ fn lookups(model: &Model<'_>, block: BlockId, out: &mut String) {
     }
 
     let mut scopes = vec![(block, String::new())];
-    for stage in model
-        .sub_blocks(base)
-        .filter(|&stage| stage_block(model, stage))
-    {
-        let mut root = stage;
-        while let Some((parent, ..)) = model.variant(root) {
-            root = parent;
+    for stage in model.sub_blocks(base) {
+        let item = &model.blocks[stage];
+        if !matches!(item.kind, BlockKind::Stage { .. }) {
+            continue;
         }
-        if if model.stored(base) {
-            block != base
+        let accessor = if model.blocks[base].kind.storage().is_some() {
+            base
         } else {
-            root != block
-        } {
+            model.root(stage)
+        };
+        if accessor != block {
             continue;
         }
-        let Some(scope) = model.scope(stage) else {
-            continue;
-        };
-        let qualifier = snake(scope.within.unwrap_or_default());
+        let qualifier = snake(item.qualifier.unwrap_or_default());
         let name = names.claim(&qualifier);
         let key = &model.blocks[stage].key;
         method(
@@ -346,10 +321,21 @@ fn lookups(model: &Model<'_>, block: BlockId, out: &mut String) {
                 [part] => ("find", part.clone()),
                 _ => ("find_parts", facts::key_parts(&parts)),
             };
+            let body = if find == "find_parts" {
+                format!("let parts = {parts};\nself.0.find_parts({key}, parts).map({identity})")
+            } else {
+                chain(
+                    "self.0",
+                    &[
+                        &format!(".find({key}, {parts})"),
+                        &format!(".map({identity})"),
+                    ],
+                )
+            };
             method(
                 out,
-                &format!("{name}(&mut self, {params}) -> {option}<{identity}>"),
-                &format!("self.0.{find}({key}, {parts}).map({identity})"),
+                &format!("{name}(&mut self, {params}) -> {OPTION}<{identity}>"),
+                &body,
             );
         }
     }
@@ -373,8 +359,4 @@ pub(crate) fn lookup_key(
         parts.push(name);
     }
     (parameters.join(", "), parts, suffix.join("_and_"))
-}
-
-pub(crate) fn method(out: &mut String, signature: &str, body: &str) {
-    let _ = writeln!(out, "    pub fn {signature} {{ {body} }}");
 }

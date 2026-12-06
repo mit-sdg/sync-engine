@@ -1,15 +1,9 @@
 use engine::{Pairs, Set};
 
-use crate::{featuring, post_publishing, publishing, surveying};
+use crate::{featuring, post_publishing, surveying};
 
 #[test]
-fn published_rows_carry_their_stage_fields() {
-    let item = publishing::ItemFields {
-        status: publishing::ItemStatus::Published {
-            published_at: publishing::values::Time(42),
-        },
-    };
-    assert_eq!(item.status.kind(), publishing::Status::Published);
+fn stage_fields_use_their_owners_classification() {
     let featured = featuring::FeaturedItem {
         featured_at: featuring::values::Time(43),
     };

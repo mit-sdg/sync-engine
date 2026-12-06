@@ -9,10 +9,6 @@ use unicode_normalization::UnicodeNormalization;
 pub(crate) struct Names(HashSet<String>);
 
 impl Names {
-    pub(crate) fn contains(&self, name: &str) -> bool {
-        self.0.contains(&identifier(name))
-    }
-
     pub(crate) fn claim(&mut self, preferred: &str) -> String {
         let mut name = identifier(preferred);
         let suffix = if preferred.chars().all(|c| !c.is_lowercase()) {

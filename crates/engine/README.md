@@ -12,6 +12,8 @@ identity is opaque (16 bytes), and it is never reused.
 
 Flows run one writer at a time with an undo log. A flow can change several concepts and keeps all its changes or none: a refusal, a fault, or a broken promise leaves no trace and is returned as a value, never a panic. Concept code reads through views and writes through generated accessors, so the engine can change how it stores rows without changing concept implementations.
 
+Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
+
 When a flow commits, the store checks the five promises of the state:
 
 1. Every member a field mentions is in its set.
@@ -33,7 +35,7 @@ Install each concept's generated `State` in a `Store`, run `store.startup(now, s
 
 ```rust
 fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    let published_at = publishing::values::Time(tx.now());
+    let published_at = tx.now();
     tx.items()
         .set_status(item, publishing::ItemStatus::Published { published_at });
 }

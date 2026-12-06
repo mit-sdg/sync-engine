@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{Fault, FaultKind, Flow, Ref, Store, flow::Slot};
+use crate::{Fault, Flow, Ref, Store, flow::Slot};
 
 /// Transactional rows keyed by identity.
 pub(crate) struct Rows<T>(Slot<BTreeMap<Ref, T>>);
@@ -22,7 +22,6 @@ impl<T: 'static> Rows<T> {
 
     pub fn put(self, flow: &mut Flow, id: Ref, row: Option<T>) {
         let Some(rows) = flow.slot_mut(self.0) else {
-            flow.fault(Fault::new(FaultKind::WrongStore, "rows", vec![]));
             return;
         };
         let old = replace(rows, id, row);
@@ -68,7 +67,6 @@ impl<T: 'static> Cell<T> {
 
     pub fn put(self, flow: &mut Flow, value: Option<T>) {
         let Some(cell) = flow.slot_mut(self.0) else {
-            flow.fault(Fault::new(FaultKind::WrongStore, "singleton", vec![]));
             return;
         };
         let old = std::mem::replace(cell, value);

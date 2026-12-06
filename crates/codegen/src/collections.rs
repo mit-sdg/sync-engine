@@ -2,13 +2,17 @@
 
 use std::fmt::Write;
 
-use spec::{schema::Type, written::Collection};
+use spec::{
+    schema::{SingletonCount, Type},
+    written::Collection,
+};
 
 use crate::{
-    access::{lookup_key, method, view_init},
+    access::lookup_key,
     classifications::Kind,
     facts::key_parts,
-    model::{BlockId, Location, Model, bare},
+    format::{chain, function, indent, method},
+    model::{BlockId, BlockKind, Model, OPTION, bare},
     names::{Names, snake},
 };
 
@@ -48,39 +52,42 @@ pub(crate) fn names<'a>(model: &mut Model<'a>, kinds: &[Kind<'_>]) -> Vec<Access
                 .into_iter()
                 .flat_map(char::to_uppercase)
                 .collect::<String>();
-            let name = model.names.claim(&format!(
-                "{}{first}{}Collection",
-                item.owner,
-                field_name.as_str()
-            ));
+            let name =
+                model
+                    .names
+                    .claim(&format!("{}{first}{}Tx", item.owner, field_name.as_str()));
             let method =
                 model
                     .tx_names
                     .claim(&format!("{}_{}", snake(&item.owner), bare(&member.name)));
-            let mut root = block;
+            let root = model.root(block);
             let mut coordinates = vec![];
             let mut names = Names::default();
-            while !model.stored(root) {
-                if let Some((parent, ..)) = model.variant(root) {
-                    root = parent;
-                } else if let Location::Pair {
-                    block,
-                    field,
-                    element,
-                } = model.blocks[root].at
-                {
-                    let field = bare(&model.blocks[block].fields[field].name);
-                    coordinates.push(Coordinate {
-                        pair: Some(root),
-                        name: names.claim(&format!("key_for_{field}")),
-                        ty: model.atom(element, kinds),
-                    });
-                    root = block;
-                } else {
-                    break;
+            let mut parent = block;
+            while parent != root {
+                match model.blocks[parent].kind {
+                    BlockKind::Stage { owner, .. } => parent = owner,
+                    BlockKind::Pair {
+                        owner,
+                        field,
+                        element,
+                    } => {
+                        let field = bare(&model.blocks[owner].fields[field].name);
+                        coordinates.push(Coordinate {
+                            pair: Some(parent),
+                            name: names.claim(&format!("key_for_{field}")),
+                            ty: model.atom(element, kinds),
+                        });
+                        parent = owner;
+                    }
+                    _ => break,
                 }
             }
-            if let Some(set) = model.base(root).filter(|_| !model.singleton_subset(root)) {
+            let parent = &model.blocks[root];
+            if let Some(set) = parent
+                .base
+                .filter(|_| !matches!(parent.kind, BlockKind::SingletonSubset(_)))
+            {
                 coordinates.push(Coordinate {
                     pair: None,
                     name: "id".into(),
@@ -105,29 +112,40 @@ pub(crate) fn names<'a>(model: &mut Model<'a>, kinds: &[Kind<'_>]) -> Vec<Access
 }
 
 impl Access<'_> {
-    pub fn factory(&self, out: &mut String) {
+    pub fn factory(&self, model: &Model<'_>, out: &mut String) {
         let name = &self.name;
         let params = self
             .coordinates
             .iter()
             .map(|coord| format!(", {}: {}", coord.name, coord.ty))
             .collect::<String>();
-        let values = self
-            .coordinates
-            .iter()
-            .map(|coord| format!(", {}", coord.name))
-            .collect::<String>();
+        let root = &model.blocks[self.root];
+        let mut body = String::new();
+        if root.kind.count() == Some(&SingletonCount::Exactly) {
+            let _ = writeln!(
+                body,
+                "let _ = self.state.{}.tx(self.flow).get();",
+                root.method
+            );
+        }
+        let _ = writeln!(
+            body,
+            "{name} {{\n    state: self.state,\n    flow: self.flow,"
+        );
+        for coord in &self.coordinates {
+            let _ = writeln!(body, "    {},", coord.name);
+        }
+        body.push('}');
         method(
             out,
             &format!("{}(&mut self{params}) -> {name}<'_>", self.method),
-            &format!("{name} {{ state: self.state, flow: self.flow{values} }}"),
+            &body,
         );
     }
 
-    pub fn render(&self, model: &Model<'_>, out: &mut String) {
+    pub fn render(&self, model: &Model<'_>, edit_result: &str, out: &mut String) {
         let name = &self.name;
         let field = &model.blocks[self.block].fields[self.field];
-        let option = model.option;
         let element = &self.element;
         let (argument, borrowed) = if matches!(
             self.element_type,
@@ -145,11 +163,8 @@ impl Access<'_> {
             let _ = writeln!(out, "    {}: {},", coord.name, coord.ty);
         }
         let _ = writeln!(out, "}}\nimpl {name}<'_> {{");
-        let scoped = field
-            .pair
-            .is_some_and(|pair| !model.blocks[pair].uniques.is_empty());
-        self.read(model, out, &field.ty, scoped);
-        self.change(model, out, &field.ty);
+        self.read(model, out, &field.value);
+        self.change(model, out, &field.value, edit_result);
         match (self.collection, field.pair) {
             (Collection::Seq, _) => {
                 method(
@@ -164,7 +179,7 @@ impl Access<'_> {
                 );
                 method(
                     out,
-                    &format!("remove(&mut self, position: usize) -> {option}<{element}>"),
+                    &format!("remove(&mut self, position: usize) -> {OPTION}<{element}>"),
                     "self.change(|seq| seq.remove(position)).flatten()",
                 );
                 method(
@@ -182,12 +197,24 @@ impl Access<'_> {
                 method(
                     out,
                     &format!("remove(&mut self, element: {argument}) -> bool"),
-                    &format!("self.change(|set| set.remove({borrowed})).unwrap_or(false)"),
+                    &chain(
+                        "self",
+                        &[
+                            &format!(".change(|set| set.remove({borrowed}))"),
+                            ".unwrap_or(false)",
+                        ],
+                    ),
                 );
                 method(
                     out,
                     &format!("contains(&self, element: {argument}) -> bool"),
-                    &format!("self.collection().is_some_and(|set| set.contains({borrowed}))"),
+                    &chain(
+                        "self",
+                        &[
+                            ".collection()",
+                            &format!(".is_some_and(|set| set.contains({borrowed}))"),
+                        ],
+                    ),
                 );
                 method(
                     out,
@@ -197,29 +224,61 @@ impl Access<'_> {
             }
             (Collection::Set, Some(pair)) => {
                 let item = &model.blocks[pair];
-                let row = &item.row;
+                let row = item.row_type();
                 let view = &item.view;
-                let init = view_init(item);
+                let (param, value) = if row == "()" {
+                    (String::new(), "()")
+                } else {
+                    (format!(", row: {row}"), "row")
+                };
+                let (ty, map): (String, String) = if row == "()" {
+                    ("()".into(), ".copied()".into())
+                } else {
+                    (format!("{view}<'_>"), format!(".map({view})"))
+                };
                 method(
                     out,
-                    &format!("set(&mut self, element: {element}, row: {row}) -> bool"),
-                    "self.change(|pairs| pairs.set(element, row)).is_some()",
+                    &format!("set(&mut self, element: {element}{param}) -> bool"),
+                    &format!(
+                        "self.change(|pairs| pairs.set(element, {value}).is_none())\n    .unwrap_or(false)"
+                    ),
                 );
                 method(
                     out,
                     &format!("remove(&mut self, element: {argument}) -> bool"),
-                    &format!("self.change(|pairs| pairs.remove({borrowed})).flatten().is_some()"),
+                    &chain(
+                        "self",
+                        &[
+                            &format!(".change(|pairs| pairs.remove({borrowed}))"),
+                            ".flatten()",
+                            ".is_some()",
+                        ],
+                    ),
                 );
                 method(
                     out,
-                    &format!("get(&self, element: {argument}) -> {option}<{view}<'_>>"),
-                    &format!("self.collection()?.get({borrowed}).map(|row| {view} {{ {init} }})"),
+                    &format!("get(&self, element: {argument}) -> {OPTION}<{ty}>"),
+                    &chain(
+                        "self",
+                        &[".collection()?", &format!(".get({borrowed})"), &map],
+                    ),
                 );
+                let map = if row == "()" {
+                    ".map(|(element, ())| (element, ()))".into()
+                } else {
+                    format!(".map(|(element, row)| (element, {view}(row)))")
+                };
                 method(
                     out,
-                    &format!("iter(&self) -> impl Iterator<Item = (&{element}, {view}<'_>)>"),
-                    &format!(
-                        "self.collection().into_iter().flat_map(|pairs| pairs.iter()).map(|(element, row)| (element, {view} {{ {init} }}))"
+                    &format!("iter(&self) -> impl Iterator<Item = (&{element}, {ty})>"),
+                    &chain(
+                        "self",
+                        &[
+                            ".collection()",
+                            ".into_iter()",
+                            ".flat_map(|pairs| pairs.iter())",
+                            &map,
+                        ],
                     ),
                 );
                 self.lookups(model, pair, out);
@@ -231,7 +290,7 @@ impl Access<'_> {
     fn lookups(&self, model: &Model<'_>, pair: BlockId, out: &mut String) {
         let item = &model.blocks[pair];
         let element = &self.element;
-        let option = model.option;
+        let root = &model.blocks[self.root];
         let mut names = Names::default();
         for (unique, key) in item.uniques.iter().zip(&item.unique_keys) {
             let Some(fields) = model.unique_fields(pair, unique) else {
@@ -239,91 +298,91 @@ impl Access<'_> {
             };
             let (params, parts, suffix) = lookup_key(model, &fields);
             let name = names.claim(&format!("find_by_{suffix}"));
-            let parts = key_parts(&parts);
-            let _ = writeln!(
-                out,
-                "    pub fn {name}(&mut self, {params}) -> {option}<{element}> {{"
-            );
-            let _ = writeln!(out, "        let parts = {parts};");
-            out.push_str("        let (_, owner) = self.project()?;\n");
-            let _ = writeln!(
-                out,
-                "        let position = self.state.relations.find_pair(self.flow, {key}, owner, parts)?;"
-            );
-            out.push_str("        self.collection()?.element(position).cloned()\n    }\n");
-        }
-    }
-
-    fn read(&self, model: &Model<'_>, out: &mut String, ty: &str, scoped: bool) {
-        let root = &model.blocks[self.root];
-        let option = model.option;
-        let name = if scoped { "project" } else { "collection" };
-        let result = if scoped {
-            format!("(&{ty}, engine::RowRef)")
-        } else {
-            format!("&{ty}")
-        };
-        let _ = writeln!(out, "    fn {name}(&self) -> {option}<{result}> {{");
-        let id = self.id_arg();
-        let pattern = if model.singleton_subset(self.root) {
-            if scoped { "(member, row)" } else { "(_, row)" }
-        } else {
-            "row"
-        };
-        let _ = writeln!(
-            out,
-            "        let {pattern} = self.state.{}.get(self.flow{id})?;",
-            root.method
-        );
-        if scoped {
-            let address = if let Some(base) = model.base(self.root) {
-                let member = if model.singleton_subset(self.root) {
+            let mut body = format!("let parts = {};\n", key_parts(&parts));
+            if let Some(base) = root.base {
+                let member = if matches!(root.kind, BlockKind::SingletonSubset(_)) {
+                    let _ = writeln!(
+                        body,
+                        "let (member, _) = self.state.{}.get(self.flow)?;",
+                        root.method
+                    );
                     "*member"
                 } else {
                     "self.id.0"
                 };
-                format!("row({}, {member})", model.blocks[base].key)
+                let _ = writeln!(
+                    body,
+                    "let owner = engine::RowRef::row({}, {member});",
+                    model.blocks[base].key
+                );
             } else {
-                format!("singleton({})", root.key)
-            };
-            let _ = writeln!(out, "        let owner = engine::RowRef::{address};");
-        }
-        let value = self.project(
-            model,
-            self.block,
-            self.field,
-            Projection::Read { scoped },
-            out,
-        );
-        if scoped {
-            let _ = writeln!(out, "        Some(({value}, owner))\n    }}");
-            let _ = writeln!(
+                let _ = writeln!(body, "let owner = engine::RowRef::singleton({});", root.key);
+            }
+            for coord in &self.coordinates {
+                if let Some(pair) = coord.pair {
+                    let key = &model.blocks[pair].key;
+                    let name = &coord.name;
+                    let _ = writeln!(
+                        body,
+                        "let owner = owner.pair({key}, engine::KeyPart::new(&self.{name}));"
+                    );
+                }
+            }
+            body.push_str(&chain(
+                "self.state.relations",
+                &[&format!(".find_pair(self.flow, {key}, owner, parts)")],
+            ));
+            method(
                 out,
-                "    fn collection(&self) -> {option}<&{ty}> {{ self.project().map(|(collection, _)| collection) }}"
+                &format!("{name}(&mut self, {params}) -> {OPTION}<{element}>"),
+                &body,
             );
-        } else {
-            let _ = writeln!(out, "        Some({value})\n    }}");
         }
     }
 
-    fn change(&self, model: &Model<'_>, out: &mut String, ty: &str) {
-        let root = &model.blocks[self.root].method;
-        let option = model.option;
-        let id = if self.id_arg().is_empty() {
-            ""
+    fn read(&self, model: &Model<'_>, out: &mut String, ty: &str) {
+        let root = &model.blocks[self.root];
+        let id = self.id_arg();
+        let pattern = if matches!(root.kind, BlockKind::SingletonSubset(_)) {
+            "(_, row)"
         } else {
-            "self.id.0, "
+            "row"
+        };
+        let name = &root.method;
+        let mut body = format!("let {pattern} = self.state.{name}.get(self.flow{id})?;\n");
+        let value = self.project(model, self.block, self.field, Projection::Read, &mut body);
+        let _ = writeln!(body, "Some({value})");
+        let mut source = String::new();
+        function(
+            &mut source,
+            &format!("fn collection(&self) -> {OPTION}<&{ty}>"),
+            &body,
+        );
+        indent(out, &source);
+    }
+
+    fn change(&self, model: &Model<'_>, out: &mut String, ty: &str, edit_result: &str) {
+        let root = &model.blocks[self.root];
+        let (id, member) = if self.id_arg().is_empty() {
+            ("", "None")
+        } else {
+            ("self.id.0, ", "Some(self.id.0)")
         };
         let _ = writeln!(
             out,
-            "    fn change<Output>(&mut self, edit: impl FnOnce(&mut {ty}) -> Output) -> {option}<Output> {{"
+            "    fn change<{edit_result}>(\n        &mut self,\n        edit: impl FnOnce(&mut {ty}) -> {edit_result},\n    ) -> {OPTION}<{edit_result}> {{"
         );
         let _ = writeln!(
             out,
-            "        self.state.{root}.tx(self.flow).change({id}|row| {{"
+            "        let result = self.state.{}.tx(self.flow).change({id}|row| {{",
+            root.method
         );
         let value = self.project(model, self.block, self.field, Projection::Write, out);
-        let _ = writeln!(out, "            Some(edit({value}))\n        }})\n    }}");
+        let _ = writeln!(
+            out,
+            "            Some(edit({value}))\n        }});\n        if result.is_none() {{\n            self.flow.missing_member({}, {member});\n        }}\n        result\n    }}",
+            root.key
+        );
     }
 
     fn id_arg(&self) -> &str {
@@ -342,73 +401,67 @@ impl Access<'_> {
         mode: Projection,
         out: &mut String,
     ) -> String {
-        let field = &model.blocks[block].fields[index].name;
+        let member = &model.blocks[block].fields[index];
+        let field = &member.name;
         let (indent, borrow, get, optional) = match mode {
-            Projection::Read { .. } => ("        ", "&", "get", "as_ref"),
+            Projection::Read => ("", "&", "get", "as_ref"),
             Projection::Write => ("            ", "&mut ", "get_mut", "as_mut"),
         };
-        if block == self.root {
-            return format!("{borrow}row.{field}");
-        }
-        if let Some((parent, index, variant)) = model.variant(block) {
-            let value = self.project(model, parent, index, mode, out);
-            let owner = &model.blocks[parent].fields[index];
-            let ty = &owner.value;
-            let value = if owner.ssf.optional {
-                format!(
-                    "{}.{optional}()?",
-                    value.strip_prefix(borrow).unwrap_or(&value)
-                )
-            } else {
-                value
-            };
-            let failure = if owner
-                .stage
-                .is_some_and(|stage| model.stages[stage].kind.variants.len() == 1)
-            {
-                ""
-            } else {
-                " else { return None }"
-            };
-            let _ = writeln!(
-                out,
-                "{indent}let {ty}::{variant} {{ {field}: collection, .. }} = {value}{failure};"
-            );
-            return "collection".into();
-        }
-        if let Location::Pair {
-            block: parent,
-            field: index,
-            ..
-        } = model.blocks[block].at
-        {
-            let value = self.project(model, parent, index, mode, out);
-            let Some(coord) = self
-                .coordinates
-                .iter()
-                .find(|coord| coord.pair == Some(block))
-            else {
-                return String::new();
-            };
-            let name = &coord.name;
-            let value = value.strip_prefix(borrow).unwrap_or(&value);
-            if let Projection::Read { scoped: true } = mode {
-                let key = &model.blocks[block].key;
-                let _ = writeln!(
+        let value = match model.blocks[block].kind {
+            BlockKind::Stage {
+                owner,
+                field: index,
+                variant,
+            } => {
+                let value = self.project(model, owner, index, mode, out);
+                let classification = &model.blocks[owner].fields[index];
+                let ty = &classification.value;
+                let _ = write!(
                     out,
-                    "{indent}let (pair, owner) = {value}.locate(&self.{name}, owner, {key})?;"
+                    "{indent}let {ty}::{variant} {{ {field}, .. }} = {value}"
                 );
-            } else {
-                let _ = writeln!(out, "{indent}let pair = {value}.{get}(&self.{name})?;");
+                if classification
+                    .stage
+                    .is_some_and(|stage| model.stages[stage].kind.variants.len() > 1)
+                {
+                    let _ = write!(out, " else {{\n{indent}    return None;\n{indent}}}");
+                }
+                out.push_str(";\n");
+                field.clone()
             }
-            return format!("{borrow}pair.{field}");
+            BlockKind::Pair {
+                owner,
+                field: index,
+                ..
+            } => {
+                let value = self.project(model, owner, index, mode, out);
+                let Some(coord) = self
+                    .coordinates
+                    .iter()
+                    .find(|coord| coord.pair == Some(block))
+                else {
+                    return String::new();
+                };
+                let name = &coord.name;
+                let value = value.strip_prefix(borrow).unwrap_or(&value);
+                let _ = writeln!(out, "{indent}let pair = {value}.{get}(&self.{name})?;");
+                format!("{borrow}pair.{field}")
+            }
+            _ => format!("{borrow}row.{field}"),
+        };
+        if member.ssf.optional {
+            format!(
+                "{}.{optional}()?",
+                value.strip_prefix(borrow).unwrap_or(&value)
+            )
+        } else {
+            value
         }
-        String::new()
     }
 }
 
 #[derive(Clone, Copy)]
 enum Projection {
-    Read { scoped: bool },
+    Read,
     Write,
 }

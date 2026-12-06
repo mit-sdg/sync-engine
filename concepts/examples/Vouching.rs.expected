@@ -1,53 +1,58 @@
 /// Build trust among users without a central authority.
 pub mod vouching {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct User(engine::Ref);
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct VouchId(engine::Ref);
-
-    #[derive(Clone)]
-    pub struct UserFields {
-        pub reputation: values::Reputation,
-    }
-
-    #[derive(Clone)]
-    pub struct Vouch {
-        pub sponsor: User,
-        pub candidate: User,
-    }
-
-    #[derive(Clone)]
-    pub struct VerifiedUser {
-        pub verified_on: values::Time,
-    }
-
     mod state_access {
-        use super::*;
+        use ::engine;
+        use super::values;
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct User(engine::Ref);
+
+        impl User {
+            /// Binds an outside identity to this parameter.
+            pub fn bind(identity: engine::Ref) -> Self {
+                Self(identity)
+            }
+        }
+
+        #[derive(Clone)]
+        pub struct UserFields {
+            pub reputation: values::Reputation,
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct VouchId(engine::Ref);
+
+        #[derive(Clone)]
+        pub struct Vouch {
+            pub sponsor: User,
+            pub candidate: User,
+        }
+
+        #[derive(Clone)]
+        pub struct VerifiedUser {
+            pub verified_on: values::Time,
+        }
 
         const USERS: engine::Key = engine::Key::new("Users");
         const VOUCHES: engine::Key = engine::Key::new("Vouches");
-        const VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE: engine::Key = engine::Key::new("Vouches: unique sponsor and candidate");
-        const VERIFIED_USERS: engine::Key = engine::Key::new("Verified Users");
-        const TRUSTED_USERS: engine::Key = engine::Key::new("Trusted Users");
+        const VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE: engine::Key =
+            engine::Key::new("Vouches: unique sponsor and candidate");
+        const VERIFIED_USERS: engine::Key = engine::Key::within("Verified Users", "Users");
+        const TRUSTED_USERS: engine::Key = engine::Key::within("Trusted Users", "Users");
 
         impl engine::Row for UserFields {}
 
         impl engine::Row for Vouch {
+            #[allow(unused_variables)]
             fn facts(&self, facts: &mut engine::Facts) {
                 facts.set_member(USERS, self.sponsor.0, "Vouches.sponsor");
                 facts.set_member(USERS, self.candidate.0, "Vouches.candidate");
-                facts.unique_parts(VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE, vec![engine::KeyPart::new(&self.sponsor), engine::KeyPart::new(&self.candidate)]);
+                let parts = vec![
+                    engine::KeyPart::new(&self.sponsor),
+                    engine::KeyPart::new(&self.candidate),
+                ];
+                facts.unique_parts(VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE, parts);
             }
-        }
-
-        fn collect_verified_users(_row: &VerifiedUser, facts: &mut engine::Facts) {
-            facts.parent_member(USERS, "Verified Users");
-        }
-
-        fn collect_trusted_users(_row: &(), facts: &mut engine::Facts) {
-            facts.containment(VERIFIED_USERS, "a Trusted User is Verified");
-            facts.parent_member(USERS, "Trusted Users");
         }
 
         /// Vouching's state.
@@ -61,92 +66,233 @@ pub mod vouching {
         }
 
         impl State {
+            #[allow(unused_variables)]
             pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
-                let relations = engine::Relations::new(store, &[USERS, VOUCHES, VERIFIED_USERS, TRUSTED_USERS]);
-                let users = engine::Table::keyed(store, relations, USERS, engine::TableOrder::Set);
-                let _members_of_users = users.members();
-                let vouches = engine::Table::owned(store, relations, VOUCHES, engine::TableOrder::Set)?;
-                let verified_users = engine::Table::subset(store, _members_of_users, VERIFIED_USERS, engine::TableOrder::Set, |row, _, _, facts| collect_verified_users(row, facts));
-                let trusted_users = engine::Table::subset(store, _members_of_users, TRUSTED_USERS, engine::TableOrder::Set, |row, _, _, facts| collect_trusted_users(row, facts));
-                Ok(Self { relations, users, vouches, verified_users, trusted_users })
+                let relations = engine::Relations::new(
+                    store,
+                    &[
+                        USERS,
+                        VOUCHES,
+                        VERIFIED_USERS,
+                        TRUSTED_USERS,
+                    ],
+                );
+                let table_users = engine::Table::<UserFields>::keyed(
+                    store,
+                    relations,
+                    USERS,
+                    engine::TableOrder::Set,
+                );
+                let members_of_users = table_users.members();
+                let table_vouches = engine::Table::<Vouch>::owned(
+                    store,
+                    relations,
+                    VOUCHES,
+                    engine::TableOrder::Set,
+                )?;
+                let table_verified_users = engine::Table::<VerifiedUser>::subset(
+                    store,
+                    members_of_users,
+                    VERIFIED_USERS,
+                    engine::TableOrder::Set,
+                    Some(Box::new(move |row, _, _, facts| {
+                        facts.parent_member(USERS, "Verified Users");
+                    })),
+                );
+                let table_trusted_users = engine::Table::<()>::subset(
+                    store,
+                    members_of_users,
+                    TRUSTED_USERS,
+                    engine::TableOrder::Set,
+                    Some(Box::new(move |row, _, _, facts| {
+                        facts.containment(VERIFIED_USERS, "a Trusted User is Verified");
+                        facts.parent_member(USERS, "Trusted Users");
+                    })),
+                );
+                Ok(Self {
+                    relations,
+                    users: table_users,
+                    vouches: table_vouches,
+                    verified_users: table_verified_users,
+                    trusted_users: table_trusted_users,
+                })
             }
-            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+
+            pub fn tx<'a>(
+                &'a mut self,
+                flow: &'a mut engine::Flow,
+            ) -> Result<Tx<'a>, engine::Fault> {
                 self.relations.check_store(flow, "Vouching")?;
                 Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
+        pub struct Tx<'a> {
+            state: &'a State,
+            flow: &'a mut engine::Flow,
+        }
 
         impl Tx<'_> {
-            pub fn now(&self) -> u64 { self.flow.now() }
-            pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn users(&mut self) -> Users<'_> { Users(self.state.users.tx(self.flow)) }
-            pub fn vouches(&mut self) -> Vouches<'_> { Vouches(self.state.vouches.tx(self.flow)) }
-            pub fn verified_users(&mut self) -> VerifiedUsers<'_> { VerifiedUsers(self.state.verified_users.tx(self.flow)) }
-            pub fn trusted_users(&mut self) -> TrustedUsers<'_> { TrustedUsers(self.state.trusted_users.tx(self.flow)) }
+            pub fn now(&self) -> engine::Time {
+                self.flow.now()
+            }
+            pub fn random(&mut self) -> u64 {
+                self.flow.random()
+            }
+            pub fn users(&mut self) -> UsersTx<'_> {
+                UsersTx(self.state.users.tx(self.flow))
+            }
+            pub fn vouches(&mut self) -> VouchesTx<'_> {
+                VouchesTx(self.state.vouches.tx(self.flow))
+            }
+            pub fn verified_users(&mut self) -> VerifiedUsersTx<'_> {
+                VerifiedUsersTx(self.state.verified_users.tx(self.flow))
+            }
+            pub fn trusted_users(&mut self) -> TrustedUsersTx<'_> {
+                TrustedUsersTx(self.state.trusted_users.tx(self.flow))
+            }
         }
 
         #[derive(Clone, Copy)]
-        pub struct UserFieldsView<'a> { row: &'a UserFields }
+        pub struct UserFieldsView<'a>(&'a UserFields);
+
         impl<'a> UserFieldsView<'a> {
-            pub fn reputation(&self) -> &'a values::Reputation { &self.row.reputation }
+            pub fn reputation(&self) -> &'a values::Reputation {
+                &self.0.reputation
+            }
         }
 
-        pub struct Users<'a>(engine::TableTx<'a, UserFields>);
-        impl Users<'_> {
-            pub fn set(&mut self, id: User, row: UserFields) { self.0.set(id.0, row); }
-            pub fn get(&self, id: User) -> Option<UserFieldsView<'_>> { self.0.get(id.0).map(|row| UserFieldsView { row }) }
-            pub fn contains(&self, id: User) -> bool { self.0.contains(id.0) }
-            pub fn iter(&self) -> impl Iterator<Item = User> + '_ { self.0.iter().map(User) }
-            pub fn remove(&mut self, id: User) -> bool { self.0.remove(id.0) }
-            pub fn set_reputation(&mut self, id: User, value: values::Reputation) { self.0.update(id.0, |user| user.reputation = value); }
+        pub struct UsersTx<'a>(engine::TableTx<'a, UserFields>);
+
+        impl UsersTx<'_> {
+            pub fn set(&mut self, id: User, row: UserFields) {
+                self.0.set(id.0, row);
+            }
+            pub fn get(&self, id: User) -> ::std::option::Option<UserFieldsView<'_>> {
+                self.0.get(id.0).map(UserFieldsView)
+            }
+            pub fn contains(&self, id: User) -> bool {
+                self.0.contains(id.0)
+            }
+            pub fn iter(&self) -> impl Iterator<Item = User> + '_ {
+                self.0.iter().map(User)
+            }
+            #[must_use]
+            pub fn remove(&mut self, id: User) -> bool {
+                self.0.remove(id.0)
+            }
+            pub fn set_reputation(&mut self, id: User, value: values::Reputation) {
+                self.0.update(id.0, |row| row.reputation = value);
+            }
         }
 
         #[derive(Clone, Copy)]
-        pub struct VouchView<'a> { row: &'a Vouch }
+        pub struct VouchView<'a>(&'a Vouch);
+
         impl<'a> VouchView<'a> {
-            pub fn sponsor(&self) -> &'a User { &self.row.sponsor }
-            pub fn candidate(&self) -> &'a User { &self.row.candidate }
+            pub fn sponsor(&self) -> &'a User {
+                &self.0.sponsor
+            }
+            pub fn candidate(&self) -> &'a User {
+                &self.0.candidate
+            }
         }
 
-        pub struct Vouches<'a>(engine::TableTx<'a, Vouch>);
-        impl Vouches<'_> {
-            pub fn add(&mut self, row: Vouch) -> VouchId { VouchId(self.0.add(row)) }
-            pub fn reserve(&mut self) -> VouchId { VouchId(self.0.reserve()) }
-            pub fn fill(&mut self, id: VouchId, row: Vouch) { self.0.fill(id.0, row); }
-            pub fn get(&self, id: VouchId) -> Option<VouchView<'_>> { self.0.get(id.0).map(|row| VouchView { row }) }
-            pub fn contains(&self, id: VouchId) -> bool { self.0.contains(id.0) }
-            pub fn iter(&self) -> impl Iterator<Item = VouchId> + '_ { self.0.iter().map(VouchId) }
-            pub fn remove(&mut self, id: VouchId) -> bool { self.0.remove(id.0) }
-            pub fn set_sponsor(&mut self, id: VouchId, value: User) { self.0.update(id.0, |vouch| vouch.sponsor = value); }
-            pub fn set_candidate(&mut self, id: VouchId, value: User) { self.0.update(id.0, |vouch| vouch.candidate = value); }
-            pub fn find_by_sponsor_and_candidate(&mut self, sponsor: &User, candidate: &User) -> Option<VouchId> { self.0.find_parts(VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE, vec![engine::KeyPart::new(sponsor), engine::KeyPart::new(candidate)]).map(VouchId) }
+        pub struct VouchesTx<'a>(engine::TableTx<'a, Vouch>);
+
+        impl VouchesTx<'_> {
+            pub fn add(&mut self, row: Vouch) -> VouchId {
+                VouchId(self.0.add(row))
+            }
+            pub fn reserve(&mut self) -> VouchId {
+                VouchId(self.0.reserve())
+            }
+            pub fn fill(&mut self, id: VouchId, row: Vouch) {
+                self.0.fill(id.0, row);
+            }
+            pub fn get(&self, id: VouchId) -> ::std::option::Option<VouchView<'_>> {
+                self.0.get(id.0).map(VouchView)
+            }
+            pub fn contains(&self, id: VouchId) -> bool {
+                self.0.contains(id.0)
+            }
+            pub fn iter(&self) -> impl Iterator<Item = VouchId> + '_ {
+                self.0.iter().map(VouchId)
+            }
+            #[must_use]
+            pub fn remove(&mut self, id: VouchId) -> bool {
+                self.0.remove(id.0)
+            }
+            pub fn set_sponsor(&mut self, id: VouchId, value: User) {
+                self.0.update(id.0, |row| row.sponsor = value);
+            }
+            pub fn set_candidate(&mut self, id: VouchId, value: User) {
+                self.0.update(id.0, |row| row.candidate = value);
+            }
+            pub fn find_by_sponsor_and_candidate(
+                &mut self,
+                sponsor: &User,
+                candidate: &User,
+            ) -> ::std::option::Option<VouchId> {
+                let parts = vec![
+                    engine::KeyPart::new(sponsor),
+                    engine::KeyPart::new(candidate),
+                ];
+                self.0.find_parts(VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE, parts).map(VouchId)
+            }
         }
 
         #[derive(Clone, Copy)]
-        pub struct VerifiedUserView<'a> { row: &'a VerifiedUser }
+        pub struct VerifiedUserView<'a>(&'a VerifiedUser);
+
         impl<'a> VerifiedUserView<'a> {
-            pub fn verified_on(&self) -> &'a values::Time { &self.row.verified_on }
+            pub fn verified_on(&self) -> &'a values::Time {
+                &self.0.verified_on
+            }
         }
 
-        pub struct VerifiedUsers<'a>(engine::TableTx<'a, VerifiedUser>);
-        impl VerifiedUsers<'_> {
-            pub fn add(&mut self, id: User, row: VerifiedUser) { self.0.set(id.0, row); }
-            pub fn get(&self, id: User) -> Option<VerifiedUserView<'_>> { self.0.get(id.0).map(|row| VerifiedUserView { row }) }
-            pub fn contains(&self, id: User) -> bool { self.0.contains(id.0) }
-            pub fn iter(&self) -> impl Iterator<Item = User> + '_ { self.0.iter().map(User) }
-            pub fn remove(&mut self, id: User) -> bool { self.0.remove(id.0) }
-            pub fn set_verified_on(&mut self, id: User, value: values::Time) { self.0.update(id.0, |verified_user| verified_user.verified_on = value); }
+        pub struct VerifiedUsersTx<'a>(engine::TableTx<'a, VerifiedUser>);
+
+        impl VerifiedUsersTx<'_> {
+            pub fn add(&mut self, id: User, row: VerifiedUser) {
+                self.0.set(id.0, row);
+            }
+            pub fn get(&self, id: User) -> ::std::option::Option<VerifiedUserView<'_>> {
+                self.0.get(id.0).map(VerifiedUserView)
+            }
+            pub fn contains(&self, id: User) -> bool {
+                self.0.contains(id.0)
+            }
+            pub fn iter(&self) -> impl Iterator<Item = User> + '_ {
+                self.0.iter().map(User)
+            }
+            #[must_use]
+            pub fn remove(&mut self, id: User) -> bool {
+                self.0.remove(id.0)
+            }
+            pub fn set_verified_on(&mut self, id: User, value: values::Time) {
+                self.0.update(id.0, |row| row.verified_on = value);
+            }
         }
 
-        pub struct TrustedUsers<'a>(engine::TableTx<'a, ()>);
-        impl TrustedUsers<'_> {
-            pub fn add(&mut self, id: User) { self.0.set(id.0, ()); }
-            pub fn contains(&self, id: User) -> bool { self.0.contains(id.0) }
-            pub fn iter(&self) -> impl Iterator<Item = User> + '_ { self.0.iter().map(User) }
-            pub fn remove(&mut self, id: User) -> bool { self.0.remove(id.0) }
+        pub struct TrustedUsersTx<'a>(engine::TableTx<'a, ()>);
+
+        impl TrustedUsersTx<'_> {
+            pub fn add(&mut self, id: User) {
+                self.0.set(id.0, ());
+            }
+            pub fn contains(&self, id: User) -> bool {
+                self.0.contains(id.0)
+            }
+            pub fn iter(&self) -> impl Iterator<Item = User> + '_ {
+                self.0.iter().map(User)
+            }
+            #[must_use]
+            pub fn remove(&mut self, id: User) -> bool {
+                self.0.remove(id.0)
+            }
         }
     }
+
     pub use state_access::*;
 }

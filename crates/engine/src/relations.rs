@@ -2,16 +2,26 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{Fault, FaultKind, Flow, Key, KeyPart, Promise, Ref, RowRef, Store, flow::Slot};
+use crate::{
+    Fault, FaultKind, Flow, Key, KeyPart, Promise, Ref, RowRef, Store, flow::Slot, row_ref::Root,
+};
 
 type Membership = (Key, Ref);
 type UniqueKey = (Key, Option<RowRef>, Vec<KeyPart>);
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone)]
 struct Edge {
     declaration: &'static str,
     source: RowRef,
     kind: Reference,
+}
+
+type Referrer = (&'static str, Root, Reference);
+
+impl Edge {
+    fn referrer(&self) -> Referrer {
+        (self.declaration, self.source.root, self.kind)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -94,7 +104,11 @@ impl Facts {
         ));
     }
 
-    pub fn unique<T: Clone + Eq + std::hash::Hash + 'static>(&mut self, key: Key, value: &T) {
+    pub fn unique<T: Clone + Eq + std::hash::Hash + std::fmt::Debug + 'static>(
+        &mut self,
+        key: Key,
+        value: &T,
+    ) {
         self.unique_parts(key, vec![KeyPart::new(value)]);
     }
 
@@ -103,7 +117,7 @@ impl Facts {
             .push(((key, self.owner.clone(), parts), self.source.clone()));
     }
 
-    pub fn pairs<K: Clone + Eq + std::hash::Hash + std::fmt::Debug, V>(
+    pub fn pairs<K: Clone + Eq + std::hash::Hash + std::fmt::Debug + 'static, V>(
         &mut self,
         key: Key,
         pairs: &crate::Pairs<K, V>,
@@ -111,8 +125,8 @@ impl Facts {
     ) {
         let parent = self.source.clone();
         let owner = self.owner.replace(parent.clone());
-        for (position, element, row) in pairs.indexed() {
-            self.source = parent.pair(key, position, element);
+        for (element, row) in pairs.iter() {
+            self.source = parent.clone().pair(key, KeyPart::new(element));
             collect(self, element, row);
         }
         self.source = parent;
@@ -127,18 +141,19 @@ impl Facts {
 #[derive(Default)]
 struct Graph {
     declarations: &'static [Key],
-    rows: BTreeMap<RowRef, Facts>,
+    rows: BTreeMap<Root, Facts>,
     members: BTreeMap<Key, BTreeSet<Ref>>,
-    reverse: BTreeMap<Membership, BTreeSet<Edge>>,
-    unique: HashMap<UniqueKey, BTreeSet<RowRef>>,
+    reverse: BTreeMap<Membership, BTreeMap<Referrer, Edge>>,
+    unique: HashMap<UniqueKey, Vec<RowRef>>,
 }
 
 impl Graph {
-    fn replace(&mut self, root: RowRef, next: Facts) -> Facts {
+    fn replace(&mut self, next: Facts) -> Facts {
+        let root = next.source.root;
         let previous = self
             .rows
             .remove(&root)
-            .unwrap_or_else(|| Facts::new(root.clone()));
+            .unwrap_or_else(|| Facts::new(next.source.clone()));
         for (scope, id) in &previous.present {
             if let Some(ids) = self.members.get_mut(scope) {
                 ids.remove(id);
@@ -149,7 +164,7 @@ impl Graph {
         }
         for (target, edge) in &previous.references {
             if let Some(edges) = self.reverse.get_mut(target) {
-                edges.remove(edge);
+                edges.remove(&edge.referrer());
                 if edges.is_empty() {
                     self.reverse.remove(target);
                 }
@@ -157,7 +172,7 @@ impl Graph {
         }
         for (key, member) in &previous.unique {
             if let Some(members) = self.unique.get_mut(key) {
-                members.remove(member);
+                members.retain(|entry| entry != member);
                 if members.is_empty() {
                     self.unique.remove(key);
                 }
@@ -170,13 +185,14 @@ impl Graph {
             self.reverse
                 .entry(*target)
                 .or_default()
-                .insert(edge.clone());
+                .entry(edge.referrer())
+                .or_insert_with(|| edge.clone());
         }
         for (key, member) in &next.unique {
             self.unique
                 .entry(key.clone())
                 .or_default()
-                .insert(member.clone());
+                .push(member.clone());
         }
         if !next.present.is_empty()
             || !next.references.is_empty()
@@ -199,14 +215,14 @@ impl Graph {
         Err(broken(
             edge.kind.promise(),
             edge.declaration,
-            vec![edge.source.clone(), RowRef::member(id)],
+            vec![edge.source.clone(), RowRef::row(scope, id)],
         ))
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Touched {
-    rows: BTreeSet<RowRef>,
+    rows: BTreeSet<Root>,
     memberships: BTreeSet<Membership>,
 }
 
@@ -239,30 +255,29 @@ impl Relations {
     }
 
     pub(crate) fn replace(self, flow: &mut Flow, facts: Facts) {
-        let root = facts.source.clone();
+        let root = facts.source.root;
         let Some(graph) = flow.slot_mut(self.0) else {
-            flow.fault(Fault::new(FaultKind::WrongStore, "relations", vec![]));
             return;
         };
-        let previous = graph.replace(root.clone(), facts);
+        let previous = graph.replace(facts);
         let touched = flow.touched(self.0.index, self);
         touched.memberships.extend(previous.present.iter().copied());
-        touched.rows.insert(root.clone());
+        touched.rows.insert(root);
         flow.undo(move |store| {
             if let Some(graph) = store.get_mut(self.0) {
-                graph.replace(root, previous);
+                graph.replace(previous);
             }
         });
     }
 
-    pub fn find_pair(
+    pub fn find_pair<T: Clone + 'static>(
         self,
         flow: &mut Flow,
         key: Key,
         owner: RowRef,
         parts: Vec<KeyPart>,
-    ) -> Option<usize> {
-        self.find(flow, key, Some(owner), parts)?.position()
+    ) -> Option<T> {
+        self.find(flow, key, Some(owner), parts)?.element()
     }
 
     pub(crate) fn find(
@@ -272,9 +287,13 @@ impl Relations {
         owner: Option<RowRef>,
         key: Vec<KeyPart>,
     ) -> Option<RowRef> {
-        let mut members = flow.slot(self.0)?.unique.get(&(scope, owner, key))?.iter();
-        let first = members.next()?.clone();
-        if let Some(second) = members.next() {
+        let members = flow.slot(self.0)?.unique.get(&(scope, owner, key))?;
+        let first = members.iter().min_by_key(|member| member.root)?.clone();
+        if let Some(second) = members
+            .iter()
+            .filter(|&member| *member != first)
+            .min_by_key(|member| member.root)
+        {
             flow.fault(Fault::new(
                 FaultKind::AmbiguousLookup,
                 scope.declaration(),
@@ -295,7 +314,7 @@ impl Relations {
                 .position(|&declared| declared == key)
         };
         let mut roots: Vec<_> = touched.rows.iter().collect();
-        roots.sort_by_key(|root| (root.id().is_none(), root.key().and_then(rank), root.id()));
+        roots.sort_by_key(|root| (root.id.is_none(), rank(root.key), root.id));
         for root in roots {
             let Some(facts) = graph.rows.get(root) else {
                 continue;
@@ -312,7 +331,8 @@ impl Relations {
                     .get(key)
                     .into_iter()
                     .flatten()
-                    .find(|other| *other != member)
+                    .filter(|other| *other != member)
+                    .min_by_key(|other| other.root)
                 {
                     return Err(broken(
                         Promise::Unique,
@@ -329,7 +349,10 @@ impl Relations {
                 .members
                 .get(&target.0)
                 .is_some_and(|ids| ids.contains(&target.1))
-                && let Some(edge) = graph.reverse.get(target).and_then(|edges| edges.first())
+                && let Some(edge) = graph
+                    .reverse
+                    .get(target)
+                    .and_then(|edges| edges.values().next())
             {
                 graph.check_reference(*target, edge)?;
             }

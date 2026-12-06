@@ -1,17 +1,17 @@
 use std::collections::BTreeMap;
 
-use crate::{Fault, FaultKind, Flow, Ref, Store, flow::Slot};
+use crate::{Flow, Ref, Store, flow::Slot};
 
 // Retagging must fit even a full address space of entries.
 const GAP: i128 = 1 << 48;
 
 /// A seq field with positional edits.
 #[derive(Clone, Debug)]
-pub struct Sequence<T>(BTreeMap<i128, T>);
+pub struct Sequence<T>(Vec<T>);
 
 impl<T> Default for Sequence<T> {
     fn default() -> Self {
-        Self(BTreeMap::new())
+        Self(Vec::new())
     }
 }
 
@@ -21,7 +21,7 @@ impl<T> Sequence<T> {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.0.values()
+        self.0.iter()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -29,39 +29,22 @@ impl<T> Sequence<T> {
     }
 
     pub fn append(&mut self, element: T) {
-        if let Some(tag) = tail(&self.0) {
-            self.0.insert(tag, element);
-        } else {
-            self.0 = retag(std::mem::take(&mut self.0)).collect();
-            self.append(element);
-        }
+        self.0.push(element);
     }
 
     pub fn remove(&mut self, position: usize) -> Option<T> {
-        let tag = *self.0.keys().nth(position)?;
-        self.0.remove(&tag)
+        (position < self.0.len()).then(|| self.0.remove(position))
     }
 
     /// Moves an element using pre-move indices.
     pub fn move_before(&mut self, position: usize, before: usize) -> bool {
-        let Some(&before_tag) = self.0.keys().nth(before) else {
+        if position >= self.0.len() || before >= self.0.len() {
             return false;
-        };
-        let Some(&tag) = self.0.keys().nth(position) else {
-            return false;
-        };
-        if tag == before_tag {
-            return true;
         }
-        let next = match gap_before(&self.0, before_tag, tag) {
-            Some(next) => next,
-            None => {
-                self.0 = retag(std::mem::take(&mut self.0)).collect();
-                return self.move_before(position, before);
-            }
-        };
-        if let Some(element) = self.0.remove(&tag) {
-            self.0.insert(next, element);
+        if position != before {
+            let element = self.0.remove(position);
+            self.0
+                .insert(before - usize::from(position < before), element);
         }
         true
     }
@@ -84,13 +67,6 @@ fn gap_before<T>(entries: &BTreeMap<i128, T>, before: i128, moving: i128) -> Opt
     } else {
         before.checked_sub(GAP)
     }
-}
-
-fn retag<T>(entries: BTreeMap<i128, T>) -> impl Iterator<Item = (i128, T)> {
-    entries
-        .into_values()
-        .enumerate()
-        .map(|(i, value)| (i as i128 * GAP, value))
 }
 
 #[derive(Default)]
@@ -130,7 +106,6 @@ impl Order {
 
     pub fn append(self, flow: &mut Flow, id: Ref) {
         let Some(tags) = flow.slot(self.0) else {
-            flow.fault(Fault::new(FaultKind::WrongStore, "seq", vec![]));
             return;
         };
         if tags.by_id.contains_key(&id) {
@@ -183,7 +158,6 @@ impl Order {
 
     fn put(self, flow: &mut Flow, id: Ref, next: Option<i128>) {
         let Some(tags) = flow.slot_mut(self.0) else {
-            flow.fault(Fault::new(FaultKind::WrongStore, "seq", vec![]));
             return;
         };
         let old = tags.put(id, next);

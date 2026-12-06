@@ -1,4 +1,4 @@
-use std::{hash::Hash, rc::Rc};
+use std::{fmt::Debug, hash::Hash, rc::Rc};
 
 use crate::{
     Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Origin, Ref, Relations, Row, RowRef,
@@ -19,10 +19,17 @@ enum Slot<T> {
 /// A set or sequence of rows keyed by member identity.
 pub struct Table<T> {
     rows: Rows<Slot<T>>,
-    origin: Option<Origin>,
+    kind: Kind,
     order: Option<Order>,
     members: Members,
     key: Key,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Owned(Origin),
+    Parameter,
+    Subset,
 }
 
 impl<T> Copy for Table<T> {}
@@ -40,11 +47,17 @@ impl<T: Row + 'static> Table<T> {
         order: TableOrder,
     ) -> Result<Self, Fault> {
         let origin = Origin::new(store)?;
-        Ok(Self::base(store, relations, key, order, Some(origin)))
+        Ok(Self::base(
+            store,
+            relations,
+            key,
+            order,
+            Kind::Owned(origin),
+        ))
     }
 
     pub fn keyed(store: &mut Store, relations: Relations, key: Key, order: TableOrder) -> Self {
-        Self::base(store, relations, key, order, None)
+        Self::base(store, relations, key, order, Kind::Parameter)
     }
 
     fn base(
@@ -52,10 +65,10 @@ impl<T: Row + 'static> Table<T> {
         relations: Relations,
         key: Key,
         order: TableOrder,
-        origin: Option<Origin>,
+        kind: Kind,
     ) -> Self {
         let members = Members::new(store, relations, key);
-        Self::install(store, members, key, order, origin, |row, _, _, facts| {
+        Self::install(store, members, key, order, kind, |row, _, _, facts| {
             row.facts(facts)
         })
     }
@@ -67,9 +80,20 @@ impl<T: 'static> Table<T> {
         members: Members,
         key: Key,
         order: TableOrder,
-        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + 'static,
+        collect: Option<crate::members::CollectRow<T>>,
     ) -> Self {
-        Self::install(store, members, key, order, None, collect)
+        Self::install(
+            store,
+            members,
+            key,
+            order,
+            Kind::Subset,
+            move |row, flow, id, facts| {
+                if let Some(collect) = &collect {
+                    collect(row, flow, id, facts);
+                }
+            },
+        )
     }
 
     fn install(
@@ -77,12 +101,12 @@ impl<T: 'static> Table<T> {
         members: Members,
         key: Key,
         order: TableOrder,
-        origin: Option<Origin>,
+        kind: Kind,
         collect: impl Fn(&T, &Flow, Ref, &mut Facts) + 'static,
     ) -> Self {
         let table = Self {
             rows: Rows::new(store),
-            origin,
+            kind,
             order: match order {
                 TableOrder::Set => None,
                 TableOrder::Seq => Some(Order::new(store)),
@@ -101,7 +125,7 @@ impl<T: 'static> Table<T> {
                 }
                 None => {}
             },
-            (key != members.key).then(|| Rc::new(remove) as _),
+            matches!(kind, Kind::Subset).then(|| Rc::new(remove) as _),
         );
         table
     }
@@ -150,7 +174,7 @@ impl<T: 'static> TableTx<'_, T> {
     }
 
     fn allocate(&mut self) -> Ref {
-        if let Some(origin) = self.table.origin {
+        if let Kind::Owned(origin) = self.table.kind {
             origin.allocate(self.flow)
         } else {
             self.flow.fault(Fault::new(
@@ -214,7 +238,7 @@ impl<T: 'static> TableTx<'_, T> {
         if !self.contains(id) {
             return false;
         }
-        if self.table.origin.is_some() {
+        if !matches!(self.table.kind, Kind::Subset) {
             self.table.members.remove_subsets(self.flow, id);
         }
         self.table.erase(self.flow, id);
@@ -222,7 +246,11 @@ impl<T: 'static> TableTx<'_, T> {
         true
     }
 
-    pub fn find<V: Clone + Eq + Hash + 'static>(&mut self, key: Key, value: &V) -> Option<Ref> {
+    pub fn find<V: Clone + Eq + Hash + Debug + 'static>(
+        &mut self,
+        key: Key,
+        value: &V,
+    ) -> Option<Ref> {
         self.find_parts(key, vec![KeyPart::new(value)])
     }
 
@@ -238,7 +266,7 @@ impl<T: 'static> TableTx<'_, T> {
         self.flow.fault(Fault::new(
             kind,
             self.table.key.declaration(),
-            vec![RowRef::member(id)],
+            vec![RowRef::row(self.table.key, id)],
         ));
     }
 }
@@ -252,11 +280,12 @@ impl<T: Clone + 'static> TableTx<'_, T> {
             })
             .is_none()
         {
-            self.fault(FaultKind::MissingMember, id);
+            self.flow.missing_member(self.table.key, Some(id));
         }
     }
 
     pub fn change<O>(&mut self, id: Ref, edit: impl FnOnce(&mut T) -> Option<O>) -> Option<O> {
+        // A collection edit clones the row for now.
         let mut row = self.get(id)?.clone();
         let result = edit(&mut row)?;
         self.set(id, row);

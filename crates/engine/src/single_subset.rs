@@ -1,4 +1,4 @@
-use std::{hash::Hash, rc::Rc};
+use std::{fmt::Debug, hash::Hash, rc::Rc};
 
 use crate::{
     Count, Facts, Fault, Flow, Key, KeyPart, Members, Ref, RowRef, Store, rows::Cell,
@@ -26,7 +26,7 @@ impl<T: 'static> SingleSubset<T> {
         members: Members,
         key: Key,
         count: Count,
-        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + 'static,
+        collect: Option<crate::members::CollectRow<T>>,
     ) -> Self {
         let single = Self {
             cell: Cell::new(store),
@@ -41,7 +41,9 @@ impl<T: 'static> SingleSubset<T> {
                     && *member == id
                 {
                     facts.member_of(key);
-                    collect(row, flow, id, facts);
+                    if let Some(collect) = &collect {
+                        collect(row, flow, id, facts);
+                    }
                 }
             },
             Some(Rc::new(move |flow, id| {
@@ -74,7 +76,10 @@ impl<T: 'static> SingleSubset<T> {
             let root = RowRef::singleton(self.key);
             let mut facts = Facts::new(root.clone());
             if self.get(flow).is_none() {
-                facts.missing(self.key, previous.map_or(root, RowRef::member));
+                facts.missing(
+                    self.key,
+                    previous.map_or(root, |id| RowRef::row(self.members.key, id)),
+                );
             }
             self.members.relations.replace(flow, facts);
         }
@@ -104,6 +109,13 @@ impl<T: 'static> SingleSubsetTx<'_, T> {
         self.optional()
     }
 
+    pub fn required_fields(&mut self) -> Result<&T, Fault> {
+        self.single
+            .cell
+            .required(self.flow, self.single.key.declaration())
+            .map(|(_, row)| row)
+    }
+
     pub fn fields(&self) -> Option<&T> {
         self.single.get(self.flow).map(|(_, row)| row)
     }
@@ -122,7 +134,11 @@ impl<T: 'static> SingleSubsetTx<'_, T> {
         self.single.members.relations.members(self.flow, key)
     }
 
-    pub fn find<V: Clone + Eq + Hash + 'static>(&mut self, key: Key, value: &V) -> Option<Ref> {
+    pub fn find<V: Clone + Eq + Hash + Debug + 'static>(
+        &mut self,
+        key: Key,
+        value: &V,
+    ) -> Option<Ref> {
         self.find_parts(key, vec![KeyPart::new(value)])
     }
 

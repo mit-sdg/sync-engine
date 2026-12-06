@@ -1,77 +1,63 @@
 use std::fmt;
 
-use crate::{Key, Ref};
+use crate::{Key, KeyPart, Ref};
 
-/// A row or pair named in a fault.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Root {
-    Member(Ref),
-    Row(Key, Ref),
-    Singleton(Key),
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct Root {
+    pub key: Key,
+    pub id: Option<Ref>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// A row or pair named in a fault.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RowRef {
-    root: Root,
-    pairs: Vec<(Key, usize, String)>,
+    pub(crate) root: Root,
+    pairs: Vec<(Key, KeyPart)>,
 }
 
 impl RowRef {
-    pub fn member(id: Ref) -> Self {
-        Self {
-            root: Root::Member(id),
-            pairs: vec![],
-        }
-    }
-
     pub fn row(scope: Key, id: Ref) -> Self {
         Self {
-            root: Root::Row(scope, id),
+            root: Root {
+                key: Key::new(scope.set_name()),
+                id: Some(id),
+            },
             pairs: vec![],
         }
     }
 
     pub fn singleton(scope: Key) -> Self {
         Self {
-            root: Root::Singleton(scope),
+            root: Root {
+                key: scope,
+                id: None,
+            },
             pairs: vec![],
         }
     }
 
-    pub fn pair(&self, scope: Key, position: usize, element: impl fmt::Debug) -> Self {
-        let mut row = self.clone();
-        row.pairs.push((scope, position, format!("{element:?}")));
-        row
-    }
-
-    pub(crate) fn key(&self) -> Option<Key> {
-        match self.root {
-            Root::Row(key, _) | Root::Singleton(key) => Some(key),
-            Root::Member(_) => None,
-        }
+    pub fn pair(mut self, scope: Key, element: KeyPart) -> Self {
+        self.pairs.push((scope, element));
+        self
     }
 
     pub fn id(&self) -> Option<Ref> {
-        match self.root {
-            Root::Member(id) | Root::Row(_, id) => Some(id),
-            Root::Singleton(_) => None,
-        }
+        self.root.id
     }
 
-    pub fn position(&self) -> Option<usize> {
-        self.pairs.last().map(|(_, position, _)| *position)
+    pub(crate) fn element<T: Clone + 'static>(&self) -> Option<T> {
+        self.pairs.last()?.1.get()
     }
 }
 
 impl fmt::Display for RowRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.root.key.declaration())?;
         if let Some(id) = self.id() {
-            write!(f, "{id:?}")?;
-        } else {
-            write!(f, "singleton")?;
+            write!(f, "#{}", id.number)?;
         }
-        for (_, _, element) in &self.pairs {
-            write!(f, " / {element}")?;
+        for (_, element) in &self.pairs {
+            write!(f, " / {element:?}")?;
         }
         Ok(())
     }

@@ -1,0 +1,57 @@
+concept NameChecks [Output, State, Tx, Store, User]
+
+purpose
+  Check the names and boundaries of generated state.
+
+principle
+  Enter a flow, settle a task, and appoint a main entry.
+
+state
+  a set of Option (Item) with
+    an optional Code
+
+  a seq of Outputs with
+    a Code
+
+  an optional Picked Output with
+    a badges set of Code
+
+  a set of Flow (Entry) with
+    a Code
+    a flow Code
+    an id Code
+    a row Code
+    a value Code
+    a facts Code
+    a set of Outputs with
+      a unique label Code
+
+  a set of Done Flow with
+    unique code
+
+  a Main Entry with
+    a picks set of Output
+
+  a Settings with
+    a Code
+    a set of Codes
+
+  a set of Posts with
+    a User
+    a State
+    a Tx
+    a Store
+
+  a set of Tasks with
+    a Status is Done or Todo
+
+  a set of Done Tasks with
+    a laterCode Code
+    a Phase is DoneLater or Closed
+
+  a set of DoneLater Tasks with
+    a Code
+    unique laterCode and code
+
+actions
+  act ()

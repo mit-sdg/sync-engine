@@ -12,7 +12,7 @@ fn draft(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
 }
 
 fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    let published_at = publishing::values::Time(tx.now());
+    let published_at = tx.now();
     tx.items()
         .set_status(item, publishing::ItemStatus::Published { published_at });
 }
@@ -29,7 +29,7 @@ fn publishing_keeps_the_time_only_while_published() {
     let external = Origin::new(&mut store).unwrap();
     let item = store
         .startup(0, 0, |flow| {
-            let item = publishing::external_item(external.allocate(flow));
+            let item = publishing::Item::bind(external.allocate(flow));
             draft(&mut state.tx(flow)?, item);
             Ok::<_, Fault>(item)
         })
@@ -95,8 +95,8 @@ fn only_one_open_flag_per_reporter_and_target() {
     let posts = Origin::new(&mut store).unwrap();
     let (reporter, target, first) = store
         .startup(0, 0, |flow| {
-            let reporter = flagging::external_reporter(people.allocate(flow));
-            let target = flagging::external_target(posts.allocate(flow));
+            let reporter = flagging::Reporter::bind(people.allocate(flow));
+            let target = flagging::Target::bind(posts.allocate(flow));
             Ok::<_, Fault>((
                 reporter,
                 target,
@@ -162,14 +162,14 @@ fn start(
     Ok(tx.sessions().add(sessioning::Session {
         subject,
         token,
-        started_at: sessioning::values::Time(now),
-        expires_at: sessioning::values::Time(now + lifetime),
+        started_at: now,
+        expires_at: engine::Time(now.0 + lifetime),
     }))
 }
 
 fn end(tx: &mut sessioning::Tx<'_>, token: &sessioning::values::Token) {
     if let Some(id) = tx.sessions().find_by_token(token) {
-        tx.sessions().remove(id);
+        assert!(tx.sessions().remove(id));
     }
 }
 
@@ -186,7 +186,7 @@ fn startup_sets_limits_and_ending_a_session_retires_its_token() {
     let subject = store
         .startup(0, 0, |flow| {
             set_limits(&mut state.tx(flow)?);
-            Ok::<_, Fault>(sessioning::external_subject(people.allocate(flow)))
+            Ok::<_, Fault>(sessioning::Subject::bind(people.allocate(flow)))
         })
         .unwrap();
     let token = sessioning::values::Token("deployment supplies credentials".into());

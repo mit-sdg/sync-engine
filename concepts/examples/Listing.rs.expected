@@ -2,24 +2,39 @@
 ///
 /// Rule: a list holds at most 100 items
 pub mod listing {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Owner(engine::Ref);
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(engine::Ref);
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct ListId(engine::Ref);
-
-    #[derive(Clone)]
-    pub struct List {
-        pub owner: Owner,
-        pub name: values::Name,
-        pub items: engine::Sequence<Item>,
-    }
-
     mod state_access {
-        use super::*;
+        use ::engine;
+        use super::values;
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct Owner(engine::Ref);
+
+        impl Owner {
+            /// Binds an outside identity to this parameter.
+            pub fn bind(identity: engine::Ref) -> Self {
+                Self(identity)
+            }
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct Item(engine::Ref);
+
+        impl Item {
+            /// Binds an outside identity to this parameter.
+            pub fn bind(identity: engine::Ref) -> Self {
+                Self(identity)
+            }
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct ListId(engine::Ref);
+
+        #[derive(Clone)]
+        pub struct List {
+            pub owner: Owner,
+            pub name: values::Name,
+            pub items: engine::Sequence<Item>,
+        }
 
         const LISTS: engine::Key = engine::Key::new("Lists");
 
@@ -35,66 +50,140 @@ pub mod listing {
         impl State {
             pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
                 let relations = engine::Relations::new(store, &[LISTS]);
-                let lists = engine::Table::owned(store, relations, LISTS, engine::TableOrder::Set)?;
-                Ok(Self { relations, lists })
+                let table_lists = engine::Table::<List>::owned(
+                    store,
+                    relations,
+                    LISTS,
+                    engine::TableOrder::Set,
+                )?;
+                Ok(Self {
+                    relations,
+                    lists: table_lists,
+                })
             }
-            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+
+            pub fn tx<'a>(
+                &'a mut self,
+                flow: &'a mut engine::Flow,
+            ) -> Result<Tx<'a>, engine::Fault> {
                 self.relations.check_store(flow, "Listing")?;
                 Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
+        pub struct Tx<'a> {
+            state: &'a State,
+            flow: &'a mut engine::Flow,
+        }
 
         impl Tx<'_> {
-            pub fn now(&self) -> u64 { self.flow.now() }
-            pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn lists(&mut self) -> Lists<'_> { Lists(self.state.lists.tx(self.flow)) }
-            pub fn list_items(&mut self, id: ListId) -> ListItemsCollection<'_> { ListItemsCollection { state: self.state, flow: self.flow, id } }
+            pub fn now(&self) -> engine::Time {
+                self.flow.now()
+            }
+            pub fn random(&mut self) -> u64 {
+                self.flow.random()
+            }
+            pub fn lists(&mut self) -> ListsTx<'_> {
+                ListsTx(self.state.lists.tx(self.flow))
+            }
+            pub fn list_items(&mut self, id: ListId) -> ListItemsTx<'_> {
+                ListItemsTx {
+                    state: self.state,
+                    flow: self.flow,
+                    id,
+                }
+            }
         }
 
         #[derive(Clone, Copy)]
-        pub struct ListView<'a> { row: &'a List }
+        pub struct ListView<'a>(&'a List);
+
         impl<'a> ListView<'a> {
-            pub fn owner(&self) -> &'a Owner { &self.row.owner }
-            pub fn name(&self) -> &'a values::Name { &self.row.name }
-            pub fn items(&self) -> &'a engine::Sequence<Item> { &self.row.items }
+            pub fn owner(&self) -> &'a Owner {
+                &self.0.owner
+            }
+            pub fn name(&self) -> &'a values::Name {
+                &self.0.name
+            }
+            pub fn items(&self) -> &'a engine::Sequence<Item> {
+                &self.0.items
+            }
         }
 
-        pub struct Lists<'a>(engine::TableTx<'a, List>);
-        impl Lists<'_> {
-            pub fn add(&mut self, row: List) -> ListId { ListId(self.0.add(row)) }
-            pub fn reserve(&mut self) -> ListId { ListId(self.0.reserve()) }
-            pub fn fill(&mut self, id: ListId, row: List) { self.0.fill(id.0, row); }
-            pub fn get(&self, id: ListId) -> Option<ListView<'_>> { self.0.get(id.0).map(|row| ListView { row }) }
-            pub fn contains(&self, id: ListId) -> bool { self.0.contains(id.0) }
-            pub fn iter(&self) -> impl Iterator<Item = ListId> + '_ { self.0.iter().map(ListId) }
-            pub fn remove(&mut self, id: ListId) -> bool { self.0.remove(id.0) }
-            pub fn set_owner(&mut self, id: ListId, value: Owner) { self.0.update(id.0, |list| list.owner = value); }
-            pub fn set_name(&mut self, id: ListId, value: values::Name) { self.0.update(id.0, |list| list.name = value); }
-            pub fn set_items(&mut self, id: ListId, value: engine::Sequence<Item>) { self.0.update(id.0, |list| list.items = value); }
+        pub struct ListsTx<'a>(engine::TableTx<'a, List>);
+
+        impl ListsTx<'_> {
+            pub fn add(&mut self, row: List) -> ListId {
+                ListId(self.0.add(row))
+            }
+            pub fn reserve(&mut self) -> ListId {
+                ListId(self.0.reserve())
+            }
+            pub fn fill(&mut self, id: ListId, row: List) {
+                self.0.fill(id.0, row);
+            }
+            pub fn get(&self, id: ListId) -> ::std::option::Option<ListView<'_>> {
+                self.0.get(id.0).map(ListView)
+            }
+            pub fn contains(&self, id: ListId) -> bool {
+                self.0.contains(id.0)
+            }
+            pub fn iter(&self) -> impl Iterator<Item = ListId> + '_ {
+                self.0.iter().map(ListId)
+            }
+            #[must_use]
+            pub fn remove(&mut self, id: ListId) -> bool {
+                self.0.remove(id.0)
+            }
+            pub fn set_owner(&mut self, id: ListId, value: Owner) {
+                self.0.update(id.0, |row| row.owner = value);
+            }
+            pub fn set_name(&mut self, id: ListId, value: values::Name) {
+                self.0.update(id.0, |row| row.name = value);
+            }
+            pub fn set_items(&mut self, id: ListId, value: engine::Sequence<Item>) {
+                self.0.update(id.0, |row| row.items = value);
+            }
         }
 
-        pub struct ListItemsCollection<'a> {
+        pub struct ListItemsTx<'a> {
             state: &'a State,
             flow: &'a mut engine::Flow,
             id: ListId,
         }
-        impl ListItemsCollection<'_> {
-            fn collection(&self) -> Option<&engine::Sequence<Item>> {
+        impl ListItemsTx<'_> {
+            fn collection(&self) -> ::std::option::Option<&engine::Sequence<Item>> {
                 let row = self.state.lists.get(self.flow, self.id.0)?;
                 Some(&row.items)
             }
-            fn change<Output>(&mut self, edit: impl FnOnce(&mut engine::Sequence<Item>) -> Output) -> Option<Output> {
-                self.state.lists.tx(self.flow).change(self.id.0, |row| {
+            fn change<EditResult>(
+                &mut self,
+                edit: impl FnOnce(&mut engine::Sequence<Item>) -> EditResult,
+            ) -> ::std::option::Option<EditResult> {
+                let result = self.state.lists.tx(self.flow).change(self.id.0, |row| {
                     Some(edit(&mut row.items))
-                })
+                });
+                if result.is_none() {
+                    self.flow.missing_member(LISTS, Some(self.id.0));
+                }
+                result
             }
-            pub fn append(&mut self, element: Item) -> bool { self.change(|seq| seq.append(element)).is_some() }
-            pub fn move_before(&mut self, position: usize, before: usize) -> bool { self.change(|seq| seq.move_before(position, before)).unwrap_or(false) }
-            pub fn remove(&mut self, position: usize) -> Option<Item> { self.change(|seq| seq.remove(position)).flatten() }
-            pub fn iter(&self) -> impl Iterator<Item = &Item> { self.collection().into_iter().flat_map(|seq| seq.iter()) }
+            #[must_use]
+            pub fn append(&mut self, element: Item) -> bool {
+                self.change(|seq| seq.append(element)).is_some()
+            }
+            #[must_use]
+            pub fn move_before(&mut self, position: usize, before: usize) -> bool {
+                self.change(|seq| seq.move_before(position, before)).unwrap_or(false)
+            }
+            pub fn remove(&mut self, position: usize) -> ::std::option::Option<Item> {
+                self.change(|seq| seq.remove(position)).flatten()
+            }
+            pub fn iter(&self) -> impl Iterator<Item = &Item> {
+                self.collection().into_iter().flat_map(|seq| seq.iter())
+            }
         }
     }
+
     pub use state_access::*;
 }

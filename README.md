@@ -131,7 +131,7 @@ The three steps above are three crates, in this order:
 
 ## Developing
 
-Requires Rust 1.88 or later (edition 2024 and `let` chains) and a C compiler at build time (the `pest` parser pulls in a small native stack guard).
+Requires Rust 1.100 and a C compiler at build time (the `pest` parser pulls in a small native stack guard).
 
 ```sh
 cargo test                                              # run every test

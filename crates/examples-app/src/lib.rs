@@ -5,6 +5,7 @@ pub mod composing;
 pub mod featuring;
 pub mod flagging;
 pub mod listing;
+pub mod name_checks;
 pub mod publishing;
 pub mod reviewing;
 pub mod sessioning;

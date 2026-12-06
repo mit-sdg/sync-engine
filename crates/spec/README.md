@@ -90,7 +90,7 @@ The reader keeps going after a mistake, for example, repairing a one-edit misspe
 
 ## Developing
 
-Requires Rust 1.88 or later and a C compiler at build time (the `pest` parser pulls in a small native stack guard).
+Requires Rust 1.100 and a C compiler at build time (the `pest` parser pulls in a small native stack guard).
 
 Tests read real `.concept` text through `spec::read`:
 

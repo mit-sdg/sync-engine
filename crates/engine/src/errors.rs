@@ -33,10 +33,16 @@ pub struct Fault {
 
 impl Fault {
     pub fn new(kind: FaultKind, declaration: &'static str, members: Vec<RowRef>) -> Self {
+        let mut named = Vec::new();
+        for member in members {
+            if !named.contains(&member) {
+                named.push(member);
+            }
+        }
         Self {
             kind,
             declaration,
-            members,
+            members: named,
         }
     }
 }

@@ -2,18 +2,19 @@
 
 use std::fmt::Write;
 
-use spec::schema::{Declared, Owner, Schema, SubsetKind};
+use spec::schema::{Owner, Schema, Type};
 
 use crate::{
     access, classifications,
-    model::{Location, Model, member},
+    format::indent,
+    model::{BlockKind, Model, member},
     names::{Names, identifier},
 };
 
 pub(crate) fn items(schema: &Schema) -> String {
     let mut names = Names::default();
     for name in [
-        "State", "Tx", "Result", "Some", "None", "Ok", "Err", "Iterator", "FnOnce", "Default",
+        "State", "Tx", "Result", "Some", "None", "Ok", "Iterator", "FnOnce", "engine", "values",
     ] {
         names.claim(name);
     }
@@ -22,11 +23,11 @@ pub(crate) fn items(schema: &Schema) -> String {
         .iter()
         .map(|parameter| names.claim(parameter))
         .collect();
-    let rows: Vec<_> = schema
+    let rows = schema
         .sets
         .iter()
         .map(|set| {
-            if set.owner == Owner::Concept {
+            if set.owner == Owner::Concept && !set.fields.is_empty() {
                 names.claim(member(set))
             } else {
                 String::new()
@@ -36,10 +37,16 @@ pub(crate) fn items(schema: &Schema) -> String {
     let singletons = schema
         .singletons
         .iter()
-        .map(|singleton| names.claim(&singleton.name))
+        .map(|singleton| {
+            if singleton.fields.is_empty() {
+                String::new()
+            } else {
+                names.claim(&singleton.name)
+            }
+        })
         .collect();
     let kinds = classifications::kinds(schema, &mut names);
-    let identities: Vec<_> = schema
+    let identities = schema
         .sets
         .iter()
         .map(|set| {
@@ -55,27 +62,30 @@ pub(crate) fn items(schema: &Schema) -> String {
             }
         })
         .collect();
-    let stages = classifications::stages(schema, &kinds, &mut names);
-    let mut model = Model::new(schema, &kinds, &stages, names, identities, rows, singletons);
-    let mut source = String::new();
-    for name in parameters.iter().map(String::as_str).chain(
-        schema
-            .sets
-            .iter()
-            .zip(&model.identities)
-            .filter_map(|(set, name)| (set.owner == Owner::Concept).then_some(name.as_str())),
-    ) {
+    let mut model = Model::new(schema, &kinds, names, identities, rows, singletons);
+    let mut source = String::from("use ::engine;\n");
+    if model
+        .blocks
+        .iter()
+        .flat_map(|block| &block.fields)
+        .any(|field| uses_values(&field.ssf.ty))
+    {
+        source.push_str("use super::values;\n");
+    }
+    source.push('\n');
+    for name in parameters {
+        identity(&mut source, &name);
         let _ = writeln!(
             source,
-            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(engine::Ref);\n"
+            "impl {name} {{\n    /// Binds an outside identity to this parameter.\n    pub fn bind(identity: engine::Ref) -> Self {{\n        Self(identity)\n    }}\n}}\n"
         );
     }
-
-    for (i, block) in model.blocks.iter().enumerate() {
-        if matches!(block.at, Location::Pair { .. })
-            || matches!(block.at, Location::Set(set) if schema.sets[set].declared == Declared::Written)
-            || (model.stored(i)
-                && (!matches!(block.at, Location::Subset(_)) || !block.fields.is_empty()))
+    for (id, block) in model.blocks.iter().enumerate() {
+        if matches!(block.kind, BlockKind::OwnedSet(_)) {
+            identity(&mut source, &model.identities[id]);
+        }
+        if !block.fields.is_empty()
+            && (block.kind.storage().is_some() || matches!(block.kind, BlockKind::Pair { .. }))
         {
             let _ = writeln!(source, "#[derive(Clone)]\npub struct {} {{", block.row);
             for field in &block.fields {
@@ -95,32 +105,25 @@ pub(crate) fn items(schema: &Schema) -> String {
         }
         source.push_str("}\n\n");
     }
-    for stage in &stages {
+    for stage in &model.stages {
         let name = &stage.name;
         let kind = &stage.kind.name;
         let mut patterns = Vec::new();
         let _ = writeln!(source, "#[derive(Clone)]\npub enum {name} {{");
-        for (value, variant) in &stage.kind.variants {
-            let block = schema
-                .subsets
-                .iter()
-                .find(|subset| {
-                    subset.qualifier == *value
-                        && stage
-                            .scope
-                            .stage_of(subset, stage.kind.ssf_name, stage.field)
-                })
-                .and_then(|subset| model.subset(&subset.set, &subset.qualifier));
-            if let Some(block) = block.filter(|&i| !model.blocks[i].fields.is_empty()) {
+        for ((_, variant), block) in stage.kind.variants.iter().zip(&stage.blocks) {
+            let fields = block
+                .map(|id| model.blocks[id].fields.as_slice())
+                .unwrap_or_default();
+            if fields.is_empty() {
+                let _ = writeln!(source, "    {variant},");
+                patterns.push(format!("Self::{variant}"));
+            } else {
                 let _ = writeln!(source, "    {variant} {{");
-                for field in &model.blocks[block].fields {
+                for field in fields {
                     let _ = writeln!(source, "        {}: {},", field.name, field.ty);
                 }
                 source.push_str("    },\n");
                 patterns.push(format!("Self::{variant} {{ .. }}"));
-            } else {
-                let _ = writeln!(source, "    {variant},");
-                patterns.push(format!("Self::{variant}"));
             }
         }
         let _ = writeln!(
@@ -132,32 +135,25 @@ pub(crate) fn items(schema: &Schema) -> String {
         }
         source.push_str("        }\n    }\n}\n\n");
     }
-    // The nested module hides accessor internals from hand-written actions.
-    if (0..model.blocks.len()).any(|block| model.stored(block)) {
-        source.push_str("mod state_access {\n    use super::*;\n\n");
-    } else {
-        source.push_str("mod state_access {\n");
-    }
-    for line in access::render(&mut model, &kinds).trim_end().lines() {
-        if !line.is_empty() {
-            source.push_str("    ");
-        }
-        source.push_str(line);
-        source.push('\n');
-    }
-    source.push_str("}\npub use state_access::*;\n");
-    source
+    source.push_str(access::render(&mut model, &kinds).trim_end());
+    let module = model.names.claim("state_access");
+    let mut out = format!("mod {module} {{\n");
+    indent(&mut out, &source);
+    let _ = writeln!(out, "}}\n\npub use {module}::*;");
+    out
 }
 
-pub(crate) fn row_type<'a>(model: &'a Model<'_>, block: usize) -> &'a str {
-    let block = &model.blocks[block];
-    if matches!(block.at, Location::Subset(_)) && block.fields.is_empty() {
-        "()"
-    } else {
-        &block.row
-    }
+fn identity(out: &mut String, name: &str) {
+    let _ = writeln!(
+        out,
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(engine::Ref);\n"
+    );
 }
 
-pub(crate) fn stage_block(model: &Model<'_>, block: usize) -> bool {
-    matches!(model.blocks[block].at, Location::Subset(i) if matches!(model.schema.subsets[i].kind, SubsetKind::Stage { .. }))
+fn uses_values(ty: &Type) -> bool {
+    match ty {
+        Type::Value(_) => true,
+        Type::Collection { element, .. } => uses_values(element),
+        _ => false,
+    }
 }

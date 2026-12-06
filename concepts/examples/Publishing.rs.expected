@@ -1,54 +1,63 @@
 /// Let an item be prepared in private, made public, and later withdrawn.
 pub mod publishing {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(engine::Ref);
+    mod state_access {
+        use ::engine;
+        use super::values;
 
-    #[derive(Clone)]
-    pub struct ItemFields {
-        pub status: ItemStatus,
-    }
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct Item(engine::Ref);
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub enum Status {
-        Draft,
-        Published,
-        Archived,
-    }
-
-    #[derive(Clone)]
-    pub enum ItemStatus {
-        Draft,
-        Published {
-            published_at: values::Time,
-        },
-        Archived,
-    }
-
-    impl ItemStatus {
-        pub fn kind(&self) -> Status {
-            match self {
-                Self::Draft => Status::Draft,
-                Self::Published { .. } => Status::Published,
-                Self::Archived => Status::Archived,
+        impl Item {
+            /// Binds an outside identity to this parameter.
+            pub fn bind(identity: engine::Ref) -> Self {
+                Self(identity)
             }
         }
-    }
 
-    mod state_access {
-        use super::*;
+        #[derive(Clone)]
+        pub struct ItemFields {
+            pub status: ItemStatus,
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Status {
+            Draft,
+            Published,
+            Archived,
+        }
+
+        #[derive(Clone)]
+        pub enum ItemStatus {
+            Draft,
+            Published {
+                published_at: values::Time,
+            },
+            Archived,
+        }
+
+        impl ItemStatus {
+            pub fn kind(&self) -> Status {
+                match self {
+                    Self::Draft => Status::Draft,
+                    Self::Published { .. } => Status::Published,
+                    Self::Archived => Status::Archived,
+                }
+            }
+        }
 
         const ITEMS: engine::Key = engine::Key::new("Items");
-        const PUBLISHED_ITEMS: engine::Key = engine::Key::new("Published Items");
-        const DRAFT_ITEMS: engine::Key = engine::Key::new("Draft Items");
-        const ARCHIVED_ITEMS: engine::Key = engine::Key::new("Archived Items");
+        const PUBLISHED_ITEMS: engine::Key = engine::Key::within("Published Items", "Items");
+        const DRAFT_ITEMS: engine::Key = engine::Key::within("Draft Items", "Items");
+        const ARCHIVED_ITEMS: engine::Key = engine::Key::within("Archived Items", "Items");
 
         impl engine::Row for ItemFields {
+            #[allow(unused_variables)]
             fn facts(&self, facts: &mut engine::Facts) {
                 match &self.status {
                     ItemStatus::Draft => {
                         facts.member_of(DRAFT_ITEMS);
                     }
-                    ItemStatus::Published { .. } => {
+                    ItemStatus::Published { published_at: published_published_at } => {
                         facts.member_of(PUBLISHED_ITEMS);
                     }
                     ItemStatus::Archived => {
@@ -67,42 +76,95 @@ pub mod publishing {
 
         impl State {
             pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
-                let relations = engine::Relations::new(store, &[ITEMS, PUBLISHED_ITEMS, DRAFT_ITEMS, ARCHIVED_ITEMS]);
-                let items = engine::Table::keyed(store, relations, ITEMS, engine::TableOrder::Set);
-                Ok(Self { relations, items })
+                let relations = engine::Relations::new(
+                    store,
+                    &[
+                        ITEMS,
+                        PUBLISHED_ITEMS,
+                        DRAFT_ITEMS,
+                        ARCHIVED_ITEMS,
+                    ],
+                );
+                let table_items = engine::Table::<ItemFields>::keyed(
+                    store,
+                    relations,
+                    ITEMS,
+                    engine::TableOrder::Set,
+                );
+                Ok(Self {
+                    relations,
+                    items: table_items,
+                })
             }
-            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+
+            pub fn tx<'a>(
+                &'a mut self,
+                flow: &'a mut engine::Flow,
+            ) -> Result<Tx<'a>, engine::Fault> {
                 self.relations.check_store(flow, "Publishing")?;
                 Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
+        pub struct Tx<'a> {
+            state: &'a State,
+            flow: &'a mut engine::Flow,
+        }
 
         impl Tx<'_> {
-            pub fn now(&self) -> u64 { self.flow.now() }
-            pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn items(&mut self) -> Items<'_> { Items(self.state.items.tx(self.flow)) }
+            pub fn now(&self) -> engine::Time {
+                self.flow.now()
+            }
+            pub fn random(&mut self) -> u64 {
+                self.flow.random()
+            }
+            pub fn items(&mut self) -> ItemsTx<'_> {
+                ItemsTx(self.state.items.tx(self.flow))
+            }
         }
 
         #[derive(Clone, Copy)]
-        pub struct ItemFieldsView<'a> { row: &'a ItemFields }
+        pub struct ItemFieldsView<'a>(&'a ItemFields);
+
         impl<'a> ItemFieldsView<'a> {
-            pub fn status(&self) -> &'a ItemStatus { &self.row.status }
+            pub fn status(&self) -> &'a ItemStatus {
+                &self.0.status
+            }
         }
 
-        pub struct Items<'a>(engine::TableTx<'a, ItemFields>);
-        impl Items<'_> {
-            pub fn set(&mut self, id: Item, row: ItemFields) { self.0.set(id.0, row); }
-            pub fn get(&self, id: Item) -> Option<ItemFieldsView<'_>> { self.0.get(id.0).map(|row| ItemFieldsView { row }) }
-            pub fn contains(&self, id: Item) -> bool { self.0.contains(id.0) }
-            pub fn iter(&self) -> impl Iterator<Item = Item> + '_ { self.0.iter().map(Item) }
-            pub fn remove(&mut self, id: Item) -> bool { self.0.remove(id.0) }
-            pub fn set_status(&mut self, id: Item, value: ItemStatus) { self.0.update(id.0, |item| item.status = value); }
-            pub fn published(&self) -> impl Iterator<Item = Item> + '_ { self.0.members(PUBLISHED_ITEMS).map(Item) }
-            pub fn draft(&self) -> impl Iterator<Item = Item> + '_ { self.0.members(DRAFT_ITEMS).map(Item) }
-            pub fn archived(&self) -> impl Iterator<Item = Item> + '_ { self.0.members(ARCHIVED_ITEMS).map(Item) }
+        pub struct ItemsTx<'a>(engine::TableTx<'a, ItemFields>);
+
+        impl ItemsTx<'_> {
+            pub fn set(&mut self, id: Item, row: ItemFields) {
+                self.0.set(id.0, row);
+            }
+            pub fn get(&self, id: Item) -> ::std::option::Option<ItemFieldsView<'_>> {
+                self.0.get(id.0).map(ItemFieldsView)
+            }
+            pub fn contains(&self, id: Item) -> bool {
+                self.0.contains(id.0)
+            }
+            pub fn iter(&self) -> impl Iterator<Item = Item> + '_ {
+                self.0.iter().map(Item)
+            }
+            #[must_use]
+            pub fn remove(&mut self, id: Item) -> bool {
+                self.0.remove(id.0)
+            }
+            pub fn set_status(&mut self, id: Item, value: ItemStatus) {
+                self.0.update(id.0, |row| row.status = value);
+            }
+            pub fn published(&self) -> impl Iterator<Item = Item> + '_ {
+                self.0.members(PUBLISHED_ITEMS).map(Item)
+            }
+            pub fn draft(&self) -> impl Iterator<Item = Item> + '_ {
+                self.0.members(DRAFT_ITEMS).map(Item)
+            }
+            pub fn archived(&self) -> impl Iterator<Item = Item> + '_ {
+                self.0.members(ARCHIVED_ITEMS).map(Item)
+            }
         }
     }
+
     pub use state_access::*;
 }

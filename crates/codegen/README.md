@@ -39,6 +39,12 @@ pub mod values;                                         // hand-written value ty
 include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 ```
 
+Compositions and tests bind an outside `engine::Ref` with the generated parameter type’s `bind` method. Concept actions receive typed identities; their underlying references are private.
+
+Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
+
+For example, a `Tag(Cell<u32>)` with a hash of the inner number could change a stored tag through its read view, bypassing both rollback and the unique index. This representation is outside the value-type contract.
+
 Use a separate output directory per input tree: `codegen::build` tracks its outputs there and removes stale files. See [`examples-app`](../examples-app/README.md) for a working layout.
 
 ## How it fits
