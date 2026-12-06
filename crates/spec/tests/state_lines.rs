@@ -214,6 +214,7 @@ fn containment_and_rule_lines_sit_at_the_top_level() {
         "a Trusted User is Verified",
         "Rule: a list holds at most 100 items",
         "a set of Users",
+        "a set of Verified Users",
     ]);
     assert_eq!(kinds, vec![]);
     let TopLevel::Containment(containment) = &state[1] else {

@@ -132,6 +132,7 @@ pub struct ClassificationType {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainmentRule {
     pub set: String,
-    pub subject: String,
+    /// `None` means the subject is the whole set, as in `a User is Verified`.
+    pub subject: Option<String>,
     pub target: String,
 }

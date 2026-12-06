@@ -2,7 +2,7 @@
 
 use crate::written::Collection;
 
-use super::{Diagnostic, Kind, Position, error};
+use super::{Diagnostic, Kind, Position, Severity, error};
 
 fn check_error(kind: Kind, at: Position, message: String, hint: impl Into<String>) -> Diagnostic {
     error(kind, at, message, Some(hint.into()))
@@ -248,4 +248,122 @@ pub fn seq_field_block(at: Position) -> Diagnostic {
         "Only set fields can have a `with` block.",
         Some("Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.".into()),
     )
+}
+
+// Checking: uniqueness and containment
+
+pub fn unknown_unique_field(at: Position, name: &str) -> Diagnostic {
+    check_error(
+        Kind::UnknownUniqueField,
+        at,
+        format!("The field `{name}` is outside this `unique` line's scope."),
+        "Use a field of this block or, for a subset, a field of its set.",
+    )
+}
+
+pub fn unique_singleton_line(at: Position) -> Diagnostic {
+    check_error(
+        Kind::UniqueSingletonLine,
+        at,
+        "A singleton cannot have a `unique` line in its own block.".into(),
+        "Remove the line. A singleton has at most one member.",
+    )
+}
+
+pub fn optional_unique_field(at: Position, name: &str) -> Diagnostic {
+    warning(
+        Kind::OptionalUniqueField,
+        at,
+        format!(
+            "The field `{name}` is optional. Members without it never collide under this `unique` line."
+        ),
+    )
+}
+
+pub fn containment_subject_word_count(at: Position) -> Diagnostic {
+    check_error(
+        Kind::ContainmentSubjectWordCount,
+        at,
+        "A containment subject takes a member type and at most one qualifier.".into(),
+        "Write a subject such as `Trusted User`.",
+    )
+}
+
+pub fn unknown_containment_member(at: Position, member: &str) -> Diagnostic {
+    check_error(
+        Kind::UnknownContainmentMember,
+        at,
+        format!("No set has member type `{member}`."),
+        "Use the member type of a declared set or a parameter.",
+    )
+}
+
+pub fn containment_set_name(
+    at: Position,
+    set: &str,
+    member: &str,
+    qualifier: Option<&str>,
+    target: &str,
+) -> Diagnostic {
+    let subject = match qualifier {
+        Some(qualifier) => format!("{qualifier} {member}"),
+        None => member.into(),
+    };
+    check_error(
+        Kind::ContainmentSetName,
+        at,
+        format!("`{set}` is a set name. A containment subject uses its member type `{member}`."),
+        format!("Write the member type: `a {subject} is {target}`."),
+    )
+}
+
+pub fn unknown_containment_subject(at: Position, qualifier: &str, member: &str) -> Diagnostic {
+    check_error(
+        Kind::UnknownContainmentSubject,
+        at,
+        format!("`{qualifier} {member}` does not name a known subset."),
+        "Use a subset qualifier of the set whose member type follows it.",
+    )
+}
+
+pub fn unknown_containment_target(at: Position, target: &str, set: &str) -> Diagnostic {
+    check_error(
+        Kind::UnknownContainmentTarget,
+        at,
+        format!("`{target}` does not name a subset of `{set}`."),
+        "Use the qualifier of a subset of the subject's set.",
+    )
+}
+
+pub fn whole_set_containment(at: Position, set: &str, target: &str) -> Diagnostic {
+    warning(
+        Kind::WholeSetContainment,
+        at,
+        format!("This sentence forces every member of `{set}` into its `{target}` subset."),
+    )
+}
+
+pub fn equal_containment_subsets(
+    at: Position,
+    subject: &str,
+    target: &str,
+    set: &str,
+) -> Diagnostic {
+    warning(
+        Kind::EqualContainmentSubsets,
+        at,
+        format!(
+            "These containment sentences make `{subject}` and `{target}` equal subsets of `{set}`."
+        ),
+    )
+}
+
+fn warning(kind: Kind, at: Position, message: String) -> Diagnostic {
+    Diagnostic {
+        kind,
+        severity: Severity::Warning,
+        at,
+        message,
+        hint: None,
+    }
 }
