@@ -33,10 +33,11 @@ check/ (names, classifications, fields, types, containment, warnings)  → schem
 errors/ (every message), hints.rs (near-miss suggestions), lib.rs (`spec::read`)
 ```
 
-Today: `crates/spec/src` is about 2,990 lines (including the grammar and about
-640 lines of message wording). `crates/spec/tests` is about 3,070 lines: 143
-tests in 13 test files, each its own test binary. A test run takes about
-2.2 seconds after building, almost all of it in `no_panic.rs`.
+Today: `crates/spec/src` is about 3,190 lines (including the grammar and about
+700 lines of message wording). `crates/spec/tests` is about 3,070 lines: 126
+Rust tests in 13 test files, plus `concepts/bad/*.concept` files whose
+`.expected` snapshots pin every diagnostic kind's position and wording. A
+test run takes about 0.4 seconds after building.
 
 ## What the lead designer wants
 
@@ -87,10 +88,20 @@ and whether a stage of a classification declared on a subset inherits that
 subset's fields (waiting for the lead designer).
 
 **Considered and declined** (raise again only with a new argument):
-`Count::Many(Collection)` in `written.rs`; suppressing the second error when a
-subset declaration with an unknown set (`a set of Verified Usrs`) is later
-referenced as `a Verified User`; merging `errors/` into fewer files (the
-wording is kept in one place on purpose).
+- `Count::Many(Collection)` in `written.rs`;
+- suppressing the second error when a subset declaration with an unknown set
+  (`a set of Verified Usrs`) is later referenced as `a Verified User`;
+- merging `errors/` into fewer files (the wording is kept in one place on
+  purpose);
+- one test binary instead of 13: measured, `cargo test --no-run` after
+  touching `src/lib.rs` took 0.91–1.04 s with 13 binaries and 1.01–1.12 s with
+  one;
+- a depth limit against stack exhaustion from very deep nesting: a chain deep
+  enough to matter needs a file of many megabytes;
+- design questions already noted for the lead designer: one-value
+  classifications (`a Status is Draft`), containment between two stages of one
+  classification, and the extra errors after a missing singular on an
+  irregular plural (`a set of People`, then `a Featured Person`).
 
 ## What to send back
 
