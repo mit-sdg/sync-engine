@@ -51,7 +51,7 @@ impl Check<'_> {
             );
         }
         let subject_index = qualifier.and_then(|name| {
-            let index = self.resolver.qualifier(&set.name, &name.text);
+            let index = self.resolver.qualifier(index, &name.text);
             if index.is_none() {
                 self.problems.push(
                     UnknownContainmentSubject(
@@ -64,7 +64,7 @@ impl Check<'_> {
             index
         });
         let target = &sentence.target;
-        let Some(target_index) = self.resolver.qualifier(&set.name, &target.text) else {
+        let Some(target_index) = self.resolver.qualifier(index, &target.text) else {
             self.problems.push(
                 UnknownContainmentTarget(target.text.clone(), set.name.clone()).at(target.at),
             );

@@ -1,0 +1,8 @@
+concept Example
+purpose
+principle
+state
+  a set of People
+  a Featured Person is Verified
+  a Featured Guest is Verified
+actions

@@ -10,6 +10,7 @@ state
   a set of Items with
     a Status is Draft or Published
     a Phase is Open or Published
+    a Fate is Draft or Published
     a Mood is
       Calm, Focused,
       Ready, or Calm
@@ -31,6 +32,16 @@ state
   a set of Comments with
     a Pending Report
   a Pending Report is Accepted
+
+  a set of First Items with
+    a Leg is Second or Warm
+  a set of Second Items with
+    a Progress is First or Closed
+
+  a set of Tagged Logs with
+    a Dispatch is Pending or Sent
+  a set of Logs with
+    a Dispatch is Pending or Sent
 
 actions
   act ()

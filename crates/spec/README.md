@@ -89,8 +89,10 @@ wording can change), a `severity` (`Error` or `Warning`), a position `at`
 and usually a `hint`. Displaying it gives the `line:column: severity: message`
 form shown above.
 
-The reader keeps going after a mistake. It aims to report each mistake where
-it was made, but an unresolved reference can get its own message, too.
+The reader keeps going after a mistake. For example, it can repair a one-edit
+misspelling of `concept` and still check the state. It aims to report each
+mistake where it was made, but an unresolved reference can get its own
+message, too.
 
 ## How it reads a file
 
@@ -104,8 +106,8 @@ src/
     tree.rs          blocks of indented lines
     check/           names, stages, fields and types, uniqueness, and containment
   recover/
-    line.rs          one-edit repairs and near-miss headings
-    structure.rs     the block structure requiring the fewest corrections
+    line.rs          one-edit repairs for state lines, the header, and headings
+    structure.rs     ranked block readings within two levels of each written depth
   problem.rs         raw problems
   report/
     mod.rs           decides which problems to show
@@ -136,10 +138,11 @@ The tests read real `.concept` text through `spec::read`:
 - [`concepts/bad/`](../../concepts/bad/) holds files with mistakes; each `.expected` file pins every
   message's position and wording. Review the diff after refreshing
   them.
-- `tests/mistakes.rs` applies ordinary mistakes (typos, junk, wrong
-  indentation, and more) to the examples. It checks for a message at the edit
-  or its opener, the original schema for clear repairs, and a message on each
-  edited line when two mistakes are made together.
+- `tests/mistakes.rs` applies ordinary mistakes to the examples, including
+  indentation mistakes in both two- and four-space copies. It checks for a
+  message at the edit or its opener, the original schema for clear repairs,
+  and that no written state line is lost. When two mistakes are made
+  together, it checks for a message on each edited line.
 
 The code guidelines are in [`AGENTS.md`](../../AGENTS.md).
 

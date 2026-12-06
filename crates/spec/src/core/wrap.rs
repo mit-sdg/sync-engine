@@ -4,7 +4,7 @@ use crate::{
     Position,
     problem::Edit,
     recover,
-    written::{Field, FieldKind, Member, TopLevel},
+    written::{Field, FieldKind, Member},
 };
 
 use super::{
@@ -53,18 +53,7 @@ pub(crate) fn read(section: &Section) -> Vec<ReadLine<'_>> {
             });
             continue;
         }
-        // A bare singleton opener at member depth with no block also reads
-        // as a value field with a stray `with`.
-        let stray_with = line.depth > 1
-            && forms.as_ref().is_some_and(|forms| {
-                forms.member.is_none()
-                    && matches!(&forms.top, Some(TopLevel::Declaration(d)) if d.is_singleton() && d.with)
-            })
-            && lines.get(index + 1).is_none_or(|next| next.depth <= line.depth)
-            && lines[..index].iter().rev().find(|parent| parent.depth < line.depth)
-                .is_some_and(|parent| parent.parsed_text().ends_with(" with"));
         let reading = forms
-            .filter(|_| !stray_with)
             .map(StateForm::Parsed)
             .unwrap_or_else(|| recover::line::state(text, &at, line.depth));
         result.push(ReadLine {

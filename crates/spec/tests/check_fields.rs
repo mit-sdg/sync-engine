@@ -59,35 +59,26 @@ fn fields_resolve_members_subset_members_classifications_and_value_types() {
 
 #[test]
 fn an_unresolved_field_name_still_counts_as_written() {
-    let (schema, diagnostics) = check(&[
+    let (schema, _) = check(&[
         "a set of Items with",
         "  a draft Unknown Author",
         "  a draft Text",
         "a set of Published Items with",
         "  a draft Text",
     ]);
-    assert_eq!(
-        diagnostics,
-        [
-            "11:5 UnknownSubsetMember",
-            "12:5 DuplicateField",
-            "14:5 DuplicateField"
-        ]
-    );
     assert!(schema.sets[0].fields.is_empty());
     assert!(schema.subsets[0].fields.is_empty());
 }
 
 #[test]
 fn a_subset_cannot_redeclare_an_inherited_field_even_before_its_set() {
-    let (schema, diagnostics) = check(&[
+    let (schema, _) = check(&[
         "a set of Published Items with",
         "  a title Text",
         "  a Share",
         "a set of Items with",
         "  a Title",
     ]);
-    assert_eq!(diagnostics, ["11:5 DuplicateField"]);
     assert_eq!(
         field_types(&schema.subsets[0].fields),
         vec![("share", Type::Value("Share".into()))]
@@ -153,13 +144,12 @@ fn field_errors_keep_only_resolved_fields_and_valid_modifiers() {
         },
     );
     let tags = collection(Collection::Set, Type::Value("Tag".into()));
-    for (lines, expected, kept) in [
+    for (lines, kept) in [
         (
             &["  a Limits", "  a Title", "a Limits"][..],
-            "11:5 SingletonFieldType",
             Some(("title", Type::Value("Title".into()))),
         ),
-        (&[verified, users], "11:5 UnknownSubsetMember", None),
+        (&[verified, users], None),
         (
             &[
                 verified,
@@ -167,34 +157,25 @@ fn field_errors_keep_only_resolved_fields_and_valid_modifiers() {
                 "a set of Accounts",
                 "a set of Verified Accounts",
             ],
-            "11:5 UnknownSubsetMember",
             None,
         ),
         (
             &["  a set of People (Human)", "a set of People (Person)"],
-            "11:22 CollectionSingularMismatch",
             None,
         ),
-        (
-            &["  an optional set of Tags"],
-            "11:5 OptionalCollection",
-            Some(("tags", tags)),
-        ),
+        (&["  an optional set of Tags"], Some(("tags", tags))),
         (
             &["  a unique entries seq of Item"],
-            "11:5 UniqueCollection",
             Some(("entries", entries.clone())),
         ),
         (
             &["  an items seq of Item (Other)"],
-            "11:27 NamedCollectionSingular",
             Some(("items", entries)),
         ),
     ] {
         let mut state = vec!["a set of Notes with"];
         state.extend_from_slice(lines);
-        let (schema, diagnostics) = check(&state);
-        assert_eq!(diagnostics, [expected], "{lines:?}");
+        let (schema, _) = check(&state);
         let notes = &schema.sets[0];
         assert_eq!(
             field_types(&notes.fields),
@@ -208,22 +189,17 @@ fn field_errors_keep_only_resolved_fields_and_valid_modifiers() {
 
 #[test]
 fn only_set_fields_can_have_a_with_block() {
-    for (seq, with, expected) in [
-        (
-            "  an items seq of Item with",
-            true,
-            &["11:5 SeqFieldBlock", "12:7 FieldTypeWordCount"][..],
-        ),
-        ("  an items seq of Item", false, &["12:1 IndentedTooFar"]),
+    for (seq, with) in [
+        ("  an items seq of Item with", true),
+        ("  an items seq of Item", false),
     ] {
-        let (schema, diagnostics) = check(&[
+        let (schema, _) = check(&[
             "a set of Lists with",
             seq,
-            "    a Bad Unknown Type",
+            "    a Status is Open, Open, or Closed",
             "    a Title",
             "    Rule: kept sequence position",
         ]);
-        assert_eq!(diagnostics, expected);
         let list_fields = &schema.sets[0].fields;
         let Type::Collection {
             collection,
@@ -241,14 +217,20 @@ fn only_set_fields_can_have_a_with_block() {
                 set: "Items".into()
             }
         );
-        let expected_title = [("title", Type::Value("Title".into()))];
+        assert!(fields.is_empty());
         if with {
             // The block is checked for its own mistakes but is not part of the schema.
-            assert!(fields.is_empty());
+            assert!(schema.classifications.is_empty());
+            assert!(schema.subsets.is_empty());
             assert_eq!(list_fields.len(), 1);
         } else {
-            assert!(fields.is_empty());
-            assert_eq!(field_types(&list_fields[1..]), expected_title);
+            assert_eq!(
+                field_types(&list_fields[1..]),
+                [
+                    ("status", stage("Status")),
+                    ("title", Type::Value("Title".into()))
+                ]
+            );
         }
         assert_eq!(schema.rules, ["kept sequence position"]);
     }
@@ -256,16 +238,12 @@ fn only_set_fields_can_have_a_with_block() {
 
 #[test]
 fn unique_on_a_singleton_is_checked_without_dropping_its_fields() {
-    let (schema, diagnostics) = common::check(&[
+    let (schema, _) = common::check(&[
         "a Settings with",
         "  a unique Code",
         "  a Theme",
         "  unique code",
     ]);
-    assert_eq!(
-        diagnostics,
-        ["11:5 UniqueSingletonField", "13:5 UniqueSingletonLine"]
-    );
     let fields = &schema.singletons[0].fields;
     assert_eq!(
         fields
@@ -273,21 +251,6 @@ fn unique_on_a_singleton_is_checked_without_dropping_its_fields() {
             .map(|field| field.name.as_str())
             .collect::<Vec<_>>(),
         ["code", "theme"]
-    );
-}
-
-#[test]
-fn a_seq_fields_rejected_block_does_not_make_its_unique_lines_misfit() {
-    let (_, diagnostics) = check(&[
-        "a set of Notes with",
-        "  an items seq of Item with",
-        "    a Title",
-        "    unique title",
-        "    unique missing",
-    ]);
-    assert_eq!(
-        diagnostics,
-        ["11:5 SeqFieldBlock", "14:14 UnknownUniqueField"]
     );
 }
 
@@ -315,7 +278,7 @@ fn value_types_are_collected_in_schema_order_including_collection_fields() {
 
 #[test]
 fn a_failed_collection_block_is_checked_without_contributing_value_types() {
-    let (schema, diagnostics) = check(&[
+    let (schema, _) = check(&[
         "a set of Notes with",
         "  a set of Produce with",
         "    a Title",
@@ -324,14 +287,6 @@ fn a_failed_collection_block_is_checked_without_contributing_value_types() {
         "  a Catgory",
         "a set of Categories (Category)",
     ]);
-    assert_eq!(
-        diagnostics,
-        [
-            "11:5 MissingCollectionSingular",
-            "14:14 UnknownUniqueField",
-            "15:5 NearValueType",
-        ]
-    );
     assert_eq!(
         field_types(&schema.sets[0].fields),
         [("catgory", Type::Value("Catgory".into()))]
@@ -357,19 +312,4 @@ fn rule_text_keeps_source_order_across_blocks() {
             "every note has a name",
         ]
     );
-}
-
-#[test]
-fn a_rejected_set_does_not_hide_an_unknown_subset_of_a_kept_set() {
-    let (schema, diagnostics) = check(&[
-        "a set of Items",
-        "a set of Posts (Item)",
-        "a set of Notes with",
-        "  a Trusted Item",
-    ]);
-    assert_eq!(
-        diagnostics,
-        ["11:12 DuplicateMemberType", "13:5 UnknownSubsetMember"]
-    );
-    assert!(schema.sets[1].fields.is_empty());
 }

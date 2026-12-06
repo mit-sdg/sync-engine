@@ -30,7 +30,7 @@ pub(crate) enum ProblemKind {
     DuplicateField(String),
     FieldTypeWordCount,
     SingletonFieldType(String),
-    UnknownSubsetMember(String, String),
+    UnknownSubsetMember(String, String, MissingSubset),
     MissingCollectionSingular(String),
     CollectionSingularMismatch(String, String),
     OptionalCollection,
@@ -52,7 +52,7 @@ pub(crate) enum ProblemKind {
     IndentedTooFar(usize),
     IndentedTooLittle(usize),
     MissingHeader,
-    MalformedHeader,
+    MalformedHeader(Option<String>),
     LineOutsideSection,
     UnknownSection(String, Option<&'static str>),
     DuplicateSection(&'static str),
@@ -61,7 +61,6 @@ pub(crate) enum ProblemKind {
     UnrecognizedLine(bool, Result<String, Box<Edit>>),
     MissingWith,
     EmptyWith,
-    Internal(HeaderPart),
     SeqFieldBlock,
     UnknownUniqueField(String),
     UniqueSingletonLine,
@@ -89,10 +88,9 @@ pub(crate) enum ProblemKind {
 }
 
 #[derive(Debug)]
-pub(crate) enum HeaderPart {
-    Header,
-    ConceptName,
-    ParameterNames,
+pub(crate) enum MissingSubset {
+    Member,
+    Qualifier,
 }
 
 #[derive(Debug)]

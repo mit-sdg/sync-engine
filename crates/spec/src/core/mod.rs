@@ -17,13 +17,7 @@ pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Co
     let header = layout
         .header
         .as_ref()
-        .and_then(|line| match grammar::header(line) {
-            Ok(header) => Some(header),
-            Err(error) => {
-                problems.push(error);
-                None
-            }
-        });
+        .and_then(|line| grammar::header(line, problems));
     let state = tree::read(layout, problems);
     let (name, parameters) = header?;
     let empty = Text {

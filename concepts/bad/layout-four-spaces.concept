@@ -1,0 +1,20 @@
+concept Example
+
+purpose
+    Show recovery in a four-space file.
+
+principle
+    Later lines keep their indentation.
+
+state
+	a set of Items with
+        a Title
+    a set of Notes
+        a Body
+    a set of Tags with
+    a set of Logs with
+        a Label
+      a Code
+
+actions
+    act ()

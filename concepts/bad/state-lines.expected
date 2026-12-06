@@ -58,3 +58,9 @@
   Move the indentation 1 level to the left.
 58:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
+63:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+64:12: error: The field `title` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
+68:22: error: The field `missing` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.

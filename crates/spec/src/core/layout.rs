@@ -45,6 +45,7 @@ fn read_line(
     unit: &mut Option<usize>,
     first: bool,
     prose: bool,
+    next_unit: impl FnOnce(&str) -> Option<usize>,
 ) -> (Line, Option<Problem>) {
     let content = raw.trim_end();
     let text = content.trim_start();
@@ -59,7 +60,14 @@ fn read_line(
     } else {
         let non_space = leading.chars().any(|c| c != ' ');
         let first_indent = unit.is_none();
-        let width = *unit.get_or_insert(if !non_space && indent == 4 { 4 } else { 2 });
+        if first_indent {
+            *unit = if !non_space && matches!(indent, 2 | 4) {
+                Some(indent)
+            } else {
+                next_unit(parsed)
+            };
+        }
+        let width = unit.unwrap_or(2);
         let what = if non_space {
             Some(TabInIndentation(width))
         } else if first_indent && !matches!(indent, 2 | 4) {
@@ -91,6 +99,25 @@ fn read_line(
             })
         }),
     )
+}
+
+fn next_indent<'a>(line: &str, following: impl Iterator<Item = (usize, &'a str)>) -> Option<usize> {
+    let raw = following
+        .map(|(_, raw)| raw)
+        .find(|raw| !without_comment(raw.trim()).is_empty())?;
+    let text = raw.trim_start();
+    let leading = &raw[..raw.len() - text.len()];
+    if !leading.bytes().all(|c| c == b' ') {
+        return None;
+    }
+    let width = leading.len();
+    // A first opener at the wrong depth normally has its first field next.
+    let level = if line.ends_with(" with") && matches!(width, 4 | 8) {
+        width / 2
+    } else {
+        width
+    };
+    matches!(level, 2 | 4).then_some(level)
 }
 
 fn without_comment(line: &str) -> &str {
@@ -178,7 +205,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             super::grammar::starts_header(text) || heading(text).is_none()
         })
         .map(|(index, raw)| {
-            let (line, problem) = read_line(index + 1, raw, &mut unit, true, false);
+            let (line, problem) = read_line(index + 1, raw, &mut unit, true, false, |_| None);
             problems.extend(problem);
             line
         });
@@ -188,7 +215,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
     let mut skipping = false;
     let mut first = header.is_none();
     let mut raw_depth = 0;
-    for (index, raw) in lines {
+    while let Some((index, raw)) = lines.next() {
         if raw.starts_with("--") {
             continue;
         }
@@ -196,12 +223,31 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             .filter(|_| !skipping)
             .map(|index| sections[index].name);
         let prose = matches!(section, Some(SectionName::Purpose | SectionName::Principle));
-        let (line, problem) =
-            read_line(index + 1, raw, &mut unit, std::mem::take(&mut first), prose);
+        let infer_unit = |text: &str| next_indent(text, lines.clone());
+        let (line, problem) = read_line(
+            index + 1,
+            raw,
+            &mut unit,
+            std::mem::take(&mut first),
+            prose,
+            infer_unit,
+        );
         let text = line.parsed_text();
+        let name = if line.depth == 0 && !line.is_blank() {
+            heading(text)
+        } else {
+            None
+        };
         let state_line = section == Some(SectionName::State)
-            && (matches!(text.split_whitespace().next(), Some("a" | "an" | "unique"))
-                || text.starts_with("Rule:"));
+            && line.leading.is_empty()
+            && name.is_none()
+            && (matches!(
+                text.split_whitespace().next(),
+                Some("a" | "an" | "unique" | "is" | "or" | "and")
+            ) || text.starts_with(char::is_uppercase));
+        if state_line && unit.is_none() {
+            unit = infer_unit(text);
+        }
         let body =
             line.is_blank() || line.depth > 0 || (prose && !line.leading.is_empty()) || state_line;
         if body {
@@ -231,7 +277,6 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         raw_depth = 0;
         problems.extend(problem);
         let at = line.position(0);
-        let name = heading(text);
         let keyword = name.map(SectionName::keyword);
         let exact = keyword == Some(text);
         if !exact {

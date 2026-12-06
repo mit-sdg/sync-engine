@@ -1,0 +1,4 @@
+5:12: warning: `Categories` does not use the parameter `Category` as its member type.
+  To use `Category`, write `Categories (Category)`.
+8:5: warning: `Cities` does not use the parameter `City` as its member type.
+  To use `City`, write `Cities (City)`.

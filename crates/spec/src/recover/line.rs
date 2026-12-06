@@ -1,4 +1,4 @@
-//! One-edit repairs for state lines and near-miss section headings.
+//! One-edit repairs for state lines, the header, and section headings.
 
 use std::ops::Range;
 
@@ -189,34 +189,65 @@ fn removal(text: &str, word: Range<usize>) -> Range<usize> {
     }
 }
 
+pub(crate) fn header(text: &str) -> Option<(&str, String)> {
+    let (word, rest) = text.split_once(' ')?;
+    (word != "concept" && near_keyword(&word.to_lowercase(), "concept"))
+        .then(|| (word, format!("concept {rest}")))
+}
+
+fn near_keyword(text: &str, keyword: &str) -> bool {
+    text == keyword || one_edit_apart(text, keyword)
+}
+
 pub(crate) fn heading(text: &str) -> Option<SectionName> {
     let first = text.split_whitespace().next()?;
     let lower = text.to_lowercase();
     SectionName::all()
         .find(|name| name.keyword() == first)
-        .or_else(|| {
-            SectionName::all()
-                .find(|name| lower == name.keyword() || one_edit_apart(&lower, name.keyword()))
-        })
+        .or_else(|| SectionName::all().find(|name| near_keyword(&lower, name.keyword())))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Kind, core::layout};
+    use crate::core::layout;
 
     #[test]
-    fn a_misspelled_first_heading_keeps_its_body_when_the_header_is_missing() {
-        let source = "purpse\n  Let authors publish drafts.\nprinciple\nstate\nactions\n";
-        let diagnostic = &crate::read(source).diagnostics;
-        assert!(
-            matches!(&diagnostic[..], [d] if d.kind == Kind::UnknownSection
-            && d.at == Position { line: 1, column: 1 })
-        );
-        let layout = layout::read(source, &mut Vec::new());
-        assert_eq!(
-            layout.section(SectionName::Purpose).unwrap().prose().text,
-            "Let authors publish drafts."
-        );
+    fn a_near_miss_heading_keeps_its_body() {
+        use SectionName::*;
+        for (source, section, body) in [
+            (
+                "purpse\n  Let authors publish drafts.",
+                Purpose,
+                "Let authors publish drafts.",
+            ),
+            (
+                "concept Publishing\nState\n  a set of Drafts",
+                State,
+                "a set of Drafts",
+            ),
+            (
+                "concept Publishing\nstate\nprincipel\n  Ari publishes.",
+                Principle,
+                "Ari publishes.",
+            ),
+            (
+                "concept Publishing\nstate\n  a set of Items\nstates\n  a set of Notes",
+                State,
+                "a set of Notes",
+            ),
+            (
+                "concept Publishing\npurpose Lets users do things.\n  Let authors publish drafts.",
+                Purpose,
+                "Let authors publish drafts.",
+            ),
+        ] {
+            let layout = layout::read(source, &mut Vec::new());
+            assert_eq!(
+                layout.sections(section).last().unwrap().prose().text,
+                body,
+                "{source}"
+            );
+        }
     }
 }

@@ -1,6 +1,6 @@
 //! Public kinds, severity, wording and hints for raw problems.
 
-use crate::problem::{ContainmentSpelling, Edit, HeaderPart, ProblemKind, SubsetSpelling};
+use crate::problem::{ContainmentSpelling, Edit, ProblemKind, SubsetSpelling};
 use crate::schema::Owner;
 use crate::written::Collection;
 use crate::{Diagnostic, Kind, Position, Severity};
@@ -91,7 +91,7 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             format!("A field cannot hold the singleton `{name}`."),
             "Use a value type or the member type of a set.",
         ),
-        UnknownSubsetMember(qualifier, member) => error(
+        UnknownSubsetMember(qualifier, member, _missing) => error(
             format!("`{qualifier} {member}` does not name a member of a known subset."),
             format!("Declare that subset, or use `{member}` if the field need not require membership in it."),
         ),
@@ -176,9 +176,12 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             "The file does not start with a concept header.",
             "Start with `concept Name [Parameter, ...]`, for example `concept Publishing [Item]`.",
         ),
-        MalformedHeader => error(
+        MalformedHeader(written) => error(
             "This is not a concept header.",
-            "Write `concept Name` or `concept Name [Parameter, ...]`; names start with an uppercase letter.",
+            match written {
+                Some(word) => format!("Did you mean `concept` instead of `{word}`?"),
+                None => "Write `concept Name` or `concept Name [Parameter, ...]`; names start with an uppercase letter.".into(),
+            },
         ),
         LineOutsideSection => error(
             "This indented line comes before any section.",
@@ -212,7 +215,6 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             "This line ends in `with`, but nothing is indented under it.",
             "Indent at least one field under it, or remove `with`.",
         ),
-        Internal(part) => internal_header(part),
         SeqFieldBlock => error(
             "Only set fields can have a `with` block.",
             "Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.",
@@ -346,21 +348,6 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             Some(format!("Write `{member}` for a member of `{set}`.")),
         ),
     }
-}
-
-fn internal_header(part: HeaderPart) -> Message {
-    let what = match part {
-        HeaderPart::Header => "empty header",
-        HeaderPart::ConceptName => "missing concept name",
-        HeaderPart::ParameterNames => "missing parameter names",
-    };
-    (
-        Severity::Error,
-        format!(
-            "Internal error while reading this line ({what}). This is a bug in the reader, not in the file."
-        ),
-        None,
-    )
 }
 
 fn collection_keyword(collection: Collection) -> &'static str {

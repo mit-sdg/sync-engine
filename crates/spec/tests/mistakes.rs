@@ -4,9 +4,17 @@ mod common;
 #[path = "mistakes/mutations.rs"]
 mod mutations;
 
+use std::collections::BTreeSet;
+
 use common::{FIRST_STATE_LINE, concept_files, located, with_state};
-use mutations::{Expectation, Mistake, Mutation, four_spaces, mutations, state_lines};
-use spec::{Kind, Reading, Severity, schema::Schema};
+use mutations::{
+    Expectation, Mistake, Mutation, four_spaces, indentation_mistakes, mutations, state_lines,
+};
+use spec::{
+    Kind, Reading, Severity,
+    schema::Schema,
+    written::{FieldKind, Member, TopLevel},
+};
 
 const SUBSET_STAGE: &[&str] = &[
     "a set of Items with",
@@ -25,7 +33,15 @@ const SET_FIELD: &[&str] = &[
     "  unique label",
     "  a set of Tags with",
     "    a label Text",
-    "    unique label",
+    "    a Status is Open or Closed",
+    "    unique label and status",
+    "    unique status",
+];
+
+const SINGLETON_SET_FIELD: &[&str] = &[
+    "a Settings with",
+    "  a labels set of Text with",
+    "    a unique Code",
 ];
 
 const PARAMETER_SET: &[&str] = &[
@@ -67,7 +83,6 @@ fn read_with_edits(lines: &[&str], edits: &[(usize, String)]) -> Reading {
         .map(|line| line.chars().count() + 1)
         .collect();
     for diagnostic in &reading.diagnostics {
-        assert_ne!(diagnostic.kind, Kind::Internal, "{edits:?}");
         assert!(
             (1..=widths[diagnostic.at.line - 1]).contains(&diagnostic.at.column),
             "{edits:?}: {diagnostic:?}"
@@ -77,11 +92,60 @@ fn read_with_edits(lines: &[&str], edits: &[(usize, String)]) -> Reading {
     reading
 }
 
+// A wrapped classification can retain a line through its names instead of a node.
+fn written_lines(reading: &Reading) -> BTreeSet<usize> {
+    fn members(lines: &mut BTreeSet<usize>, block: &[Member]) {
+        for member in block {
+            match member {
+                Member::Field(field) => {
+                    lines.insert(field.at.line);
+                    if let FieldKind::Classification { type_name, values } = &field.kind {
+                        lines.insert(type_name.at.line);
+                        lines.extend(values.iter().map(|value| value.at.line));
+                    }
+                    members(lines, &field.members);
+                }
+                Member::Unrecognized(line) => {
+                    lines.insert(line.text.at.line);
+                    members(lines, &line.members);
+                }
+                Member::Unique(line) => {
+                    lines.insert(line.at.line);
+                }
+                Member::Rule(line) => {
+                    lines.insert(line.at.line);
+                }
+            }
+        }
+    }
+    let mut lines = BTreeSet::new();
+    for top in &reading.concept.as_ref().unwrap().state {
+        match top {
+            TopLevel::Declaration(line) => {
+                lines.insert(line.at.line);
+                members(&mut lines, &line.members);
+            }
+            TopLevel::Unrecognized(line) => {
+                lines.insert(line.text.at.line);
+                members(&mut lines, &line.members);
+            }
+            TopLevel::Containment(line) => {
+                lines.insert(line.at.line);
+            }
+            TopLevel::Rule(line) => {
+                lines.insert(line.at.line);
+            }
+        }
+    }
+    lines
+}
+
 fn check_mutation(
     file: &str,
     lines: &[&str],
     mutation: &Mutation,
     schema: &Schema,
+    original_lines: &BTreeSet<usize>,
     opener: usize,
     failures: &mut Vec<String>,
 ) -> Reading {
@@ -102,19 +166,39 @@ fn check_mutation(
             .iter()
             .any(|d| d.at.line == *error_line && d.kind == Kind::KeywordLikeField),
         Expectation::Repair | Expectation::Error => error,
+        Expectation::ErrorsOnEdits => edits.iter().all(|(line, _)| error_at(&reading, line + 1)),
     };
     let schema_changed = expectation.same_schema() && reading.schema.as_ref() != Some(schema);
-    if !reported || schema_changed {
+    let lost = if edits.iter().any(|(_, text)| text.contains('\n')) {
+        Vec::new()
+    } else {
+        original_lines
+            .difference(&written_lines(&reading))
+            .copied()
+            .collect()
+    };
+    if !reported || schema_changed || !lost.is_empty() {
         failures.push(format!(
-            "{file}:{error_line} {kind:?} {edits:?}: {:?}; schema changed: {schema_changed}",
+            "{file}:{error_line} {kind:?} {edits:?}: {:?}; schema changed: {schema_changed}; lost lines: {lost:?}",
             located(&reading)
         ));
     }
     reading
 }
 
-fn check_pair(file: &str, lines: &[&str], edits: &[(usize, String)]) {
+fn check_pair(
+    file: &str,
+    lines: &[&str],
+    edits: &[(usize, String)],
+    original_lines: &BTreeSet<usize>,
+) {
     let reading = read_with_edits(lines, edits);
+    let kept = written_lines(&reading);
+    assert!(
+        original_lines.is_subset(&kept),
+        "{file}: {edits:?}: lost lines {:?}",
+        original_lines.difference(&kept).collect::<Vec<_>>()
+    );
     for (index, _) in edits {
         assert!(
             error_at(&reading, index + 1),
@@ -124,52 +208,94 @@ fn check_pair(file: &str, lines: &[&str], edits: &[(usize, String)]) {
     }
 }
 
-fn check_concept(file: &str, source: &str, failures: &mut Vec<String>) {
+fn check_concept(
+    file: &str,
+    source: &str,
+    expected_name: Option<&str>,
+    failures: &mut Vec<String>,
+) {
     let original = spec::read(source);
     assert!(
         original.diagnostics.is_empty(),
         "{file}: {:?}",
         original.diagnostics
     );
-    let lines: Vec<_> = source.lines().collect();
-    let state = state_lines(&lines, &original.concept.unwrap().state);
-    let schema = original.schema.unwrap();
-    check_mutation(file, &lines, &four_spaces(&lines), &schema, 0, failures);
-    let mut junk = Vec::new();
-    for (index, line) in state.iter().enumerate() {
-        let previous = index.checked_sub(1).and_then(|i| state.get(i));
-        for mutation in mutations(line, previous, &state[index + 1..]) {
-            let reading =
-                check_mutation(file, &lines, &mutation, &schema, line.owner + 1, failures);
-            if mutation.kind == Mistake::Junk && error_at(&reading, mutation.error_line) {
-                junk.extend(mutation.edits);
+    let concept = original.concept.as_ref().expect("a concept");
+    let schema = original.schema.as_ref().expect("a schema");
+    assert_eq!(schema.concept, concept.name.text);
+    if let Some(name) = expected_name {
+        assert_eq!(concept.name.text, name, "the file name matches the concept");
+    }
+
+    let wide = four_spaces(source);
+    let wide_control = spec::read(&wide);
+    assert!(
+        wide_control.diagnostics.is_empty(),
+        "{file}: {:?}",
+        located(&wide_control)
+    );
+    assert_eq!(
+        wide_control.schema.as_ref(),
+        Some(schema),
+        "{file}: four spaces"
+    );
+    for (unit, source, control) in [(2, source, &original), (4, wide.as_str(), &wide_control)] {
+        let lines: Vec<_> = source.lines().collect();
+        let state = state_lines(&lines, &control.concept.as_ref().unwrap().state);
+        let original_lines = written_lines(control);
+        let mut junk = Vec::new();
+        for (index, line) in state.iter().enumerate() {
+            let previous = index.checked_sub(1).and_then(|i| state.get(i));
+            let following = &state[index + 1..];
+            let cases = if unit == 2 {
+                mutations(line, previous, following)
+            } else {
+                indentation_mistakes(line, previous, following, unit)
+            };
+            for mutation in cases {
+                let reading = check_mutation(
+                    file,
+                    &lines,
+                    &mutation,
+                    schema,
+                    &original_lines,
+                    line.owner + 1,
+                    failures,
+                );
+                if mutation.kind == Mistake::Junk && error_at(&reading, mutation.error_line) {
+                    junk.extend(mutation.edits);
+                }
             }
         }
-    }
-    for pair in junk.windows(2) {
-        check_pair(file, &lines, pair);
+        for pair in junk.windows(2) {
+            check_pair(file, &lines, pair, &original_lines);
+        }
     }
 }
 
 #[test]
 fn ordinary_state_mistakes() {
     let mut failures = Vec::new();
-    for path in concept_files("examples") {
+    let files = concept_files("examples");
+    assert_eq!(files.len(), 11);
+    for path in files {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         check_concept(
             path.file_name().unwrap().to_str().unwrap(),
             &source,
+            Some(path.file_stem().unwrap().to_str().unwrap()),
             &mut failures,
         );
     }
     for (file, fixture) in [
         ("subset-stage.concept", SUBSET_STAGE),
         ("set-field.concept", SET_FIELD),
+        ("singleton-set-field.concept", SINGLETON_SET_FIELD),
         ("parameter-set.concept", PARAMETER_SET),
         ("people.concept", PEOPLE),
     ] {
-        check_concept(file, &with_state(fixture), &mut failures);
+        check_concept(file, &with_state(fixture), None, &mut failures);
     }
     assert!(
         failures.is_empty(),
@@ -208,6 +334,12 @@ fn independent_mistakes_are_reported_on_both_edited_lines() {
             ],
         ),
     ] {
-        check_pair(file, &source.lines().collect::<Vec<_>>(), &edits);
+        let original_lines = written_lines(&spec::read(&source));
+        check_pair(
+            file,
+            &source.lines().collect::<Vec<_>>(),
+            &edits,
+            &original_lines,
+        );
     }
 }

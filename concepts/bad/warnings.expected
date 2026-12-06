@@ -30,3 +30,11 @@
   If you meant `Address` as the member type, write `a set of Addresses (Address)`.
 59:7: warning: The classification `Status` has only one value, `Draft`. Every member classified by it is in that stage.
 61:3: warning: `Open` and `Closed` are stages of the same classification. This sentence makes the `Open` stage always empty.
+77:7: warning: The pair field `amount` has the same name as a field on `Active Components`.
+  Give the pair field a different name to distinguish the two fields.
+78:7: warning: The pair field `weight` has the same name as a field on `Featured Components`.
+  Give the pair field a different name to distinguish the two fields.
+79:7: warning: The pair field `label` has the same name as a field on `Chosen Components`.
+  Give the pair field a different name to distinguish the two fields.
+80:7: warning: The pair field `cost` has the same name as a field on `Components`.
+  Give the pair field a different name to distinguish the two fields.

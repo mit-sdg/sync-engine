@@ -7,7 +7,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::layout::Line;
 use crate::Position;
-use crate::problem::{HeaderPart, Problem, ProblemKind::*};
+use crate::problem::{Problem, ProblemKind::MalformedHeader};
+use crate::recover;
 use crate::written::{
     Collection, Containment, Count, Declaration, Field, FieldKind, Member, Name, Text, TopLevel,
     UniqueLine,
@@ -26,22 +27,31 @@ pub(super) fn starts_header(text: &str) -> bool {
     text.starts_with("concept ")
 }
 
-pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Problem> {
-    let mut pairs = Grammar::parse(Rule::header, line.parsed_text())
-        .map_err(|_| MalformedHeader.at(line.position(0)))?;
-    let header = pairs
-        .next()
-        .ok_or_else(|| Internal(HeaderPart::Header).at(line.position(0)))?;
-    let at = |offset| line.position(offset);
-    let name = child(&header, Rule::type_name)
-        .ok_or_else(|| Internal(HeaderPart::ConceptName).at(at(0)))?;
+pub fn header(line: &Line, problems: &mut Vec<Problem>) -> Option<(Name, Vec<Name>)> {
+    let text = line.parsed_text();
+    if let Some(header) = parse_header(text, &|offset| line.position(offset)) {
+        return Some(header);
+    }
+    let repaired = recover::line::header(text).and_then(|(word, corrected)| {
+        let header = parse_header(&corrected, &|offset| {
+            line.position(word.len() + (offset.saturating_sub("concept".len())))
+        })?;
+        Some((word, header))
+    });
+    problems.push(
+        MalformedHeader(repaired.as_ref().map(|(word, _)| (*word).into())).at(line.position(0)),
+    );
+    repaired.map(|(_, header)| header)
+}
+
+fn parse_header(text: &str, at: &dyn Fn(usize) -> Position) -> Option<(Name, Vec<Name>)> {
+    let header = Grammar::parse(Rule::header, text).ok()?.next()?;
+    let name = name_of(&child(&header, Rule::type_name)?, at);
     let parameters = match child(&header, Rule::parameters) {
-        Some(pair) => {
-            names(pair, &at).ok_or_else(|| Internal(HeaderPart::ParameterNames).at(at(0)))?
-        }
+        Some(pair) => names(pair, at)?,
         None => Vec::new(),
     };
-    Ok((name_of(&name, &at), parameters))
+    Some((name, parameters))
 }
 
 pub fn top_line(text: &str, at: &dyn Fn(usize) -> Position) -> Option<TopLevel> {

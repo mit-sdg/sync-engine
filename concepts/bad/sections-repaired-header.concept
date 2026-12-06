@@ -1,0 +1,17 @@
+concpet Publishing
+
+purpose
+  Let authors publish drafts.
+
+principle
+  Ari publishes a draft.
+
+state
+  a set of Items with
+    a Status is
+Draft, Published, or Archived
+  a set of Published Items with
+    a Big Red Thing
+
+actions
+  publish ()

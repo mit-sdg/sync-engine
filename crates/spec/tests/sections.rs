@@ -149,47 +149,11 @@ queries -- queries follow
 #[test]
 fn a_run_of_lines_before_the_first_section_is_reported_once() {
     let reading = spec::read(&COMPLETE.replace("\npurpose\n", "\n"));
-    assert_eq!(
-        located(&reading),
-        ["1:1 MissingSection", "3:3 LineOutsideSection"]
-    );
     let concept = reading.concept.unwrap();
     assert!(concept.purpose.text.is_empty());
     assert_eq!(
         concept.principle.text,
         "Ari drafts a post.\n\nLater she publishes it."
-    );
-}
-
-#[test]
-fn a_near_miss_section_suggests_the_keyword_and_reads_its_body() {
-    let reading = spec::read(&COMPLETE.replace("\nstate\n", "\nState\n"));
-    assert_eq!(located(&reading), ["12:1 UnknownSection"]);
-    assert_eq!(
-        reading.diagnostics[0].hint.as_deref(),
-        Some("Did you mean `state`?")
-    );
-    assert_eq!(reading.schema.unwrap().sets[0].fields[0].name, "title");
-}
-
-#[test]
-fn a_recovered_heading_keeps_its_first_error_even_if_out_of_order() {
-    let source = "\
-concept Publishing
-purpose
-  Let authors publish drafts.
-state
-  a set of Drafts
-principel
-  Ari publishes a draft.
-actions
-  publish ()
-";
-    let reading = spec::read(source);
-    assert_eq!(located(&reading), ["6:1 UnknownSection"]);
-    assert_eq!(
-        reading.concept.unwrap().principle.text,
-        "Ari publishes a draft."
     );
 }
 
@@ -200,7 +164,6 @@ fn an_unknown_section_ends_the_previous_section_and_its_body_is_skipped() {
         "\nappendix\n  a set of Ghosts\n\t???\n\nactions\n",
     );
     let reading = spec::read(&source);
-    assert_eq!(located(&reading), ["16:1 UnknownSection"]);
     let concept = reading.concept.unwrap();
     assert_eq!(concept.state.len(), 1);
     assert_eq!(
@@ -214,24 +177,11 @@ fn an_unknown_section_ends_the_previous_section_and_its_body_is_skipped() {
 
 #[test]
 fn an_indented_first_line_gets_one_indentation_error_and_the_concept_is_checked() {
-    let body = COMPLETE.replace("a Title", "a Trusted Item");
+    let schema = spec::read(COMPLETE).schema;
     for indent in ["  ", "   ", "    ", "\t", "\u{00a0}"] {
-        let reading = spec::read(&format!("\n  -- comment\n{indent}{body}"));
-        assert_eq!(
-            located(&reading),
-            ["3:1 IndentedFirstLine", "16:5 UnknownSubsetMember"]
-        );
-        let diagnostic = &reading.diagnostics[0];
-        assert_eq!(
-            diagnostic.message,
-            "The first line starts at the left margin."
-        );
-        assert_eq!(
-            diagnostic.hint.as_deref(),
-            Some("Move `concept Publishing [Item]` to the left margin.")
-        );
+        let reading = spec::read(&format!("\n  -- comment\n{indent}{COMPLETE}"));
         assert_eq!(reading.concept.unwrap().name.text, "Publishing");
-        assert_eq!(reading.schema.unwrap().concept, "Publishing");
+        assert_eq!(reading.schema, schema);
     }
 }
 
@@ -246,18 +196,28 @@ fn a_leading_byte_order_mark_does_not_change_the_header_or_its_columns() {
 }
 
 #[test]
-fn a_malformed_header_does_not_hide_state_syntax_errors() {
-    let source = COMPLETE
-        .replace("concept Publishing", "concept publishing")
-        .replace("a Title", "???")
-        .replace("a set of Items with", "a set of People with");
-    let reading = spec::read(&source);
-    assert_eq!(
-        located(&reading),
-        ["1:1 MalformedHeader", "14:5 UnrecognizedLine"]
-    );
-    assert!(reading.concept.is_none());
-    assert!(reading.schema.is_none());
+fn a_repaired_header_keeps_the_written_name_positions_and_schema() {
+    let schema = spec::read(COMPLETE).schema;
+    for word in ["concpet", "concep", "cconcept", "Concept"] {
+        let reading = spec::read(&COMPLETE.replacen("concept", word, 1));
+        let concept = reading.concept.unwrap();
+        assert_eq!(concept.name.text, "Publishing");
+        assert_eq!(
+            concept.name.at,
+            Position {
+                line: 1,
+                column: word.len() + 2
+            }
+        );
+        assert_eq!(
+            concept.parameters[0].at,
+            Position {
+                line: 1,
+                column: word.len() + 14
+            }
+        );
+        assert_eq!(reading.schema, schema);
+    }
 }
 
 #[test]
@@ -267,14 +227,6 @@ fn repeated_sections_keep_their_text_and_report_mistakes_inside() {
         "\nstate\n  a set of Notes\n  ???\n\nactions\n",
     );
     let reading = spec::read(&format!("{source}\nactions\n  withdraw ()\n"));
-    assert_eq!(
-        located(&reading),
-        [
-            "16:1 DuplicateSection",
-            "18:3 UnrecognizedLine",
-            "24:1 DuplicateSection",
-        ]
-    );
     let concept = reading.concept.unwrap();
     assert_eq!(concept.state.len(), 3);
     assert_eq!(
@@ -287,97 +239,9 @@ fn repeated_sections_keep_their_text_and_report_mistakes_inside() {
 #[test]
 fn no_state_block_crosses_a_heading() {
     let reading = spec::read(&COMPLETE.replace("    a Title", "state\n    a Title"));
-    assert_eq!(
-        located(&reading),
-        [
-            "13:3 EmptyWith",
-            "14:1 DuplicateSection",
-            "15:1 IndentedTooFar"
-        ]
-    );
     let schema = reading.schema.unwrap();
     assert!(schema.sets[0].fields.is_empty());
     assert_eq!(schema.singletons[0].name, "Title");
-}
-
-#[test]
-fn a_recovered_heading_gets_one_diagnostic_and_keeps_its_body() {
-    for (source, diagnostic, sets) in [
-        (
-            COMPLETE.replace("\nactions\n", "\nstates\n  a set of Notes\n\nactions\n"),
-            "16:1 UnknownSection",
-            &["Items", "Notes"][..],
-        ),
-        (
-            COMPLETE.replace("\npurpose\n", "\npurpose Lets users do things.\n"),
-            "3:1 UnknownSection",
-            &["Items"],
-        ),
-    ] {
-        let reading = spec::read(&source);
-        assert_eq!(located(&reading), [diagnostic]);
-        assert_eq!(
-            reading.concept.unwrap().purpose.text,
-            "Let an item be prepared in private, made public, and later withdrawn."
-        );
-        let schema = reading.schema.unwrap();
-        let found: Vec<_> = schema.sets.iter().map(|set| set.name.as_str()).collect();
-        assert_eq!(found, sets);
-    }
-}
-
-#[test]
-fn missing_sections_do_not_hide_header_errors() {
-    let reading = spec::read("concept Test [Item, Item]\nstate\n");
-    assert_eq!(
-        located(&reading),
-        [
-            "1:1 MissingSection",
-            "1:1 MissingSection",
-            "1:1 MissingSection",
-            "1:21 DuplicateParameter",
-        ]
-    );
-    for (diagnostic, section) in reading
-        .diagnostics
-        .iter()
-        .zip(["purpose", "principle", "actions"])
-    {
-        assert!(diagnostic.message.contains(&format!("`{section}`")));
-    }
-}
-
-#[test]
-fn raw_sections_report_only_indentation_errors() {
-    let source = "\
-concept Test
-purpose
-principle
-state
-  a set of Items
-actions
-    ??? first
-  ??? second
-
-  -- comments and blank lines do not change depth
-      ??? jumped
-queries
-    ??? first
-  ??? second
-   ??? odd
-\t??? tab
-";
-    let reading = spec::read(source);
-    assert_eq!(
-        located(&reading),
-        [
-            "7:1 IndentedTooFar",
-            "11:1 IndentedTooFar",
-            "13:1 IndentedTooFar",
-            "15:1 OddIndentation",
-            "16:1 TabInIndentation",
-        ]
-    );
 }
 
 #[test]

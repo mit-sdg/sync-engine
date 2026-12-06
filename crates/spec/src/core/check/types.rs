@@ -2,7 +2,7 @@
 
 use crate::{
     Position,
-    problem::{Problem, ProblemKind::*},
+    problem::{MissingSubset, Problem, ProblemKind::*},
     schema::Type,
     written::{Field, Name},
 };
@@ -31,17 +31,21 @@ impl Check<'_> {
                 }
             }
             (Some(qualifier), Some(member), None) => {
-                if let Some(&set) = self.resolver.members.get(member)
-                    && let Some(index) = self
-                        .resolver
-                        .qualifier(&self.schema.sets[set].name, qualifier)
-                {
-                    return Ok(Type::SubsetMember {
-                        set: self.schema.subsets[index].set.clone(),
-                        qualifier: qualifier.into(),
-                    });
-                }
-                Err(UnknownSubsetMember(qualifier.into(), member.into()).at(at))
+                let unknown =
+                    |missing| UnknownSubsetMember(qualifier.into(), member.into(), missing).at(at);
+                let &set = self
+                    .resolver
+                    .members
+                    .get(member)
+                    .ok_or_else(|| unknown(MissingSubset::Member))?;
+                let index = self
+                    .resolver
+                    .qualifier(set, qualifier)
+                    .ok_or_else(|| unknown(MissingSubset::Qualifier))?;
+                Ok(Type::SubsetMember {
+                    set: self.schema.subsets[index].set.clone(),
+                    qualifier: qualifier.into(),
+                })
             }
             _ => Err(FieldTypeWordCount.at(at)),
         }

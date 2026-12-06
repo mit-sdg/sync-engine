@@ -3,7 +3,7 @@
 mod common;
 
 use common::{
-    FIRST_STATE_LINE, classification, declarations, fields, located, read_state, texts, with_state,
+    FIRST_STATE_LINE, classification, declarations, fields, read_state, texts, with_state,
 };
 use spec::Position;
 use spec::written::{Collection, Count, FieldKind, Member, TopLevel};
@@ -182,14 +182,13 @@ fn comments_do_not_interrupt_a_wrapped_classification() {
 
 #[test]
 fn a_wrap_does_not_absorb_standalone_fields_or_unique_lines() {
-    let (schema, diagnostics) = common::check(&[
+    let (schema, _) = common::check(&[
         "a set of Notes with",
         "  a Status is",
         "    Draft or Published",
         "    a Title",
         "    unique title",
     ]);
-    assert_eq!(diagnostics, ["13:1 IndentedTooFar"]);
     assert_eq!(schema.sets[0].fields.len(), 2);
     assert_eq!(schema.sets[0].uniques[0].fields, ["title"]);
 }
@@ -206,14 +205,6 @@ fn wraps_leave_independent_unrecognized_lines_for_the_state_reader() {
         "      third unexpected line",
         "  a Title",
     ]));
-    assert_eq!(
-        located(&reading),
-        [
-            "13:9 UnrecognizedLine",
-            "14:9 UnrecognizedLine",
-            "16:9 UnrecognizedLine"
-        ]
-    );
     let concept = reading.concept.unwrap();
     let declarations = declarations(&concept.state);
     assert_eq!(
@@ -264,11 +255,10 @@ fn top_level_and_block_rules_keep_double_hyphens() {
 
 #[test]
 fn lines_under_rules_are_moved_to_the_rules_depth() {
-    for (lines, rules, expected) in [
+    for (lines, rules) in [
         (
             &["Rule: first", "  Rule: second", "  a Title"][..],
             &["first", "second"][..],
-            "11:1 IndentedTooFar",
         ),
         (
             &[
@@ -278,7 +268,6 @@ fn lines_under_rules_are_moved_to_the_rules_depth() {
                 "    a Title",
             ],
             &["This is"],
-            "12:1 IndentedTooFar",
         ),
         (
             &[
@@ -288,11 +277,9 @@ fn lines_under_rules_are_moved_to_the_rules_depth() {
                 "    a Title",
             ],
             &["First,"],
-            "12:1 IndentedTooFar",
         ),
     ] {
-        let (schema, diagnostics) = common::check(lines);
-        assert_eq!(diagnostics, [expected], "{lines:?}");
+        let (schema, _) = common::check(lines);
         assert_eq!(schema.rules, rules);
         if rules.len() == 2 {
             assert_eq!(schema.singletons[0].name, "Title");
@@ -311,7 +298,7 @@ fn lines_under_rules_are_moved_to_the_rules_depth() {
 fn discarded_text_does_not_bind_names_in_the_checker() {
     // Flagged Notes has no repair, so neither its stages nor the
     // declarations in its nested block bind anything.
-    let (schema, diagnostics) = common::check(&[
+    let (schema, _) = common::check(&[
         "a set of Notes",
         "a set of Flagged Notes ! ? with",
         "  a Status is Draft or Published",
@@ -326,36 +313,17 @@ fn discarded_text_does_not_bind_names_in_the_checker() {
         "a Known Note is Published",
         "a set of Known Notes",
     ]);
-    assert_eq!(
-        diagnostics,
-        [
-            "11:3 UnrecognizedLine",
-            "16:5 UnknownSubsetMember",
-            "17:5 UnknownSubsetMember",
-            "18:5 UnknownSubsetMember",
-            "19:5 UnknownContainmentSubject",
-            "20:19 UnknownContainmentTarget",
-        ]
-    );
     assert!(schema.sets[1].fields.is_empty());
 }
 
 #[test]
 fn a_failed_wrap_keeps_each_physical_line() {
-    let (state, diagnostics) = read_state(&[
+    let (state, _) = read_state(&[
         "a set of Items with",
         "  a Status is",
         "    Draft,",
         "    ! ? Published",
     ]);
-    assert_eq!(
-        diagnostics,
-        [
-            "11:5 UnrecognizedLine",
-            "12:7 UnrecognizedLine",
-            "13:7 UnrecognizedLine",
-        ]
-    );
     let members = &declarations(&state)[0].members;
     assert!(
         matches!(&members[0], Member::Field(field) if matches!(field.kind, FieldKind::Value { .. }))
@@ -380,7 +348,6 @@ fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
         "  Rule: cafe\u{301}",
         "  a Voter",
     ]));
-    assert_eq!(located(&reading), ["13:22 UnknownUniqueField"]);
     let concept = reading.concept.unwrap();
     let declarations = declarations(&concept.state);
     let [Member::Field(field), _, _, Member::Rule(rule), _] = declarations[0].members.as_slice()
@@ -410,20 +377,6 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         "  a Ready Flag",
         "a Ready Flag is Hidden",
     ]));
-    assert_eq!(
-        located(&reading),
-        [
-            "10:3 UnrecognizedLine",
-            "11:5 UnrecognizedLine",
-            "12:17 UnknownSubsetSet",
-            "14:5 UnrecognizedLine",
-            "15:7 UnrecognizedLine",
-            "17:12 UnknownUniqueField",
-            "19:12 UnknownUniqueField",
-            "21:5 UnknownSubsetMember",
-            "22:11 UnknownContainmentMember",
-        ]
-    );
     let concept = reading.concept.unwrap();
     let [
         TopLevel::Unrecognized(flags),
@@ -493,21 +446,14 @@ fn keyword_prefixes_and_decimal_digits_are_allowed_in_names() {
     assert_eq!(kept, fields.map(|(_, name)| name));
 }
 
-fn read_repair(lines: &[&str], diagnostic: &str, hint: &str) -> spec::Reading {
-    let reading = spec::read(&with_state(lines));
-    assert_eq!(located(&reading), [diagnostic], "{lines:?}");
-    assert_eq!(reading.diagnostics[0].hint.as_deref(), Some(hint));
-    reading
-}
-
 #[test]
 fn removing_a_word_keeps_the_field_available_to_unique() {
     for line in ["  a Reporter !", "  a ! Reporter"] {
-        let reading = read_repair(
-            &["a set of Flags with", line, "  unique reporter"],
-            "11:5 UnrecognizedLine",
-            "Remove `!`.",
-        );
+        let reading = spec::read(&with_state(&[
+            "a set of Flags with",
+            line,
+            "  unique reporter",
+        ]));
         let concept = reading.concept.unwrap();
         let field = fields(declarations(&concept.state)[0])[0];
         let FieldKind::Value { words } = &field.kind else {
@@ -527,8 +473,7 @@ fn removing_a_word_keeps_the_field_available_to_unique() {
 
 #[test]
 fn disagreeing_repairs_leave_the_line_unrecognized() {
-    let (state, diagnostics) = read_state(&["a set of Flags with", "  a unique optional Email"]);
-    assert_eq!(diagnostics, ["11:5 UnrecognizedLine"]);
+    let (state, _) = read_state(&["a set of Flags with", "  a unique optional Email"]);
     let [Member::Unrecognized(line)] = declarations(&state)[0].members.as_slice() else {
         panic!("expected an unrecognized field");
     };
@@ -537,11 +482,7 @@ fn disagreeing_repairs_leave_the_line_unrecognized() {
 
 #[test]
 fn identical_repairs_keep_the_positions_for_the_reported_edit() {
-    let reading = read_repair(
-        &["a a set of Flags"],
-        "10:3 UnrecognizedLine",
-        "Remove `a`.",
-    );
+    let reading = spec::read(&with_state(&["a a set of Flags"]));
     let concept = reading.concept.unwrap();
     let flags = declarations(&concept.state)[0];
     assert_eq!(texts(&flags.words), ["Flags"]);

@@ -60,5 +60,25 @@ state
     a Visibility is Open or Closed
   a Open Post is Closed
 
+  a set of Components with
+    a Cost
+  a set of Active Components with
+    a Feature is Featured or Spare
+    an Amount
+  a set of Featured Components with
+    a Selection is Chosen or Skipped
+    a Weight
+  a set of Chosen Components with
+    a Label
+  a set of Skipped Components with
+    a Rank
+  a set of Products with
+    a set of Chosen Components with
+      an Amount
+      a Weight
+      a Label
+      a Cost
+      a Rank
+
 actions
   act ()

@@ -56,7 +56,6 @@ pub enum Kind {
     OwnSubsetAsStage,
     SingleClassificationValue,
     /// A bug in this crate, never a mistake in the file.
-    Internal,
     // Checking: uniqueness and containment
     UnknownUniqueField,
     UniqueSingletonLine,

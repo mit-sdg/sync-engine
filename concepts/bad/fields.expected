@@ -18,5 +18,11 @@
   Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.
 23:5: error: Only set fields can have a `with` block.
   Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.
-27:7: error: The field name `name` is already used in this block's scope.
+25:25: error: The classification `Status` lists `Open` more than once.
+  List each value once.
+26:7: error: A field type can have at most two words.
+  Use one type name or a qualifier followed by a member type, as in `a Verified User`.
+28:14: error: The field `missing` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
+31:7: error: The field name `name` is already used in this block's scope.
   Give this field a different name, or remove the repeated field.

@@ -1,0 +1,11 @@
+purpse
+  Show a near-miss heading without a header.
+
+principle
+  Nothing happens.
+
+state
+  a set of Notes
+
+actions
+  act ()

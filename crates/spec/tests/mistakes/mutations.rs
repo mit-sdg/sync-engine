@@ -18,7 +18,8 @@ pub enum Mistake {
     ColumnOne,
     BrokenWrap,
     MissingKeyword,
-    FourSpaces,
+    BlockToColumnOne,
+    SeqWithRepeatedValue,
     SplitWrap,
     DamagedSingular,
 }
@@ -30,6 +31,7 @@ pub enum Expectation {
     Warning,
     Repair,
     Error,
+    ErrorsOnEdits,
 }
 
 impl Expectation {
@@ -53,6 +55,7 @@ const KEYWORD_TYPOS: [(&str, &str); 9] = [
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Role {
     Declaration,
+    SetField,
     Containment,
     Classification,
     Rule,
@@ -83,6 +86,14 @@ fn mark_fields(members: &[Member], forms: &mut [Form]) {
             Member::Field(field) => {
                 let index = field.at.line - 1;
                 let first_type = match &field.kind {
+                    FieldKind::Collection {
+                        collection: spec::written::Collection::Set,
+                        words,
+                        ..
+                    } => {
+                        forms[index].role = Role::SetField;
+                        words.first()
+                    }
                     FieldKind::Value { words } | FieldKind::Collection { words, .. } => {
                         words.first()
                     }
@@ -355,25 +366,41 @@ pub fn mutations(
         }
     }
 
-    mutations.extend([
-        line.replace(TooFar, 0..0, " "),
-        line.replace(Tab, 0..2, "\t"),
-        line.replace(ColumnOne, 0..line.indent, ""),
-    ]);
-    // One extra level is unambiguous after a sibling that cannot take children.
-    // In particular, moving the first line could just establish four-space indentation.
-    if !has_children
-        && previous.is_some_and(|prev| {
-            prev.indent == line.indent
-                && (prev.form.value || matches!(prev.form.role, Role::Rule | Role::Unique))
-        })
-    {
-        mutations.push(line.replace(TooFar, 0..0, "  "));
-    }
-    // Moving an opener alone may leave its children too far in instead.
-    // For top-level lines, removing one level is already the column-one case.
-    if line.indent > 2 && !has_children {
-        mutations.push(line.replace(TooLittle, 0..2, ""));
+    mutations.extend(indentation_mistakes(line, previous, following, 2));
+    if line.form.role == Role::SetField && has_children {
+        if line.indent == 4 {
+            let only_field_of_singleton = previous.is_some_and(|parent| {
+                parent.index == line.owner && !parent.content.contains(" of ")
+            }) && children.clone().count() == following.len();
+            mutations.push(Mutation {
+                kind: BlockToColumnOne,
+                edits: std::iter::once(line)
+                    .chain(children.clone())
+                    .map(|line| (line.index, line.raw[4..].to_owned()))
+                    .collect(),
+                expectation: if only_field_of_singleton {
+                    Expectation::Repair
+                } else {
+                    Expectation::Error
+                },
+                error_line: line.index + 1,
+            });
+        }
+        if let Some(classification) = children.clone().find(|child| {
+            child.indent == line.indent + 2 && child.form.role == Role::Classification
+        }) && let Some((head, values)) = classification.content.split_once(" is ")
+            && let Some(first) = values.split([' ', ',']).next()
+        {
+            mutations.push(Mutation {
+                kind: SeqWithRepeatedValue,
+                edits: vec![
+                    (line.index, line.raw.replacen(" set of ", " seq of ", 1)),
+                    (classification.index, format!("{head} is {first}, {values}")),
+                ],
+                expectation: Expectation::ErrorsOnEdits,
+                error_line: line.index + 1,
+            });
+        }
     }
     if line.form.role == Role::Declaration && has_children {
         // A one-level shift can legitimately turn a declaration into a set
@@ -415,18 +442,44 @@ pub fn mutations(
     mutations
 }
 
-pub fn four_spaces(lines: &[&str]) -> Mutation {
-    Mutation {
-        kind: Mistake::FourSpaces,
-        edits: lines
-            .iter()
-            .enumerate()
-            .filter_map(|(index, line)| {
-                let indent = line.len() - line.trim_start_matches(' ').len();
-                (indent > 0).then(|| (index, format!("{}{line}", " ".repeat(indent))))
-            })
-            .collect(),
-        expectation: Expectation::Clean,
-        error_line: 0,
+pub fn indentation_mistakes(
+    line: &StateLine,
+    previous: Option<&StateLine>,
+    following: &[StateLine],
+    unit: usize,
+) -> Vec<Mutation> {
+    use Mistake::*;
+    let mut mutations = vec![
+        line.replace(TooFar, 0..0, " "),
+        line.replace(Tab, 0..unit, "\t"),
+        line.replace(ColumnOne, 0..line.indent, ""),
+    ];
+    let has_children = following
+        .first()
+        .is_some_and(|next| next.indent > line.indent);
+    // An extra level is unambiguous after a sibling that cannot take children.
+    if !has_children
+        && previous.is_some_and(|prev| {
+            prev.indent == line.indent
+                && (prev.form.value || matches!(prev.form.role, Role::Rule | Role::Unique))
+        })
+    {
+        mutations.push(line.replace(TooFar, 0..0, &" ".repeat(unit)));
     }
+    // Moving an opener alone may leave its children too far in instead.
+    if line.indent > unit && !has_children {
+        mutations.push(line.replace(TooLittle, 0..unit, ""));
+    }
+    mutations
+}
+
+pub fn four_spaces(source: &str) -> String {
+    source
+        .lines()
+        .map(|line| {
+            let indent = line.len() - line.trim_start_matches(' ').len();
+            format!("{}{line}", " ".repeat(indent))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

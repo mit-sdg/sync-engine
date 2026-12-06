@@ -22,6 +22,10 @@ state
     a unique set of Labels
     a values seq of Value with
       a Weight
+      a Status is Open, Open, or Closed
+      a Big Red Thing
+      unique weight
+      unique missing
     a set of Parts with
       a Name
       a Name

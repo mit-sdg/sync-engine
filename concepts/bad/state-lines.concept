@@ -59,5 +59,13 @@ state
   a set of Batches with
     a Waiting Record
 
+  a set of Budgets with
+    a Title with
+    unique title
+
+  a set of Teams with
+    a café Label
+    unique café and missing
+
 actions
   act ()

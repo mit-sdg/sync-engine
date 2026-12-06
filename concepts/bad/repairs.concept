@@ -34,4 +34,13 @@ state
     a Phase is Draft
       ro Published
 
+  a Settings with
+a labels set of Text with
+  a unique Code
+
+  a a set of Books
+  a set of Orders with
+    a ! Author
+    unique author
+
 actions

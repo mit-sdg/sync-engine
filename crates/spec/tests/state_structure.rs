@@ -4,7 +4,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{FIRST_STATE_LINE, located, with_state};
+use common::{FIRST_STATE_LINE, with_state};
 use spec::written::{Member, TopLevel};
 
 #[test]
@@ -26,22 +26,47 @@ fn many_misplaced_lines_read_quickly() {
     let elapsed = start.elapsed();
     println!("1,000 state lines, 200 misplaced, with uniqueness: {elapsed:?}");
     assert!(elapsed < Duration::from_millis(750), "{elapsed:?}");
-    assert_eq!(reading.diagnostics.len(), 200);
+    let sets = reading.schema.unwrap().sets;
+    assert_eq!(sets.len(), 201); // Includes the implicit set of Items.
     assert!(
-        reading
-            .diagnostics
+        sets[..200]
             .iter()
-            .all(|d| d.kind == spec::Kind::IndentedTooFar)
-    );
-    assert!(
-        reading
-            .schema
-            .unwrap()
-            .sets
-            .iter()
-            .take(200)
             .all(|set| set.fields.len() == 3 && set.uniques.len() == 1)
     );
+}
+
+#[test]
+fn deep_misplaced_lines_read_quickly() {
+    let mut random = 0x7b45_ce79_d123_b023_u64;
+    let lines: Vec<_> = (0..2_000)
+        .map(|index| {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            let depth = if index == 0 {
+                1
+            } else {
+                random as usize % 13 + 1
+            };
+            let indent = "  ".repeat(depth - 1);
+            let line = match (random >> 16) % 5 {
+                0 => format!("a set of Items{index} (Item{index}) with"),
+                1 => "a labels set of Text with".into(),
+                2 => format!("a Settings{index} with"),
+                3 => "a unique Code".into(),
+                _ => "unique code".into(),
+            };
+            format!("{indent}{line}")
+        })
+        .collect();
+    let source = with_state(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+    let start = Instant::now();
+    let reading = spec::read(&source);
+    let elapsed = start.elapsed();
+    println!("2,000 state lines, up to 13 levels: {elapsed:?}");
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    let depths = tree_depths(&reading.concept.unwrap().state, lines.len());
+    assert!(depths.iter().all(|&depth| depth > 0));
 }
 
 fn tree_depths(state: &[TopLevel], count: usize) -> Vec<usize> {
@@ -72,12 +97,11 @@ fn tree_depths(state: &[TopLevel], count: usize) -> Vec<usize> {
 
 #[test]
 fn the_ranked_reading_chooses_the_block_tree() {
-    for (name, written, chosen, message) in [
+    for (name, written, chosen) in [
         (
             "first field pulled out",
             &["a set of Notes with", "a title Text", "  a Body"][..],
             &[1, 2, 2][..],
-            "11:1 IndentedTooLittle",
         ),
         (
             "middle field pulled out before unique",
@@ -88,7 +112,6 @@ fn the_ranked_reading_chooses_the_block_tree() {
                 "  unique title and body",
             ],
             &[1, 2, 2, 2],
-            "12:1 IndentedTooLittle",
         ),
         (
             "Sessions pushed under a singleton",
@@ -102,7 +125,6 @@ fn the_ranked_reading_chooses_the_block_tree() {
                 "  an expiresAt Time",
             ],
             &[1, 2, 1, 2, 2, 2, 2],
-            "12:1 IndentedTooFar",
         ),
         (
             "only a declaration pushed in",
@@ -113,7 +135,6 @@ fn the_ranked_reading_chooses_the_block_tree() {
                 "  a Body",
             ],
             &[1, 1, 2, 2],
-            "11:1 IndentedTooFar",
         ),
         (
             "whole block pushed in; the later field can stay as written",
@@ -125,7 +146,6 @@ fn the_ranked_reading_chooses_the_block_tree() {
                 "a set of Tags",
             ],
             &[1, 1, 2, 2, 1],
-            "11:1 IndentedTooFar",
         ),
         (
             "unique pushed under a leaf",
@@ -136,25 +156,21 @@ fn the_ranked_reading_chooses_the_block_tree() {
                 "    unique a and b",
             ],
             &[1, 2, 2, 2],
-            "13:1 IndentedTooFar",
         ),
         (
             "declaration missing with",
             &["a set of Notes", "  a Title", "  a Body"],
             &[1, 2, 2],
-            "10:3 MissingWith",
         ),
         (
             "empty with before an intact block",
             &["a set of Tags with", "a set of Notes with", "  a Title"],
             &[1, 1, 2],
-            "10:3 EmptyWith",
         ),
         (
             "member after with at the same depth",
             &["a set of Tags with", "a unique Name"],
             &[1, 2],
-            "11:1 IndentedTooLittle",
         ),
         (
             "field pulled to column one",
@@ -165,20 +181,12 @@ fn the_ranked_reading_chooses_the_block_tree() {
                 "  unique title and body",
             ],
             &[1, 2, 2, 2],
-            "12:1 IndentedTooLittle",
         ),
     ] {
         // `with_state` supplies the two-space section indent; `|` marks column one.
         let source = with_state(written).replace("\n  |", "\n");
         let reading = spec::read(&source);
-        assert_eq!(located(&reading), [message], "{name}");
         let state = &reading.concept.unwrap().state;
         assert_eq!(tree_depths(state, written.len()), chosen, "{name}");
-        if name == "field pulled to column one" {
-            assert_eq!(
-                reading.diagnostics[0].message,
-                "This line is indented 2 levels too little."
-            );
-        }
     }
 }

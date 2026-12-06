@@ -2,12 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{Position, written::Member};
+use crate::{Position, schema::Type, written::Member};
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum BlockId {
-    Set(String),
-    Subset(String, String),
+    Set(usize),
+    Subset(usize, usize),
     Singleton(usize),
     Local(usize),
 }
@@ -30,18 +30,29 @@ pub(super) struct Resolver {
     pub members: HashMap<String, usize>,
     pub singletons: HashMap<String, usize>,
     pub classifications: HashSet<String>,
-    qualifiers: HashMap<String, HashMap<String, usize>>,
+    qualifiers: HashMap<usize, HashMap<String, usize>>,
     fields: HashMap<BlockId, HashMap<String, FieldSlot>>,
     within: HashMap<BlockId, BlockId>,
 }
 
 impl Resolver {
-    pub fn qualifier(&self, set: &str, name: &str) -> Option<usize> {
-        self.qualifiers.get(set)?.get(name).copied()
+    pub fn qualifier(&self, set: usize, name: &str) -> Option<usize> {
+        self.qualifiers.get(&set)?.get(name).copied()
     }
 
-    pub fn bind_qualifier(&mut self, set: String, name: String, index: usize) {
+    pub fn bind_qualifier(&mut self, set: usize, name: String, index: usize) {
         self.qualifiers.entry(set).or_default().insert(name, index);
+    }
+
+    pub fn element_block(&self, element: &Type) -> Option<BlockId> {
+        match element {
+            Type::Member { set } => Some(BlockId::Set(*self.sets.get(set)?)),
+            Type::SubsetMember { set, qualifier } => {
+                let set = *self.sets.get(set)?;
+                Some(BlockId::Subset(set, self.qualifier(set, qualifier)?))
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn index_fields(&mut self, block: &BlockId, members: &[Member]) {
@@ -49,7 +60,7 @@ impl Resolver {
             let (at, nested) = match member {
                 Member::Field(field) => {
                     self.fields
-                        .entry(block.clone())
+                        .entry(*block)
                         .or_default()
                         .entry(super::fields::field_name(field))
                         .or_insert(FieldSlot {
@@ -89,7 +100,7 @@ impl Resolver {
     }
 
     pub(super) fn field(&self, block: &BlockId, name: &str) -> Option<(BlockId, FieldBinding)> {
-        std::iter::once(block.clone())
+        std::iter::once(*block)
             .chain(self.ancestors(block))
             .find_map(|owner| {
                 let field = self.fields.get(&owner)?.get(name)?.checked?;
@@ -99,7 +110,7 @@ impl Resolver {
 
     pub fn ancestors(&self, block: &BlockId) -> impl Iterator<Item = BlockId> + '_ {
         let set = match block {
-            BlockId::Subset(set, _) => Some(BlockId::Set(set.clone())),
+            BlockId::Subset(set, _) => Some(BlockId::Set(*set)),
             _ => None,
         };
         self.enclosing_subsets(block).cloned().chain(set)

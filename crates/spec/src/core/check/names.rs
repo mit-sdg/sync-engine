@@ -7,18 +7,10 @@ use crate::written::{Collection, Concept, Count, Declaration, Field, Member, Nam
 use super::Check;
 use super::resolve::{BlockId, Resolver};
 
-#[derive(Clone, Copy)]
-pub(super) enum Scope {
-    Set(usize),
-    Singleton(usize),
-    Subset(usize),
-}
-
 pub(super) struct Block<'a> {
     pub declaration: Option<&'a Declaration>,
     pub members: &'a [Member],
     pub id: BlockId,
-    pub scope: Option<Scope>,
 }
 
 enum Form<'a> {
@@ -112,7 +104,6 @@ impl Check<'_> {
                     declaration: None,
                     members: &line.members,
                     id: BlockId::Local(line.text.at.line),
-                    scope: None,
                 });
             }
         }
@@ -120,32 +111,18 @@ impl Check<'_> {
     }
 
     fn declaration<'a>(&mut self, declaration: &'a Declaration, form: Form<'_>) -> Block<'a> {
-        let (id, scope) = match self.bind(declaration, &form) {
-            Ok(scope) => {
-                let id = match scope {
-                    Scope::Set(index) => BlockId::Set(self.schema.sets[index].name.clone()),
-                    Scope::Singleton(index) => BlockId::Singleton(index),
-                    Scope::Subset(index) => {
-                        let subset = &self.schema.subsets[index];
-                        BlockId::Subset(subset.set.clone(), subset.qualifier.clone())
-                    }
-                };
-                (id, Some(scope))
-            }
-            Err(problem) => {
-                self.problems.push(problem);
-                (BlockId::Local(declaration.at.line), None)
-            }
-        };
+        let id = self.bind(declaration, &form).unwrap_or_else(|problem| {
+            self.problems.push(problem);
+            BlockId::Local(declaration.at.line)
+        });
         Block {
             declaration: Some(declaration),
             members: &declaration.members,
             id,
-            scope,
         }
     }
 
-    fn bind(&mut self, declaration: &Declaration, form: &Form<'_>) -> Result<Scope, Problem> {
+    fn bind(&mut self, declaration: &Declaration, form: &Form<'_>) -> Result<BlockId, Problem> {
         match form {
             Form::Set(name, collection, member) => {
                 self.bind_set(declaration, name, *member, *collection)
@@ -171,7 +148,7 @@ impl Check<'_> {
         name: &Name,
         member: Option<&str>,
         collection: Collection,
-    ) -> Result<Scope, Problem> {
+    ) -> Result<BlockId, Problem> {
         if self.resolver.sets.contains_key(&name.text) {
             return Err(DuplicateDeclaration(name.text.clone()).at(name.at));
         }
@@ -202,7 +179,7 @@ impl Check<'_> {
             self.problems
                 .push(MissingSetSingular(name.text.clone(), collection).at(name.at));
         }
-        Ok(Scope::Set(self.add_set(
+        Ok(BlockId::Set(self.add_set(
             &name.text,
             member,
             collection,
@@ -256,7 +233,7 @@ impl Check<'_> {
         declaration: &Declaration,
         name: &Name,
         count: SingletonCount,
-    ) -> Result<Scope, Problem> {
+    ) -> Result<BlockId, Problem> {
         if let Some(singular) = &declaration.singular {
             self.problems
                 .push(SingletonSingular(name.text.clone()).at(singular.at));
@@ -276,7 +253,7 @@ impl Check<'_> {
             count,
             fields: Vec::new(),
         });
-        Ok(Scope::Singleton(index))
+        Ok(BlockId::Singleton(index))
     }
 
     fn bind_subset(
@@ -285,19 +262,15 @@ impl Check<'_> {
         base: &Name,
         set: usize,
         kind: SubsetKind,
-    ) -> Result<Scope, Problem> {
+    ) -> Result<BlockId, Problem> {
         let set_name = self.schema.sets[set].name.clone();
-        if self
-            .resolver
-            .qualifier(&set_name, &qualifier.text)
-            .is_some()
-        {
-            return Err(DuplicateSubset(qualifier.text.clone(), set_name.clone()).at(qualifier.at));
+        if self.resolver.qualifier(set, &qualifier.text).is_some() {
+            return Err(DuplicateSubset(qualifier.text.clone(), set_name).at(qualifier.at));
         }
         self.warn_subset(qualifier, base, set);
         let index = self.schema.subsets.len();
         self.resolver
-            .bind_qualifier(set_name.clone(), qualifier.text.clone(), index);
+            .bind_qualifier(set, qualifier.text.clone(), index);
         self.schema.subsets.push(Subset {
             qualifier: qualifier.text.clone(),
             set: set_name,
@@ -305,7 +278,7 @@ impl Check<'_> {
             fields: Vec::new(),
             uniques: Vec::new(),
         });
-        Ok(Scope::Subset(index))
+        Ok(BlockId::Subset(set, index))
     }
 }
 

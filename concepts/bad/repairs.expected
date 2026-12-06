@@ -25,3 +25,9 @@
 34:7: warning: The classification `Phase` has only one value, `Draft`. Every member classified by it is in that stage.
 35:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `a`.
+38:1: error: This line is indented 2 levels too little.
+  Move the indentation 2 levels to the right.
+41:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+  Remove `a`.
+43:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Remove `!`.

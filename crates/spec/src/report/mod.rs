@@ -7,7 +7,7 @@ pub use diagnostic::{Diagnostic, Kind, Severity};
 
 use std::collections::HashSet;
 
-use crate::problem::{Problem, ProblemKind::*};
+use crate::problem::{MissingSubset, Problem, ProblemKind::*};
 
 pub(crate) fn diagnostics(problems: Vec<Problem>) -> Vec<Diagnostic> {
     let member_hint = singular_hint(&problems).map(str::to_owned);
@@ -42,7 +42,7 @@ fn singular_hint(problems: &[Problem]) -> Option<&str> {
         .filter(|p| p.at.line > declaration.at.line)
         .filter_map(|p| match &p.what {
             UnknownSubsetSet(member, false)
-            | UnknownSubsetMember(_, member)
+            | UnknownSubsetMember(_, member, MissingSubset::Member)
             | UnknownContainmentMember(member) => Some(member.as_str()),
             _ => None,
         });

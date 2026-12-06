@@ -1,0 +1,10 @@
+concept Example [Category, City]
+purpose
+principle
+state
+  a set of Categories with
+    a Name
+  a set of Pins with
+    a set of Cities
+    a City
+actions

@@ -1,0 +1,6 @@
+5:12: error: The name `People` has no final `s` to remove.
+  Write the member type in parentheses, as in `a set of People (Person)`.
+6:14: error: No set has member type `Person`.
+  Use the member type of a declared set or a parameter.
+7:14: error: No set has member type `Guest`.
+  Use the member type of a declared set or a parameter.

@@ -1,2 +1,4 @@
 1:1: error: This is not a concept header.
   Write `concept Name` or `concept Name [Parameter, ...]`; names start with an uppercase letter.
+11:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+  Start with a declaration such as `a set of Items` or put prose after `Rule:`.

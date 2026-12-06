@@ -109,11 +109,17 @@ impl Check<'_> {
             };
             let (set, qualifier) = match owner {
                 BlockId::Set(set) => (set, None),
-                BlockId::Subset(set, qualifier) => (set, Some(qualifier)),
+                BlockId::Subset(set, index) => {
+                    (set, Some(self.schema.subsets[index].qualifier.clone()))
+                }
                 _ => continue,
             };
             self.problems.push(
-                PairFieldShadowsElementField(field.name, Box::new((set, qualifier))).at(field.at),
+                PairFieldShadowsElementField(
+                    field.name,
+                    Box::new((self.schema.sets[set].name.clone(), qualifier)),
+                )
+                .at(field.at),
             );
         }
     }

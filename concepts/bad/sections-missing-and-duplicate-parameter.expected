@@ -1,0 +1,8 @@
+1:1: error: The concept has no `purpose` section.
+  Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.
+1:1: error: The concept has no `principle` section.
+  Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.
+1:1: error: The concept has no `actions` section.
+  Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.
+1:21: error: The parameter `Item` appears more than once.
+  List the parameter once in the concept header.

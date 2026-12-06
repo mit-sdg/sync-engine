@@ -67,7 +67,11 @@ fn assignments(
             }
         }
     } else {
+        let written = lines[depths.len()].written;
         for depth in 1..=depths.last().copied().unwrap_or(0) + 1 {
+            if depth.abs_diff(written) > 2 {
+                continue;
+            }
             depths.push(depth);
             assignments(lines, depths, best);
             depths.pop();
@@ -84,7 +88,8 @@ fn chosen_depths_match_exhaustive_search() {
         rng ^= rng << 17;
         (rng as usize) % max
     };
-    for _ in 0..2_000 {
+    let mut compared = 0;
+    while compared < 2_000 {
         let lines: Vec<_> = (0..random(8))
             .map(|_| {
                 let with = random(2) == 0;
@@ -121,6 +126,50 @@ fn chosen_depths_match_exhaustive_search() {
             .collect();
         let mut best = None;
         assignments(&lines, &mut Vec::new(), &mut best);
-        assert_eq!(choose(&lines), best.unwrap().2, "{lines:?}");
+        // Cases with no assignment in the window use the reader's forced-jump fallback.
+        if let Some((_, _, depths)) = best {
+            assert_eq!(choose(&lines), depths, "{lines:?}");
+            compared += 1;
+        }
     }
+}
+
+#[test]
+fn the_window_can_move_an_intact_block_two_levels_in() {
+    let lines = [
+        Facts {
+            written: 1,
+            reported: false,
+            top: Some(Form::Block {
+                scope: Block::Other,
+                with: true,
+            }),
+            member: None,
+            needs_collection: false,
+            ends_with: true,
+        },
+        Facts {
+            written: 0,
+            reported: false,
+            top: None,
+            member: Some(Form::Block {
+                scope: Block::Collection,
+                with: true,
+            }),
+            needs_collection: false,
+            ends_with: true,
+        },
+        Facts {
+            written: 1,
+            reported: false,
+            top: None,
+            member: Some(Form::Leaf),
+            needs_collection: true,
+            ends_with: false,
+        },
+    ];
+    let mut best = None;
+    assignments(&lines, &mut Vec::new(), &mut best);
+    assert_eq!(best.unwrap().2, [1, 2, 3]);
+    assert_eq!(choose(&lines), [1, 2, 3]);
 }

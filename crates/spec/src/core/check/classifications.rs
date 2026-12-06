@@ -20,13 +20,21 @@ impl Check<'_> {
     pub(super) fn bind_classifications(&mut self, blocks: &[Block<'_>]) {
         // Stage links must be known before checking inherited field names.
         let mut stage_problems = HashMap::new();
-        for block in blocks.iter().filter(|block| block.scope.is_some()) {
+        let mut stage_blocks: Vec<_> = blocks
+            .iter()
+            .filter_map(|block| match block.id {
+                BlockId::Set(_) | BlockId::Subset(..) => Some((block.declaration?.at, block)),
+                _ => None,
+            })
+            .collect();
+        stage_blocks.sort_unstable_by_key(|(at, _)| *at);
+        for (_, block) in stage_blocks {
             for field in written_fields(block.members) {
                 if let FieldKind::Classification { type_name, values } = &field.kind {
                     let (distinct, _) = distinct_values(values);
                     let mut problems = Vec::new();
                     stages::bind(
-                        &block.id,
+                        block.id,
                         &distinct,
                         &type_name.text,
                         &field_name(field),
@@ -42,7 +50,10 @@ impl Check<'_> {
         for block in blocks {
             self.resolver.index_fields(&block.id, block.members);
         }
-        for block in blocks.iter().filter(|block| block.scope.is_some()) {
+        for block in blocks
+            .iter()
+            .filter(|block| !matches!(block.id, BlockId::Local(_)))
+        {
             self.classifications(block.members, &block.id, &mut stage_problems);
         }
         self.check_stage_declarations(blocks);
@@ -82,24 +93,38 @@ impl Check<'_> {
         }
     }
 
+    fn check_classification_list(
+        &mut self,
+        type_name: &Name,
+        distinct: &[&Name],
+        repeated: Option<&Name>,
+    ) {
+        let name = &type_name.text;
+        if let Some(repeated) = repeated {
+            self.problems.push(
+                RepeatedClassificationValue(name.clone(), repeated.text.clone()).at(repeated.at),
+            );
+        } else if let [value] = distinct {
+            self.problems
+                .push(SingleClassificationValue(name.clone(), value.text.clone()).at(type_name.at));
+        }
+    }
+
+    pub(super) fn check_rejected_classification(&mut self, type_name: &Name, values: &[Name]) {
+        let (distinct, repeated) = distinct_values(values);
+        self.check_classification_list(type_name, &distinct, repeated);
+    }
+
     fn classification(&mut self, type_name: &Name, values: &[Name], checked: bool) {
         let name = &type_name.text;
         let (distinct, repeated) = distinct_values(values);
+        if checked {
+            self.check_classification_list(type_name, &distinct, repeated);
+        }
         let values: Vec<_> = distinct
             .into_iter()
             .map(|value| value.text.clone())
             .collect();
-        if checked {
-            if let Some(repeated) = repeated {
-                self.problems.push(
-                    RepeatedClassificationValue(name.clone(), repeated.text.clone())
-                        .at(repeated.at),
-                );
-            } else if let [value] = values.as_slice() {
-                self.problems
-                    .push(SingleClassificationValue(name.clone(), value.clone()).at(type_name.at));
-            }
-        }
         if let Some(known) = self
             .schema
             .classifications

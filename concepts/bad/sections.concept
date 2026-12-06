@@ -15,3 +15,20 @@ appendix
 state
   a set of Notes
   ???
+
+principel
+  Keep this prose.
+
+actions Explained
+  act ()
+
+actions
+  repeat ()
+  -- comments and blank lines do not change depth
+
+      ??? jumped
+queries
+    ??? first
+  ??? second
+   ??? odd
+	??? tab
