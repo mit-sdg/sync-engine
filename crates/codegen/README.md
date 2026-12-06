@@ -1,27 +1,56 @@
 # codegen
 
-`codegen` turns a checked SSF schema into Rust types and typed accessors for
-the in-memory store. Actions are still hand-written Rust functions.
+Turns a concept's `.concept` specification into the Rust interface its implementation must use, so code cannot drift from the specification.
 
-From the workspace root, print an example module:
+`codegen` runs from an application's build script via `codegen::build(concepts_dir, out_dir)`. It reads each `.concept` file, checks that the file name matches the concept name, writes one Rust file per concept, removes files for concepts that no longer exist, and fails the build with the specification's own diagnostic messages if anything is invalid.
+
+## Status
+
+Early, unpublished, and still changing.
+
+- **Today:** generates from the `state` section, identity types, row structs, a fieldless enum for each classification plus an enum whose variants carry each stage's fields, a `State`, and a typed `Tx` facade with read views, setters, lookups for unique keys, and access to subsets, pairs, and sequences.
+- **Planned:** once the syntax of `actions` and `queries` is designed, `codegen` will also generate a trait from the `actions` section that the implementation must implement exactly (a missing, extra, or mistyped action becomes a compile error), along with query signatures.
+
+## Example
+
+Print the module generated for [`Publishing.concept`](../../concepts/examples/Publishing.concept):
 
 ```sh
 cargo run -p codegen -- concepts/examples/Publishing.concept
 ```
 
-The module includes a fieldless `Status` enum and an `ItemStatus` enum whose
-`Published` variant requires a publication time. `ItemFields` uses
-`ItemStatus`; `ItemStatus::kind()` returns the fieldless `Status`.
+The generated `publishing` module contains a fieldless `Status` enum and an `ItemStatus` enum whose `Published` variant requires a `published_at` value; `ItemFields` uses `ItemStatus`, and `ItemStatus::kind()` returns the fieldless `Status`. Because `ItemStatus::Published` cannot be constructed without `published_at`, a published item without a publication time is a compile error, and moving an item to `Archived` drops the field.
 
-A build script calls `codegen::build(concepts_dir, out_dir)` to read the
-concepts and write one Rust file per concept. File stems must match concept
-names. Use a separate output directory per input tree: the build helper tracks
-its outputs there and removes stale ones. Include each generated file inside
-its concept module beside the hand-written `values` module. See
-[`examples-app`](../examples-app/) for the layout.
+In an application, call `codegen::build` from `build.rs` and include the generated file inside each concept's module next to its hand-written `values` module (which defines value types such as `Time`):
 
-`cargo test -p codegen` checks diagnostics and the printed example modules.
-After a deliberate change, refresh the snapshots with
-`UPDATE_EXPECTED=1 cargo test -p codegen --test snapshots` and review the diff.
+```rust
+// build.rs
+codegen::build(&manifest.join("../../concepts/examples"), &out)?;
+```
 
-Design: [Generating Rust from a concept](../../notes/engine/04-codegen.md).
+```rust
+// src/publishing/mod.rs
+pub mod values;                                         // hand-written value types
+include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
+```
+
+Use a separate output directory per input tree: `codegen::build` tracks its outputs there and removes stale files. See [`examples-app`](../examples-app/README.md) for a working layout.
+
+## How it fits
+
+`codegen` sits between [`spec`](../spec/README.md) and [`engine`](../engine/README.md): it parses and checks `.concept` files with `spec`, and emits Rust modules that run on `engine`. [`examples-app`](../examples-app/README.md) runs `codegen::build` on all eleven example concepts and compiles the output.
+
+## Developing
+
+```sh
+cargo test -p codegen                                   # diagnostics and generated-code snapshots
+UPDATE_EXPECTED=1 cargo test -p codegen --test snapshots # refresh snapshots after deliberate changes
+cargo clippy --all-targets
+cargo fmt
+```
+
+## Design notes
+
+- [`notes/engine/04-codegen.md`](../../notes/engine/04-codegen.md): code generation design.
+- [`notes/spec/01-concept-file.md`](../../notes/spec/01-concept-file.md): the `.concept` file format.
+- [`notes/ssf/`](../../notes/ssf/): what SSF means.

@@ -1,15 +1,60 @@
 # engine
 
-`engine` stores generated concept state in memory. One flow can change
-several installed concepts; the flow keeps all changes or rolls them back
-together. Concept actions read views and write through generated accessors.
+The runtime that generated concept code runs on. It owns all concept state in memory, issues opaque 16-byte identities (never reused), and runs **flows** (chains of actions) as transactions.
 
-Install the generated `State` in a `Store`, run `store.startup(now, seed, …)`,
-then run actions with `store.flow(now, seed, …)`. In either closure,
-`state.tx(flow)` gives the action its typed access to that concept. A refusal,
-fault, or broken promise returns a value rather than panicking.
+Flows run one writer at a time with an undo log. A flow can change several concepts and keeps all its changes or none: a refusal, a fault, or a broken promise leaves no trace and is returned as a value, never a panic. Concept code reads through views and writes through generated accessors, so the engine can change how it stores rows without changing concept implementations.
 
-Run `cargo test -p engine` for transaction tests and
-`cargo test -p examples-app` for actions against the generated API.
+When a flow commits, the store checks the five promises of the state:
 
-Design: [The store and transactions](../../notes/engine/05-store.md).
+1. Every member a field mentions is in its set.
+2. Required fields are present.
+3. A subset-typed field holds a subset member.
+4. Containment holds.
+5. Uniqueness holds.
+
+## Status
+
+Early, unpublished, and still changing.
+
+- **Today:** in-memory store, opaque identities, single-writer transactional flows with an undo log, deterministic time and randomness supplied by each flow, and commit-time checks for all five promises.
+- **Planned:** flows running in parallel (actions are already deterministic and replayable because time and randomness come from the flow), persistence, and a wire encoding for identities.
+
+## Example
+
+Install each concept's generated `State` in a `Store`, run `store.startup(now, seed, …)` for initial setup, and then run actions with `store.flow(now, seed, …)`. Inside either closure, `state.tx(flow)` gives typed access to that one concept:
+
+```rust
+fn publish(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
+    let published_at = publishing::values::Time(tx.now());
+    tx.items()
+        .set_status(item, publishing::ItemStatus::Published { published_at });
+}
+
+let mut store = Store::new()?;
+let mut state = publishing::State::new(&mut store)?;
+store.flow(42, 0, |flow| {               // the flow's time and random seed
+    let mut tx = state.tx(flow)?;
+    publish(&mut tx, item);
+    Ok::<_, Fault>(())
+})?;
+```
+
+Here the flow supplies the timestamp (`42`) and random seed (`0`). `publish` updates the item through the generated `Tx` facade. When the closure returns `Ok`, the store checks the state's promises and commits; if the closure returns an error or a promise fails, the undo log restores the previous state.
+
+## How it fits
+
+`engine` is the runtime end of the pipeline: [`spec`](../spec/README.md) reads `.concept` files, [`codegen`](../codegen/README.md) generates the Rust interfaces, and those generated modules run on `engine`. [`examples-app`](../examples-app/README.md) runs real flows against generated interfaces.
+
+## Developing
+
+```sh
+cargo test -p engine        # transaction and promise tests
+cargo test -p examples-app  # actions against generated interfaces
+cargo clippy --all-targets
+cargo fmt
+```
+
+## Design notes
+
+- [`notes/engine/05-store.md`](../../notes/engine/05-store.md): store, identities, flows, and commit checks.
+- [`notes/engine/04-codegen.md`](../../notes/engine/04-codegen.md): the generated interface `engine` supports.

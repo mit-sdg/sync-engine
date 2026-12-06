@@ -1,19 +1,60 @@
 # examples-app
 
-This build fixture compiles the Rust types and accessors generated for the eleven
-[example concepts](../../concepts/examples/). It is not a runnable app.
+A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` as plain Rust actions in real flows.
 
-From the workspace root, run:
+## Status
 
-```sh
-cargo test -p examples-app
+Early test fixture in an unpublished workspace; it changes with the other crates. Today its actions are hand-written Rust functions against the generated state interface. Once [`codegen`](../codegen/README.md) generates action traits and query signatures, this crate will exercise those too.
+
+## Example
+
+The build script generates one Rust file per concept into `OUT_DIR`:
+
+```rust
+// build.rs
+codegen::build(&manifest.join("../../concepts/examples"), &out)?;
 ```
 
-The tests exercise Publishing, Flagging, and Sessioning as plain Rust actions
-against the generated accessors. Each concept owns its value types. For example,
-[`publishing/mod.rs`](src/publishing/mod.rs) includes the generated items
-and declares the hand-written [`publishing::values`](src/publishing/values.rs)
-module that supplies `Time`.
+Each concept owns its value types. `src/publishing/mod.rs` declares the hand-written `src/publishing/values.rs` (which supplies `Time`) next to the included generated file:
 
-See [`codegen`](../codegen/) to print a generated module or use the build
-helper in another crate.
+```rust
+// src/publishing/mod.rs
+pub mod values;                                         // hand-written value types
+include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
+```
+
+Tests write actions against the generated `Tx` facade and run them inside a flow on `engine::Store`:
+
+```rust
+fn publish(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
+    let published_at = publishing::values::Time(tx.now());
+    tx.items()
+        .set_status(item, publishing::ItemStatus::Published { published_at });
+}
+
+let mut store = Store::new()?;
+let mut state = publishing::State::new(&mut store)?;
+store.flow(42, 0, |flow| {               // the flow's time and random seed
+    let mut tx = state.tx(flow)?;
+    publish(&mut tx, item);
+    Ok::<_, Fault>(())
+})?;
+```
+
+## How it fits
+
+`examples-app` exercises the full workspace pipeline end to end: [`spec`](../spec/README.md) reads the specifications in [`concepts/examples/`](../../concepts/examples/), [`codegen`](../codegen/README.md) generates the Rust modules at build time, and [`engine`](../engine/README.md) runs the flows in tests.
+
+## Developing
+
+```sh
+cargo test -p examples-app  # compile all eleven examples and run flow tests
+cargo clippy --all-targets
+cargo fmt
+```
+
+## Design notes
+
+- [`concepts/examples/`](../../concepts/examples/): the eleven example specifications compiled here.
+- [`notes/engine/04-codegen.md`](../../notes/engine/04-codegen.md): how generated concept modules are structured.
+- [`notes/engine/05-store.md`](../../notes/engine/05-store.md): how flows execute against the store.
