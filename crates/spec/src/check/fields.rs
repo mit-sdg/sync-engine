@@ -5,147 +5,130 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::errors::{self, Diagnostic, Position};
 use crate::schema::{Field, Schema, Type, Unique};
-use crate::written::{self, FieldKind, Member, Name, UniqueLine};
+use crate::written::{self, Collection, Count, FieldKind, Member, Name, UniqueLine};
 
 use super::names::{Names, Scope, written_fields};
+use super::resolve::{BlockId, FieldBinding, Resolver, SetName};
+use super::types::Types;
 use super::warnings;
 
-pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Vec<Diagnostic>) {
-    let rejected_fields: HashSet<_> = names
-        .rejected
-        .iter()
-        .map(|word| lowercase_first(word).nfc().collect())
-        .collect();
+pub(super) fn check(
+    names: &Names<'_>,
+    resolver: &mut Resolver,
+    schema: &mut Schema,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     let mut pair_fields = Vec::new();
-    let mut blocks: Vec<_> = names
+    let mut checked = Vec::new();
+    let mut unread = HashSet::new();
+    let mut order: Vec<_> = names
         .blocks
         .iter()
-        .map(|_| CheckedBlock::default())
+        .chain(names.unread.iter().filter(|block| {
+            !block.declaration.members.is_empty() && unread.insert(block.declaration.at.line)
+        }))
+        .enumerate()
         .collect();
-    let mut values = vec![Vec::new(); blocks.len()];
-    let mut order: Vec<_> = (0..blocks.len()).collect();
-    order.sort_by_key(|&index| {
-        let scope = names.blocks[index].scope;
-        (scope.order(), scope.ancestors(schema).count())
-    });
-    for index in order {
-        let block = &names.blocks[index];
-        let inherited: Vec<_> = block
-            .scope
-            .ancestors(schema)
-            .filter_map(|scope| {
-                names
-                    .blocks
-                    .iter()
-                    .position(|block| block.scope == scope)
-                    .map(|index| &blocks[index])
-            })
-            .collect();
-        let scope = match block.scope {
-            Scope::Singleton(_) => FieldScope::Singleton,
-            _ => FieldScope::Local(&inherited),
-        };
-        let mut checked = CheckedBlock::default();
-        checked.rejected.extend(
-            block.declarations[1..]
-                .iter()
-                .flat_map(|declaration| written_fields(&declaration.members))
-                .map(field_name),
-        );
-        Checker {
+    order.sort_by_key(|(_, block)| resolver.ancestors(&block.id()).len());
+    for (index, block) in order {
+        let mut values = Vec::new();
+        let first_pair = pair_fields.len();
+        let declaration = block.declaration;
+        let singleton = index < names.blocks.len()
+            && matches!(declaration.count, Count::One | Count::Optional)
+            && declaration.words.len() == 1;
+        let fields = Checker {
             schema,
-            rejected: &names.rejected,
-            rejected_fields: &rejected_fields,
-            values: &mut values[index],
+            resolver,
+            values: &mut values,
             pair_fields: &mut pair_fields,
             diagnostics,
         }
-        .check_block(&block.declarations[0].members, scope, &mut checked);
-        blocks[index] = checked;
+        .check_block(&declaration.members, &block.id(), singleton, None);
+        if let Some(scope) = block.scope {
+            checked.push((scope, index, fields, values));
+        } else {
+            pair_fields.truncate(first_pair);
+        }
     }
-    // Keep first-use order in the schema even when a subset was checked early
-    // because another block inherits from it.
-    let mut order: Vec<_> = names.blocks.iter().zip(blocks).zip(values).collect();
-    order.sort_by_key(|((block, _), _)| block.scope.order());
-    for ((block, checked), values) in order {
+    // Keep first-use order even when a subset was checked early for inheritance.
+    checked.sort_by_key(|(scope, index, ..)| (scope.order(), *index));
+    for (scope, _, block, values) in checked {
         for (name, at) in values {
             if !schema.value_types.contains(&name) {
                 if let Some(at) = at {
-                    warnings::value_type(at, &name, schema, diagnostics);
+                    warnings::value_type(at, &name, resolver, schema, diagnostics);
                 }
                 schema.value_types.push(name);
             }
         }
-        match block.scope {
+        match scope {
             Scope::Set(set) => {
-                schema.sets[set].fields = checked.fields;
-                schema.sets[set].uniques = checked.uniques;
+                schema.sets[set].fields = block.fields;
+                schema.sets[set].uniques = block.uniques;
             }
-            Scope::Singleton(index) => schema.singletons[index].fields = checked.fields,
-            Scope::Subset { subset, .. } => {
-                schema.subsets[subset].fields = checked.fields;
-                schema.subsets[subset].uniques = checked.uniques;
+            Scope::Singleton(index) => schema.singletons[index].fields = block.fields,
+            Scope::Subset(index) => {
+                schema.subsets[index].fields = block.fields;
+                schema.subsets[index].uniques = block.uniques;
             }
         }
     }
-    warnings::pair_fields(pair_fields, schema, diagnostics);
-}
-
-enum FieldScope<'a> {
-    Local(&'a [&'a CheckedBlock]),
-    Singleton,
-    Pair(Scope),
-}
-
-impl<'a> FieldScope<'a> {
-    fn inherited(&self) -> &'a [&'a CheckedBlock] {
-        match self {
-            Self::Local(inherited) => inherited,
-            _ => &[],
-        }
-    }
+    warnings::pair_fields(pair_fields, resolver, diagnostics);
 }
 
 #[derive(Default)]
 struct CheckedBlock {
     fields: Vec<Field>,
     uniques: Vec<Unique>,
-    written: HashSet<String>,
-    rejected: HashSet<String>,
 }
 
-impl CheckedBlock {
-    fn accounts_for(&self, name: &str) -> bool {
-        self.written.contains(name) || self.rejected.contains(name)
-    }
-}
-
-pub(super) struct Checker<'a> {
-    pub(super) schema: &'a Schema,
-    pub(super) rejected: &'a [String],
-    rejected_fields: &'a HashSet<String>,
+struct Checker<'a> {
+    schema: &'a Schema,
+    resolver: &'a mut Resolver,
+    diagnostics: &'a mut Vec<Diagnostic>,
     values: &'a mut Vec<(String, Option<Position>)>,
     pair_fields: &'a mut Vec<warnings::PairField>,
-    pub(super) diagnostics: &'a mut Vec<Diagnostic>,
 }
 
 impl Checker<'_> {
     fn check_block(
         &mut self,
         members: &[Member],
-        scope: FieldScope<'_>,
-        checked: &mut CheckedBlock,
-    ) {
+        id: &BlockId,
+        singleton: bool,
+        element: Option<&BlockId>,
+    ) -> CheckedBlock {
+        let mut checked = CheckedBlock::default();
+        for member in members {
+            match member {
+                Member::Field(field) => self.resolver.write_field(id, field_name(field), field.at),
+                Member::Unrecognized(line) => {
+                    for reading in &line.readings {
+                        if let Member::Field(field) = reading {
+                            self.resolver
+                                .fail_field(id, field_name(field), line.text.at);
+                        }
+                    }
+                    if let Some(field) = line.readings.iter().find_map(|reading| match reading {
+                        Member::Field(field) if !field.members.is_empty() => Some(field),
+                        _ => None,
+                    }) {
+                        self.discard_block(field);
+                    }
+                }
+                Member::Unique(_) | Member::Rule(_) => {}
+            }
+        }
         for line in written_fields(members) {
             let name = field_name(line);
-            if scope
-                .inherited()
-                .iter()
-                .any(|block| block.written.contains(&name))
-                || !checked.written.insert(name.clone())
+            if self.resolver.written_field(id, &name).found() != Some(line.at)
+                || (!matches!(id, BlockId::Local(_))
+                    && self.resolver.inherited_field(id, &name).found().is_some())
             {
                 self.diagnostics
                     .push(errors::duplicate_field(line.at, &name));
+                self.discard_block(line);
                 continue;
             }
             if let Some(written) = &line.name {
@@ -153,14 +136,14 @@ impl Checker<'_> {
             }
             let ty = self.field_type(line);
             let collection = matches!(line.kind, FieldKind::Collection { .. });
-            if line.unique && !collection && matches!(scope, FieldScope::Singleton) {
+            if line.unique && !collection && singleton {
                 self.diagnostics
                     .push(errors::unique_singleton_field(line.at, &name));
             }
             if let Some(ty) = ty {
-                if let FieldScope::Pair(element) = scope {
+                if let Some(element) = element {
                     self.pair_fields.push(warnings::PairField {
-                        element,
+                        element: element.clone(),
                         name: name.clone(),
                         at: line.at,
                     });
@@ -170,17 +153,44 @@ impl Checker<'_> {
                         fields: vec![name.clone()],
                     });
                 }
-                checked.fields.push(Field {
+                let field = Field {
                     name,
                     ty,
                     optional: line.optional && !collection,
-                });
+                };
+                self.resolver.bind_field(
+                    id,
+                    field.name.clone(),
+                    FieldBinding {
+                        collection,
+                        optional: field.optional,
+                    },
+                );
+                checked.fields.push(field);
+            } else {
+                self.resolver.fail_field(id, name, line.at);
             }
         }
         for member in members {
             if let Member::Unique(line) = member {
-                self.unique_line(line, &scope, checked);
+                if singleton {
+                    self.diagnostics
+                        .push(errors::unique_singleton_line(line.at));
+                } else {
+                    self.unique_line(line, id, &mut checked.uniques);
+                }
             }
+        }
+        checked
+    }
+
+    fn discard_block(&mut self, field: &written::Field) {
+        if !field.members.is_empty() {
+            let first_value = self.values.len();
+            let first_pair = self.pair_fields.len();
+            self.check_block(&field.members, &BlockId::Local(field.at.line), false, None);
+            self.values.truncate(first_value);
+            self.pair_fields.truncate(first_pair);
         }
     }
 
@@ -190,7 +200,9 @@ impl Checker<'_> {
                 Some(Type::Classification(type_name.text.clone()))
             }
             FieldKind::Value { words } => {
-                let ty = self.resolve(words.iter().map(|word| word.text.as_str()), line.at)?;
+                let ty = self
+                    .types()
+                    .resolve_type(words.iter().map(|word| word.text.as_str()), line.at)?;
                 self.warn_value_type(line, &ty);
                 Some(ty)
             }
@@ -205,21 +217,29 @@ impl Checker<'_> {
                 if line.unique {
                     self.diagnostics.push(errors::unique_collection(line.at));
                 }
-                let element = self.element(line, words, singular.as_ref());
-                if let Some(element) = &element {
-                    self.warn_value_type(line, element);
-                }
-                let scope = element
-                    .as_ref()
-                    .and_then(|element| Scope::for_member(element, self.schema))
-                    .map_or(FieldScope::Local(&[]), FieldScope::Pair);
-                let first_nested_value = self.values.len();
-                let mut nested = CheckedBlock::default();
-                self.check_block(&line.members, scope, &mut nested);
-                let Some(element) = element else {
-                    // Check the block for independent errors even when it cannot enter the schema.
-                    self.values.truncate(first_nested_value);
+                let Some(element) = self.types().element(line, words, singular.as_ref()) else {
+                    self.discard_block(line);
                     return None;
+                };
+                self.warn_value_type(line, &element);
+                let pair = match &element {
+                    Type::Member { set } => Some(BlockId::Set(SetName::Written(set.clone()))),
+                    Type::SubsetMember { set, qualifier } => Some(BlockId::Subset(
+                        SetName::Written(set.clone()),
+                        qualifier.clone(),
+                    )),
+                    _ => None,
+                };
+                let nested = if *collection == Collection::Seq {
+                    self.discard_block(line);
+                    CheckedBlock::default()
+                } else {
+                    self.check_block(
+                        &line.members,
+                        &BlockId::Local(line.at.line),
+                        false,
+                        pair.as_ref(),
+                    )
                 };
                 Some(Type::Collection {
                     collection: *collection,
@@ -228,6 +248,14 @@ impl Checker<'_> {
                     uniques: nested.uniques,
                 })
             }
+        }
+    }
+
+    fn types(&mut self) -> Types<'_> {
+        Types {
+            resolver: self.resolver,
+            schema: self.schema,
+            diagnostics: self.diagnostics,
         }
     }
 
@@ -240,7 +268,7 @@ impl Checker<'_> {
         } = &line.kind
             && line.name.is_none()
             && let [plural] = words.as_slice()
-            && !self.schema.sets.iter().any(|set| set.name == plural.text)
+            && self.resolver.sets.get(&plural.text).found().is_none()
         {
             warnings::parameter_plural(line.at, &plural.text, self.schema, self.diagnostics)
         } else {
@@ -250,13 +278,7 @@ impl Checker<'_> {
             .push((name.clone(), (!warned).then_some(line.at)));
     }
 
-    fn unique_line(&mut self, line: &UniqueLine, scope: &FieldScope<'_>, block: &mut CheckedBlock) {
-        if matches!(scope, FieldScope::Singleton) {
-            self.diagnostics
-                .push(errors::unique_singleton_line(line.at));
-            return;
-        }
-        let inherited = scope.inherited();
+    fn unique_line(&mut self, line: &UniqueLine, id: &BlockId, uniques: &mut Vec<Unique>) {
         let mut names = HashSet::new();
         let mut fields = Vec::new();
         let mut optional = Vec::new();
@@ -266,13 +288,11 @@ impl Checker<'_> {
                     .push(errors::repeated_unique_field(name.at, &name.text));
                 continue;
             }
-            if let Some(field) = block
-                .fields
-                .iter()
-                .chain(inherited.iter().flat_map(|block| &block.fields))
-                .find(|field| field.name == name.text)
-            {
-                if matches!(field.ty, Type::Collection { .. }) {
+            let binding = self.resolver.field(id, &name.text);
+            if let Some((_, field)) = binding.require(self.diagnostics, || {
+                errors::unknown_unique_field(name.at, &name.text)
+            }) {
+                if field.collection {
                     self.diagnostics.push(errors::unique_collection(name.at));
                 } else {
                     fields.push(name.text.clone());
@@ -280,26 +300,20 @@ impl Checker<'_> {
                         optional.push(name);
                     }
                 }
-            } else if !self.rejected_fields.contains(&name.text)
-                && !block.accounts_for(&name.text)
-                && !inherited.iter().any(|block| block.accounts_for(&name.text))
-            {
-                self.diagnostics
-                    .push(errors::unknown_unique_field(name.at, &name.text));
             }
         }
-        // A failed field type still accounts for the name, but cannot be made unique.
+        // A failed field type accounts for the name but cannot be made unique.
         if fields.len() != names.len() {
             return;
         }
-        if block.uniques.iter().any(|unique| {
+        if uniques.iter().any(|unique| {
             unique.fields.len() == fields.len()
                 && fields.iter().all(|name| unique.fields.contains(name))
         }) {
             self.diagnostics.push(errors::repeated_unique(line.at));
             return;
         }
-        block.uniques.push(Unique { fields });
+        uniques.push(Unique { fields });
         for name in optional {
             self.diagnostics
                 .push(errors::optional_unique_field(name.at, &name.text));
@@ -320,21 +334,12 @@ pub(super) fn field_name(field: &written::Field) -> String {
     }
     let mut name = String::new();
     if let Some((first, rest)) = field_words(field).split_first() {
-        name = lowercase_first(&first.text);
+        let mut chars = first.text.chars();
+        name.extend(chars.by_ref().take(1).flat_map(char::to_lowercase));
+        name.push_str(chars.as_str());
         for word in rest {
             name.push_str(&word.text);
         }
     }
     name.nfc().collect()
-}
-
-fn lowercase_first(word: &str) -> String {
-    let mut letters = word.chars();
-    let mut name: String = letters
-        .by_ref()
-        .take(1)
-        .flat_map(char::to_lowercase)
-        .collect();
-    name.push_str(letters.as_str());
-    name
 }

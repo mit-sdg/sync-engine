@@ -100,7 +100,7 @@ fn subset_errors_keep_only_distinct_subsets_of_known_parents() {
 }
 
 #[test]
-fn a_rejected_set_does_not_also_report_unknown_subset_or_member_references() {
+fn a_set_with_no_singular_fails_its_set_name_but_not_a_member_type() {
     let (schema, diagnostics) = check(&[
         "a set of People",
         "a set of Verified People",
@@ -111,9 +111,16 @@ fn a_rejected_set_does_not_also_report_unknown_subset_or_member_references() {
         "  a set of People",
         "  a set of Verified People (Person)",
     ]);
-    assert_eq!(diagnostics, ["10:12 MissingSetSingular"]);
+    assert_eq!(
+        diagnostics,
+        ["10:12 MissingSetSingular", "12:24 UnknownSubsetSet"]
+    );
     assert!(schema.subsets.is_empty());
-    assert!(schema.sets[0].fields.is_empty());
+    assert_eq!(schema.sets[0].fields.len(), 1);
+    assert_eq!(
+        schema.sets[0].fields[0].ty,
+        spec::schema::Type::Value("People".into())
+    );
 }
 
 #[test]

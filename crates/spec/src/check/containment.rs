@@ -4,15 +4,17 @@ use crate::errors::{self, Diagnostic};
 use crate::schema::{ContainmentRule, Schema};
 use crate::written::{Concept, Containment, TopLevel};
 
+use super::resolve::{Resolver, SetName};
+
 pub(super) fn check(
     concept: &Concept,
-    rejected: &[String],
+    resolver: &Resolver,
     schema: &mut Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for line in &concept.state {
         if let TopLevel::Containment(sentence) = line
-            && let Some(rule) = containment(sentence, rejected, schema, diagnostics)
+            && let Some(rule) = containment(sentence, resolver, schema, diagnostics)
         {
             schema.containments.push(rule);
         }
@@ -21,7 +23,7 @@ pub(super) fn check(
 
 fn containment(
     sentence: &Containment,
-    rejected: &[String],
+    resolver: &Resolver,
     schema: &Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<ContainmentRule> {
@@ -33,17 +35,15 @@ fn containment(
             return None;
         }
     };
-    let Some(set) = schema
-        .sets
-        .iter()
-        .find(|set| set.member == member.text)
-        .or_else(|| schema.sets.iter().find(|set| set.name == member.text))
-    else {
-        if !rejected.contains(&member.text) {
-            diagnostics.push(errors::unknown_containment_member(member.at, &member.text));
-        }
-        return None;
-    };
+    let index = resolver
+        .members
+        .get(&member.text)
+        .or(|| resolver.sets.get(&member.text))
+        .copied()
+        .require(diagnostics, || {
+            errors::unknown_containment_member(member.at, &member.text)
+        })?;
+    let set = &schema.sets[index];
     let plural_subject = set.member != member.text;
     if plural_subject {
         diagnostics.push(errors::containment_set_name(
@@ -54,36 +54,22 @@ fn containment(
             &sentence.target.text,
         ));
     }
-    let has_subset = |qualifier: &str| {
-        schema
-            .subsets
-            .iter()
-            .any(|subset| subset.set == set.name && subset.qualifier == qualifier)
-    };
-
-    let unknown_subject = qualifier.filter(|qualifier| !has_subset(&qualifier.text));
-    if let Some(qualifier) = unknown_subject
-        && !rejected.contains(&qualifier.text)
-    {
-        diagnostics.push(errors::unknown_containment_subject(
-            qualifier.at,
-            &qualifier.text,
-            &set.member,
-        ));
-    }
-
+    let domain = SetName::Written(set.name.clone());
+    let has_subject = qualifier.is_none_or(|name| {
+        resolver
+            .qualifier(&domain, &name.text)
+            .require(diagnostics, || {
+                errors::unknown_containment_subject(name.at, &name.text, &set.member)
+            })
+            .is_some()
+    });
     let target = &sentence.target;
-    if !has_subset(&target.text) {
-        if !rejected.contains(&target.text) {
-            diagnostics.push(errors::unknown_containment_target(
-                target.at,
-                &target.text,
-                &set.name,
-            ));
-        }
-        return None;
-    }
-    if plural_subject || unknown_subject.is_some() {
+    resolver
+        .qualifier(&domain, &target.text)
+        .require(diagnostics, || {
+            errors::unknown_containment_target(target.at, &target.text, &set.name)
+        })?;
+    if plural_subject || !has_subject {
         return None;
     }
 

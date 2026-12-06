@@ -243,7 +243,8 @@ fn only_set_fields_can_have_a_with_block() {
         );
         let expected_title = [("title", Type::Value("Title".into()))];
         if with {
-            assert_eq!(field_types(fields), expected_title);
+            // The block is checked for its own mistakes but is not part of the schema.
+            assert!(fields.is_empty());
             assert_eq!(list_fields.len(), 1);
         } else {
             assert!(fields.is_empty());
