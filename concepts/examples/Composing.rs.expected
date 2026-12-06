@@ -1,0 +1,17 @@
+/// Record how much of each part goes into a whole.
+pub mod composing {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Whole(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Part(::engine::Ref);
+
+    pub struct WholeFields {
+        // Storage may change the collection representation.
+        pub parts: ::std::collections::HashMap<Part, WholePart>,
+    }
+
+    pub struct WholePart {
+        pub amount: values::Amount,
+    }
+}

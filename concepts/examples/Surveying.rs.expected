@@ -1,0 +1,21 @@
+/// Collect each respondent's choices for multiple-choice questions.
+pub mod surveying {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Respondent(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Question(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Option(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct ResponseId(::engine::Ref);
+
+    pub struct Response {
+        pub respondent: Respondent,
+        pub question: Question,
+        // Storage may change the collection representation.
+        pub chosen: ::std::collections::HashSet<Option>,
+    }
+}

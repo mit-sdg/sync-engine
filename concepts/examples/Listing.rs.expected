@@ -1,0 +1,19 @@
+/// Let people keep ordered lists of things, such as playlists or meal plans.
+///
+/// Rule: a list holds at most 100 items
+pub mod listing {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Owner(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Item(::engine::Ref);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct ListId(::engine::Ref);
+
+    pub struct List {
+        pub owner: Owner,
+        pub name: values::Name,
+        pub items: ::std::vec::Vec<Item>,
+    }
+}

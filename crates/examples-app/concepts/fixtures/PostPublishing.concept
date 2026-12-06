@@ -1,0 +1,37 @@
+concept PostPublishing [Tag]
+
+purpose
+  Exercise generated types for an owned set with stages.
+
+principle
+  A post can be published late. A revision has its own publication details.
+
+state
+  a set of Posts with
+    a Title
+    a Status is Draft, Published, or Archived
+    a prior Status
+    an optional preview Published Post
+    a type Time
+    a nəşrVaxtı Time
+
+  a set of Published Posts with
+    a publishedAt Time
+    a Timeliness is Late or Punctual
+
+  a set of Late Posts with
+    a reason Title
+
+  a set of Revisions with
+    a Status is Draft, Published, or Archived
+
+  a set of Published Revisions with
+    a digest Title
+
+  a Settings with
+    a Status
+    a set of Tags with
+      a Status
+
+actions
+  act ()

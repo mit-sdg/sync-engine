@@ -1,0 +1,34 @@
+/// Let an item be prepared in private, made public, and later withdrawn.
+pub mod publishing {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Item(::engine::Ref);
+
+    pub struct ItemFields {
+        pub status: ItemStatus,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum Status {
+        Draft,
+        Published,
+        Archived,
+    }
+
+    pub enum ItemStatus {
+        Draft,
+        Published {
+            published_at: values::Time,
+        },
+        Archived,
+    }
+
+    impl ItemStatus {
+        pub fn kind(&self) -> Status {
+            match self {
+                Self::Draft => Status::Draft,
+                Self::Published { .. } => Status::Published,
+                Self::Archived => Status::Archived,
+            }
+        }
+    }
+}
