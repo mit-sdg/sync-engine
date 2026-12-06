@@ -1,6 +1,6 @@
-# Error recovery: design (proposal, revision 2)
+# Error recovery: design (revision 2, approved)
 
-**Status:** proposal, 2026-12-06. Revised after design advice from GPT-6.2
+**Status:** approved by the lead designer on 2026-12-06; being built in steps (`tasks/recovery-*.md`). Revised after design advice from GPT-6.2
 Astra and GPT-6.2 Sol (`../advisors/11-recovery-design/`). Replaces the
 recovery rules that grew one case at a time in `layout.rs`, `state.rs`, and
 `check/`.
