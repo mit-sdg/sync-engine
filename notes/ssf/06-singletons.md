@@ -247,7 +247,7 @@ out one folder as the root").
 ```text
 a set of Folders with
   a Name
-  an optional Parent Folder
+  an optional parent Folder
 
 a Root Folder                  ← exactly one folder is the root, from the end of startup
 
