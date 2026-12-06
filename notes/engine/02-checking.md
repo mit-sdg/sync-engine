@@ -272,10 +272,15 @@ blocks of set fields.
   member type, a parameter, or a classification type, when both names are at
   least five letters long. Shorter names differ by one letter all the time
   (`Code` and `Mode`, `Note` and `Node`), so warning on them would mostly be
-  wrong. If a set's name starts
-  with the value type minus its last letter and has no explicit singular
-  (`a Category` beside `a set of Categories`), suggest
-  `a set of Categories (Category)`.
+  wrong.
+- **Irregular plurals.** When a set has no explicit singular and its name is
+  the value type with a final `y` replaced by `ies` (`a Category` beside
+  `a set of Categories`) or the value type plus `es` (`a Class` beside
+  `a set of Classes`), suggest the explicit singular:
+  `a set of Categories (Category)`. These are the endings where dropping a
+  final `s` gives the wrong member type. A looser test (the set's name starts
+  with the value type minus its last letter) flagged `a Voter` beside
+  `a set of Votes`.
 
 ### Order of work
 

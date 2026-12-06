@@ -181,6 +181,30 @@ fn a_plural_near_miss_suggests_an_explicit_singular() {
 }
 
 #[test]
+fn a_plural_ending_in_es_can_need_an_explicit_singular() {
+    let reading = read(&with_state(&[
+        "a set of Classes",
+        "a set of Boxes",
+        "a Limits with",
+        "  a Class",
+        "  a Box",
+    ]));
+    check_warnings(
+        &reading,
+        &[
+            (Kind::ImplicitSetSingular, 3, 5),
+            (Kind::ImplicitSetSingular, 4, 5),
+        ],
+    );
+}
+
+#[test]
+fn a_shared_stem_does_not_imply_a_plural_near_miss() {
+    let reading = read(&with_state(&["a set of Votes with", "  a Voter"]));
+    check_warnings(&reading, &[]);
+}
+
+#[test]
 fn a_set_with_an_explicit_singular_does_not_get_a_plural_suggestion() {
     let reading = read(&with_state(&[
         "a set of Categories (Grouping)",

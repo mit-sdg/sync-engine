@@ -1,0 +1,17 @@
+13:12: warning: The field `email` is optional. Members without it never collide under this `unique` line.
+14:12: error: The field `nickname` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
+16:12: error: A collection field cannot be unique.
+  Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.
+22:5: error: A singleton cannot have a `unique` line in its own block.
+  Remove the line. A singleton has at most one member.
+23:3: error: A containment subject takes a member type and at most one qualifier.
+  Write a subject such as `Trusted User`.
+24:13: error: `Users` is a set name. A containment subject uses its member type `User`.
+  Write the member type: `a Trusted User is Verified`.
+25:5: error: `Active User` does not name a known subset.
+  Use a subset qualifier of the set whose member type follows it.
+26:21: error: `Active` does not name a subset of `Users`.
+  Use the qualifier of a subset of the subject's set.
+27:5: warning: This sentence forces every member of `Users` into its `Verified` subset.
+29:3: warning: These containment sentences make `Verified` and `Trusted` equal subsets of `Users`.

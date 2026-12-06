@@ -3,6 +3,7 @@
 mod classifications;
 mod fields;
 mod names;
+mod rules;
 mod subsets;
 mod types;
 mod warnings;
@@ -27,6 +28,7 @@ pub fn check(concept: &Concept, diagnostics: &mut Vec<Diagnostic>) -> Schema {
     let classifications = classifications::collect(&names, &mut schema, diagnostics);
     let subsets = subsets::check(&names, &classifications, &mut schema, diagnostics);
     fields::check(&names, &classifications, &subsets, &mut schema, diagnostics);
+    rules::check(concept, &names, &classifications, &mut schema, diagnostics);
 
     for line in &concept.state {
         match line {

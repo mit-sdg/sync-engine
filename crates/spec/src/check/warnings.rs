@@ -124,15 +124,11 @@ impl<'schema> Warnings<'schema, '_> {
         if !self.seen_values.insert(name) {
             return;
         }
-        let mut letters = name.chars();
-        letters.next_back();
-        let stem = letters.as_str();
-        if !stem.is_empty()
-            && let Some(set) = self
-                .sets_without_singular
-                .iter()
-                .find(|set| set.name.starts_with(stem))
-        {
+        let y_stem = name.strip_suffix('y');
+        if let Some(set) = self.sets_without_singular.iter().find(|set| {
+            set.name.strip_suffix("es") == Some(name)
+                || y_stem.is_some_and(|stem| set.name.strip_suffix("ies") == Some(stem))
+        }) {
             self.diagnostics
                 .push(errors::implicit_set_singular(at, name, set));
             return;

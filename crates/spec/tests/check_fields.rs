@@ -139,7 +139,7 @@ fn collections_resolve_their_elements_and_own_their_pair_fields() {
         "a set of Verified Users",
         "Rule: every collection has a name",
     ]));
-    assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);
+    assert_eq!(kinds(&reading), [Kind::OptionalUniqueField]);
     let schema = reading.schema.unwrap();
     let fields = &schema.sets[0].fields;
     let expected = [
@@ -185,8 +185,9 @@ fn collections_resolve_their_elements_and_own_their_pair_fields() {
     assert_eq!(element.as_ref(), &Type::Value("Part".into()));
     assert_eq!(pair_fields[0].name, "note");
     assert!(pair_fields[0].optional);
-    assert_eq!(uniques.len(), 1);
+    assert_eq!(uniques.len(), 2);
     assert_eq!(uniques[0].fields, ["amount"]);
+    assert_eq!(uniques[1].fields, ["note", "amount"]);
     assert_eq!(
         schema.value_types,
         ["Tag", "Person", "Part", "Note", "Amount"]
