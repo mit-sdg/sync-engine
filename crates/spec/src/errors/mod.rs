@@ -67,6 +67,11 @@ pub enum Kind {
     SharedStageValue,
     /// A bug in this crate, never a mistake in the file.
     Internal,
+    // Checking: near misses
+    AccidentalSubset,
+    KeywordLikeField,
+    NearValueType,
+    ImplicitSetSingular,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

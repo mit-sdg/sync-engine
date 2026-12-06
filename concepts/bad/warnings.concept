@@ -1,0 +1,22 @@
+concept Warnings [Item]
+
+purpose
+  Show how near misses in names are reported.
+
+principle
+  Each warning leaves the state as written.
+
+state
+  a set of Ingredients
+  a set of Recipes
+  a set of Recipe Ingredients
+  a set of Item Ingredients
+  a set of Categories (Category)
+  a set of Companies
+  a set of Notes with
+    an optinal Text
+    a Catgory
+    a Company
+
+actions
+  act ()

@@ -1,0 +1,18 @@
+12:12: warning: `Recipe Ingredients` declares a subset of `Ingredients`. The qualifier `Recipe` is also the member type of `Recipes`.
+  To record an amount for each pair, use a set field with a `with` block.
+    a set of Recipes with
+      a set of Ingredients with
+        an Amount
+  For a new type, write its name as one word, such as `RecipeIngredients`.
+13:12: warning: `Item Ingredients` declares a subset of `Ingredients`. The qualifier `Item` is also a parameter.
+  To record an amount for each pair, use a set field with a `with` block.
+    a set of Items with
+      a set of Ingredients with
+        an Amount
+  For a new type, write its name as one word, such as `ItemIngredients`.
+17:8: warning: `optinal` is read as a field name.
+  Did you mean the keyword `optional`?
+18:5: warning: `Catgory` is read as a value type.
+  Did you mean `Category`?
+19:5: warning: `Company` is read as a value type. The member type of `Companies` is `Companie`.
+  If you meant a member of `Companies`, write `a set of Companies (Company)`.

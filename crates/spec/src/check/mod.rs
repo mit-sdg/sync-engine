@@ -5,6 +5,7 @@ mod fields;
 mod names;
 mod subsets;
 mod types;
+mod warnings;
 
 use crate::errors::Diagnostic;
 use crate::schema::{Schema, SingletonCount};
@@ -36,6 +37,7 @@ pub fn check(concept: &Concept, diagnostics: &mut Vec<Diagnostic>) -> Schema {
             TopLevel::Containment(_) => {}
         }
     }
+    warnings::check(&names, &subsets, &schema, diagnostics);
     schema
 }
 
