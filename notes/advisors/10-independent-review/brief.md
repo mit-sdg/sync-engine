@@ -33,13 +33,14 @@ check/ (names, classifications, fields, types, containment, warnings)  → schem
 errors/ (every message), hints.rs (near-miss suggestions), lib.rs (`spec::read`)
 ```
 
-Today: `crates/spec/src` is about 3,290 lines (including the grammar and about
-700 lines of message wording). It grew by about 300 lines over the last two
-rounds of fixes, mostly in error recovery (`state.rs`, `check/fields.rs`), so
-simplifications that keep behavior are especially welcome. `crates/spec/tests`
-is about 3,160 lines: 121 Rust tests in 13 test files, plus
-`concepts/bad/*.concept` files whose `.expected` snapshots pin every
-diagnostic kind's position and wording. A test run takes about 0.5 seconds.
+Today: `crates/spec/src` is about 3,360 lines (including the grammar and about
+720 lines of message wording). It grew by about 370 lines over the last three
+rounds of fixes, mostly in error recovery; the lead designer wants that
+recovery ("one mistake, one message") kept, and simplifications that keep
+behavior are especially welcome. `crates/spec/tests` is about 3,270 lines:
+101 Rust tests in 13 test files, plus `concepts/bad/*.concept` files whose
+`.expected` snapshots pin every diagnostic kind's position and wording. A
+test run takes about 0.6 seconds.
 
 ## What the lead designer wants
 
