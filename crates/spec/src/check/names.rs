@@ -1,7 +1,9 @@
 //! Binds parameters, sets, singletons, and declared subsets.
 
 use crate::errors::{self, Diagnostic};
-use crate::schema::{Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind};
+use crate::schema::{
+    Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind, Type,
+};
 use crate::written::{Collection, Concept, Count, Declaration, Field, Member, Name, TopLevel};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
@@ -15,6 +17,23 @@ pub(super) enum Scope {
 }
 
 impl Scope {
+    pub(super) fn for_member(element: &Type, schema: &Schema) -> Option<Self> {
+        let (name, qualifier) = match element {
+            Type::Member { set } => (set, None),
+            Type::SubsetMember { set, qualifier } => (set, Some(qualifier)),
+            _ => return None,
+        };
+        let set = schema.sets.iter().position(|set| set.name == *name)?;
+        match qualifier {
+            Some(qualifier) => schema
+                .subsets
+                .iter()
+                .position(|subset| subset.set == *name && subset.qualifier == *qualifier)
+                .map(|subset| Self::Subset { set, subset }),
+            None => Some(Self::Set(set)),
+        }
+    }
+
     pub(super) fn ancestors(self, schema: &Schema) -> impl Iterator<Item = Self> + '_ {
         std::iter::successors(self.parent(schema), |scope| scope.parent(schema))
     }

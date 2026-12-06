@@ -139,3 +139,63 @@ fn a_jump_keeps_the_block_and_its_following_sibling() {
         assert!(schema.singletons.is_empty());
     }
 }
+
+#[test]
+fn a_jump_preserves_field_owners_based_on_the_next_lines_depth() {
+    let jump = ["11:1 IndentationJump"];
+    for (lines, expected, note_fields, tag_fields) in [
+        (
+            &[
+                "a set of Notes with",
+                "    a set of Tags with",
+                "      a Label",
+                "    a Title",
+            ][..],
+            &jump[..],
+            &["tags", "title"][..],
+            &["label"][..],
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "    a set of Tags with",
+                "    a Title",
+            ],
+            &jump[..],
+            &["tags"],
+            &["title"],
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "    a set of Tags with",
+                "        a Label",
+                "    a Title",
+            ],
+            &["11:1 IndentationJump", "12:1 IndentationJump"],
+            &["tags", "title"],
+            &["label"],
+        ),
+    ] {
+        let (schema, diagnostics) = common::check(lines);
+        assert_eq!(diagnostics, expected, "{lines:?}");
+        let fields = &schema.sets[0].fields;
+        assert_eq!(
+            fields
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect::<Vec<_>>(),
+            note_fields
+        );
+        let Type::Collection { fields, .. } = &fields[0].ty else {
+            panic!("expected a set field");
+        };
+        assert_eq!(
+            fields
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect::<Vec<_>>(),
+            tag_fields
+        );
+    }
+}

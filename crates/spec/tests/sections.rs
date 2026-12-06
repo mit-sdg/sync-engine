@@ -171,6 +171,30 @@ fn a_near_miss_section_suggests_the_keyword_and_reads_its_body() {
 }
 
 #[test]
+fn a_recovered_heading_can_also_be_out_of_order() {
+    let source = "\
+concept Publishing
+purpose
+  Let authors publish drafts.
+state
+  a set of Drafts
+principel
+  Ari publishes a draft.
+actions
+  publish ()
+";
+    let reading = spec::read(source);
+    assert_eq!(
+        located(&reading),
+        ["6:1 UnknownSection", "6:1 SectionOutOfOrder"]
+    );
+    assert_eq!(
+        reading.concept.unwrap().principle.text,
+        "Ari publishes a draft."
+    );
+}
+
+#[test]
 fn an_unknown_section_ends_the_previous_section_and_its_body_is_skipped() {
     let source = COMPLETE.replace(
         "\nactions\n",

@@ -94,7 +94,7 @@ pub(super) fn check(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut Ve
 enum FieldScope<'a> {
     Local(&'a [&'a CheckedBlock]),
     Singleton,
-    Pair(&'a str),
+    Pair(Scope),
 }
 
 impl<'a> FieldScope<'a> {
@@ -136,16 +136,7 @@ impl Checker<'_> {
         scope: FieldScope<'_>,
         checked: &mut CheckedBlock,
     ) {
-        let mut unique_lines: Vec<&UniqueLine> = Vec::new();
-        for member in members {
-            let line = match member {
-                Member::Field(line) => line,
-                Member::Unique(line) => {
-                    unique_lines.push(line);
-                    continue;
-                }
-                Member::Rule(_) | Member::Unrecognized(_) => continue,
-            };
+        for line in written_fields(members) {
             let name = field_name(line);
             if scope
                 .inherited()
@@ -167,9 +158,9 @@ impl Checker<'_> {
                     .push(errors::unique_singleton_field(line.at, &name));
             }
             if let Some(ty) = ty {
-                if let FieldScope::Pair(set) = scope {
+                if let FieldScope::Pair(element) = scope {
                     self.pair_fields.push(warnings::PairField {
-                        set: set.into(),
+                        element,
                         name: name.clone(),
                         at: line.at,
                     });
@@ -186,8 +177,10 @@ impl Checker<'_> {
                 });
             }
         }
-        for line in unique_lines {
-            self.unique_line(line, &scope, checked);
+        for member in members {
+            if let Member::Unique(line) = member {
+                self.unique_line(line, &scope, checked);
+            }
         }
     }
 
@@ -216,17 +209,21 @@ impl Checker<'_> {
                 if let Some(element) = &element {
                     self.warn_value_type(line, element);
                 }
-                let scope = match &element {
-                    Some(Type::Member { set } | Type::SubsetMember { set, .. }) => {
-                        FieldScope::Pair(set)
-                    }
-                    _ => FieldScope::Local(&[]),
-                };
+                let scope = element
+                    .as_ref()
+                    .and_then(|element| Scope::for_member(element, self.schema))
+                    .map_or(FieldScope::Local(&[]), FieldScope::Pair);
+                let first_nested_value = self.values.len();
                 let mut nested = CheckedBlock::default();
                 self.check_block(&line.members, scope, &mut nested);
+                let Some(element) = element else {
+                    // Check the block for independent errors even when it cannot enter the schema.
+                    self.values.truncate(first_nested_value);
+                    return None;
+                };
                 Some(Type::Collection {
                     collection: *collection,
-                    element: Box::new(element?),
+                    element: Box::new(element),
                     fields: nested.fields,
                     uniques: nested.uniques,
                 })

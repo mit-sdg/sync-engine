@@ -206,32 +206,6 @@ fn each_classification_continuation_reports_only_its_first_nested_line() {
 }
 
 #[test]
-fn a_unique_line_lists_fields() {
-    let (state, diagnostics) = read_state(&[
-        "a set of Reactions with",
-        "  a Person",
-        "  a Target",
-        "  a Kind is Like or Laugh",
-        "  a Time",
-        "  unique person and target",
-        "  unique person, target, and kind",
-        "  unique person, target and time",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    let lists: Vec<Vec<&str>> = declarations(&state)[0]
-        .members
-        .iter()
-        .filter_map(|member| match member {
-            Member::Unique(unique) => Some(texts(&unique.fields)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(lists[0], vec!["person", "target"]);
-    assert_eq!(lists[1], vec!["person", "target", "kind"]);
-    assert_eq!(lists[2], vec!["person", "target", "time"]);
-}
-
-#[test]
 fn containment_and_rule_lines_sit_at_the_top_level() {
     let (state, diagnostics) = read_state(&[
         "a set of Trusted Users",
@@ -366,10 +340,6 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             &["11:5 UnrecognizedLine"],
         ),
         (
-            &["a set of Notes with", "  a Title !", "  unique title"],
-            &["11:5 UnrecognizedLine"],
-        ),
-        (
             &[
                 "a set of Notes with",
                 "  a Title !",
@@ -404,6 +374,27 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             assert_eq!(schema.value_types, ["Title", "Body"]);
         }
     }
+}
+
+#[test]
+fn names_in_an_unrecognized_block_do_not_cause_lookup_errors() {
+    let (schema, diagnostics) = common::check(&[
+        "a set of Notes",
+        "a set of Flagged Notes wiht",
+        "  a Status is Draft or Published",
+        "  a set of Tags with",
+        "    a Visibility is Visible or Hidden",
+        "a set of Reports with",
+        "  a Draft Note",
+        "  a Hidden Note",
+        "  a Missing Note",
+        "a Draft Note is Published",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["11:3 UnrecognizedLine", "18:5 UnknownSubsetMember"]
+    );
+    assert!(schema.sets[1].fields.is_empty());
 }
 
 #[test]

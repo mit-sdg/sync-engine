@@ -15,13 +15,16 @@ fn unique_modifiers_are_recorded_before_unique_lines() {
         "  a unique Voter",
         "  a Kind is Approval or Objection",
         "  unique item, voter, and kind",
+        "  a Time",
+        "  unique item, voter and time",
     ]);
     assert_eq!(diagnostics, Vec::<String>::new());
     let uniques = &schema.sets[0].uniques;
-    assert_eq!(uniques.len(), 3);
+    assert_eq!(uniques.len(), 4);
     assert_eq!(uniques[0].fields, ["voter"]);
     assert_eq!(uniques[1].fields, ["item", "voter"]);
     assert_eq!(uniques[2].fields, ["item", "voter", "kind"]);
+    assert_eq!(uniques[3].fields, ["item", "voter", "time"]);
 }
 
 #[test]

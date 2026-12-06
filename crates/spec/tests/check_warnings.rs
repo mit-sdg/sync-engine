@@ -117,6 +117,41 @@ fn pair_fields_can_shadow_fields_of_set_and_subset_members() {
 }
 
 #[test]
+fn pair_fields_check_the_element_subset_and_its_ancestors() {
+    let warning = ["12:7 PairFieldShadowsElementField"];
+    for (owner, expected) in [
+        ("Active", &warning[..]),
+        ("Featured", &warning[..]),
+        ("Chosen", &warning[..]),
+        ("Skipped", &[][..]),
+    ] {
+        let amount = |subset| if owner == subset { "  an Amount" } else { "" };
+        let declaration = format!("a set of {owner} Ingredients with");
+        let mut state = vec![
+            "a set of Recipes with",
+            "  a set of Chosen Ingredients with",
+            "    an Amount",
+            "a set of Ingredients",
+            "a set of Active Ingredients with",
+            "  a Feature is Featured or Spare",
+            amount("Active"),
+            "a set of Featured Ingredients with",
+            "  a Selection is Chosen or Skipped",
+            amount("Featured"),
+        ];
+        if matches!(owner, "Chosen" | "Skipped") {
+            state.extend([declaration.as_str(), "  an Amount"]);
+        }
+        let (schema, diagnostics) = check(&state);
+        assert_eq!(diagnostics, expected, "{state:?}");
+        let spec::schema::Type::Collection { fields, .. } = &schema.sets[0].fields[0].ty else {
+            panic!("expected a set field");
+        };
+        assert_eq!(fields[0].name, "amount");
+    }
+}
+
+#[test]
 fn misleading_collection_names_warn_and_keep_the_resolved_types() {
     let (schema, diagnostics) = check(&[
         "a set of Pins with",

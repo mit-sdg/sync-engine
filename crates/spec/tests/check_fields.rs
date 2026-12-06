@@ -268,6 +268,32 @@ fn value_types_are_collected_in_schema_order_including_collection_fields() {
 }
 
 #[test]
+fn a_failed_collection_block_is_checked_without_contributing_value_types() {
+    let (schema, diagnostics) = check(&[
+        "a set of Notes with",
+        "  a set of Produce with",
+        "    a Title",
+        "    a Catgory",
+        "    unique missing",
+        "  a Catgory",
+        "a set of Categories (Category)",
+    ]);
+    assert_eq!(
+        diagnostics,
+        [
+            "11:5 MissingCollectionSingular",
+            "14:14 UnknownUniqueField",
+            "15:5 NearValueType",
+        ]
+    );
+    assert_eq!(
+        field_types(&schema.sets[0].fields),
+        [("catgory", Type::Value("Catgory".into()))]
+    );
+    assert_eq!(schema.value_types, ["Catgory"]);
+}
+
+#[test]
 fn rule_text_keeps_source_order_across_blocks() {
     let (schema, diagnostics) = check(&[
         "a set of Notes with",

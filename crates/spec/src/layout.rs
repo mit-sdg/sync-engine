@@ -42,7 +42,9 @@ impl Line {
 fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> {
     let mut first = true;
     let mut previous_depth = 0;
-    // Each jump shifts its deeper lines until a line returns to its written depth.
+    // An immediate line at the same depth means only the jumped line shifted.
+    // Otherwise, keep the shift through siblings until a shallower line.
+    let mut previous_jump = false;
     let mut shifts = Vec::new();
     source.lines().enumerate().map(move |(index, raw)| {
         let number = index + 1;
@@ -71,7 +73,12 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
             } else {
                 width.div_ceil(2)
             };
-            while shifts.last().is_some_and(|&(start, _)| written <= start) {
+            if std::mem::take(&mut previous_jump)
+                && shifts.last().is_some_and(|&(start, _)| written == start)
+            {
+                shifts.pop();
+            }
+            while shifts.last().is_some_and(|&(start, _)| written < start) {
                 shifts.pop();
             }
             let shift = shifts.last().map_or(0, |&(_, shift)| shift);
@@ -83,6 +90,7 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
                 (depth.min(next), Some(errors::odd_indentation(at, indent)))
             } else if depth > next {
                 shifts.push((written, written - next));
+                previous_jump = true;
                 (next, Some(errors::indentation_jump(at)))
             } else {
                 (depth, None)
@@ -224,12 +232,12 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
         skipping = name.is_none();
         if let Some(name) = name {
             let existing = sections.iter().position(|section| section.name == name);
-            if exact {
-                if existing.is_some() {
+            if existing.is_some() {
+                if exact {
                     diagnostics.push(errors::duplicate_section(at, name.keyword()));
-                } else if previous.is_some_and(|previous| previous > name) {
-                    diagnostics.push(errors::section_out_of_order(at, name.keyword()));
                 }
+            } else if previous.is_some_and(|previous| previous > name) {
+                diagnostics.push(errors::section_out_of_order(at, name.keyword()));
             }
             current = Some(match existing {
                 Some(index) if name != SectionName::State => index,
@@ -310,4 +318,29 @@ fn raw(lines: &[Line]) -> String {
         })
         .collect();
     kept.join("\n").trim_matches('\n').to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SectionName, read};
+    use crate::Kind;
+
+    #[test]
+    fn a_misspelled_first_heading_keeps_its_body_when_the_header_is_missing() {
+        let source = "purpse\n  Let authors publish drafts.\nprinciple\nstate\nactions\n";
+        let reading = crate::read(source);
+        let located: Vec<_> = reading
+            .diagnostics
+            .iter()
+            .map(|diagnostic| (diagnostic.at.line, diagnostic.at.column, diagnostic.kind))
+            .collect();
+        assert_eq!(
+            located,
+            [(1, 1, Kind::UnknownSection), (1, 1, Kind::MissingHeader)]
+        );
+
+        let layout = read(source, &mut Vec::new());
+        let purpose = layout.section(SectionName::Purpose).unwrap().prose();
+        assert_eq!(purpose.text, "Let authors publish drafts.");
+    }
 }

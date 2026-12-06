@@ -72,14 +72,17 @@ pub fn parameter_plural(at: Position, plural: &str, parameter: &str) -> Diagnost
     )
 }
 
-pub fn pair_field_shadows_element_field(at: Position, name: &str, set: &Set) -> Diagnostic {
+pub fn pair_field_shadows_element_field(
+    at: Position,
+    name: &str,
+    set: &str,
+    qualifier: Option<&str>,
+) -> Diagnostic {
+    let owner = qualifier.map_or_else(|| set.into(), |qualifier| format!("{qualifier} {set}"));
     warning(
         Kind::PairFieldShadowsElementField,
         at,
-        format!(
-            "The pair field `{name}` has the same name as a field on `{}`.",
-            set.name
-        ),
+        format!("The pair field `{name}` has the same name as a field on `{owner}`."),
         Some("Give the pair field a different name to distinguish the two fields.".into()),
     )
 }

@@ -10,6 +10,15 @@ struct Node<'a> {
     children: Vec<Node<'a>>,
 }
 
+impl Node<'_> {
+    fn record_lines(&self, lines: &mut Vec<String>) {
+        lines.push(self.line.parsed_text().into());
+        for child in &self.children {
+            child.record_lines(lines);
+        }
+    }
+}
+
 pub fn read<'a>(
     sections: impl Iterator<Item = &'a Section>,
     unrecognized: &mut Vec<String>,
@@ -17,7 +26,7 @@ pub fn read<'a>(
 ) -> Vec<TopLevel> {
     let mut reader = Reader {
         diagnostics,
-        unrecognized,
+        unrecognized: Some(unrecognized),
     };
     let mut state = Vec::new();
     for section in sections {
@@ -46,8 +55,7 @@ fn nodes_at<'a>(
 
 struct Reader<'a> {
     diagnostics: &'a mut Vec<Diagnostic>,
-    // Syntax-only blocks can contain failed names even when their members are dropped.
-    unrecognized: &'a mut Vec<String>,
+    unrecognized: Option<&'a mut Vec<String>>,
 }
 
 impl Reader<'_> {
@@ -58,6 +66,7 @@ impl Reader<'_> {
                 let at = error.at;
                 let text = match self.recover(node, error) {
                     Ok((text, _)) => self.reject(
+                        node,
                         text,
                         errors::unrecognized_line(at, true, Some(Hint::ClassificationOutsideSet)),
                     ),
@@ -92,33 +101,23 @@ impl Reader<'_> {
             }
         };
         match &mut member {
-            Member::Field(field)
-                if matches!(
-                    field.kind,
-                    FieldKind::Collection {
-                        collection: Collection::Set,
-                        ..
+            Member::Field(Field {
+                kind: FieldKind::Collection { collection, .. },
+                with,
+                members: block,
+                at,
+                ..
+            }) => match collection {
+                Collection::Set => *block = self.block(node, *with),
+                Collection::Seq => {
+                    if *with {
+                        self.diagnostics.push(errors::seq_field_block(*at));
+                    } else {
+                        self.stray(node);
                     }
-                ) =>
-            {
-                field.members = self.block(node, field.with);
-            }
-            Member::Field(field)
-                if matches!(
-                    field.kind,
-                    FieldKind::Collection {
-                        collection: Collection::Seq,
-                        ..
-                    }
-                ) =>
-            {
-                if field.with {
-                    self.diagnostics.push(errors::seq_field_block(field.at));
-                } else {
-                    self.stray(node);
+                    self.members(node);
                 }
-                self.members(node);
-            }
+            },
             Member::Field(_) | Member::Unique(_) => {
                 members.push(member);
                 self.stray(node);
@@ -131,10 +130,12 @@ impl Reader<'_> {
         members.push(member);
     }
 
-    fn reject(&mut self, text: String, error: Diagnostic) -> Text {
+    fn reject(&mut self, node: &Node, text: String, error: Diagnostic) -> Text {
         let at = error.at;
         self.diagnostics.push(error);
-        self.unrecognized.push(text.clone());
+        if let Some(lines) = &mut self.unrecognized {
+            node.record_lines(lines);
+        }
         Text { text, at }
     }
 
@@ -170,7 +171,7 @@ impl Reader<'_> {
     fn recover(&mut self, node: &Node, error: Diagnostic) -> Result<(String, Field), Text> {
         let first = node.line.parsed_text();
         if node.children.is_empty() {
-            return Err(self.reject(first.into(), error));
+            return Err(self.reject(node, first.into(), error));
         }
         let mut text = first.to_string();
         let mut starts = vec![(0, node.line)];
@@ -190,10 +191,15 @@ impl Reader<'_> {
             }
             Ok((text, field))
         } else if first.ends_with(" is") || first.ends_with(',') {
-            Err(self.reject(text, error))
+            Err(self.reject(node, text, error))
         } else {
-            let rejected = self.reject(first.into(), error);
-            self.members(node);
+            let rejected = self.reject(node, first.into(), error);
+            // The entire block already supplies rejected names.
+            Reader {
+                diagnostics: self.diagnostics,
+                unrecognized: None,
+            }
+            .members(node);
             Err(rejected)
         }
     }

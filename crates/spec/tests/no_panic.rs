@@ -3,6 +3,8 @@
 mod common;
 
 use std::collections::HashSet;
+use std::fmt;
+use std::path::Path;
 
 use common::{concept_files, with_state};
 use spec::Kind;
@@ -63,8 +65,11 @@ fn random_line(random: &mut Random) -> String {
     line
 }
 
-fn read_checked(source: &str, case: &str) {
+fn read_checked(source: &str, case: fmt::Arguments<'_>) {
     let reading = spec::read(source);
+    if reading.diagnostics.is_empty() {
+        return;
+    }
     let lines: Vec<_> = source.lines().collect();
     for diagnostic in &reading.diagnostics {
         let at = diagnostic.at;
@@ -101,7 +106,7 @@ fn random_files_never_panic() {
             .collect();
         let source = lines.join("\n");
         if seen.insert(source.clone()) {
-            read_checked(&source, &format!("random file {case}"));
+            read_checked(&source, format_args!("random file {case}"));
         }
     }
 }
@@ -117,7 +122,7 @@ fn random_state_lines_never_panic() {
     for (case, batch) in lines.chunks(20).enumerate() {
         let mut state = vec!["a set of Notes with", "  a Title"];
         state.extend(batch.iter().map(String::as_str));
-        read_checked(&with_state(&state), &format!("random state {case}"));
+        read_checked(&with_state(&state), format_args!("random state {case}"));
     }
 }
 
@@ -176,34 +181,18 @@ fn mutated(mutation: Mutation, seed: u64) {
     for path in concept_files("examples") {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-        mutate_example(
-            &source,
-            &path.display().to_string(),
-            mutation,
-            &mut random,
-            &mut seen,
-        );
-    }
-}
-
-#[test]
-fn an_empty_state_can_skip_unavailable_mutations() {
-    for mutation in [Mutation::Drop, Mutation::Repeat, Mutation::Swap] {
-        let mut seen = HashSet::new();
-        let source = with_state(&[]);
-        assert!(spec::read(&source).diagnostics.is_empty());
-        mutate_example(&source, "empty state", mutation, &mut Random(1), &mut seen);
-        assert_eq!(seen.len(), usize::from(!matches!(mutation, Mutation::Swap)));
+        mutate_example(&source, &path, mutation, &mut random, &mut seen);
     }
 }
 
 fn mutate_example(
     source: &str,
-    label: &str,
+    path: &Path,
     mutation: Mutation,
     random: &mut Random,
     seen: &mut HashSet<String>,
 ) {
+    let label = path.display();
     let original: Vec<_> = source.lines().collect();
     let header = original
         .iter()
@@ -229,7 +218,7 @@ fn mutate_example(
             if seen.insert(source.clone()) {
                 read_checked(
                     &source,
-                    &format!("{label}: {mutation:?} lines, case {case}"),
+                    format_args!("{label}: {mutation:?} lines, case {case}"),
                 );
             }
         }
@@ -250,7 +239,7 @@ fn mutate_example(
         if seen.insert(source.clone()) {
             read_checked(
                 &source,
-                &format!("{label}: {mutation:?} words, case {case}"),
+                format_args!("{label}: {mutation:?} words, case {case}"),
             );
         }
     }

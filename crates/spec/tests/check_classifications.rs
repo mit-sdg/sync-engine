@@ -114,6 +114,29 @@ fn a_declared_stage_must_use_a_set() {
 }
 
 #[test]
+fn a_repeated_stage_declaration_must_also_use_a_set() {
+    let (schema, diagnostics) = check(&[
+        "a set of Notes with",
+        "  a Status is Draft or Published",
+        "a set of Draft Notes",
+        "a seq of Draft Notes",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["13:12 DuplicateSubset", "13:12 StageDeclaration"]
+    );
+    assert_eq!(schema.subsets.len(), 2);
+    assert_eq!(schema.subsets[0].qualifier, "Draft");
+    assert_eq!(
+        schema.subsets[0].kind,
+        SubsetKind::Stage {
+            classification: "Status".into(),
+            within: None,
+        }
+    );
+}
+
+#[test]
 fn classification_types_can_be_shared_across_sets_and_keep_the_first_value_order() {
     let (schema, diagnostics) = check(&[
         "a set of Reviews with",

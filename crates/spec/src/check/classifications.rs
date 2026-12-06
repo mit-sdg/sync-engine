@@ -38,17 +38,20 @@ pub(super) fn collect(names: &Names<'_>, schema: &mut Schema, diagnostics: &mut 
         }
     }
     for block in &names.blocks {
-        let declaration = block.declarations[0];
         if let Scope::Subset { subset, .. } = block.scope
             && matches!(schema.subsets[subset].kind, SubsetKind::Stage { .. })
-            && declaration.count != Count::Set
-            && let Some(qualifier) = declaration.words.first()
         {
-            diagnostics.push(errors::stage_declaration(
-                qualifier.at,
-                &qualifier.text,
-                &schema.subsets[subset].set,
-            ));
+            for declaration in &block.declarations {
+                if declaration.count != Count::Set
+                    && let Some(qualifier) = declaration.words.first()
+                {
+                    diagnostics.push(errors::stage_declaration(
+                        qualifier.at,
+                        &qualifier.text,
+                        &schema.subsets[subset].set,
+                    ));
+                }
+            }
         }
     }
 }

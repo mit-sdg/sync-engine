@@ -5,6 +5,8 @@ use crate::hints::one_edit_apart;
 use crate::schema::{Declared, Owner, Schema, Set};
 use crate::written::Name;
 
+use super::names::Scope;
+
 pub(super) fn subset(
     qualifier: &Name,
     base: &Name,
@@ -91,7 +93,7 @@ pub(super) fn parameter_plural(
 }
 
 pub(super) struct PairField {
-    pub set: String,
+    pub element: Scope,
     pub name: String,
     pub at: Position,
 }
@@ -103,13 +105,29 @@ pub(super) fn pair_fields(
 ) {
     // Check against the resolved element fields, including sets declared later.
     for field in fields {
-        if let Some(set) = schema.sets.iter().find(|set| set.name == field.set)
-            && set.fields.iter().any(|element| element.name == field.name)
-        {
+        let mut scopes = std::iter::once(field.element).chain(field.element.ancestors(schema));
+        if let Some((set, qualifier)) = scopes.find_map(|scope| {
+            let (set, qualifier, fields) = match scope {
+                Scope::Set(set) => {
+                    let set = &schema.sets[set];
+                    (&set.name, None, &set.fields)
+                }
+                Scope::Subset { subset, .. } => {
+                    let subset = &schema.subsets[subset];
+                    (&subset.set, Some(subset.qualifier.as_str()), &subset.fields)
+                }
+                Scope::Singleton(_) => return None,
+            };
+            fields
+                .iter()
+                .any(|element| element.name == field.name)
+                .then_some((set, qualifier))
+        }) {
             diagnostics.push(errors::pair_field_shadows_element_field(
                 field.at,
                 &field.name,
                 set,
+                qualifier,
             ));
         }
     }
