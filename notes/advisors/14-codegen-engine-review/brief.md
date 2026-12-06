@@ -34,10 +34,19 @@ Design: `notes/engine/04-codegen.md` (what is generated) and
 `notes/engine/05-store.md` (the store and flows), plus `AGENTS.md` (code
 guidelines; guideline 8: few, short comments).
 
-Today: `crates/codegen` about 2,530 lines, `crates/engine` about 1,910 (plus
-tests), generated Sessioning about 106 lines. Actions and queries are not
-generated yet (their syntax is not designed); reactions, persistence, and
-parallel flows are not built.
+Today: `crates/codegen` about 2,610 lines, `crates/engine` about 1,960 (plus
+tests), generated Sessioning about 190 lines (rustfmt-shaped), all generated
+snapshots about 2,180. Rust is pinned to 1.100 (`rust-toolchain.toml`).
+Actions and queries are not generated yet (their syntax is not designed);
+reactions, persistence, and parallel flows are not built.
+
+**Size matters in this round.** An earlier pass aimed to shrink `codegen` to
+about 1,800 lines and `engine` to about 1,500 and did not: both grew. Point
+to concrete reductions that keep behavior, with line estimates.
+
+Decided, do not re-raise: value types are plain data (no interior
+mutability), a written rule rather than enforced by copying reads; removing a
+member removes its own subset memberships, for owned and parameter sets.
 
 ## What the lead designer wants
 
