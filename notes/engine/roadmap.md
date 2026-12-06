@@ -58,7 +58,11 @@ drops `publishedAt`, and so on.
 
 ## After the first milestone
 
-The action and query syntax, then compositions, then the server.
+The action and query syntax, then compositions, then the server. Until
+compositions exist, a flow runs only what a test writes inside
+`store.flow(…)`: there is no action registry and no reactions. A Rust-only
+reaction API as a stepping stone was considered and deferred (2026-12-06):
+the registry and reactions come with the composition language.
 
 The earlier design draft, before the piece-by-piece restart, is kept in
 [../archive/first-draft-design.md](../archive/first-draft-design.md) for
