@@ -42,8 +42,19 @@ first milestone: the state engine. Advice from GPT-6.2 Astra
   refers to itself, or two rows that refer to each other); a reserved row
   must be filled before commit.
 - Value types must be `Clone + Eq + Hash + Debug` (they are compared and
-  indexed by their stored, normalized form). Wire encoding comes with the
+  indexed by their stored, normalized form), and **plain data**: nothing in
+  them may change through a shared reference (no `Cell`, `RefCell`, or shared
+  mutable pointers), or a read could change committed state behind the undo
+  log and the indexes. Stable Rust cannot enforce this without copying every
+  read, so it is a rule for the concept author, like `Eq` agreeing with
+  `Hash` (decided 2026-12-06, after review). Wire encoding comes with the
   server.
+- **Removing a member removes its own subset memberships** (and a
+  singleton-subset role), for owned and parameter sets alike: they are the
+  member's own data, like its stage fields. References to it from other rows
+  are not cleaned up; they break Promise 1 at commit.
+- A collection edit currently clones the whole row; fine for the first
+  milestone, to revisit with storage.
 
 ## Later
 
