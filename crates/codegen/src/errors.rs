@@ -29,7 +29,14 @@ pub(crate) fn missing_schema(path: &Path) -> String {
     format!("{}: The reader returned no schema.", path.display())
 }
 
-#[allow(dead_code, reason = "the single-file command has no output namespace")]
+pub(crate) fn rustfmt(path: &Path, stderr: &[u8]) -> String {
+    format!(
+        "{}: rustfmt: {}",
+        path.display(),
+        String::from_utf8_lossy(stderr).trim()
+    )
+}
+
 pub(crate) fn collision(output: &Path, first: &Path, second: &Path) -> String {
     format!(
         "{} and {} both generate {}.",

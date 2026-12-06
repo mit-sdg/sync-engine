@@ -1,6 +1,6 @@
 # examples-app
 
-A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts in `crates/examples-app/concepts/fixtures/`. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` as plain Rust actions in real flows.
+A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` as plain Rust actions in real flows.
 
 ## Status
 
@@ -23,7 +23,7 @@ pub mod values;                                         // hand-written value ty
 include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 ```
 
-Tests write actions against the generated `Tx` facade and run them inside a flow on `engine::Store`:
+Tests write actions against the generated `Tx` facade and run them inside a flow on `engine::Store`. Run startup first to install the initial state:
 
 ```rust
 fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
@@ -34,6 +34,14 @@ fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
 
 let mut store = Store::new()?;
 let mut state = publishing::State::new(&mut store)?;
+let origin = engine::Origin::new(&mut store)?;
+let item = store.startup(0, 0, |flow| {
+    let item = publishing::Item::bind(origin.allocate(flow)?);
+    state.tx(flow)?.items().set(item, publishing::ItemFields {
+        status: publishing::ItemStatus::Draft,
+    });
+    Ok::<_, Fault>(item)
+})?;
 store.flow(42, 0, |flow| {               // the flow's time and random seed
     let mut tx = state.tx(flow)?;
     publish(&mut tx, item);

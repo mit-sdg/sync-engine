@@ -46,12 +46,29 @@ state
     a Status is Done or Todo
 
   a set of Done Tasks with
+    an edit seq of Code
     a laterCode Code
     a Phase is DoneLater or Closed
 
   a set of DoneLater Tasks with
+    a later_code Code
+    unique laterCode and later_code
+
+  a set of Boxes (Box) with
     a Code
-    unique laterCode and code
+
+  a set of Big Boxes with
+    a Label is Marked or Unmarked
+
+  a set of Marked Boxes with
+    a mark Code
+    unique mark
+
+  an optional Featured Box with
+    a Placement is Shown or Hidden
+
+  a set of Shown Boxes with
+    a display Code
 
 actions
   act ()

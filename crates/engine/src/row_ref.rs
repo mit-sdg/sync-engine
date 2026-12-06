@@ -52,9 +52,24 @@ impl RowRef {
 
 impl fmt::Display for RowRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write(f, false)
+    }
+}
+
+impl RowRef {
+    pub(crate) fn label_collides(&self, other: &Self) -> bool {
+        self.root.key == other.root.key
+            && matches!((self.id(), other.id()), (Some(a), Some(b)) if a != b && a.number == b.number)
+            && self.to_string() == other.to_string()
+    }
+
+    pub(crate) fn write(&self, f: &mut fmt::Formatter<'_>, distinguish: bool) -> fmt::Result {
         write!(f, "{}", self.root.key.declaration())?;
         if let Some(id) = self.id() {
             write!(f, "#{}", id.number)?;
+            if distinguish {
+                write!(f, " (store {}, origin {})", id.namespace, id.origin)?;
+            }
         }
         for (_, element) in &self.pairs {
             write!(f, " / {element:?}")?;

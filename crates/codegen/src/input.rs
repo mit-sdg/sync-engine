@@ -1,73 +1,111 @@
-//! Concept input shared by the build helper and print command.
+//! The includable file shared by the build helper and print command.
 
-use std::{fmt::Write, fs, path::Path};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::Write as _,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::OnceLock,
+};
 
-use spec::{Reading, Severity, schema::Schema};
+use spec::{Reading, Severity};
 
-use crate::errors;
+use crate::{errors, generate};
 
-pub(crate) struct Input {
-    pub warnings: Vec<String>,
-    pub concept: Result<Concept, String>,
-}
-
-pub(crate) struct Concept {
-    pub schema: Schema,
-    purpose: String,
-}
-
-impl Concept {
-    pub(crate) fn with_purpose(&self, marker: &str, generated: &str) -> String {
-        let mut source = String::new();
-        for line in self.purpose.lines() {
-            if line.is_empty() {
-                let _ = writeln!(source, "{marker}");
-            } else {
-                let _ = writeln!(source, "{marker} {line}");
-            }
-        }
-        if !self.purpose.is_empty() && !self.schema.rules.is_empty() {
-            let _ = writeln!(source, "{marker}");
-        }
-        source.push_str(generated);
-        source
-    }
-}
-
-pub(crate) fn read(path: &Path) -> Result<Input, String> {
+/// Reads, checks, and formats a concept's includable Rust file.
+pub fn file(path: &Path, mut warn: impl FnMut(&str)) -> Result<String, String> {
     let source = fs::read_to_string(path).map_err(|error| errors::io(path, error))?;
     let Reading {
         concept,
         schema,
         diagnostics,
     } = spec::read(&source);
-    let mut warnings = Vec::new();
     let mut problems = Vec::new();
     for diagnostic in diagnostics {
         let message = errors::diagnostic(path, &diagnostic);
         match diagnostic.severity {
-            Severity::Warning => warnings.push(message),
+            Severity::Warning => warn(&message),
             Severity::Error => problems.push(message),
         }
     }
-    let concept = if problems.is_empty() {
-        schema
-            .ok_or_else(|| errors::missing_schema(path))
-            .and_then(|schema| {
-                if path
-                    .file_stem()
-                    .is_some_and(|stem| stem == schema.concept.as_str())
-                {
-                    Ok(Concept {
-                        schema,
-                        purpose: concept.map_or_else(String::new, |concept| concept.purpose.text),
-                    })
-                } else {
-                    Err(errors::concept_name(path, &schema.concept))
-                }
-            })
-    } else {
-        Err(problems.join("\n"))
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+    let schema = schema.ok_or_else(|| errors::missing_schema(path))?;
+    if !path
+        .file_stem()
+        .is_some_and(|stem| stem == schema.concept.as_str())
+    {
+        return Err(errors::concept_name(path, &schema.concept));
+    }
+    let mut output = String::new();
+    if let Some(concept) = concept {
+        for line in concept.purpose.text.lines() {
+            let _ = writeln!(output, "{}", format!("// {line}").trim_end());
+        }
+    }
+    output.push_str(&generate(&schema));
+    format_rust(path, output)
+}
+
+fn format_rust(path: &Path, source: String) -> Result<String, String> {
+    static RUSTFMT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let Some(rustfmt) = RUSTFMT.get_or_init(find_rustfmt) else {
+        return Ok(source);
     };
-    Ok(Input { warnings, concept })
+    let config_dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut child = Command::new(rustfmt)
+        .args(["--edition", "2024", "--emit", "stdout"])
+        .current_dir(config_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| errors::io(path, error))?;
+    let written = child
+        .stdin
+        .take()
+        .map(|mut stdin| stdin.write_all(source.as_bytes()));
+    let output = child
+        .wait_with_output()
+        .map_err(|error| errors::io(path, error))?;
+    if !output.status.success() {
+        return Err(errors::rustfmt(path, &output.stderr));
+    }
+    if let Some(Err(error)) = written {
+        return Err(errors::io(path, error));
+    }
+    String::from_utf8(output.stdout)
+        .map_err(|error| errors::rustfmt(path, error.to_string().as_bytes()))
+}
+
+fn find_rustfmt() -> Option<PathBuf> {
+    let rustup = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")))
+        .map(|home| {
+            home.join("bin")
+                .join(format!("rustup{}", std::env::consts::EXE_SUFFIX))
+        })
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("rustup"));
+    let output = Command::new(rustup)
+        .args([
+            "which",
+            "--toolchain",
+            env!("CARGO_PKG_RUST_VERSION"),
+            "rustfmt",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(PathBuf::from(
+        std::str::from_utf8(&output.stdout).ok()?.trim(),
+    ))
 }

@@ -6,7 +6,6 @@ use spec::schema::{Owner, Schema, Type};
 
 use crate::{
     access, classifications,
-    format::indent,
     model::{BlockKind, Model, member},
     names::{Names, identifier},
 };
@@ -28,9 +27,9 @@ pub(crate) fn items(schema: &Schema) -> String {
         .iter()
         .map(|set| {
             if set.owner == Owner::Concept && !set.fields.is_empty() {
-                names.claim(member(set))
+                Some(names.claim(member(set)))
             } else {
-                String::new()
+                None
             }
         })
         .collect();
@@ -39,9 +38,9 @@ pub(crate) fn items(schema: &Schema) -> String {
         .iter()
         .map(|singleton| {
             if singleton.fields.is_empty() {
-                String::new()
+                None
             } else {
-                names.claim(&singleton.name)
+                Some(names.claim(&singleton.name))
             }
         })
         .collect();
@@ -64,12 +63,12 @@ pub(crate) fn items(schema: &Schema) -> String {
         .collect();
     let mut model = Model::new(schema, &kinds, names, identities, rows, singletons);
     let mut source = String::from("use ::engine;\n");
-    if model
+    let has_values = model
         .blocks
         .iter()
         .flat_map(|block| &block.fields)
-        .any(|field| uses_values(&field.ssf.ty))
-    {
+        .any(|field| uses_values(&field.ssf.ty));
+    if has_values {
         source.push_str("use super::values;\n");
     }
     source.push('\n');
@@ -84,10 +83,8 @@ pub(crate) fn items(schema: &Schema) -> String {
         if matches!(block.kind, BlockKind::OwnedSet(_)) {
             identity(&mut source, &model.identities[id]);
         }
-        if !block.fields.is_empty()
-            && (block.kind.storage().is_some() || matches!(block.kind, BlockKind::Pair { .. }))
-        {
-            let _ = writeln!(source, "#[derive(Clone)]\npub struct {} {{", block.row);
+        if let Some(row) = &block.row {
+            let _ = writeln!(source, "#[derive(Clone)]\npub struct {row} {{");
             for field in &block.fields {
                 let _ = writeln!(source, "    pub {}: {},", field.name, field.ty);
             }
@@ -137,10 +134,12 @@ pub(crate) fn items(schema: &Schema) -> String {
     }
     source.push_str(access::render(&mut model, &kinds).trim_end());
     let module = model.names.claim("state_access");
-    let mut out = format!("mod {module} {{\n");
-    indent(&mut out, &source);
-    let _ = writeln!(out, "}}\n\npub use {module}::*;");
-    out
+    let note = if has_values {
+        "// Include next to the concept's handwritten `values` module.\n"
+    } else {
+        ""
+    };
+    format!("{note}mod {module} {{\n{source}\n}}\n\npub use {module}::*;\n")
 }
 
 fn identity(out: &mut String, name: &str) {

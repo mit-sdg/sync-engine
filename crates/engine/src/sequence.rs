@@ -1,9 +1,4 @@
-use std::collections::BTreeMap;
-
 use crate::{Flow, Ref, Store, flow::Slot};
-
-// Retagging must fit even a full address space of entries.
-const GAP: i128 = 1 << 48;
 
 /// A seq field with positional edits.
 #[derive(Clone, Debug)]
@@ -50,121 +45,54 @@ impl<T> Sequence<T> {
     }
 }
 
-fn tail<T>(entries: &BTreeMap<i128, T>) -> Option<i128> {
-    entries
-        .last_key_value()
-        .map_or(Some(0), |(&tag, _)| tag.checked_add(GAP))
-}
-
-fn gap_before<T>(entries: &BTreeMap<i128, T>, before: i128, moving: i128) -> Option<i128> {
-    let previous = entries
-        .range(..before)
-        .rev()
-        .find(|(tag, _)| **tag != moving);
-    if let Some((&previous, _)) = previous {
-        let midpoint = previous.midpoint(before);
-        (midpoint != previous && midpoint != before).then_some(midpoint)
-    } else {
-        before.checked_sub(GAP)
-    }
-}
-
-#[derive(Default)]
-struct Tags {
-    ordered: BTreeMap<i128, Ref>,
-    by_id: BTreeMap<Ref, i128>,
-}
-
-impl Tags {
-    fn put(&mut self, id: Ref, next: Option<i128>) -> Option<i128> {
-        let old = self.by_id.remove(&id);
-        if let Some(tag) = old {
-            self.ordered.remove(&tag);
-        }
-        if let Some(tag) = next {
-            self.ordered.insert(tag, id);
-            self.by_id.insert(id, tag);
-        }
-        old
-    }
-}
-
-/// The order of identities in a top-level seq.
+// Spaced tags return with persistence.
 #[derive(Clone, Copy)]
-pub struct Order(Slot<Tags>);
+pub(crate) struct Order(Slot<Vec<Ref>>);
 
 impl Order {
     pub fn new(store: &mut Store) -> Self {
-        Self(store.slot(Tags::default()))
+        Self(store.slot(vec![]))
     }
 
-    pub fn iter<'a>(self, flow: &'a Flow) -> impl Iterator<Item = Ref> + use<'a> {
-        flow.slot(self.0)
-            .into_iter()
-            .flat_map(|tags| tags.ordered.values().copied())
+    pub fn iter(self, flow: &Flow) -> impl Iterator<Item = Ref> {
+        flow.slot(self.0).into_iter().flatten().copied()
     }
 
     pub fn append(self, flow: &mut Flow, id: Ref) {
-        let Some(tags) = flow.slot(self.0) else {
-            return;
-        };
-        if tags.by_id.contains_key(&id) {
-            return;
-        }
-        if let Some(tag) = tail(&tags.ordered) {
-            self.put(flow, id, Some(tag));
-        } else if self.retag(flow) {
-            self.append(flow, id);
+        if let Some(order) = flow.slot(self.0) {
+            self.put(flow, id, (None, Some(order.len())));
         }
     }
 
     pub fn remove(self, flow: &mut Flow, id: Ref) {
-        self.put(flow, id, None);
+        if let Some(from) = self.position(flow, id) {
+            self.put(flow, id, (Some(from), None));
+        }
     }
 
     pub fn move_before(self, flow: &mut Flow, id: Ref, before: Ref) -> bool {
-        let Some(tags) = flow.slot(self.0) else {
+        let (Some(from), Some(to)) = (self.position(flow, id), self.position(flow, before)) else {
             return false;
         };
-        let (Some(&moving), Some(&before_tag)) = (tags.by_id.get(&id), tags.by_id.get(&before))
-        else {
-            return false;
-        };
-        if moving == before_tag {
-            return true;
+        if from != to {
+            self.put(flow, id, (Some(from), Some(to - usize::from(from < to))));
         }
-        if let Some(next) = gap_before(&tags.ordered, before_tag, moving) {
-            self.put(flow, id, Some(next));
-            return true;
-        }
-        self.retag(flow) && self.move_before(flow, id, before)
-    }
-
-    fn retag(self, flow: &mut Flow) -> bool {
-        let Some(tags) = flow.slot_mut(self.0) else {
-            return false;
-        };
-        let old = std::mem::take(tags);
-        for (&id, next) in old.ordered.values().zip(0i128..) {
-            tags.put(id, Some(next * GAP));
-        }
-        flow.undo(move |store| {
-            if let Some(tags) = store.get_mut(self.0) {
-                *tags = old;
-            }
-        });
         true
     }
 
-    fn put(self, flow: &mut Flow, id: Ref, next: Option<i128>) {
-        let Some(tags) = flow.slot_mut(self.0) else {
-            return;
-        };
-        let old = tags.put(id, next);
-        flow.undo(move |store| {
-            if let Some(tags) = store.get_mut(self.0) {
-                tags.put(id, old);
+    fn position(self, flow: &Flow, id: Ref) -> Option<usize> {
+        flow.slot(self.0)?.iter().position(|&entry| entry == id)
+    }
+
+    fn put(self, flow: &mut Flow, id: Ref, positions: (Option<usize>, Option<usize>)) {
+        flow.replace(self.0, positions, move |order, (from, to)| {
+            if let Some(from) = from {
+                order.remove(from);
             }
+            if let Some(to) = to {
+                order.insert(to, id);
+            }
+            (to, from)
         });
     }
 }

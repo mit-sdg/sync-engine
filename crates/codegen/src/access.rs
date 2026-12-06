@@ -6,8 +6,7 @@ use spec::{schema::SingletonCount, written::Collection};
 
 use crate::{
     collections, facts,
-    format::{chain, method},
-    model::{BlockId, BlockKind, Model, OPTION, bare, field_setter},
+    model::{BlockId, BlockKind, Model, OPTION, Storage, bare, field_setter},
     names::{Names, snake},
     state,
 };
@@ -27,20 +26,20 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
     out.push_str("    flow: &'a mut engine::Flow,\n}\n\nimpl Tx<'_> {\n");
     method(&mut out, "now(&self) -> engine::Time", "self.flow.now()");
     method(&mut out, "random(&mut self) -> u64", "self.flow.random()");
-    for block in model
+    for access in model
         .blocks
         .iter()
-        .filter(|block| block.kind.storage().is_some())
+        .filter_map(|block| block.access.as_ref())
     {
-        let name = &block.method;
-        let access = &block.access;
+        let name = &access.method;
+        let access = &access.ty;
         method(
             &mut out,
             &format!("{name}(&mut self) -> {access}<'_>"),
             &format!("{access}(self.state.{name}.tx(self.flow))"),
         );
     }
-    let collections = collections::names(model, kinds);
+    let collections = collections::accessors(model, kinds);
     for field in &collections {
         field.factory(model, &mut out);
     }
@@ -48,18 +47,25 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
 
     for (id, block) in model.blocks.iter().enumerate() {
         let row = block.row_type();
-        if !block.view.is_empty() {
-            view(model, id, &mut out);
+        if let Some(view_name) = &block.view {
+            view(model, id, view_name, &mut out);
+            if matches!(block.kind, BlockKind::Pair { .. }) {
+                let _ = writeln!(
+                    out,
+                    "impl engine::PairRow for {row} {{\ntype View<'a> = {view_name}<'a>;\nfn view(&self) -> Self::View<'_> {{ {view_name}(self) }}\n}}\n"
+                );
+            }
         }
-        let Some(storage) = block.kind.storage() else {
+        let (Some(storage), Some(access)) = (block.kind.storage(), &block.access) else {
             continue;
         };
-        let access = &block.access;
+        let access = &access.ty;
+        let engine_tx = storage.name();
         let _ = writeln!(
             out,
-            "pub struct {access}<'a>(engine::{storage}Tx<'a, {row}>);\n\nimpl {access}<'_> {{"
+            "pub struct {access}<'a>(engine::{engine_tx}Tx<'a, {row}>);\n\nimpl {access}<'_> {{"
         );
-        if storage == "Table" {
+        if matches!(storage, Storage::Table) {
             table(model, id, &mut out);
         } else {
             singleton(model, id, &mut out);
@@ -67,17 +73,15 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
         lookups(model, id, &mut out);
         out.push_str("}\n\n");
     }
-    let edit_result = model.names.claim("EditResult");
     for field in &collections {
-        field.render(model, &edit_result, &mut out);
+        field.lookups(model, &mut out);
     }
     out
 }
 
-fn view(model: &Model<'_>, id: BlockId, out: &mut String) {
+fn view(model: &Model<'_>, id: BlockId, view: &str, out: &mut String) {
     let block = &model.blocks[id];
-    let view = &block.view;
-    let row = &block.row;
+    let row = block.row_type();
     let _ = writeln!(
         out,
         "#[derive(Clone, Copy)]\npub struct {view}<'a>(&'a {row});\n"
@@ -98,7 +102,6 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
     let block = &model.blocks[id];
     let Some(base) = block.base else { return };
     let identity = &model.identities[base];
-    let row = block.row_type();
     let ordered = matches!(
         block.kind,
         BlockKind::OwnedSet(Collection::Seq)
@@ -106,17 +109,17 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
             | BlockKind::Subset(Collection::Seq)
     );
     if matches!(block.kind, BlockKind::OwnedSet(_)) {
-        let (parameter, value) = row_argument(row);
+        let (parameter, value) = row_argument(block.row.as_deref());
         let add = if ordered { "append" } else { "add" };
         method(
             out,
-            &format!("{add}(&mut self{parameter}) -> {identity}"),
-            &format!("{identity}(self.0.add({value}))"),
+            &format!("{add}(&mut self{parameter}) -> Result<{identity}, engine::Fault>"),
+            &format!("self.0.add({value}).map({identity})"),
         );
         method(
             out,
-            &format!("reserve(&mut self) -> {identity}"),
-            &format!("{identity}(self.0.reserve())"),
+            &format!("reserve(&mut self) -> Result<{identity}, engine::Fault>"),
+            &format!("self.0.reserve().map({identity})"),
         );
         method(
             out,
@@ -131,15 +134,14 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
         } else {
             "add"
         };
-        let (parameter, value) = row_argument(row);
+        let (parameter, value) = row_argument(block.row.as_deref());
         method(
             out,
             &format!("{verb}(&mut self, id: {identity}{parameter})"),
             &format!("self.0.set(id.0, {value});"),
         );
     }
-    if row != "()" {
-        let view = &block.view;
+    if let Some(view) = &block.view {
         method(
             out,
             &format!("get(&self, id: {identity}) -> {OPTION}<{view}<'_>>"),
@@ -157,13 +159,13 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
         &format!("self.0.iter().map({identity})"),
     );
     if ordered {
-        method(
+        must_use(
             out,
             &format!("move_before(&mut self, id: {identity}, before: {identity}) -> bool"),
             "self.0.move_before(id.0, before.0)",
         );
     }
-    method(
+    must_use(
         out,
         &format!("remove(&mut self, id: {identity}) -> bool"),
         "self.0.remove(id.0)",
@@ -182,52 +184,49 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
     }
 }
 
-fn row_argument(row: &str) -> (String, &'static str) {
-    if row == "()" {
-        (String::new(), "()")
-    } else {
-        (format!(", row: {row}"), "row")
-    }
+fn row_argument(row: Option<&str>) -> (String, &'static str) {
+    row.map_or_else(
+        || (String::new(), "()"),
+        |row| (format!(", row: {row}"), "row"),
+    )
 }
 
 fn singleton(model: &Model<'_>, id: BlockId, out: &mut String) {
     let block = &model.blocks[id];
-    let view = &block.view;
-    let row = block.row_type();
     let required = block.kind.count() == Some(&SingletonCount::Exactly);
     let (ty, map, set, value) = if let Some(base) = block.base {
         let identity = &model.identities[base];
-        if row != "()" {
+        if let Some(view) = &block.view {
             if required {
                 method(
                     out,
                     &format!("fields(&mut self) -> Result<{view}<'_>, engine::Fault>"),
-                    &format!("self.0.required_fields().map({view})"),
+                    &format!("self.0.get().map(|(_, row)| {view}(row))"),
                 );
             } else {
                 method(
                     out,
                     &format!("fields(&self) -> {OPTION}<{view}<'_>>"),
-                    &format!("self.0.fields().map({view})"),
+                    &format!("self.0.optional().map(|(_, row)| {view}(row))"),
                 );
             }
         }
-        let (param, value) = row_argument(row);
+        let (param, value) = row_argument(block.row.as_deref());
         (
             identity.clone(),
-            format!(".map({identity})"),
+            format!(".map(|(id, _)| {identity}(*id))"),
             format!(", id: {identity}{param}"),
-            format!("id.0, {value}"),
+            format!("(id.0, {value})"),
         )
-    } else if row == "()" {
-        ("()".into(), ".copied()".into(), String::new(), "()".into())
-    } else {
+    } else if let Some(view) = &block.view {
         (
             format!("{view}<'_>"),
             format!(".map({view})"),
-            ", row: ".to_owned() + row,
+            format!(", row: {}", block.row_type()),
             "row".into(),
         )
+    } else {
+        ("()".into(), ".copied()".into(), String::new(), "()".into())
     };
     if required {
         method(
@@ -317,21 +316,10 @@ fn lookups(model: &Model<'_>, block: BlockId, out: &mut String) {
             };
             let (params, parts, suffix) = lookup_key(model, &fields);
             let name = names.claim(&format!("find_{prefix}by_{suffix}"));
-            let (find, parts) = match parts.as_slice() {
-                [part] => ("find", part.clone()),
-                _ => ("find_parts", facts::key_parts(&parts)),
-            };
-            let body = if find == "find_parts" {
-                format!("let parts = {parts};\nself.0.find_parts({key}, parts).map({identity})")
-            } else {
-                chain(
-                    "self.0",
-                    &[
-                        &format!(".find({key}, {parts})"),
-                        &format!(".map({identity})"),
-                    ],
-                )
-            };
+            let body = format!(
+                "self.0.find_parts({key}, {}).map({identity})",
+                facts::key_parts(&parts)
+            );
             method(
                 out,
                 &format!("{name}(&mut self, {params}) -> {OPTION}<{identity}>"),
@@ -359,4 +347,13 @@ pub(crate) fn lookup_key(
         parts.push(name);
     }
     (parameters.join(", "), parts, suffix.join("_and_"))
+}
+
+pub(crate) fn method(out: &mut String, signature: &str, body: &str) {
+    let _ = writeln!(out, "pub fn {signature} {{\n{}\n}}", body.trim_end());
+}
+
+fn must_use(out: &mut String, signature: &str, body: &str) {
+    out.push_str("#[must_use]\n");
+    method(out, signature, body);
 }

@@ -54,6 +54,29 @@ fn the_next_build_removes_only_previous_outputs() {
 }
 
 #[test]
+fn print_is_the_same_includable_sessioning_file_that_the_build_writes() {
+    let dir = Directory::new();
+    let concepts = dir.0.join("concepts");
+    let out = dir.0.join("out");
+    fs::create_dir(&concepts).unwrap();
+    let input = concepts.join("Sessioning.concept");
+    let example = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../concepts/examples/Sessioning.concept");
+    fs::copy(example, &input).unwrap();
+    codegen::build(&concepts, &out).unwrap();
+    let print = Command::new(env!("CARGO_BIN_EXE_codegen"))
+        .arg(&input)
+        .current_dir(&dir.0)
+        .output()
+        .unwrap();
+    assert!(print.status.success() && print.stderr.is_empty());
+    assert_eq!(print.stdout, fs::read(out.join("sessioning.rs")).unwrap());
+    let source = String::from_utf8(print.stdout).unwrap();
+    assert!(source.contains("handwritten `values`"));
+    assert!(source.contains("use super::values;"));
+}
+
+#[test]
 fn build_and_print_reject_a_mismatched_file_stem() {
     let dir = Directory::new();
     let input = dir.0.join("Billing.concept");

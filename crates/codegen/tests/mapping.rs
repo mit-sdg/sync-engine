@@ -66,7 +66,6 @@ actions
 "#,
     );
     for line in [
-        "pub mod r#type {",
         "pub struct _Self(engine::Ref);",
         "pub _self: _Self,",
         "pub r#type: values::Time,",

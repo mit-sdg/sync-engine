@@ -9,8 +9,8 @@ use crate::{Fault, FaultKind, Flow, Store, flow::Slot};
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ref {
-    namespace: u32,
-    origin: u32,
+    pub(crate) namespace: u32,
+    pub(crate) origin: u32,
     pub(crate) number: u64,
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn namespace() -> Result<u32, Fault> {
 }
 
 pub(crate) fn exhausted() -> Fault {
-    Fault::new(FaultKind::IdentityExhausted, "identity origin", vec![])
+    Fault::at(FaultKind::IdentityExhausted, "identity origin")
 }
 
 #[derive(Clone, Copy)]
@@ -49,28 +49,19 @@ impl Origin {
         })
     }
 
-    pub fn allocate(self, flow: &mut Flow) -> Ref {
+    pub fn allocate(self, flow: &mut Flow) -> Result<Ref, Fault> {
         let Some(counter) = flow.slot_mut(self.counter) else {
-            return Ref::INVALID;
+            return Err(flow.fault(Fault::at(FaultKind::WrongStore, "identity origin")));
         };
-        if let Some(number) = counter.checked_add(1) {
-            *counter = number;
-            // A rolled-back flow may leak an identity, so never reuse it.
-            return Ref {
-                namespace: self.counter.namespace,
-                origin: self.origin,
-                number,
-            };
-        }
-        flow.fault(exhausted());
-        Ref::INVALID
+        let Some(number) = counter.checked_add(1) else {
+            return Err(flow.fault(exhausted()));
+        };
+        // A rolled-back flow may leak an identity, so never reuse it.
+        *counter = number;
+        Ok(Ref {
+            namespace: self.counter.namespace,
+            origin: self.origin,
+            number,
+        })
     }
-}
-
-impl Ref {
-    pub(crate) const INVALID: Self = Self {
-        namespace: 0,
-        origin: 0,
-        number: 0,
-    };
 }

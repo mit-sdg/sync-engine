@@ -13,31 +13,14 @@ type UniqueKey = (Key, Option<RowRef>, Vec<KeyPart>);
 struct Edge {
     declaration: &'static str,
     source: RowRef,
-    kind: Reference,
+    kind: Promise,
 }
 
-type Referrer = (&'static str, Root, Reference);
+type Referrer = (&'static str, Root, Promise);
 
 impl Edge {
     fn referrer(&self) -> Referrer {
         (self.declaration, self.source.root, self.kind)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Reference {
-    Set,
-    Subset,
-    Containment,
-}
-
-impl Reference {
-    fn promise(self) -> Promise {
-        match self {
-            Self::Set => Promise::SetMember,
-            Self::Subset => Promise::SubsetMember,
-            Self::Containment => Promise::Containment,
-        }
     }
 }
 
@@ -69,18 +52,12 @@ impl Facts {
         }
     }
 
-    pub fn parent_member(&mut self, key: Key, declaration: &'static str) {
-        if let Some(id) = self.source.id() {
-            self.set_member(key, id, declaration);
-        }
-    }
-
     pub fn set_member(&mut self, key: Key, id: Ref, declaration: &'static str) {
-        self.reference(key, id, declaration, Reference::Set);
+        self.reference(key, id, declaration, Promise::SetMember);
     }
 
     pub fn subset_member(&mut self, key: Key, id: Ref, declaration: &'static str) {
-        self.reference(key, id, declaration, Reference::Subset);
+        self.reference(key, id, declaration, Promise::SubsetMember);
     }
 
     pub fn containment(&mut self, key: Key, declaration: &'static str) {
@@ -90,10 +67,10 @@ impl Facts {
     }
 
     pub fn containment_of(&mut self, key: Key, id: Ref, declaration: &'static str) {
-        self.reference(key, id, declaration, Reference::Containment);
+        self.reference(key, id, declaration, Promise::Containment);
     }
 
-    fn reference(&mut self, key: Key, id: Ref, declaration: &'static str, kind: Reference) {
+    fn reference(&mut self, key: Key, id: Ref, declaration: &'static str, kind: Promise) {
         self.references.push((
             (key, id),
             Edge {
@@ -213,7 +190,7 @@ impl Graph {
             return Ok(());
         }
         Err(broken(
-            edge.kind.promise(),
+            edge.kind,
             edge.declaration,
             vec![edge.source.clone(), RowRef::row(scope, id)],
         ))
@@ -242,7 +219,7 @@ impl Relations {
         if flow.slot(self.0).is_some() {
             Ok(())
         } else {
-            Err(flow.fault(Fault::new(FaultKind::WrongStore, concept, vec![])))
+            Err(flow.fault(Fault::at(FaultKind::WrongStore, concept)))
         }
     }
 
@@ -256,28 +233,14 @@ impl Relations {
 
     pub(crate) fn replace(self, flow: &mut Flow, facts: Facts) {
         let root = facts.source.root;
-        let Some(graph) = flow.slot_mut(self.0) else {
+        let Some(graph) = flow.slot(self.0) else {
             return;
         };
-        let previous = graph.replace(facts);
+        let previous = graph.rows.get(&root).map(|facts| facts.present.clone());
         let touched = flow.touched(self.0.index, self);
-        touched.memberships.extend(previous.present.iter().copied());
+        touched.memberships.extend(previous.into_iter().flatten());
         touched.rows.insert(root);
-        flow.undo(move |store| {
-            if let Some(graph) = store.get_mut(self.0) {
-                graph.replace(previous);
-            }
-        });
-    }
-
-    pub fn find_pair<T: Clone + 'static>(
-        self,
-        flow: &mut Flow,
-        key: Key,
-        owner: RowRef,
-        parts: Vec<KeyPart>,
-    ) -> Option<T> {
-        self.find(flow, key, Some(owner), parts)?.element()
+        flow.replace(self.0, facts, Graph::replace);
     }
 
     pub(crate) fn find(

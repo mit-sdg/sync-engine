@@ -9,7 +9,7 @@ fn entering_trusted_without_being_verified_breaks_containment() {
     let people = Origin::new(&mut store).unwrap();
     let bo = store
         .startup(0, 0, |flow| {
-            let bo = User::bind(people.allocate(flow));
+            let bo = User::bind(people.allocate(flow)?);
             state.tx(flow)?.users().set(
                 bo,
                 UserFields {
@@ -40,8 +40,8 @@ fn vouching_for_a_user_without_reputation_breaks_promise_one() {
     let people = Origin::new(&mut store).unwrap();
     let (ari, bo) = store
         .startup(0, 0, |flow| {
-            let ari = User::bind(people.allocate(flow));
-            let bo = User::bind(people.allocate(flow));
+            let ari = User::bind(people.allocate(flow)?);
+            let bo = User::bind(people.allocate(flow)?);
             let mut tx = state.tx(flow)?;
             tx.users().set(
                 ari,
@@ -62,7 +62,7 @@ fn vouching_for_a_user_without_reputation_breaks_promise_one() {
         state.tx(flow)?.vouches().add(Vouch {
             sponsor: ari,
             candidate: bo,
-        });
+        })?;
         Ok::<_, Fault>(())
     }) else {
         panic!("vouched for a user without reputation");
@@ -82,7 +82,7 @@ fn removing_a_parameter_set_member_removes_its_subset_memberships() {
     let people = Origin::new(&mut store).unwrap();
     let ari = store
         .startup(0, 0, |flow| {
-            let ari = User::bind(people.allocate(flow));
+            let ari = User::bind(people.allocate(flow)?);
             let mut tx = state.tx(flow)?;
             tx.users().set(
                 ari,

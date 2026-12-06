@@ -18,13 +18,15 @@ Early, unpublished, and still changing.
 
 ## Example
 
-Print the module generated for [`Publishing.concept`](../../concepts/examples/Publishing.concept):
+Print the exact Rust file the build helper writes for [`Publishing.concept`](../../concepts/examples/Publishing.concept):
 
 ```sh
 cargo run -p codegen -- concepts/examples/Publishing.concept
 ```
 
-The generated `publishing` module contains a fieldless `Status` enum and an `ItemStatus` enum whose `Published` variant requires a `published_at` value; `ItemFields` uses `ItemStatus`, and `ItemStatus::kind()` returns the fieldless `Status`. Because `ItemStatus::Published` cannot be constructed without `published_at`, a published item without a publication time is a compile error, and moving an item to `Archived` drops the field.
+Both entry points use the workspace's pinned `rustfmt` when installed. The output is an includable file, not a standalone module; its header notes the handwritten `values` module when one is needed.
+
+The generated file contains a fieldless `Status` enum and an `ItemStatus` enum whose `Published` variant requires a `published_at` value; `ItemFields` uses `ItemStatus`, and `ItemStatus::kind()` returns the fieldless `Status`. Because `ItemStatus::Published` cannot be constructed without `published_at`, a published item without a publication time is a compile error, and moving an item to `Archived` drops the field.
 
 In an application, call `codegen::build` from `build.rs` and include the generated file inside each concept's module next to its hand-written `values` module (which defines value types such as `Time`):
 
@@ -39,7 +41,7 @@ pub mod values;                                         // hand-written value ty
 include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 ```
 
-Compositions and tests bind an outside `engine::Ref` with the generated parameter type’s `bind` method. Concept actions receive typed identities; their underlying references are private.
+Compositions and tests bind an outside `engine::Ref` with the generated parameter type's `bind` method. Owned-set `add` and `reserve` (and owned-seq `append`) return `Result<Id, engine::Fault>`. A seq field's `append` returns `()`; a failed projection faults the flow. Concept actions receive typed identities; their underlying references are private.
 
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
 
@@ -54,6 +56,7 @@ Use a separate output directory per input tree: `codegen::build` tracks its outp
 ## Developing
 
 ```sh
+rustup component add rustfmt --toolchain 1.100
 cargo test -p codegen                                   # diagnostics and generated-code snapshots
 UPDATE_EXPECTED=1 cargo test -p codegen --test snapshots # refresh snapshots after deliberate changes
 cargo clippy --all-targets

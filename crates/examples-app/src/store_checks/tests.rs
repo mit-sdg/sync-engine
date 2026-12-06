@@ -34,15 +34,15 @@ fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
     let labels = engine::Origin::new(&mut store).unwrap();
     let (one, two) = store
         .startup(0, 0, |flow| {
-            let label = Label::bind(labels.allocate(flow));
+            let label = Label::bind(labels.allocate(flow)?);
             let mut tx = state.tx(flow)?;
-            let badge = tx.badges().add();
+            let badge = tx.badges().add()?;
             assert!(tx.badges().contains(badge));
-            let marker = tx.markers().add(Marker { label });
+            let marker = tx.markers().add(Marker { label })?;
             assert_eq!(*tx.markers().get(marker).unwrap().label(), label);
             assert!(tx.defaults().try_get().unwrap().parts().is_empty());
-            let one = tx.tasks().reserve();
-            let two = tx.tasks().reserve();
+            let one = tx.tasks().reserve()?;
+            let two = tx.tasks().reserve()?;
             assert!(tx.tasks().get(one).is_none());
             tx.tasks().fill(one, task(1, Some(two)));
             tx.tasks().fill(two, task(2, Some(one)));
@@ -54,7 +54,7 @@ fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
     let mut escaped = None;
     fault(
         store.flow(1, 0, |flow| {
-            escaped = Some(state.tx(flow)?.tasks().reserve());
+            escaped = Some(state.tx(flow)?.tasks().reserve()?);
             Ok(())
         }),
         FaultKind::Promise(Promise::Required),
@@ -65,15 +65,15 @@ fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
         .flow(2, 0, |flow| {
             let mut tx = state.tx(flow)?;
             assert!(tx.tasks().get(escaped.unwrap()).is_none());
-            let three = tx.tasks().append(task(3, None));
+            let three = tx.tasks().append(task(3, None))?;
             assert_ne!(Some(three), escaped);
             assert!(tx.tasks().move_before(three, two));
             assert_eq!(tx.tasks().iter().collect::<Vec<_>>(), [one, three, two]);
             tx.tasks().set_alias(three, Some(Alias(3)));
             assert_eq!(tx.tasks().find_by_alias(&Alias(3)), Some(three));
-            assert!(tx.task_trail(one).append(two));
-            assert!(tx.task_trail(one).append(three));
-            assert!(tx.task_trail(one).append(two));
+            tx.task_trail(one).append(two);
+            tx.task_trail(one).append(three);
+            tx.task_trail(one).append(two);
             assert!(tx.task_trail(one).move_before(2, 0));
             assert_eq!(
                 tx.task_trail(one).iter().copied().collect::<Vec<_>>(),
@@ -92,12 +92,12 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
     let (root, child, review) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            let root = tx.tasks().append(task(1, None));
-            let child = tx.tasks().append(task(2, None));
-            let review = tx.reviews().add(Review { done_task: child });
+            let root = tx.tasks().append(task(1, None))?;
+            let child = tx.tasks().append(task(2, None))?;
+            let review = tx.reviews().add(Review { done_task: child })?;
             tx.root_task().set(root);
             tx.featured_task().set(child);
-            assert!(tx.done_task_notes(root).append(child));
+            tx.done_task_notes(root).append(child);
             Ok::<_, Fault>((root, child, review))
         })
         .unwrap();
@@ -162,17 +162,17 @@ fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
     let (one, two, bolts, wire) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            let one = tx.tasks().append(task(1, None));
-            let two = tx.tasks().append(task(2, None));
+            let one = tx.tasks().append(task(1, None))?;
+            let two = tx.tasks().append(task(2, None))?;
             tx.root_task().set(one);
             let bolts = tx.parts().add(Part {
                 code: Code(11),
                 readiness: PartReadiness::Ready,
-            });
+            })?;
             let wire = tx.parts().add(Part {
                 code: Code(12),
                 readiness: PartReadiness::Waiting,
-            });
+            })?;
             assert!(tx.task_parts(one).set(bolts, TaskPart { step: Step(1) }));
             assert!(tx.task_parts(two).set(wire, TaskPart { step: Step(1) }));
             tx.flagged_tasks().add(one);
@@ -223,7 +223,7 @@ fn nested_pair_keys_are_scoped_to_each_parent_pair() {
     store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            let root = tx.tasks().append(task(1, None));
+            let root = tx.tasks().append(task(1, None))?;
             tx.root_task().set(root);
             for (code, step) in [(Code(1), Step(10)), (Code(2), Step(20))] {
                 assert!(tx.defaults_codes().set(
@@ -263,7 +263,7 @@ fn nested_pair_keys_are_scoped_to_each_parent_pair() {
                 tx.defaults_code_steps(Code(2)).find_by_owner(&Code(3)),
                 Some(Step(20))
             );
-            assert!(tx.defaults_codes().remove(&Code(1)));
+            assert!(tx.defaults_codes().remove(Code(1)));
             assert_eq!(
                 tx.defaults_code_steps(Code(1)).find_by_owner(&Code(3)),
                 None
@@ -285,10 +285,10 @@ fn a_flow_rolls_back_more_than_one_concept() {
     let (one, two) = store
         .startup(0, 0, |flow| {
             let mut a = first.tx(flow)?;
-            let one = a.tasks().append(task(1, None));
+            let one = a.tasks().append(task(1, None))?;
             a.root_task().set(one);
             let mut b = second.tx(flow)?;
-            let two = b.tasks().append(task(2, None));
+            let two = b.tasks().append(task(2, None))?;
             b.root_task().set(two);
             Ok::<_, Fault>((one, two))
         })
@@ -322,8 +322,8 @@ fn a_collection_write_outside_its_stage_faults() {
     let (root, child) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            let root = tx.tasks().append(task(1, None));
-            let child = tx.tasks().append(task(2, None));
+            let root = tx.tasks().append(task(1, None))?;
+            let child = tx.tasks().append(task(2, None))?;
             tx.root_task().set(root);
             Ok::<_, Fault>((root, child))
         })
@@ -338,7 +338,7 @@ fn a_collection_write_outside_its_stage_faults() {
                 } else {
                     tx.tasks().set_status(child, TaskStatus::Todo);
                 }
-                assert!(!tx.done_task_notes(child).append(root));
+                tx.done_task_notes(child).append(root);
                 Ok(())
             }),
             FaultKind::MissingMember,
@@ -366,13 +366,13 @@ fn a_field_seq_uses_pre_move_indices_and_rolls_back_a_refused_move() {
     let (one, two, three) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            let one = tx.tasks().append(task(1, None));
-            let two = tx.tasks().append(task(2, None));
-            let three = tx.tasks().append(task(3, None));
+            let one = tx.tasks().append(task(1, None))?;
+            let two = tx.tasks().append(task(2, None))?;
+            let three = tx.tasks().append(task(3, None))?;
             tx.root_task().set(one);
             let mut trail = tx.task_trail(one);
             for id in [one, two, three, two] {
-                assert!(trail.append(id));
+                trail.append(id);
             }
             assert!(trail.move_before(0, 3));
             assert_eq!(
@@ -424,7 +424,7 @@ fn a_panicking_action_rolls_back_and_leaves_the_store_usable() {
 
     fn action(tx: &mut Tx<'_>, id: TaskId) {
         tx.tasks().set_priority(id, Code(99));
-        assert!(tx.task_trail(id).append(id));
+        tx.task_trail(id).append(id);
         panic!("action panic");
     }
 
@@ -433,7 +433,7 @@ fn a_panicking_action_rolls_back_and_leaves_the_store_usable() {
     let id = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
-            let id = tx.tasks().append(task(1, None));
+            let id = tx.tasks().append(task(1, None))?;
             tx.root_task().set(id);
             tx.flagged_tasks().add(id);
             Ok::<_, Fault>(id)

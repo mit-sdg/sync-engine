@@ -1,193 +1,184 @@
-/// Keep people signed in for a while, without them proving who they are on every request.
-pub mod sessioning {
-    mod state_access {
-        use ::engine;
-        use super::values;
+// Keep people signed in for a while, without them proving who they are on every request.
+// Include next to the concept's handwritten `values` module.
+mod state_access {
+    use super::values;
+    use ::engine;
 
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub struct Subject(engine::Ref);
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Subject(engine::Ref);
 
-        impl Subject {
-            /// Binds an outside identity to this parameter.
-            pub fn bind(identity: engine::Ref) -> Self {
-                Self(identity)
-            }
-        }
-
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub struct SessionId(engine::Ref);
-
-        #[derive(Clone)]
-        pub struct Session {
-            pub subject: Subject,
-            pub token: values::Token,
-            pub started_at: values::Time,
-            pub expires_at: values::Time,
-        }
-
-        #[derive(Clone)]
-        pub struct Limits {
-            pub session_lifetime: values::Duration,
-        }
-
-        const SESSIONS: engine::Key = engine::Key::new("Sessions");
-        const SESSIONS_UNIQUE_TOKEN: engine::Key = engine::Key::new("Sessions: unique token");
-        const LIMITS: engine::Key = engine::Key::new("Limits");
-
-        impl engine::Row for Session {
-            #[allow(unused_variables)]
-            fn facts(&self, facts: &mut engine::Facts) {
-                facts.unique(SESSIONS_UNIQUE_TOKEN, &self.token);
-            }
-        }
-
-        impl engine::Row for Limits {}
-
-        /// Sessioning's state.
-        #[derive(Clone)]
-        pub struct State {
-            relations: engine::Relations,
-            sessions: engine::Table<Session>,
-            limits: engine::Single<Limits>,
-        }
-
-        impl State {
-            pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
-                let relations = engine::Relations::new(store, &[SESSIONS, LIMITS]);
-                let table_sessions = engine::Table::<Session>::owned(
-                    store,
-                    relations,
-                    SESSIONS,
-                    engine::TableOrder::Set,
-                )?;
-                let table_limits = engine::Single::new(
-                    store,
-                    relations,
-                    LIMITS,
-                    engine::Count::Required,
-                );
-                Ok(Self {
-                    relations,
-                    sessions: table_sessions,
-                    limits: table_limits,
-                })
-            }
-
-            pub fn tx<'a>(
-                &'a mut self,
-                flow: &'a mut engine::Flow,
-            ) -> Result<Tx<'a>, engine::Fault> {
-                self.relations.check_store(flow, "Sessioning")?;
-                Ok(Tx { state: self, flow })
-            }
-        }
-
-        pub struct Tx<'a> {
-            state: &'a State,
-            flow: &'a mut engine::Flow,
-        }
-
-        impl Tx<'_> {
-            pub fn now(&self) -> engine::Time {
-                self.flow.now()
-            }
-            pub fn random(&mut self) -> u64 {
-                self.flow.random()
-            }
-            pub fn sessions(&mut self) -> SessionsTx<'_> {
-                SessionsTx(self.state.sessions.tx(self.flow))
-            }
-            pub fn limits(&mut self) -> LimitsTx<'_> {
-                LimitsTx(self.state.limits.tx(self.flow))
-            }
-        }
-
-        #[derive(Clone, Copy)]
-        pub struct SessionView<'a>(&'a Session);
-
-        impl<'a> SessionView<'a> {
-            pub fn subject(&self) -> &'a Subject {
-                &self.0.subject
-            }
-            pub fn token(&self) -> &'a values::Token {
-                &self.0.token
-            }
-            pub fn started_at(&self) -> &'a values::Time {
-                &self.0.started_at
-            }
-            pub fn expires_at(&self) -> &'a values::Time {
-                &self.0.expires_at
-            }
-        }
-
-        pub struct SessionsTx<'a>(engine::TableTx<'a, Session>);
-
-        impl SessionsTx<'_> {
-            pub fn add(&mut self, row: Session) -> SessionId {
-                SessionId(self.0.add(row))
-            }
-            pub fn reserve(&mut self) -> SessionId {
-                SessionId(self.0.reserve())
-            }
-            pub fn fill(&mut self, id: SessionId, row: Session) {
-                self.0.fill(id.0, row);
-            }
-            pub fn get(&self, id: SessionId) -> ::std::option::Option<SessionView<'_>> {
-                self.0.get(id.0).map(SessionView)
-            }
-            pub fn contains(&self, id: SessionId) -> bool {
-                self.0.contains(id.0)
-            }
-            pub fn iter(&self) -> impl Iterator<Item = SessionId> + '_ {
-                self.0.iter().map(SessionId)
-            }
-            #[must_use]
-            pub fn remove(&mut self, id: SessionId) -> bool {
-                self.0.remove(id.0)
-            }
-            pub fn set_subject(&mut self, id: SessionId, value: Subject) {
-                self.0.update(id.0, |row| row.subject = value);
-            }
-            pub fn set_token(&mut self, id: SessionId, value: values::Token) {
-                self.0.update(id.0, |row| row.token = value);
-            }
-            pub fn set_started_at(&mut self, id: SessionId, value: values::Time) {
-                self.0.update(id.0, |row| row.started_at = value);
-            }
-            pub fn set_expires_at(&mut self, id: SessionId, value: values::Time) {
-                self.0.update(id.0, |row| row.expires_at = value);
-            }
-            pub fn find_by_token(
-                &mut self,
-                token: &values::Token,
-            ) -> ::std::option::Option<SessionId> {
-                self.0.find(SESSIONS_UNIQUE_TOKEN, token).map(SessionId)
-            }
-        }
-
-        #[derive(Clone, Copy)]
-        pub struct LimitsView<'a>(&'a Limits);
-
-        impl<'a> LimitsView<'a> {
-            pub fn session_lifetime(&self) -> &'a values::Duration {
-                &self.0.session_lifetime
-            }
-        }
-
-        pub struct LimitsTx<'a>(engine::SingleTx<'a, Limits>);
-
-        impl LimitsTx<'_> {
-            pub fn get(&mut self) -> Result<LimitsView<'_>, engine::Fault> {
-                self.0.get().map(LimitsView)
-            }
-            pub fn try_get(&mut self) -> ::std::option::Option<LimitsView<'_>> {
-                self.0.try_get().map(LimitsView)
-            }
-            pub fn set(&mut self, row: Limits) {
-                self.0.set(row);
-            }
+    impl Subject {
+        /// Binds an outside identity to this parameter.
+        pub fn bind(identity: engine::Ref) -> Self {
+            Self(identity)
         }
     }
 
-    pub use state_access::*;
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct SessionId(engine::Ref);
+
+    #[derive(Clone)]
+    pub struct Session {
+        pub subject: Subject,
+        pub token: values::Token,
+        pub started_at: values::Time,
+        pub expires_at: values::Time,
+    }
+
+    #[derive(Clone)]
+    pub struct Limits {
+        pub session_lifetime: values::Duration,
+    }
+
+    const SESSIONS: engine::Key = engine::Key::new("Sessions");
+    const SESSIONS_UNIQUE_TOKEN: engine::Key = engine::Key::new("Sessions: unique token");
+    const LIMITS: engine::Key = engine::Key::new("Limits");
+
+    /// Sessioning's state.
+    #[derive(Clone)]
+    pub struct State {
+        relations: engine::Relations,
+        sessions: engine::Table<Session>,
+        limits: engine::Single<Limits>,
+    }
+
+    impl State {
+        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(__store, &[SESSIONS, LIMITS]);
+            let sessions = engine::Table::<Session>::new(
+                __store,
+                relations,
+                SESSIONS,
+                engine::TableOrder::Set,
+                engine::TableSource::Owned,
+                move |__row, _, _, __facts| {
+                    __facts.unique(SESSIONS_UNIQUE_TOKEN, &__row.token);
+                },
+            )?;
+            let limits = engine::Single::<Limits>::new(
+                __store,
+                relations,
+                LIMITS,
+                engine::Count::Required,
+                |_, _| {},
+            );
+            Ok(Self {
+                relations,
+                sessions,
+                limits,
+            })
+        }
+
+        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+            self.relations.check_store(flow, "Sessioning")?;
+            Ok(Tx { state: self, flow })
+        }
+    }
+
+    pub struct Tx<'a> {
+        state: &'a State,
+        flow: &'a mut engine::Flow,
+    }
+
+    impl Tx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn random(&mut self) -> u64 {
+            self.flow.random()
+        }
+        pub fn sessions(&mut self) -> SessionsTx<'_> {
+            SessionsTx(self.state.sessions.tx(self.flow))
+        }
+        pub fn limits(&mut self) -> LimitsTx<'_> {
+            LimitsTx(self.state.limits.tx(self.flow))
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct SessionView<'a>(&'a Session);
+
+    impl<'a> SessionView<'a> {
+        pub fn subject(&self) -> &'a Subject {
+            &self.0.subject
+        }
+        pub fn token(&self) -> &'a values::Token {
+            &self.0.token
+        }
+        pub fn started_at(&self) -> &'a values::Time {
+            &self.0.started_at
+        }
+        pub fn expires_at(&self) -> &'a values::Time {
+            &self.0.expires_at
+        }
+    }
+
+    pub struct SessionsTx<'a>(engine::TableTx<'a, Session>);
+
+    impl SessionsTx<'_> {
+        pub fn add(&mut self, row: Session) -> Result<SessionId, engine::Fault> {
+            self.0.add(row).map(SessionId)
+        }
+        pub fn reserve(&mut self) -> Result<SessionId, engine::Fault> {
+            self.0.reserve().map(SessionId)
+        }
+        pub fn fill(&mut self, id: SessionId, row: Session) {
+            self.0.fill(id.0, row);
+        }
+        pub fn get(&self, id: SessionId) -> ::std::option::Option<SessionView<'_>> {
+            self.0.get(id.0).map(SessionView)
+        }
+        pub fn contains(&self, id: SessionId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = SessionId> + '_ {
+            self.0.iter().map(SessionId)
+        }
+        #[must_use]
+        pub fn remove(&mut self, id: SessionId) -> bool {
+            self.0.remove(id.0)
+        }
+        pub fn set_subject(&mut self, id: SessionId, value: Subject) {
+            self.0.update(id.0, |row| row.subject = value);
+        }
+        pub fn set_token(&mut self, id: SessionId, value: values::Token) {
+            self.0.update(id.0, |row| row.token = value);
+        }
+        pub fn set_started_at(&mut self, id: SessionId, value: values::Time) {
+            self.0.update(id.0, |row| row.started_at = value);
+        }
+        pub fn set_expires_at(&mut self, id: SessionId, value: values::Time) {
+            self.0.update(id.0, |row| row.expires_at = value);
+        }
+        pub fn find_by_token(&mut self, token: &values::Token) -> ::std::option::Option<SessionId> {
+            self.0
+                .find_parts(SESSIONS_UNIQUE_TOKEN, vec![engine::KeyPart::new(token)])
+                .map(SessionId)
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct LimitsView<'a>(&'a Limits);
+
+    impl<'a> LimitsView<'a> {
+        pub fn session_lifetime(&self) -> &'a values::Duration {
+            &self.0.session_lifetime
+        }
+    }
+
+    pub struct LimitsTx<'a>(engine::SingleTx<'a, Limits>);
+
+    impl LimitsTx<'_> {
+        pub fn get(&mut self) -> Result<LimitsView<'_>, engine::Fault> {
+            self.0.get().map(LimitsView)
+        }
+        pub fn try_get(&mut self) -> ::std::option::Option<LimitsView<'_>> {
+            self.0.try_get().map(LimitsView)
+        }
+        pub fn set(&mut self, row: Limits) {
+            self.0.set(row);
+        }
+    }
 }
+
+pub use state_access::*;

@@ -4,7 +4,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use crate::{errors, input, names, render, rules};
+use crate::{errors, file, names};
 
 /// Generates includable Rust files from a tree of `.concept` files.
 pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
@@ -18,22 +18,20 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let mut claimed: HashMap<PathBuf, &Path> = HashMap::new();
     for path in &paths {
         println!("cargo:rerun-if-changed={}", path.display());
-        let result = input::read(path).and_then(|input| {
-            for warning in input.warnings {
-                println!("cargo:warning={warning}");
-            }
-            input.concept
-        });
-        match result {
-            Ok(concept) => {
-                let module = names::module(&concept.schema.concept);
+        match file(path, |warning| println!("cargo:warning={warning}")) {
+            Ok(source) => {
+                let concept = path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or_default();
+                let module = names::module(concept);
                 let stem = module.strip_prefix("r#").unwrap_or(&module);
                 let output = out_dir.join(format!("{stem}.rs"));
                 if let Some(first) = claimed.get(&output) {
                     problems.push(errors::collision(&output, first, path));
                 } else {
                     claimed.insert(output.clone(), path.as_path());
-                    outputs.push((output, concept));
+                    outputs.push((output, source));
                 }
             }
             Err(error) => problems.push(error),
@@ -51,13 +49,8 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
         Err(error) => return Err(errors::io(&manifest, error)),
     };
     let mut written = BTreeSet::new();
-    for (output, concept) in outputs {
-        // An included file cannot document its enclosing module.
-        let mut source = String::new();
-        rules(&concept.schema, "//", &mut source);
-        source.push_str(&render::items(&concept.schema));
-        fs::write(&output, concept.with_purpose("//", &source))
-            .map_err(|error| errors::io(&output, error))?;
+    for (output, source) in outputs {
+        fs::write(&output, source).map_err(|error| errors::io(&output, error))?;
         if let Some(name) = output.file_name().and_then(|name| name.to_str()) {
             written.insert(name.to_owned());
         }

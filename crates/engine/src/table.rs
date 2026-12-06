@@ -1,8 +1,8 @@
-use std::{fmt::Debug, hash::Hash, rc::Rc};
+use std::{collections::BTreeMap, rc::Rc};
 
 use crate::{
-    Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Origin, Ref, Relations, Row, RowRef,
-    Store, rows::Rows, sequence::Order,
+    Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Origin, Ref, Relations, RowRef, Store,
+    flow::Slot, sequence::Order,
 };
 
 /// Whether a block stores set membership or sequence order.
@@ -11,18 +11,25 @@ pub enum TableOrder {
     Seq,
 }
 
-enum Slot<T> {
+/// Who supplies a table's member identities.
+pub enum TableSource {
+    Owned,
+    Parameter,
+    Subset(Members),
+}
+
+enum Entry<T> {
     Reserved,
     Filled(T),
 }
 
 /// A set or sequence of rows keyed by member identity.
 pub struct Table<T> {
-    rows: Rows<Slot<T>>,
+    rows: Slot<BTreeMap<Ref, Entry<T>>>,
     kind: Kind,
     order: Option<Order>,
     members: Members,
-    key: Key,
+    pub(crate) key: Key,
 }
 
 #[derive(Clone, Copy)]
@@ -39,73 +46,28 @@ impl<T> Clone for Table<T> {
     }
 }
 
-impl<T: Row + 'static> Table<T> {
-    pub fn owned(
-        store: &mut Store,
-        relations: Relations,
-        key: Key,
-        order: TableOrder,
-    ) -> Result<Self, Fault> {
-        let origin = Origin::new(store)?;
-        Ok(Self::base(
-            store,
-            relations,
-            key,
-            order,
-            Kind::Owned(origin),
-        ))
-    }
-
-    pub fn keyed(store: &mut Store, relations: Relations, key: Key, order: TableOrder) -> Self {
-        Self::base(store, relations, key, order, Kind::Parameter)
-    }
-
-    fn base(
-        store: &mut Store,
-        relations: Relations,
-        key: Key,
-        order: TableOrder,
-        kind: Kind,
-    ) -> Self {
-        let members = Members::new(store, relations, key);
-        Self::install(store, members, key, order, kind, |row, _, _, facts| {
-            row.facts(facts)
-        })
-    }
-}
-
 impl<T: 'static> Table<T> {
-    pub fn subset(
+    pub fn new(
         store: &mut Store,
-        members: Members,
+        relations: Relations,
         key: Key,
         order: TableOrder,
-        collect: Option<crate::members::CollectRow<T>>,
-    ) -> Self {
-        Self::install(
-            store,
-            members,
-            key,
-            order,
-            Kind::Subset,
-            move |row, flow, id, facts| {
-                if let Some(collect) = &collect {
-                    collect(row, flow, id, facts);
-                }
-            },
-        )
-    }
-
-    fn install(
-        store: &mut Store,
-        members: Members,
-        key: Key,
-        order: TableOrder,
-        kind: Kind,
+        source: TableSource,
         collect: impl Fn(&T, &Flow, Ref, &mut Facts) + 'static,
-    ) -> Self {
+    ) -> Result<Self, Fault> {
+        let (kind, members) = match source {
+            TableSource::Subset(members) => (Kind::Subset, members),
+            base => {
+                let kind = if matches!(base, TableSource::Owned) {
+                    Kind::Owned(Origin::new(store)?)
+                } else {
+                    Kind::Parameter
+                };
+                (kind, Members::new(store, relations, key, Some(key)))
+            }
+        };
         let table = Self {
-            rows: Rows::new(store),
+            rows: store.slot(BTreeMap::new()),
             kind,
             order: match order {
                 TableOrder::Set => None,
@@ -117,17 +79,21 @@ impl<T: 'static> Table<T> {
         let remove = move |flow: &mut Flow, id| table.erase(flow, id);
         members.register(
             store,
-            move |flow, id, facts| match table.rows.get(flow, id) {
-                Some(Slot::Reserved) => facts.missing(key, RowRef::row(key, id)),
-                Some(Slot::Filled(row)) => {
-                    facts.member_of(key);
+            move |flow, id, facts| match table.entry(flow, id) {
+                Some(Entry::Reserved) => facts.missing(key, RowRef::row(key, id)),
+                Some(Entry::Filled(row)) => {
+                    if matches!(kind, Kind::Subset) {
+                        members.subset(facts, key, id);
+                    } else {
+                        facts.member_of(key);
+                    }
                     collect(row, flow, id, facts);
                 }
                 None => {}
             },
             matches!(kind, Kind::Subset).then(|| Rc::new(remove) as _),
         );
-        table
+        Ok(table)
     }
 
     pub fn members(self) -> Members {
@@ -139,14 +105,25 @@ impl<T: 'static> Table<T> {
     }
 
     pub fn get(self, flow: &Flow, id: Ref) -> Option<&T> {
-        match self.rows.get(flow, id)? {
-            Slot::Filled(row) => Some(row),
-            Slot::Reserved => None,
+        match self.entry(flow, id)? {
+            Entry::Filled(row) => Some(row),
+            Entry::Reserved => None,
         }
     }
 
+    fn entry(self, flow: &Flow, id: Ref) -> Option<&Entry<T>> {
+        flow.slot(self.rows)?.get(&id)
+    }
+
+    fn put(self, flow: &mut Flow, id: Ref, entry: Option<Entry<T>>) {
+        flow.replace(self.rows, entry, move |rows, entry| match entry {
+            Some(entry) => rows.insert(id, entry),
+            None => rows.remove(&id),
+        });
+    }
+
     fn erase(self, flow: &mut Flow, id: Ref) {
-        self.rows.put(flow, id, None);
+        self.put(flow, id, None);
         if let Some(order) = self.order {
             order.remove(flow, id);
         }
@@ -160,45 +137,50 @@ pub struct TableTx<'a, T> {
 }
 
 impl<T: 'static> TableTx<'_, T> {
-    pub fn add(&mut self, row: T) -> Ref {
-        let id = self.allocate();
+    pub fn add(&mut self, row: T) -> Result<Ref, Fault> {
+        let id = self.allocate()?;
         self.set(id, row);
-        id
+        Ok(id)
     }
 
-    pub fn reserve(&mut self) -> Ref {
-        let id = self.allocate();
-        self.table.rows.put(self.flow, id, Some(Slot::Reserved));
+    pub fn reserve(&mut self) -> Result<Ref, Fault> {
+        let id = self.allocate()?;
+        self.table.put(self.flow, id, Some(Entry::Reserved));
         self.table.members.refresh(self.flow, id);
-        id
+        Ok(id)
     }
 
-    fn allocate(&mut self) -> Ref {
+    fn allocate(&mut self) -> Result<Ref, Fault> {
         if let Kind::Owned(origin) = self.table.kind {
             origin.allocate(self.flow)
         } else {
-            self.flow.fault(Fault::new(
+            Err(self.flow.fault(Fault::at(
                 FaultKind::NoReservation,
                 self.table.key.declaration(),
-                vec![],
-            ));
-            Ref::INVALID
+            )))
         }
     }
 
     pub fn fill(&mut self, id: Ref, row: T) {
-        if matches!(self.table.rows.get(self.flow, id), Some(Slot::Reserved)) {
+        if matches!(self.table.entry(self.flow, id), Some(Entry::Reserved)) {
             self.set(id, row);
         } else {
-            self.fault(FaultKind::NoReservation, id);
+            let key = self.table.key;
+            self.flow.fault(Fault::new(
+                FaultKind::NoReservation,
+                key.declaration(),
+                vec![RowRef::row(key, id)],
+            ));
         }
     }
 
     pub fn set(&mut self, id: Ref, row: T) {
-        self.table.rows.put(self.flow, id, Some(Slot::Filled(row)));
-        if let Some(order) = self.table.order {
+        if let Some(order) = self.table.order
+            && !self.contains(id)
+        {
             order.append(self.flow, id);
         }
+        self.table.put(self.flow, id, Some(Entry::Filled(row)));
         self.table.members.refresh(self.flow, id);
     }
 
@@ -246,49 +228,18 @@ impl<T: 'static> TableTx<'_, T> {
         true
     }
 
-    pub fn find<V: Clone + Eq + Hash + Debug + 'static>(
-        &mut self,
-        key: Key,
-        value: &V,
-    ) -> Option<Ref> {
-        self.find_parts(key, vec![KeyPart::new(value)])
-    }
-
     pub fn find_parts(&mut self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
-        self.table
-            .members
-            .relations
-            .find(self.flow, key, None, parts)?
-            .id()
-    }
-
-    fn fault(&mut self, kind: FaultKind, id: Ref) {
-        self.flow.fault(Fault::new(
-            kind,
-            self.table.key.declaration(),
-            vec![RowRef::row(self.table.key, id)],
-        ));
+        self.table.members.find(self.flow, key, parts)
     }
 }
 
 impl<T: Clone + 'static> TableTx<'_, T> {
     pub fn update(&mut self, id: Ref, edit: impl FnOnce(&mut T)) {
-        if self
-            .change(id, |row| {
-                edit(row);
-                Some(())
-            })
-            .is_none()
-        {
+        if let Some(mut row) = self.get(id).cloned() {
+            edit(&mut row);
+            self.set(id, row);
+        } else {
             self.flow.missing_member(self.table.key, Some(id));
         }
-    }
-
-    pub fn change<O>(&mut self, id: Ref, edit: impl FnOnce(&mut T) -> Option<O>) -> Option<O> {
-        // A collection edit clones the row for now.
-        let mut row = self.get(id)?.clone();
-        let result = edit(&mut row)?;
-        self.set(id, row);
-        Some(result)
     }
 }

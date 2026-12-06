@@ -1,18 +1,34 @@
-use crate::{Facts, Fault, FaultKind, Flow, Key, Relations, Row, RowRef, Store, rows::Cell};
+use std::rc::Rc;
 
-/// Whether a singleton must be present at commit.
+use crate::{
+    Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Ref, Relations, RowRef, Store, flow::Slot,
+};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Count {
     Required,
     Optional,
 }
 
+enum Kind<T> {
+    Row(fn(&T, &mut Facts)),
+    Subset(Members, fn(&T) -> Ref),
+}
+
+impl<T> Copy for Kind<T> {}
+impl<T> Clone for Kind<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
 /// A singleton row.
 pub struct Single<T> {
-    cell: Cell<T>,
-    relations: Relations,
-    key: Key,
+    cell: Slot<Option<T>>,
+    pub(crate) relations: Relations,
+    pub(crate) key: Key,
     count: Count,
+    kind: Kind<T>,
 }
 
 impl<T> Copy for Single<T> {}
@@ -22,25 +38,79 @@ impl<T> Clone for Single<T> {
     }
 }
 
-impl<T: Row + 'static> Single<T> {
-    pub fn new(store: &mut Store, relations: Relations, key: Key, count: Count) -> Self {
-        let cell = Self {
-            cell: Cell::new(store),
+pub type SingleSubset<T> = Single<(Ref, T)>;
+pub type SingleSubsetTx<'a, T> = SingleTx<'a, (Ref, T)>;
+
+impl<T: 'static> SingleSubset<T> {
+    pub fn subset(
+        store: &mut Store,
+        members: Members,
+        key: Key,
+        count: Count,
+        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + 'static,
+    ) -> Self {
+        let single = Self::install(
+            store,
+            members.relations,
+            key,
+            count,
+            Kind::Subset(members, |row| row.0),
+        );
+        members.register(
+            store,
+            move |flow, id, facts| {
+                if let Some((member, row)) = single.get(flow)
+                    && *member == id
+                {
+                    members.subset(facts, key, id);
+                    collect(row, flow, id, facts);
+                }
+            },
+            Some(Rc::new(move |flow, id| {
+                if single.get(flow).is_some_and(|row| row.0 == id) {
+                    single.replace(flow, None, Some(id));
+                }
+            })),
+        );
+        single
+    }
+}
+
+impl<T: 'static> Single<T> {
+    pub fn new(
+        store: &mut Store,
+        relations: Relations,
+        key: Key,
+        count: Count,
+        collect: fn(&T, &mut Facts),
+    ) -> Self {
+        Self::install(store, relations, key, count, Kind::Row(collect))
+    }
+
+    fn install(
+        store: &mut Store,
+        relations: Relations,
+        key: Key,
+        count: Count,
+        kind: Kind<T>,
+    ) -> Self {
+        let single = Self {
+            cell: store.slot(None),
             relations,
             key,
             count,
+            kind,
         };
         if count == Count::Required {
-            store.on_startup(move |flow| cell.refresh(flow));
+            store.on_startup(move |flow| single.refresh(flow, None));
         }
-        cell
+        single
     }
 
     pub fn initially(self, store: &mut Store, default: fn() -> T) -> Self {
         store.on_startup(move |flow| {
-            let mut single = self.tx(flow);
-            if single.optional().is_none() {
-                single.set(default());
+            if self.get(flow).is_none() {
+                self.put(flow, Some(default()));
             }
         });
         self
@@ -51,32 +121,66 @@ impl<T: Row + 'static> Single<T> {
     }
 
     pub fn get(self, flow: &Flow) -> Option<&T> {
-        self.cell.get(flow)
+        flow.slot(self.cell)?.as_ref()
     }
 
-    fn refresh(self, flow: &mut Flow) {
+    pub(crate) fn check_required(self, flow: &mut Flow) {
+        if self.count == Count::Required && self.get(flow).is_none() {
+            flow.fault(Fault::at(
+                FaultKind::MissingSingleton,
+                self.key.declaration(),
+            ));
+        }
+    }
+
+    fn put(self, flow: &mut Flow, row: Option<T>) {
+        if let Kind::Subset(members, id) = self.kind {
+            let previous = self.get(flow).map(id);
+            let next = row.as_ref().map(id);
+            self.replace(flow, row, previous);
+            for member in previous
+                .filter(|&prev| Some(prev) != next)
+                .into_iter()
+                .chain(next)
+            {
+                members.refresh(flow, member);
+            }
+        } else {
+            self.replace(flow, row, None);
+        }
+    }
+
+    fn replace(self, flow: &mut Flow, row: Option<T>, previous: Option<Ref>) {
+        flow.replace(self.cell, row, std::mem::replace);
+        self.refresh(flow, previous);
+    }
+
+    fn refresh(self, flow: &mut Flow, previous: Option<Ref>) {
         let root = RowRef::singleton(self.key);
         let mut facts = Facts::new(root.clone());
-        if let Some(row) = self.get(flow) {
-            row.facts(&mut facts);
-        } else if self.count == Count::Required {
-            facts.missing(self.key, root);
+        match (self.get(flow), self.kind) {
+            (Some(row), Kind::Row(collect)) => collect(row, &mut facts),
+            (None, _) if self.count == Count::Required => {
+                facts.missing(
+                    self.key,
+                    previous.map_or(root, |id| RowRef::row(self.key, id)),
+                );
+            }
+            _ => {}
         }
         self.relations.replace(flow, facts);
     }
 }
 
-/// A flow's access to a singleton.
 pub struct SingleTx<'a, T> {
     single: Single<T>,
     flow: &'a mut Flow,
 }
 
-impl<T: Row + 'static> SingleTx<'_, T> {
+impl<T: 'static> SingleTx<'_, T> {
     pub fn get(&mut self) -> Result<&T, Fault> {
-        self.single
-            .cell
-            .required(self.flow, self.single.key.declaration())
+        self.flow
+            .require(self.single.cell, self.single.key.declaration())
     }
 
     pub fn optional(&self) -> Option<&T> {
@@ -84,39 +188,34 @@ impl<T: Row + 'static> SingleTx<'_, T> {
     }
 
     pub fn try_get(&mut self) -> Option<&T> {
-        startup_only(self.flow, self.single.key).then_some(())?;
+        if !self.flow.is_startup() {
+            self.flow.fault(Fault::at(
+                FaultKind::StartupOnly,
+                self.single.key.declaration(),
+            ));
+            return None;
+        }
         self.optional()
     }
 
     pub fn set(&mut self, row: T) {
-        self.single.cell.put(self.flow, Some(row));
-        self.single.refresh(self.flow);
+        self.single.put(self.flow, Some(row));
     }
 
     pub fn clear(&mut self) {
-        self.single.cell.put(self.flow, None);
-        self.single.refresh(self.flow);
+        self.single.put(self.flow, None);
     }
 }
 
-impl<T: Clone + Row + 'static> SingleTx<'_, T> {
-    pub fn change<O>(&mut self, edit: impl FnOnce(&mut T) -> Option<O>) -> Option<O> {
-        let mut row = self.optional()?.clone();
-        let result = edit(&mut row)?;
-        self.set(row);
-        Some(result)
+impl<T: 'static> SingleSubsetTx<'_, T> {
+    pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> {
+        self.single.relations.members(self.flow, key)
     }
-}
 
-pub(crate) fn startup_only(flow: &mut Flow, key: Key) -> bool {
-    if flow.is_startup() {
-        true
-    } else {
-        flow.fault(Fault::new(
-            FaultKind::StartupOnly,
-            key.declaration(),
-            vec![],
-        ));
-        false
+    pub fn find_parts(&mut self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
+        self.single
+            .relations
+            .find(self.flow, key, None, parts)?
+            .id()
     }
 }

@@ -11,7 +11,6 @@ mod classifications;
 mod collections;
 mod errors;
 mod facts;
-mod format;
 mod input;
 mod model;
 mod names;
@@ -23,26 +22,15 @@ use std::fmt::Write;
 use spec::schema::Schema;
 
 pub use build::build;
+pub use input::file;
 
-/// Generates a Rust module from a checked schema.
+/// Generates includable Rust from a checked schema.
 /// Handwritten value types must be plain data that cannot change through shared references.
 pub fn generate(schema: &Schema) -> String {
     let mut source = String::new();
-    rules(schema, "///", &mut source);
-    let _ = writeln!(source, "pub mod {} {{", names::module(&schema.concept));
-    for line in render::items(schema).lines() {
-        if line.is_empty() {
-            source.push('\n');
-        } else {
-            let _ = writeln!(source, "    {line}");
-        }
-    }
-    source.push_str("}\n");
-    source
-}
-
-fn rules(schema: &Schema, marker: &str, source: &mut String) {
     for rule in &schema.rules {
-        let _ = writeln!(source, "{marker} Rule: {rule}");
+        let _ = writeln!(source, "// Rule: {rule}");
     }
+    source.push_str(&render::items(schema));
+    source
 }

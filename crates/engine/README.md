@@ -8,9 +8,9 @@ whatever follows from it. A flow runs as one transaction: it keeps all its
 changes, or none of them.
 
 The engine also gives out identities for the things concepts create. An
-identity is opaque (16 bytes), and it is never reused.
+identity is opaque (16 bytes), and it is never reused. Allocation returns a `Result`: using an origin in another store faults the flow with `WrongStore` and returns no identity.
 
-Flows run one writer at a time with an undo log. A flow can change several concepts and keeps all its changes or none: a refusal, a fault, or a broken promise leaves no trace and is returned as a value, never a panic. Concept code reads through views and writes through generated accessors, so the engine can change how it stores rows without changing concept implementations.
+Flows run one writer at a time with an undo log. A flow can change several concepts and keeps all its changes or none: a refusal, a fault, or a broken promise leaves no trace and is returned as a value, never a panic. A running flow cannot be replaced by a flow from another store. Concept code reads through views and writes through generated accessors. Top-level seqs and seq fields store their order in memory as vectors.
 
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
 
@@ -42,6 +42,14 @@ fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
 
 let mut store = Store::new()?;
 let mut state = publishing::State::new(&mut store)?;
+let origin = engine::Origin::new(&mut store)?;
+let item = store.startup(0, 0, |flow| {
+    let item = publishing::Item::bind(origin.allocate(flow)?);
+    state.tx(flow)?.items().set(item, publishing::ItemFields {
+        status: publishing::ItemStatus::Draft,
+    });
+    Ok::<_, Fault>(item)
+})?;
 store.flow(42, 0, |flow| {               // the flow's time and random seed
     let mut tx = state.tx(flow)?;
     publish(&mut tx, item);

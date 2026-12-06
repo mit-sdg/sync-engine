@@ -2,7 +2,7 @@ use std::{error::Error, fmt};
 
 use crate::RowRef;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Promise {
     SetMember,
     Required,
@@ -32,6 +32,10 @@ pub struct Fault {
 }
 
 impl Fault {
+    pub(crate) fn at(kind: FaultKind, declaration: &'static str) -> Self {
+        Self::new(kind, declaration, vec![])
+    }
+
     pub fn new(kind: FaultKind, declaration: &'static str, members: Vec<RowRef>) -> Self {
         let mut named = Vec::new();
         for member in members {
@@ -66,7 +70,13 @@ impl fmt::Display for Fault {
         };
         write!(f, "{reason} ({})", self.declaration)?;
         for member in &self.members {
-            write!(f, ": {member}")?;
+            f.write_str(": ")?;
+            member.write(
+                f,
+                self.members
+                    .iter()
+                    .any(|other| member.label_collides(other)),
+            )?;
         }
         Ok(())
     }

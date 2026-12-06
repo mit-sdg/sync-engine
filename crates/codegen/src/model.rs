@@ -1,5 +1,7 @@
 //! Shared names and storage for checked declarations.
 
+use std::collections::BTreeMap;
+
 use spec::{
     schema::{Declared, Field, Owner, Schema, SingletonCount, SubsetKind, Type, Unique},
     written::Collection,
@@ -33,12 +35,29 @@ pub(crate) enum BlockKind<'a> {
     },
 }
 
-impl<'a> BlockKind<'a> {
-    pub fn storage(self) -> Option<&'static str> {
+#[derive(Clone, Copy)]
+pub(crate) enum Storage {
+    Table,
+    Single,
+    SingleSubset,
+}
+
+impl Storage {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::OwnedSet(_) | Self::ParameterSet(_) | Self::Subset(_) => Some("Table"),
-            Self::Singleton(_) => Some("Single"),
-            Self::SingletonSubset(_) => Some("SingleSubset"),
+            Self::Table => "Table",
+            Self::Single => "Single",
+            Self::SingleSubset => "SingleSubset",
+        }
+    }
+}
+
+impl<'a> BlockKind<'a> {
+    pub fn storage(self) -> Option<Storage> {
+        match self {
+            Self::OwnedSet(_) | Self::ParameterSet(_) | Self::Subset(_) => Some(Storage::Table),
+            Self::Singleton(_) => Some(Storage::Single),
+            Self::SingletonSubset(_) => Some(Storage::SingleSubset),
             _ => None,
         }
     }
@@ -64,25 +83,25 @@ pub(crate) struct Block<'a> {
     pub kind: BlockKind<'a>,
     pub base: Option<BlockId>,
     pub qualifier: Option<&'a str>,
-    pub row: String,
+    pub row: Option<String>,
     pub owner: String,
     pub declaration: String,
     pub fields: Vec<MemberField<'a>>,
     pub uniques: &'a [Unique],
     pub key: String,
     pub unique_keys: Vec<String>,
-    pub view: String,
-    pub access: String,
+    pub view: Option<String>,
+    pub access: Option<Accessor>,
+}
+
+pub(crate) struct Accessor {
+    pub ty: String,
     pub method: String,
 }
 
 impl Block<'_> {
     pub fn row_type(&self) -> &str {
-        if self.fields.is_empty() {
-            "()"
-        } else {
-            &self.row
-        }
+        self.row.as_deref().unwrap_or("()")
     }
 }
 
@@ -93,7 +112,7 @@ pub(crate) struct Model<'a> {
     pub blocks: Vec<Block<'a>>,
     pub names: Names,
     pub tx_names: Names,
-    stage_links: std::collections::BTreeMap<(BlockId, usize), Stages<'a>>,
+    stage_links: BTreeMap<(BlockId, usize), Stages<'a>>,
 }
 
 pub(crate) fn member(set: &spec::schema::Set) -> &str {
@@ -110,8 +129,8 @@ impl<'a> Model<'a> {
         kinds: &'a [Kind<'a>],
         names: Names,
         identities: Vec<String>,
-        rows: Vec<String>,
-        singleton_rows: Vec<String>,
+        rows: Vec<Option<String>>,
+        singleton_rows: Vec<Option<String>>,
     ) -> Self {
         let mut tx_names = Names::default();
         for name in ["now", "random", "relations"] {
@@ -136,7 +155,7 @@ impl<'a> Model<'a> {
                 (_, Owner::Parameter, collection) => BlockKind::ParameterSet(collection),
             };
             let row = if matches!(kind, BlockKind::ParameterSet(_)) && !set.fields.is_empty() {
-                model.names.claim(&format!("{}Fields", member(set)))
+                Some(model.names.claim(&format!("{}Fields", member(set))))
             } else {
                 rows[index].clone()
             };
@@ -223,9 +242,9 @@ impl<'a> Model<'a> {
                 )
             };
             let row = if kind.storage().is_some() && !subset.fields.is_empty() {
-                model.names.claim(&owner)
+                Some(model.names.claim(&owner))
             } else {
-                String::new()
+                None
             };
             model.push(
                 kind,
@@ -278,8 +297,23 @@ impl<'a> Model<'a> {
         }
     }
 
+    fn field_names(&self, block: BlockId) -> Names {
+        let mut names = self.enclosing_field_names(block);
+        for field in &self.blocks[block].fields {
+            names.claim(&snake(&field.ssf.name));
+        }
+        names
+    }
+
+    fn enclosing_field_names(&self, block: BlockId) -> Names {
+        match self.blocks[block].kind {
+            BlockKind::Stage { owner, .. } => self.field_names(owner),
+            _ => Names::default(),
+        }
+    }
+
     fn name_fields(&mut self, block: BlockId, kinds: &[Kind<'_>]) {
-        let mut names = Names::default();
+        let mut names = self.enclosing_field_names(block);
         for field in 0..self.blocks[block].fields.len() {
             let entry = &self.blocks[block].fields[field];
             let ssf = entry.ssf;
@@ -308,11 +342,7 @@ impl<'a> Model<'a> {
                         };
                         let parent = &self.blocks[block];
                         let owner = format!("{}{element_name}", parent.owner);
-                        let row = if fields.is_empty() {
-                            "()".into()
-                        } else {
-                            self.names.claim(&owner)
-                        };
+                        let row = (!fields.is_empty()).then(|| self.names.claim(&owner));
                         let path = format!("{}.{}", parent.declaration, ssf.name);
                         let pair = self.blocks.len();
                         self.push(
@@ -328,10 +358,13 @@ impl<'a> Model<'a> {
                             path,
                             fields,
                             uniques,
-                            "",
+                            &ssf.name,
                         );
                         self.blocks[block].fields[field].pair = Some(pair);
-                        format!("engine::Pairs<{element_ty}, {row}>")
+                        format!(
+                            "engine::Pairs<{element_ty}, {}>",
+                            row.as_deref().unwrap_or("()")
+                        )
                     }
                 }
             } else {
@@ -354,32 +387,20 @@ impl<'a> Model<'a> {
         kind: BlockKind<'a>,
         base: Option<BlockId>,
         qualifier: Option<&'a str>,
-        row: String,
+        row: Option<String>,
         owner: String,
         declaration: String,
         fields: &'a [Field],
         uniques: &'a [Unique],
         method_name: &str,
     ) {
-        let view = if kind.storage().is_some() || matches!(kind, BlockKind::Pair { .. }) {
-            if fields.is_empty() {
-                String::new()
-            } else {
-                self.names.claim(&format!("{}View", bare(&row)))
-            }
-        } else {
-            String::new()
-        };
-        let access = if kind.storage().is_some() {
-            self.names.claim(&format!("{method_name}Tx"))
-        } else {
-            String::new()
-        };
-        let method = if !access.is_empty() || matches!(kind, BlockKind::ImplicitSet) {
-            self.tx_names.claim(&snake(method_name))
-        } else {
-            String::new()
-        };
+        let view = row
+            .as_ref()
+            .map(|row| self.names.claim(&format!("{}View", bare(row))));
+        let access = kind.storage().map(|_| Accessor {
+            ty: self.names.claim(&format!("{method_name}Tx")),
+            method: self.tx_names.claim(&snake(method_name)),
+        });
         let key = self.names.claim(&key_name(&declaration));
         let unique_keys = uniques
             .iter()
@@ -402,7 +423,6 @@ impl<'a> Model<'a> {
             unique_keys,
             view,
             access,
-            method,
             fields: fields
                 .iter()
                 .map(|ssf| MemberField {

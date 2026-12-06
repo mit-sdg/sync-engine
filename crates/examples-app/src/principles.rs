@@ -29,7 +29,7 @@ fn publishing_keeps_the_time_only_while_published() {
     let external = Origin::new(&mut store).unwrap();
     let item = store
         .startup(0, 0, |flow| {
-            let item = publishing::Item::bind(external.allocate(flow));
+            let item = publishing::Item::bind(external.allocate(flow)?);
             draft(&mut state.tx(flow)?, item);
             Ok::<_, Fault>(item)
         })
@@ -69,7 +69,7 @@ fn flag(
     tx: &mut flagging::Tx<'_>,
     reporter: flagging::Reporter,
     target: flagging::Target,
-) -> flagging::FlagId {
+) -> Result<flagging::FlagId, Fault> {
     tx.flags().add(flagging::Flag {
         reporter,
         target,
@@ -95,19 +95,19 @@ fn only_one_open_flag_per_reporter_and_target() {
     let posts = Origin::new(&mut store).unwrap();
     let (reporter, target, first) = store
         .startup(0, 0, |flow| {
-            let reporter = flagging::Reporter::bind(people.allocate(flow));
-            let target = flagging::Target::bind(posts.allocate(flow));
+            let reporter = flagging::Reporter::bind(people.allocate(flow)?);
+            let target = flagging::Target::bind(posts.allocate(flow)?);
             Ok::<_, Fault>((
                 reporter,
                 target,
-                flag(&mut state.tx(flow)?, reporter, target),
+                flag(&mut state.tx(flow)?, reporter, target)?,
             ))
         })
         .unwrap();
 
     let mut second = None;
     let result = store.flow(1, 0, |flow| {
-        second = Some(flag(&mut state.tx(flow)?, reporter, target));
+        second = Some(flag(&mut state.tx(flow)?, reporter, target)?);
         Ok::<_, Fault>(())
     });
     let Err(Failure::Fault(fault)) = result else {
@@ -127,7 +127,7 @@ fn only_one_open_flag_per_reporter_and_target() {
                 Some(first)
             );
             dismiss(&mut tx, first);
-            let next = flag(&mut tx, reporter, target);
+            let next = flag(&mut tx, reporter, target)?;
             assert_ne!(Some(next), second);
             assert_eq!(tx.flags().open().collect::<Vec<_>>(), [next]);
             assert_eq!(
@@ -159,12 +159,12 @@ fn start(
 ) -> Result<sessioning::SessionId, Fault> {
     let lifetime = tx.limits().get()?.session_lifetime().0;
     let now = tx.now();
-    Ok(tx.sessions().add(sessioning::Session {
+    tx.sessions().add(sessioning::Session {
         subject,
         token,
         started_at: now,
         expires_at: engine::Time(now.0 + lifetime),
-    }))
+    })
 }
 
 fn end(tx: &mut sessioning::Tx<'_>, token: &sessioning::values::Token) {
@@ -186,7 +186,7 @@ fn startup_sets_limits_and_ending_a_session_retires_its_token() {
     let subject = store
         .startup(0, 0, |flow| {
             set_limits(&mut state.tx(flow)?);
-            Ok::<_, Fault>(sessioning::Subject::bind(people.allocate(flow)))
+            Ok::<_, Fault>(sessioning::Subject::bind(people.allocate(flow)?))
         })
         .unwrap();
     let token = sessioning::values::Token("deployment supplies credentials".into());

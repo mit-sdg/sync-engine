@@ -1,8 +1,5 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-mod errors;
-mod input;
-
 use std::{env, path::Path, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -21,14 +18,7 @@ fn main() -> ExitCode {
 }
 
 fn print(path: &Path) -> Result<(), String> {
-    let input = input::read(path)?;
-    for warning in input.warnings {
-        eprintln!("{warning}");
-    }
-    let concept = input.concept?;
-    print!(
-        "{}",
-        concept.with_purpose("///", &codegen::generate(&concept.schema))
-    );
+    let source = codegen::file(path, |warning| eprintln!("{warning}"))?;
+    print!("{source}");
     Ok(())
 }

@@ -5,6 +5,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod collection;
 mod errors;
 mod flow;
 mod identity;
@@ -12,13 +13,12 @@ mod keys;
 mod members;
 mod relations;
 mod row_ref;
-mod rows;
 mod sequence;
 mod set;
 mod single;
-mod single_subset;
 mod table;
 
+pub use collection::{FieldTx, PairRow, RowSource};
 pub use errors::{Fault, FaultKind, Promise};
 pub use flow::{Failure, Flow, Store, Time};
 pub use identity::{Origin, Ref};
@@ -28,13 +28,5 @@ pub use relations::{Facts, Relations};
 pub use row_ref::RowRef;
 pub use sequence::Sequence;
 pub use set::{Pairs, Set};
-pub use single::{Count, Single, SingleTx};
-pub use single_subset::{SingleSubset, SingleSubsetTx};
-pub use table::{Table, TableOrder, TableTx};
-
-/// The facts contributed by a row.
-pub trait Row {
-    fn facts(&self, _facts: &mut Facts) {}
-}
-
-impl Row for () {}
+pub use single::{Count, Single, SingleSubset, SingleSubsetTx, SingleTx};
+pub use table::{Table, TableOrder, TableSource, TableTx};

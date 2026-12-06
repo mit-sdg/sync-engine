@@ -1,8 +1,6 @@
 use std::rc::Rc;
 
-use crate::{Facts, Flow, Key, Ref, Relations, RowRef, Store, flow::Slot};
-
-pub type CollectRow<T> = Box<dyn Fn(&T, &Flow, Ref, &mut Facts)>;
+use crate::{Facts, Flow, Key, KeyPart, Ref, Relations, RowRef, Store, flow::Slot};
 
 type Collect = Box<dyn Fn(&Flow, Ref, &mut Facts)>;
 type Remove = Rc<dyn Fn(&mut Flow, Ref)>;
@@ -18,14 +16,25 @@ pub struct Members {
     pub(crate) relations: Relations,
     pub(crate) key: Key,
     sources: Slot<Vec<Source>>,
+    parent: Option<Key>,
 }
 
 impl Members {
-    pub fn new(store: &mut Store, relations: Relations, key: Key) -> Self {
+    pub fn implicit(store: &mut Store, relations: Relations, key: Key) -> Self {
+        Self::new(store, relations, key, None)
+    }
+
+    pub(crate) fn new(
+        store: &mut Store,
+        relations: Relations,
+        key: Key,
+        parent: Option<Key>,
+    ) -> Self {
         Self {
             relations,
             key,
             sources: store.slot(vec![]),
+            parent,
         }
     }
 
@@ -41,6 +50,17 @@ impl Members {
                 remove,
             });
         }
+    }
+
+    pub(crate) fn subset(self, facts: &mut Facts, key: Key, id: Ref) {
+        facts.member_of(key);
+        if let Some(parent) = self.parent {
+            facts.set_member(parent, id, key.declaration());
+        }
+    }
+
+    pub(crate) fn find(self, flow: &mut Flow, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
+        self.relations.find(flow, key, None, parts)?.id()
     }
 
     pub(crate) fn refresh(self, flow: &mut Flow, id: Ref) {

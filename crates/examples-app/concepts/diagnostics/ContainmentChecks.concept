@@ -1,0 +1,15 @@
+concept ContainmentChecks
+
+purpose
+  Check containment without row fields.
+
+principle
+  Every task must be done.
+
+state
+  a set of Tasks
+  a set of Done Tasks
+  a Task is Done
+
+actions
+  act ()

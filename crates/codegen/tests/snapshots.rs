@@ -1,4 +1,4 @@
-//! Snapshots of the print command, next to each example concept.
+//! Snapshots of the rustfmt-formatted print output, next to each example concept.
 
 use std::{fs, path::Path, process::Command};
 

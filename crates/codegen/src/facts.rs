@@ -5,9 +5,7 @@ use std::{collections::BTreeSet, fmt::Write};
 use spec::schema::Type;
 
 use crate::{
-    format::{function, indent},
-    model::{BlockId, BlockKind, Model, bare, unique_description},
-    names::{Names, snake},
+    model::{BlockId, BlockKind, Model, unique_description},
     state,
 };
 
@@ -16,67 +14,58 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) -> Vec<Option<String>>
         model,
         pairs: BTreeSet::new(),
     };
-    let mut rows = String::new();
-    let collectors = model
-        .blocks
-        .iter()
-        .enumerate()
-        .map(|(id, block)| match block.kind {
-            BlockKind::Subset(_) | BlockKind::SingletonSubset(_) => writer.subset(id),
-            BlockKind::OwnedSet(_) | BlockKind::ParameterSet(_) | BlockKind::Singleton(_) => {
-                writer.row(id, &mut rows);
-                None
-            }
-            _ => None,
-        })
+    let collectors = (0..model.blocks.len())
+        .map(|id| writer.collector(id))
         .collect();
     for (id, block) in model.blocks.iter().enumerate() {
         if state::has_key(model, id) || writer.pairs.contains(&id) {
-            let set = block
-                .base
-                .filter(|&base| base != id)
-                .map(|base| model.blocks[base].declaration.as_str());
-            key(out, &block.key, &block.declaration, set);
+            let set = block.base.filter(|&base| base != id);
+            let declaration = &block.declaration;
+            let key = &block.key;
+            let constructor = match set {
+                Some(base) => format!(
+                    "within({declaration:?}, {:?})",
+                    model.blocks[base].declaration
+                ),
+                None => format!("new({declaration:?})"),
+            };
+            let _ = writeln!(
+                out,
+                "const {key}: engine::Key = engine::Key::{constructor};"
+            );
         }
-        for (unique, name) in block.uniques.iter().zip(&block.unique_keys) {
-            key(out, name, &unique_description(block, unique), None);
+        for (unique, key) in block.uniques.iter().zip(&block.unique_keys) {
+            let declaration = unique_description(block, unique);
+            let _ = writeln!(
+                out,
+                "const {key}: engine::Key = engine::Key::new({declaration:?});"
+            );
         }
     }
-    if !out.is_empty() {
-        out.push('\n');
-    }
-    out.push_str(&rows);
+    out.push('\n');
     collectors
 }
 
-fn key(out: &mut String, name: &str, description: &str, base: Option<&str>) {
-    let value = match base {
-        Some(base) => format!("engine::Key::within({description:?}, {base:?});"),
-        None => format!("engine::Key::new({description:?});"),
-    };
-    let separator = if name.len() + value.len() + 30 <= 100 {
-        " "
-    } else {
-        "\n    "
-    };
-    let _ = writeln!(out, "const {name}: engine::Key ={separator}{value}");
+struct Binding {
+    block: BlockId,
+    row: Option<&'static str>,
+    used: BTreeSet<usize>,
 }
 
-#[derive(Default)]
-struct Bindings {
-    base: Option<BlockId>,
-    fields: Vec<(BlockId, Vec<String>)>,
-}
-
-impl Bindings {
-    fn names(&self) -> Names {
-        let mut names = Names::default();
-        for (_, fields) in &self.fields {
-            for field in fields.iter().filter(|field| !field.starts_with('&')) {
-                names.claim(field);
-            }
+impl Binding {
+    fn new(block: BlockId, row: Option<&'static str>) -> Self {
+        Self {
+            block,
+            row,
+            used: BTreeSet::new(),
         }
-        names
+    }
+
+    fn value(&self, field: &str) -> String {
+        match self.row {
+            Some(row) => format!("&{row}.{field}"),
+            None => field.into(),
+        }
     }
 }
 
@@ -86,211 +75,151 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    fn subset(&mut self, id: BlockId) -> Option<String> {
+    fn collector(&mut self, id: BlockId) -> Option<String> {
         let item = &self.model.blocks[id];
-        let base = item.base?;
-        let base_block = &self.model.blocks[base];
+        item.access.as_ref()?;
+        let is_single = matches!(item.kind, BlockKind::Singleton(_));
         let mut body = String::new();
-        let mut bindings = Bindings::default();
+        let mut bindings = vec![];
         self.containment(id, None, &mut body);
-        let params = if matches!(base_block.kind, BlockKind::ImplicitSet) {
-            self.containment(base, None, &mut body);
-            "row, _, _, facts"
-        } else {
-            let _ = writeln!(
-                body,
-                "facts.parent_member({}, {:?});",
-                base_block.key, item.declaration
-            );
-            let inherits = self
-                .model
-                .sub_blocks(base)
-                .filter(|&block| self.model.root(block) == id)
-                .any(|block| {
-                    self.model.blocks[block]
-                        .uniques
-                        .iter()
-                        .flat_map(|unique| &unique.fields)
-                        .any(|field| {
-                            self.model
-                                .key_field(block, field)
-                                .is_some_and(|(owner, _)| owner == base)
-                        })
-                });
-            if inherits {
-                bindings.base = Some(base);
-                bindings.fields.push((base, self.fields(base, "base")));
-                let _ = writeln!(
-                    body,
-                    "let base = {}.get(flow, id);",
-                    state::local(self.model, base)
-                );
-                "row, flow, id, facts"
+        let base = item.base.filter(|&base| base != id);
+        if let Some(base) = base {
+            if matches!(self.model.blocks[base].kind, BlockKind::ImplicitSet) {
+                self.containment(base, None, &mut body);
             } else {
-                "row, _, _, facts"
+                bindings.push(Binding::new(base, Some("__base")));
             }
-        };
-        self.block(id, self.fields(id, "row"), &mut bindings, &mut body);
+        }
+        let row = self.block(Binding::new(id, Some("__row")), &mut bindings, &mut body);
         if body.is_empty() {
             return None;
         }
-        let mut closure = format!("Some(Box::new(move |{params}| {{\n");
-        indent(&mut closure, &body);
-        closure.push_str("}))");
-        Some(closure)
-    }
-
-    fn row(&mut self, id: BlockId, out: &mut String) {
-        let ty = self.model.blocks[id].row_type();
-        if ty == "()" {
-            return;
-        }
-        let mut body = String::new();
-        self.containment(id, None, &mut body);
-        self.block(
-            id,
-            self.fields(id, "self"),
-            &mut Bindings::default(),
-            &mut body,
-        );
-        if body.is_empty() {
-            let _ = writeln!(out, "impl engine::Row for {ty} {{}}");
-        } else {
-            let mut implementation = String::from("#[allow(unused_variables)]\n");
-            function(
-                &mut implementation,
-                "fn facts(&self, facts: &mut engine::Facts)",
-                &body,
+        let row = if row.used.is_empty() { "_" } else { "__row" };
+        let base_access = base.and_then(|base| self.model.blocks[base].access.as_ref());
+        let tail = if let Some(access) =
+            base_access.filter(|_| bindings.last().is_some_and(|b| !b.used.is_empty()))
+        {
+            body.insert_str(
+                0,
+                &format!("let __base = {}.get(__flow, __id);\n", access.method),
             );
-            function(out, &format!("impl engine::Row for {ty}"), &implementation);
-        }
-        out.push('\n');
-    }
-
-    fn fields(&self, id: BlockId, row: &str) -> Vec<String> {
-        self.model.blocks[id]
-            .fields
-            .iter()
-            .map(|field| format!("&{row}.{}", field.name))
-            .collect()
+            ", __flow, __id, __facts"
+        } else if is_single {
+            ", __facts"
+        } else {
+            ", _, _, __facts"
+        };
+        Some(format!("move |{row}{tail}| {{\n{body}}}"))
     }
 
     fn block(
         &mut self,
-        id: BlockId,
-        fields: Vec<String>,
-        bindings: &mut Bindings,
+        binding: Binding,
+        bindings: &mut Vec<Binding>,
         out: &mut String,
-    ) {
+    ) -> Binding {
+        let id = binding.block;
         let item = &self.model.blocks[id];
-        bindings.fields.push((id, fields.clone()));
-        for (field, expression) in item.fields.iter().zip(&fields) {
+        let depth = bindings.len();
+        bindings.push(binding);
+        for (index, field) in item.fields.iter().enumerate() {
             let declaration = format!("{}.{}", item.declaration, field.ssf.name);
+            let expression = bindings[depth].value(&field.name);
             let value = if field.ssf.optional {
-                "value"
+                "__value"
             } else {
-                unborrow(expression)
+                &expression
             };
             let mut body = String::new();
             if let Some(stage) = field.stage {
-                self.stages(
-                    stage,
-                    if field.ssf.optional {
-                        value
-                    } else {
-                        expression
-                    },
-                    bindings,
-                    &mut body,
-                );
+                self.stages(stage, value, bindings, &mut body);
             } else if let Type::Collection { element, .. } = &field.ssf.ty {
                 let mut each = String::new();
-                self.reference(element, "element", &declaration, &mut each);
+                self.reference(element, "__element", &declaration, &mut each);
+                let element_param = if each.is_empty() { "_" } else { "__element" };
                 if let Some(pair) = field.pair {
-                    self.block(pair, self.fields(pair, "pair"), bindings, &mut each);
+                    let pair_row =
+                        self.block(Binding::new(pair, Some("__pair")), bindings, &mut each);
                     if !each.is_empty() {
                         self.pairs.insert(pair);
                         let key = &self.model.blocks[pair].key;
-                        let value = if field.ssf.optional {
-                            value
+                        let pair_param = if pair_row.used.is_empty() {
+                            "_"
                         } else {
-                            expression
+                            "__pair"
                         };
                         let _ = writeln!(
                             body,
-                            "facts.pairs({key}, {value}, |facts, element, pair| {{"
+                            "__facts.pairs({key}, {value}, |__facts, {element_param}, {pair_param}| {{\n{each}}});"
                         );
-                        indent(&mut body, &each);
-                        body.push_str("});\n");
                     }
                 } else if !each.is_empty() {
-                    nested(&mut body, &format!("for element in {value}.iter()"), &each);
+                    let _ = writeln!(
+                        body,
+                        "for __element in {}.iter() {{\n{each}}}",
+                        unborrow(value)
+                    );
                 }
             } else {
-                self.reference(&field.ssf.ty, value, &declaration, &mut body);
+                self.reference(&field.ssf.ty, unborrow(value), &declaration, &mut body);
             }
-            if field.ssf.optional && !body.is_empty() {
-                nested(
+            if body.is_empty() {
+                continue;
+            }
+            bindings[depth].used.insert(index);
+            if field.ssf.optional {
+                let _ = writeln!(
                     out,
-                    &format!("if let Some(value) = {}.as_ref()", unborrow(expression)),
-                    &body,
+                    "if let Some(__value) = {}.as_ref() {{\n{body}}}",
+                    unborrow(&expression)
                 );
             } else {
                 out.push_str(&body);
             }
         }
         self.uniques(id, bindings, out);
-        bindings.fields.pop();
+        bindings.pop().unwrap_or_else(|| Binding::new(id, None))
     }
 
-    fn uniques(&self, id: BlockId, bindings: &Bindings, out: &mut String) {
+    fn uniques(&self, id: BlockId, bindings: &mut [Binding], out: &mut String) {
         let item = &self.model.blocks[id];
         for (unique, key) in item.uniques.iter().zip(&item.unique_keys) {
-            let mut names = bindings.names();
             let mut guards = vec![];
             let mut uses_base = false;
             let parts = unique
                 .fields
                 .iter()
-                .map(|name| {
+                .enumerate()
+                .map(|(position, name)| {
                     let (owner, index) = self.model.key_field(id, name)?;
-                    uses_base |= bindings.base == Some(owner);
-                    let value = &bindings
-                        .fields
-                        .iter()
-                        .rev()
-                        .find(|(block, _)| *block == owner)?
-                        .1[index];
+                    let binding = bindings.iter_mut().find(|b| b.block == owner)?;
+                    uses_base |= binding.row == Some("__base");
                     let field = &self.model.blocks[owner].fields[index];
-                    let part = if field.ssf.optional {
-                        let local = names.claim(&format!("key_{}", bare(&field.name)));
-                        guards.push(format!("let Some({local}) = {}.as_ref()", unborrow(value)));
-                        local
-                    } else {
-                        value.clone()
-                    };
-                    Some(if field.stage.is_some() {
-                        format!("&{}.kind()", unborrow(&part))
-                    } else {
-                        part
-                    })
+                    binding.used.insert(index);
+                    let mut value = binding.value(&field.name);
+                    if field.ssf.optional {
+                        let local = format!("__key_{position}");
+                        guards.push(format!("let Some({local}) = {}.as_ref()", unborrow(&value)));
+                        value = local;
+                    }
+                    if field.stage.is_some() {
+                        value = format!("&{}.kind()", unborrow(&value));
+                    }
+                    Some(value)
                 })
                 .collect::<Option<Vec<_>>>();
             let Some(parts) = parts else { continue };
             let fact = match parts.as_slice() {
-                [value] => format!("facts.unique({key}, {value});\n"),
-                _ => format!(
-                    "let parts = {};\nfacts.unique_parts({key}, parts);\n",
-                    key_parts(&parts)
-                ),
+                [value] => format!("__facts.unique({key}, {value});"),
+                _ => format!("__facts.unique_parts({key}, {});", key_parts(&parts)),
             };
             if uses_base {
-                guards.insert(0, "let Some(base) = base".into());
+                guards.insert(0, "let Some(__base) = __base".into());
             }
             if guards.is_empty() {
-                out.push_str(&fact);
+                let _ = writeln!(out, "{fact}");
             } else {
-                nested(out, &format!("if {}", guards.join(" && ")), &fact);
+                let _ = writeln!(out, "if {} {{\n{fact}\n}}", guards.join(" && "));
             }
         }
     }
@@ -306,14 +235,17 @@ impl Writer<'_> {
                 self.containment(set, Some(&format!("{value}.0")), out);
             } else {
                 let key = &self.model.blocks[set].key;
-                let _ = writeln!(out, "facts.set_member({key}, {value}.0, {declaration:?});");
+                let _ = writeln!(
+                    out,
+                    "__facts.set_member({key}, {value}.0, {declaration:?});"
+                );
             }
         }
         if let Some(subset) = subset {
             let key = &self.model.blocks[subset].key;
             let _ = writeln!(
                 out,
-                "facts.subset_member({key}, {value}.0, {declaration:?});"
+                "__facts.subset_member({key}, {value}.0, {declaration:?});"
             );
         }
     }
@@ -336,55 +268,45 @@ impl Writer<'_> {
                 if let Some(member) = member {
                     let _ = writeln!(
                         out,
-                        "facts.containment_of({key}, {member}, {description:?});"
+                        "__facts.containment_of({key}, {member}, {description:?});"
                     );
                 } else {
-                    let _ = writeln!(out, "facts.containment({key}, {description:?});");
+                    let _ = writeln!(out, "__facts.containment({key}, {description:?});");
                 }
             }
         }
     }
 
-    fn stages(&mut self, stage: usize, value: &str, bindings: &mut Bindings, out: &mut String) {
+    fn stages(&mut self, stage: usize, value: &str, bindings: &mut Vec<Binding>, out: &mut String) {
         let definition = &self.model.stages[stage];
         let ty = &definition.name;
-        let mut arms = String::new();
-        let mut unmatched = false;
-        for ((qualifier, variant), &id) in definition.kind.variants.iter().zip(&definition.blocks) {
-            let Some(id) = id else {
-                unmatched = true;
-                continue;
-            };
+        let _ = writeln!(out, "match {value} {{");
+        for ((_, variant), &id) in definition.kind.variants.iter().zip(&definition.blocks) {
+            let Some(id) = id else { continue };
             let item = &self.model.blocks[id];
-            let mut names = bindings.names();
-            let variables: Vec<_> = item
-                .fields
-                .iter()
-                .map(|field| names.claim(&format!("{}_{}", snake(qualifier), bare(&field.name))))
-                .collect();
             let mut arm = String::new();
-            let _ = writeln!(arm, "facts.member_of({});", item.key);
+            let _ = writeln!(arm, "__facts.member_of({});", item.key);
             self.containment(id, None, &mut arm);
-            self.block(id, variables.clone(), bindings, &mut arm);
-            let fields: Vec<_> = item
-                .fields
-                .iter()
-                .zip(&variables)
-                .map(|(field, variable)| format!("{}: {variable}", field.name))
-                .collect();
-            let pattern = match fields.as_slice() {
-                [] => String::new(),
-                [field] if field.len() < 40 => format!(" {{ {field} }}"),
-                _ => format!(" {{\n    {},\n}}", fields.join(",\n    ")),
+            let binding = self.block(Binding::new(id, None), bindings, &mut arm);
+            let pattern = if item.fields.is_empty() {
+                String::new()
+            } else {
+                let mut fields = binding
+                    .used
+                    .iter()
+                    .map(|&i| item.fields[i].name.as_str())
+                    .collect::<Vec<_>>();
+                if fields.len() != item.fields.len() {
+                    fields.push("..");
+                }
+                format!(" {{ {} }}", fields.join(", "))
             };
-            nested(&mut arms, &format!("{ty}::{variant}{pattern} =>"), &arm);
+            let _ = writeln!(out, "{ty}::{variant}{pattern} => {{\n{arm}}}");
         }
-        if !arms.is_empty() {
-            if unmatched {
-                arms.push_str("_ => {}\n");
-            }
-            nested(out, &format!("match {value}"), &arms);
+        if definition.blocks.iter().any(Option::is_none) {
+            out.push_str("_ => {}\n");
         }
+        out.push_str("}\n");
     }
 }
 
@@ -393,22 +315,9 @@ pub(crate) fn key_parts(parts: &[String]) -> String {
         .iter()
         .map(|value| format!("engine::KeyPart::new({value})"))
         .collect::<Vec<_>>();
-    match parts.as_slice() {
-        [part] => format!("vec![{part}]"),
-        _ => format!("vec![\n    {},\n]", parts.join(",\n    ")),
-    }
+    format!("vec![{}]", parts.join(", "))
 }
 
 fn unborrow(value: &str) -> &str {
     value.strip_prefix('&').unwrap_or(value)
-}
-
-fn nested(out: &mut String, head: &str, body: &str) {
-    if body.is_empty() {
-        let _ = writeln!(out, "{head} {{}}");
-    } else {
-        let _ = writeln!(out, "{head} {{");
-        indent(out, body);
-        out.push_str("}\n");
-    }
 }
