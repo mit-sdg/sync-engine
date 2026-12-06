@@ -1,6 +1,6 @@
 # Notes for the Rust sync-engine
 
-Start here. These notes record the design of the new Rust sync-engine as it is
+Start here. These notes record the design of sync-engine as it is
 decided, one piece at a time.
 
 ## Where things are

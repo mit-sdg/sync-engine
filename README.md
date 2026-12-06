@@ -1,10 +1,23 @@
 # sync-engine
 
-A Rust rewrite of sync-engine, a framework for concept design (Daniel Jackson's idea). An application is built from small, independent, reusable concepts, such as `Publishing`, `Flagging`, or `Sessioning`, each with its own purpose, state, actions, and queries, composed by reactions.
+sync-engine is a framework for building applications with concept design. An
+application is made of small, independent concepts, such as `Publishing`,
+`Flagging`, or `Sessioning`. Each concept has its own purpose, state, actions,
+and queries, and never refers to another concept; reactions compose concepts
+into the application's behavior. Background on concept design is collected at
+<https://61040.github.io/fa26/resources/>.
 
-Each concept is written as a `.concept` file, its **specification**, with plain sections for `purpose`, `principle`, `state`, `actions`, and `queries`. The `state` section is written in **SSF** (Simple State Form), a small indentation-based language.
+Each concept is written as a `.concept` file, its **specification**, with
+plain sections for `purpose`, `principle`, `state`, `actions`, and `queries`.
+The `state` section is written in **SSF** (Simple State Form), a small
+indentation-based language.
 
-The specification is the source of truth. At build time, Rust is generated from it and the concept's implementation must use that generated interface, so code cannot drift from the specification. The engine owns all concept state in memory. Every **flow** (a chain of actions) runs as one transaction that keeps all its changes or none, and the promises the state makes are checked when the flow commits.
+The specification is the source of truth. At build time, Rust is generated
+from it, and the concept's implementation must use that generated interface,
+so the code cannot drift from the specification. The engine owns all concept
+state, in memory. Every **flow** (a chain of actions) runs as one transaction
+that keeps all its changes or none, and the promises the state makes are
+checked when the flow commits.
 
 ## Status
 
