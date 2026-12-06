@@ -33,9 +33,7 @@ pub(crate) fn state(text: &str, at: &dyn Fn(usize) -> Position, depth: usize) ->
             Repair::Found(reading, edit) => return StateForm::Edited(*reading, edit),
         }
     }
-    StateForm::Unread {
-        opens: text.ends_with(" with"),
-    }
+    StateForm::Unread
 }
 
 enum Repair {
@@ -91,8 +89,12 @@ fn repair_at_rank(
     };
 
     let separator = |ch: char| ch.is_whitespace() || matches!(ch, ',' | '(' | ')');
+    let starts_line = grammar::starts_state_line(text);
     let mut start = 0;
     for chunk in text.split_inclusive(separator) {
+        if start > 0 && !starts_line {
+            break;
+        }
         let word = chunk.trim_end_matches(separator);
         let range = start..start + word.len();
         start += chunk.len();
@@ -128,7 +130,12 @@ fn repair_at_rank(
                 try_edit(removal(text, range), "", Edit::RemoveWord(word.to_owned()));
             }
             Rank::Insertion => {
-                for keyword in ["a", "an", "of", "is", "or", "and"] {
+                let keywords: &[_] = if range.start == 0 {
+                    &["a"]
+                } else {
+                    &["of", "is", "or", "and"]
+                };
+                for &keyword in keywords {
                     let space = if text[..range.start].ends_with(',') {
                         " "
                     } else {
@@ -205,49 +212,4 @@ pub(crate) fn heading(text: &str) -> Option<SectionName> {
     SectionName::all()
         .find(|name| name.keyword() == first)
         .or_else(|| SectionName::all().find(|name| near_keyword(&lower, name.keyword())))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::layout;
-
-    #[test]
-    fn a_near_miss_heading_keeps_its_body() {
-        use SectionName::*;
-        for (source, section, body) in [
-            (
-                "purpse\n  Let authors publish drafts.",
-                Purpose,
-                "Let authors publish drafts.",
-            ),
-            (
-                "concept Publishing\nState\n  a set of Drafts",
-                State,
-                "a set of Drafts",
-            ),
-            (
-                "concept Publishing\nstate\nprincipel\n  Ari publishes.",
-                Principle,
-                "Ari publishes.",
-            ),
-            (
-                "concept Publishing\nstate\n  a set of Items\nstates\n  a set of Notes",
-                State,
-                "a set of Notes",
-            ),
-            (
-                "concept Publishing\npurpose Lets users do things.\n  Let authors publish drafts.",
-                Purpose,
-                "Let authors publish drafts.",
-            ),
-        ] {
-            let layout = layout::read(source, &mut Vec::new());
-            assert_eq!(
-                layout.sections(section).last().unwrap().prose().text,
-                body,
-                "{source}"
-            );
-        }
-    }
 }

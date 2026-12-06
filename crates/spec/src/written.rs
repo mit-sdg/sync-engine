@@ -76,7 +76,7 @@ pub struct Declaration {
 
 impl Declaration {
     pub(crate) fn is_singleton(&self) -> bool {
-        matches!(self.count, Count::One | Count::Optional) && self.words.len() == 1
+        matches!(self.count, Count::One | Count::Optional)
     }
 }
 

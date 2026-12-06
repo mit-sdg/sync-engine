@@ -64,64 +64,49 @@ struct Link {
     depth: usize,
 }
 
-struct Step {
-    rank: Rank,
-    child_of: Option<Block>,
-}
-
-impl Step {
-    fn advance(
-        lines: &[Facts],
-        index: usize,
-        parents: &[Block],
-        depth: usize,
-        mut rank: Rank,
-    ) -> Self {
-        let line = lines[index];
-        let previous = index.checked_sub(1).map(|index| lines[index]);
-        let previous_depth = previous.map_or(0, |_| parents.len() + 1);
-        let child_of = if let Some(previous) = previous {
-            let form = previous.form(previous_depth);
-            let deeper = depth > previous_depth;
-            rank.cost += usize::from(form.with_mismatch(deeper));
-            if deeper { form.block() } else { None }
-        } else {
-            None
-        };
-        let parent =
-            child_of.or_else(|| depth.checked_sub(2).and_then(|i| parents.get(i).copied()));
-        let misfit = line.misplaced(depth)
-            || (line.needs_collection && parent.is_some_and(|scope| scope != Block::Collection));
-        rank.cost += 2 * usize::from(misfit);
-        let delta = movement(line, depth);
-        if delta != 0 {
-            rank.moved += 1;
-            rank.distance += delta.unsigned_abs();
-            if !line.reported
-                && starts_run(delta, previous.map(|line| movement(line, previous_depth)))
-            {
-                let intact = matches!(
-                    line.form(depth),
-                    Form::Block { with: true, .. }
-                        | Form::SeqFieldBlock
-                        | Form::Unrecognized { opens: true }
-                ) && lines
-                    .get(index + 1)
-                    .is_some_and(|next| next.written > line.written);
-                rank.cost += 1 + usize::from(intact);
-            }
+fn advance(
+    lines: &[Facts],
+    index: usize,
+    parents: &[Block],
+    depth: usize,
+    mut rank: Rank,
+) -> (Vec<Block>, Rank) {
+    let line = lines[index];
+    let previous = index.checked_sub(1).map(|index| lines[index]);
+    let previous_depth = previous.map_or(0, |_| parents.len() + 1);
+    let child_of = if let Some(previous) = previous {
+        let form = previous.form(previous_depth);
+        let deeper = depth > previous_depth;
+        rank.cost += usize::from(form.with_mismatch(deeper));
+        if deeper { form.block() } else { None }
+    } else {
+        None
+    };
+    let parent = child_of.or_else(|| depth.checked_sub(2).and_then(|i| parents.get(i).copied()));
+    let misfit = line.misplaced(depth)
+        || (line.needs_collection && parent.is_some_and(|scope| scope != Block::Collection));
+    rank.cost += 2 * usize::from(misfit);
+    let delta = movement(line, depth);
+    if delta != 0 {
+        rank.moved += 1;
+        rank.distance += delta.unsigned_abs();
+        if !line.reported && starts_run(delta, previous.map(|line| movement(line, previous_depth)))
+        {
+            let intact = matches!(
+                line.form(depth),
+                Form::Block { with: true, .. } | Form::SeqFieldBlock
+            ) && lines
+                .get(index + 1)
+                .is_some_and(|next| next.written > line.written);
+            rank.cost += 1 + usize::from(intact);
         }
-        if index + 1 == lines.len() {
-            rank.cost += usize::from(line.form(depth).with_mismatch(false));
-        }
-        Self { rank, child_of }
     }
-
-    fn place(&self, parents: &[Block], depth: usize) -> Vec<Block> {
-        let mut chosen = parents[..parents.len().min(depth - 1)].to_vec();
-        chosen.extend(self.child_of);
-        chosen
+    if index + 1 == lines.len() {
+        rank.cost += usize::from(line.form(depth).with_mismatch(false));
     }
+    let mut chosen = parents[..parents.len().min(depth - 1)].to_vec();
+    chosen.extend(child_of);
+    (chosen, rank)
 }
 
 fn max_depth(lines: &[Facts], index: usize, parents: &[Block]) -> usize {
@@ -129,7 +114,12 @@ fn max_depth(lines: &[Facts], index: usize, parents: &[Block]) -> usize {
         return 1;
     }
     let previous = parents.len() + 1;
-    previous + usize::from(lines[index - 1].form(previous).block().is_some())
+    let opener = lines[index - 1];
+    let form = opener.form(previous);
+    // An unreadable line can keep its written children, not take a sibling.
+    let can_open = form.block().is_some()
+        && (!matches!(form, Form::Unrecognized) || lines[index].written > opener.written);
+    previous + usize::from(can_open)
 }
 
 fn choose(lines: &[Facts]) -> Vec<usize> {
@@ -139,23 +129,16 @@ fn choose(lines: &[Facts]) -> Vec<usize> {
         let mut next = BTreeMap::<Vec<Block>, Prefix>::new();
         let mut place =
             |next: &mut BTreeMap<Vec<Block>, Prefix>, parents: &[Block], prefix: &Prefix, depth| {
-                let step = Step::advance(lines, index, parents, depth, prefix.rank);
+                let (parents, rank) = advance(lines, index, parents, depth, prefix.rank);
                 // Only the current depth and ancestor scopes affect later costs.
                 // Keep the first candidate at the same rank.
-                let parents = step.place(parents, depth);
-                if next.get(&parents).is_none_or(|best| step.rank < best.rank) {
+                if next.get(&parents).is_none_or(|best| rank < best.rank) {
                     let path = Some(history.len());
                     history.push(Link {
                         previous: prefix.path,
                         depth,
                     });
-                    next.insert(
-                        parents,
-                        Prefix {
-                            rank: step.rank,
-                            path,
-                        },
-                    );
+                    next.insert(parents, Prefix { rank, path });
                 }
             };
         let shallowest = line.written.saturating_sub(2).max(1);

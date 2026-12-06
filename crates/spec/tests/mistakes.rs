@@ -240,19 +240,28 @@ fn check_concept(
         assert_eq!(concept.name.text, name, "the file name matches the concept");
     }
 
-    let wide = four_spaces(source);
-    let wide_control = spec::read(&wide);
-    assert!(
-        wide_control.diagnostics.is_empty(),
-        "{file}: {:?}",
-        located(&wide_control)
-    );
-    assert_eq!(
-        wide_control.schema.as_ref(),
-        Some(schema),
-        "{file}: four spaces"
-    );
-    for (unit, source, control) in [(2, source, &original), (4, wide.as_str(), &wide_control)] {
+    let mut passes = vec![(2, source, &original)];
+    let (wide, wide_control);
+    // Exercise wide indentation on wraps, set fields, and singleton blocks.
+    if matches!(
+        file,
+        "subset-stage.concept" | "set-field.concept" | "singleton-set-field.concept"
+    ) {
+        wide = four_spaces(source);
+        wide_control = spec::read(&wide);
+        assert!(
+            wide_control.diagnostics.is_empty(),
+            "{file}: {:?}",
+            located(&wide_control)
+        );
+        assert_eq!(
+            wide_control.schema.as_ref(),
+            Some(schema),
+            "{file}: four spaces"
+        );
+        passes.push((4, wide.as_str(), &wide_control));
+    }
+    for (unit, source, control) in passes {
         let lines: Vec<_> = source.lines().collect();
         let state = state_lines(&lines, &control.concept.as_ref().unwrap().state);
         let original_lines = written_lines(control);

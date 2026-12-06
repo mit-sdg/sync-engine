@@ -76,6 +76,13 @@ pub fn member_line(text: &str, at: &dyn Fn(usize) -> Position) -> Option<Member>
     }
 }
 
+pub(crate) fn starts_state_line(text: &str) -> bool {
+    text.starts_with("Rule:")
+        || text
+            .split_once(' ')
+            .is_some_and(|(word, _)| matches!(word, "a" | "an" | "unique"))
+}
+
 pub(super) fn starts_classification(text: &str) -> bool {
     Grammar::parse(Rule::classification_head, text).is_ok()
 }

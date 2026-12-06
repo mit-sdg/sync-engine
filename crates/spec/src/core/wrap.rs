@@ -23,7 +23,7 @@ pub(crate) struct ReadLine<'a> {
 pub(crate) enum StateForm {
     Parsed(Forms),
     Edited(Forms, Edit),
-    Unread { opens: bool },
+    Unread,
 }
 
 pub(crate) fn read(section: &Section) -> Vec<ReadLine<'_>> {

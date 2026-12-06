@@ -22,10 +22,10 @@ impl Check<'_> {
                     Ok(Type::Member {
                         set: self.schema.sets[index].name.clone(),
                     })
-                } else if self.resolver.classifications.contains(name) {
-                    Ok(Type::Classification(name.into()))
                 } else if self.resolver.singletons.contains_key(name) {
                     Err(SingletonFieldType(name.into()).at(at))
+                } else if self.resolver.classifications.contains_key(name) {
+                    Ok(Type::Classification(name.into()))
                 } else {
                     Ok(Type::Value(name.into()))
                 }

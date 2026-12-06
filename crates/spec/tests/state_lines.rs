@@ -339,7 +339,7 @@ fn a_failed_wrap_keeps_each_physical_line() {
 }
 
 #[test]
-fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
+fn names_normalize_to_nfc_but_rule_prose_is_unchanged() {
     let reading = spec::read(&with_state(&[
         "a set of Items with",
         "  a cafe\u{301} Label",
@@ -416,6 +416,30 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     assert_eq!(schema.subsets[0].fields[0].name, "hidden");
     assert!(schema.sets[0].fields.is_empty());
     assert!(schema.containments.is_empty());
+}
+
+#[test]
+fn punctuation_glued_to_an_opener_does_not_turn_its_fields_into_singletons() {
+    let reading = spec::read(&with_state(&[
+        "a set of Items:",
+        "  a Title",
+        "  a Bad Unknown Type",
+        "  nonsense ! ?",
+        "a set of Notes with",
+        "  a Title",
+    ]));
+    assert_eq!(
+        common::located(&reading),
+        ["10:3 UnrecognizedLine", "13:5 UnrecognizedLine"]
+    );
+    let state = reading.concept.unwrap().state;
+    let TopLevel::Unrecognized(line) = &state[0] else {
+        panic!("expected an unreadable opener");
+    };
+    assert_eq!(line.members.len(), 3);
+    let schema = reading.schema.unwrap();
+    assert!(schema.singletons.is_empty());
+    assert_eq!(schema.sets[0].fields[0].name, "title");
 }
 
 #[test]

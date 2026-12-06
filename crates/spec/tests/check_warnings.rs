@@ -46,35 +46,27 @@ fn pair_fields_can_shadow_fields_of_set_and_subset_members() {
 }
 
 #[test]
-fn pair_fields_check_the_element_subset_and_its_ancestors() {
-    for owner in ["Active", "Featured", "Chosen", "Skipped"] {
-        let amount = |subset| if owner == subset { "  an Amount" } else { "" };
-        let declaration = format!("a set of {owner} Ingredients with");
-        let mut state = vec![
-            "a set of Recipes with",
-            "  a set of Chosen Ingredients with",
-            "    an Amount",
-            "a set of Ingredients",
-            "a set of Active Ingredients with",
-            "  a Feature is Featured or Spare",
-            amount("Active"),
-            "a set of Featured Ingredients with",
-            "  a Selection is Chosen or Skipped",
-            amount("Featured"),
-        ];
-        if matches!(owner, "Chosen" | "Skipped") {
-            state.extend([declaration.as_str(), "  an Amount"]);
-        }
-        let (schema, _) = check(&state);
-        let spec::schema::Type::Collection {
-            fields, element, ..
-        } = &schema.sets[0].fields[0].ty
-        else {
-            panic!("expected a set field");
-        };
-        assert_eq!(fields[0].name, "amount");
-        assert_eq!(**element, common::subset_member("Ingredients", "Chosen"));
-    }
+fn pair_fields_survive_shadowing_fields_on_the_element_and_its_ancestors() {
+    let source = std::fs::read_to_string(common::concepts_path("bad/warnings.concept")).unwrap();
+    let schema = read(&source).schema.unwrap();
+    let products = schema
+        .sets
+        .iter()
+        .find(|set| set.name == "Products")
+        .unwrap();
+    let spec::schema::Type::Collection {
+        fields, element, ..
+    } = &products.fields[0].ty
+    else {
+        panic!("expected a set field");
+    };
+    assert_eq!(**element, common::subset_member("Components", "Chosen"));
+    assert!(
+        fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .eq(["amount", "weight", "label", "cost", "rank"])
+    );
 }
 
 #[test]

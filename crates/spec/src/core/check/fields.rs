@@ -8,50 +8,34 @@ use crate::problem::{Problem, ProblemKind::*};
 use crate::schema::{Field, Type, Unique};
 use crate::written::{self, Collection, FieldKind, Member, Name, UniqueLine};
 
-use super::names::{Block, written_fields};
-use super::resolve::{BlockId, FieldBinding};
+use super::names::Block;
+use super::resolve::BlockId;
 use super::{Check, warnings::PairField};
 
 impl Check<'_> {
     pub(super) fn check_fields(&mut self, blocks: &[Block<'_>]) {
         let mut pair_fields = Vec::new();
-        let mut checked: Vec<_> = blocks.iter().map(|_| None).collect();
-        let mut order: Vec<_> = blocks.iter().enumerate().collect();
-        order.sort_by_key(|(_, block)| self.resolver.ancestors(&block.id).count());
-        for (index, block) in order {
-            let kind = if block
-                .declaration
-                .is_some_and(written::Declaration::is_singleton)
-            {
+        for block in blocks {
+            let kind = if block.declaration.is_singleton() {
                 FieldBlock::Singleton
             } else {
                 FieldBlock::Collection
             };
-            let mut fields = self.check_block(block.members, &block.id, kind, None);
-            if !matches!(block.id, BlockId::Local(_)) {
-                pair_fields.append(&mut fields.pairs);
-                checked[index] = Some((block.id, fields));
-            }
-        }
-        // Keep first-use order even when a subset was checked early for inheritance.
-        for (id, block) in checked.into_iter().flatten() {
-            for (name, at) in block.values {
-                if !self.schema.value_types.contains(&name) {
-                    if let Some(at) = at {
-                        self.warn_value_type(at, &name);
-                    }
-                    self.schema.value_types.push(name);
-                }
-            }
-            match id {
+            let usage = match block.id {
+                BlockId::Local(_) => BlockUse::Discarded,
+                _ => BlockUse::Retained(None),
+            };
+            let mut fields = self.check_block(block.members, &block.id, kind, usage);
+            pair_fields.append(&mut fields.pairs);
+            match block.id {
                 BlockId::Set(set) => {
-                    self.schema.sets[set].fields = block.fields;
-                    self.schema.sets[set].uniques = block.uniques;
+                    self.schema.sets[set].fields = fields.fields;
+                    self.schema.sets[set].uniques = fields.uniques;
                 }
-                BlockId::Singleton(index) => self.schema.singletons[index].fields = block.fields,
+                BlockId::Singleton(index) => self.schema.singletons[index].fields = fields.fields,
                 BlockId::Subset(_, index) => {
-                    self.schema.subsets[index].fields = block.fields;
-                    self.schema.subsets[index].uniques = block.uniques;
+                    self.schema.subsets[index].fields = fields.fields;
+                    self.schema.subsets[index].uniques = fields.uniques;
                 }
                 BlockId::Local(_) => {}
             }
@@ -64,7 +48,6 @@ impl Check<'_> {
 struct CheckedBlock {
     fields: Vec<Field>,
     uniques: Vec<Unique>,
-    values: Vec<(String, Option<Position>)>,
     pairs: Vec<PairField>,
 }
 
@@ -74,22 +57,31 @@ enum FieldBlock {
     Collection,
 }
 
+#[derive(Clone, Copy)]
+enum BlockUse {
+    Retained(Option<BlockId>),
+    Discarded,
+}
+
 impl Check<'_> {
     fn check_block(
         &mut self,
         members: &[Member],
         id: &BlockId,
         kind: FieldBlock,
-        element: Option<&BlockId>,
+        usage: BlockUse,
     ) -> CheckedBlock {
         let mut checked = CheckedBlock::default();
         let singleton = kind == FieldBlock::Singleton;
         for member in members {
-            if let Member::Unrecognized(line) = member {
-                self.discard_block(&line.members, line.text.at);
-            }
-        }
-        for line in written_fields(members) {
+            let line = match member {
+                Member::Field(line) => line,
+                Member::Unrecognized(line) => {
+                    self.check_unread_block(&line.members);
+                    continue;
+                }
+                _ => continue,
+            };
             let name = field_name(line);
             let duplicate = self.resolver.duplicate_field(id, line.at, &name);
             if duplicate {
@@ -105,7 +97,7 @@ impl Check<'_> {
             if let Some(written) = &line.name {
                 self.warn_field(written.at, &name);
             }
-            let ty = match self.field_type(line, &mut checked) {
+            let ty = match self.field_type(line, &mut checked, usage) {
                 Ok(ty) => ty,
                 Err(problem) => {
                     self.problems.push(problem);
@@ -121,9 +113,9 @@ impl Check<'_> {
                     .push(UniqueSingletonField(name.to_owned()).at(line.at));
             }
             if let Some(ty) = ty {
-                if let Some(element) = element {
+                if let BlockUse::Retained(Some(element)) = usage {
                     checked.pairs.push(PairField {
-                        element: *element,
+                        element,
                         name: name.clone(),
                         at: line.at,
                     });
@@ -133,20 +125,11 @@ impl Check<'_> {
                         fields: vec![name.clone()],
                     });
                 }
-                let field = Field {
+                checked.fields.push(Field {
                     name,
                     ty,
                     optional: line.optional && !collection,
-                };
-                self.resolver.bind_field(
-                    id,
-                    &field.name,
-                    FieldBinding {
-                        collection,
-                        optional: field.optional,
-                    },
-                );
-                checked.fields.push(field);
+                });
             }
         }
         for member in members {
@@ -167,7 +150,7 @@ impl Check<'_> {
                 members,
                 &BlockId::Local(at.line),
                 FieldBlock::Collection,
-                None,
+                BlockUse::Discarded,
             );
         }
     }
@@ -176,6 +159,7 @@ impl Check<'_> {
         &mut self,
         line: &written::Field,
         checked: &mut CheckedBlock,
+        usage: BlockUse,
     ) -> Result<Option<Type>, Problem> {
         match &line.kind {
             FieldKind::Classification { type_name, .. } => {
@@ -183,7 +167,7 @@ impl Check<'_> {
             }
             FieldKind::Value { words } => {
                 let ty = self.value(line, words)?;
-                self.note_value(line, &ty, checked);
+                self.note_value(line, &ty, usage);
                 Ok(Some(ty))
             }
             FieldKind::Collection {
@@ -195,20 +179,18 @@ impl Check<'_> {
                 let Some(element) = self.element(line, words, singular.as_ref())? else {
                     return Ok(None);
                 };
-                self.note_value(line, &element, checked);
+                self.note_value(line, &element, usage);
                 let mut nested = CheckedBlock::default();
-                if *collection == Collection::Seq {
-                    self.discard_block(&line.members, line.at);
-                } else {
-                    let pair = self.resolver.element_block(&element);
+                if *collection == Collection::Set && matches!(usage, BlockUse::Retained(_)) {
                     nested = self.check_block(
                         &line.members,
                         &BlockId::Local(line.at.line),
                         FieldBlock::Collection,
-                        pair.as_ref(),
+                        BlockUse::Retained(self.resolver.element_block(&element)),
                     );
-                    checked.values.append(&mut nested.values);
                     checked.pairs.append(&mut nested.pairs);
+                } else {
+                    self.discard_block(&line.members, line.at);
                 }
                 Ok(Some(Type::Collection {
                     collection: *collection,
@@ -220,7 +202,7 @@ impl Check<'_> {
         }
     }
 
-    fn note_value(&mut self, line: &written::Field, ty: &Type, checked: &mut CheckedBlock) {
+    fn note_value(&mut self, line: &written::Field, ty: &Type, usage: BlockUse) {
         let Type::Value(name) = ty else { return };
         let warned = if let FieldKind::Collection {
             words,
@@ -235,9 +217,12 @@ impl Check<'_> {
         } else {
             false
         };
-        checked
-            .values
-            .push((name.clone(), (!warned).then_some(line.at)));
+        if matches!(usage, BlockUse::Retained(_)) && !self.schema.value_types.contains(name) {
+            if !warned {
+                self.warn_value_type(line.at, name);
+            }
+            self.schema.value_types.push(name.clone());
+        }
     }
 
     fn unique_line(&mut self, line: &UniqueLine, id: &BlockId, uniques: &mut Vec<Unique>) {

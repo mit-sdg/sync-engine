@@ -21,9 +21,7 @@ fn score(lines: &[Facts], depths: &[usize]) -> Option<Rank> {
         {
             rank.cost += 2;
         }
-        let form = here.or(anywhere).unwrap_or(Form::Unrecognized {
-            opens: line.ends_with,
-        });
+        let form = here.or(anywhere).unwrap_or(Form::Unrecognized);
         let child = depths.get(index + 1).is_some_and(|&next| next > depth);
         let (opens, scope) = match form {
             Form::Block { scope, with } => {
@@ -31,7 +29,12 @@ fn score(lines: &[Facts], depths: &[usize]) -> Option<Rank> {
                 (with, Some(scope))
             }
             Form::SeqFieldBlock => (true, Some(Block::Collection)),
-            Form::Unrecognized { opens } => (opens, opens.then_some(Block::Collection)),
+            Form::Unrecognized => {
+                let deeper = lines
+                    .get(index + 1)
+                    .is_some_and(|next| next.written > line.written);
+                (false, deeper.then_some(Block::Collection))
+            }
             Form::Leaf => (false, None),
         };
         stack.push(scope);
@@ -113,7 +116,6 @@ fn chosen_rank_matches_exhaustive_search() {
                     top,
                     member,
                     needs_collection,
-                    ends_with: with,
                 }
             })
             .collect();

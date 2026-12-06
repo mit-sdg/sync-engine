@@ -102,7 +102,7 @@ impl Check<'_> {
     }
 
     pub(super) fn warn_pair_fields(&mut self, fields: Vec<PairField>) {
-        // Check against the resolved element fields, including sets declared later.
+        // Check the element's field scope, including sets declared later.
         for field in fields {
             let Some((owner, _)) = self.resolver.field(&field.element, &field.name) else {
                 continue;

@@ -1,6 +1,6 @@
 //! Binds classification types and stages before checking field types.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::{HashSet, hash_map::Entry};
 
 use crate::{
     problem::ProblemKind::*,
@@ -12,7 +12,7 @@ use super::{
     Check,
     fields::field_name,
     names::{Block, written_fields},
-    resolve::BlockId,
+    resolve::{BlockId, ClassificationBinding},
 };
 
 impl Check<'_> {
@@ -20,13 +20,10 @@ impl Check<'_> {
         // Stage links must be known before checking inherited field names.
         let mut stage_blocks: Vec<_> = blocks
             .iter()
-            .filter_map(|block| match block.id {
-                BlockId::Set(_) | BlockId::Subset(..) => Some((block.declaration?.at, block)),
-                _ => None,
-            })
+            .filter(|block| matches!(block.id, BlockId::Set(_) | BlockId::Subset(..)))
             .collect();
-        stage_blocks.sort_unstable_by_key(|(at, _)| *at);
-        for (_, block) in stage_blocks {
+        stage_blocks.sort_unstable_by_key(|block| block.declaration.at);
+        for block in stage_blocks {
             for field in written_fields(block.members) {
                 if let FieldKind::Classification { type_name, values } = &field.kind {
                     let (distinct, _) = distinct_values(values);
@@ -37,76 +34,85 @@ impl Check<'_> {
         for block in blocks {
             self.resolver.index_fields(&block.id, block.members);
         }
-        let mut declarations = Vec::new();
         for block in blocks
             .iter()
             .filter(|block| !matches!(block.id, BlockId::Local(_)))
         {
-            self.classifications(block.members, &block.id, &mut declarations);
-        }
-        // The first written definition is the reference for diagnostics, not
-        // necessarily the first one in the schema's block order.
-        declarations.sort_unstable_by_key(|(name, _, _)| name.at);
-        let mut first_values = HashMap::new();
-        for (name, values, duplicate) in declarations {
-            let values: HashSet<_> = values.iter().map(|value| value.text.as_str()).collect();
-            match first_values.entry(name.text.as_str()) {
-                Entry::Vacant(entry) => {
-                    entry.insert(values);
-                }
-                Entry::Occupied(entry) if !duplicate && *entry.get() != values => {
-                    self.problems
-                        .push(ClassificationValuesDiffer(name.text.clone()).at(name.at));
-                }
-                _ => {}
-            }
+            self.export_classifications(block.members, &block.id);
         }
         self.check_stage_declarations(blocks);
     }
 
-    fn classifications<'a>(
-        &mut self,
-        members: &'a [Member],
-        scope: &BlockId,
-        declarations: &mut Vec<(&'a Name, &'a [Name], bool)>,
-    ) {
+    fn export_classifications(&mut self, members: &[Member], scope: &BlockId) {
         for field in written_fields(members) {
             let duplicate = self
                 .resolver
                 .duplicate_field(scope, field.at, &field_name(field));
             match &field.kind {
                 FieldKind::Classification { type_name, values } => {
-                    // A duplicate field still names a type and stages.
-                    declarations.push((type_name, values, duplicate));
-                    let name = &type_name.text;
-                    if self.resolver.classifications.insert(name.clone()) {
-                        if !duplicate
-                            && (self.resolver.members.contains_key(name)
-                                || self.resolver.singletons.contains_key(name))
-                        {
-                            self.problems
-                                .push(ClassificationTypeCollision(name.clone()).at(type_name.at));
-                        }
-                        let (distinct, _) = distinct_values(values);
-                        self.schema.classifications.push(ClassificationType {
-                            name: name.clone(),
-                            values: distinct
-                                .into_iter()
-                                .map(|value| value.text.clone())
-                                .collect(),
-                        });
-                    }
+                    // A duplicate classification field still names a type and stages.
+                    self.export_classification(type_name, values, duplicate);
                 }
                 FieldKind::Collection {
                     collection: Collection::Set,
-                    ..
-                } if !duplicate => {
-                    self.classifications(
-                        &field.members,
-                        &BlockId::Local(field.at.line),
-                        declarations,
-                    );
+                    words,
+                    singular,
+                } if !duplicate && !field.members.is_empty() => {
+                    // Stage names are already bound. A later classification can
+                    // change Value to Classification, but not whether this resolves.
+                    if let Ok(Some(_)) = self.element(field, words, singular.as_ref()) {
+                        self.export_classifications(&field.members, &BlockId::Local(field.at.line));
+                    }
                 }
+                _ => {}
+            }
+        }
+    }
+
+    fn export_classification(&mut self, name: &Name, values: &[Name], duplicate: bool) {
+        let binding = || ClassificationBinding {
+            at: name.at,
+            values: values.iter().map(|value| value.text.clone()).collect(),
+        };
+        match self.resolver.classifications.entry(name.text.clone()) {
+            Entry::Vacant(entry) => {
+                entry.insert(binding());
+                if !duplicate
+                    && (self.resolver.members.contains_key(&name.text)
+                        || self.resolver.singletons.contains_key(&name.text))
+                {
+                    self.problems
+                        .push(ClassificationTypeCollision(name.text.clone()).at(name.at));
+                }
+                let (distinct, _) = distinct_values(values);
+                self.schema.classifications.push(ClassificationType {
+                    name: name.text.clone(),
+                    values: distinct
+                        .into_iter()
+                        .map(|value| value.text.clone())
+                        .collect(),
+                });
+            }
+            // Diagnostics use the first written definition that exports a type,
+            // which need not be first in schema order.
+            Entry::Occupied(mut entry) if name.at < entry.get().at => {
+                entry.insert(binding());
+            }
+            _ => {}
+        }
+    }
+
+    // List mistakes stand on their own even when the block has no readable owner.
+    pub(super) fn check_unread_block(&mut self, members: &[Member]) {
+        for member in members {
+            match member {
+                Member::Field(field) => {
+                    if let FieldKind::Classification { type_name, values } = &field.kind {
+                        self.check_classification_list(type_name, values);
+                    }
+                    self.check_unread_block(&field.members);
+                }
+                Member::Unrecognized(line) => self.check_unread_block(&line.members),
                 _ => {}
             }
         }
@@ -115,27 +121,27 @@ impl Check<'_> {
     pub(super) fn check_classification_list(&mut self, type_name: &Name, values: &[Name]) {
         let (distinct, repeated) = distinct_values(values);
         let name = &type_name.text;
-        if let Some(repeated) = repeated {
-            self.problems.push(
-                RepeatedClassificationValue(name.clone(), repeated.text.clone()).at(repeated.at),
-            );
-        } else if let [value] = distinct.as_slice() {
+        if let Some(reference) = self.resolver.classifications.get(name)
+            && (reference.values.len() != distinct.len()
+                || distinct
+                    .iter()
+                    .any(|value| !reference.values.contains(&value.text)))
+        {
+            self.problems
+                .push(ClassificationValuesDiffer(name.clone()).at(type_name.at));
+        }
+        for value in repeated {
+            self.problems
+                .push(RepeatedClassificationValue(name.clone(), value.text.clone()).at(value.at));
+        }
+        if let [value] = values {
             self.problems
                 .push(SingleClassificationValue(name.clone(), value.text.clone()).at(type_name.at));
         }
     }
 }
 
-fn distinct_values(values: &[Name]) -> (Vec<&Name>, Option<&Name>) {
+fn distinct_values(values: &[Name]) -> (Vec<&Name>, Vec<&Name>) {
     let mut seen = HashSet::new();
-    let mut distinct = Vec::new();
-    let mut repeated = None;
-    for value in values {
-        if seen.insert(&value.text) {
-            distinct.push(value);
-        } else {
-            repeated.get_or_insert(value);
-        }
-    }
-    (distinct, repeated)
+    values.iter().partition(|value| seen.insert(&value.text))
 }

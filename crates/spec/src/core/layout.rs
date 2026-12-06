@@ -50,7 +50,7 @@ fn read_line(
     raw: &str,
     indentation: &mut Indentation,
     first: bool,
-    prose: bool,
+    skip_indent: bool,
     next_unit: impl FnOnce(&str) -> Option<usize>,
 ) -> (Line, Option<Problem>) {
     let content = raw.trim_end();
@@ -58,11 +58,13 @@ fn read_line(
     let leading = &content[..content.len() - text.len()];
     let indent = leading.chars().count();
     let parsed = without_comment(text);
-    let (depth, what) = if prose || indent == 0 || parsed.is_empty() {
+    let (depth, what) = if indent == 0 || parsed.is_empty() {
         (0, None)
     } else if first {
         // The header belongs at the margin, so it cannot establish an indent level.
         (0, Some(IndentedFirstLine(parsed.to_owned())))
+    } else if skip_indent {
+        (0, None)
     } else {
         let non_space = leading.chars().any(|c| c != ' ');
         let first_indent =
@@ -225,34 +227,45 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
     let mut raw_depth = 0;
     let mut continues_classification = false;
     while let Some((index, raw)) = lines.next() {
-        if raw.starts_with("--") {
-            continue;
-        }
         let section = current
             .filter(|_| !skipping)
             .map(|index| sections[index].name);
+        let raw_section = matches!(section, Some(SectionName::Actions | SectionName::Queries));
+        if raw.starts_with("--") && !raw_section {
+            continue;
+        }
         let prose = matches!(section, Some(SectionName::Purpose | SectionName::Principle));
         let infer_unit = |text: &str| next_indent(text, lines.clone());
+        let first = std::mem::take(&mut first);
         let (line, problem) = read_line(
             index + 1,
             raw,
             &mut indentation,
-            std::mem::take(&mut first),
-            prose,
+            first,
+            prose || section.is_none(),
             infer_unit,
         );
         let text = line.parsed_text();
-        let name = if line.depth == 0 && !line.is_blank() {
+        let indented = !line.leading.is_empty();
+        let name = if !indented || first {
             heading(text)
+        } else if prose {
+            SectionName::heading(text)
         } else {
             None
         };
+        if let Some(name) = name
+            && indented
+            && prose
+        {
+            problems.push(IndentedSection(name.keyword()).at(line.position(0)));
+        }
         let in_state = section == Some(SectionName::State);
         let first_word = text.split_whitespace().next();
         let capitalized = text.starts_with(char::is_uppercase);
         let rule = text.starts_with("Rule:");
         let state_line = in_state
-            && line.leading.is_empty()
+            && !indented
             && name.is_none()
             && (matches!(
                 first_word,
@@ -262,29 +275,20 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         if state_line && !indentation.seen && indentation.unit.is_none() {
             indentation.unit = infer_unit(text);
         }
-        let body =
-            line.is_blank() || line.depth > 0 || (prose && !line.leading.is_empty()) || state_line;
+        let body = name.is_none() && (line.is_blank() || indented || state_line);
         if body {
             if skipping {
                 continue;
             }
             if let Some(index) = current {
                 problems.extend(problem);
-                if prose
-                    && !line.leading.is_empty()
-                    && let Some(name) = SectionName::heading(&line.text)
-                {
-                    problems.push(IndentedSection(name.keyword()).at(line.position(0)));
-                }
                 if in_state && !line.is_blank() {
                     continues_classification = (text.ends_with(" is") || text.ends_with(','))
                         && (super::grammar::starts_classification(text)
                             || (capitalized && continues_classification && !rule)
                             || first_word == Some("is"));
                 }
-                if matches!(section, Some(SectionName::Actions | SectionName::Queries))
-                    && !line.is_blank()
-                {
+                if raw_section && !line.is_blank() {
                     if line.depth > raw_depth + 1 && !line.bad_indent {
                         problems.push(IndentedTooFar(line.depth - raw_depth - 1).at(Position {
                             line: line.number,

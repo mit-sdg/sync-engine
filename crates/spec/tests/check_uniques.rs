@@ -36,8 +36,6 @@ fn unique_lines_in_subsets_use_local_and_set_fields() {
         "a set of Active Users with",
         "  a Team",
         "  unique email and team",
-        "an optional Featured User with",
-        "  unique email",
         "a set of Users with",
         "  an Email",
         "  a Status is Active or Inactive",
@@ -48,8 +46,37 @@ fn unique_lines_in_subsets_use_local_and_set_fields() {
     assert_eq!(schema.subsets[0].uniques[0].fields, ["email", "verifiedOn"]);
     assert_eq!(schema.subsets[1].qualifier, "Active");
     assert_eq!(schema.subsets[1].uniques[0].fields, ["email", "team"]);
-    assert_eq!(schema.subsets[2].qualifier, "Featured");
-    assert_eq!(schema.subsets[2].uniques[0].fields, ["email"]);
+}
+
+#[test]
+fn singleton_subset_blocks_reject_uniqueness_but_keep_fields() {
+    for subset in ["a Featured User with", "an optional Featured User with"] {
+        let (schema, diagnostics) = check(&[
+            "a set of Users with",
+            "  an Email",
+            subset,
+            "  a unique Code",
+            "  unique email",
+        ]);
+        assert_eq!(
+            diagnostics,
+            ["13:5 UniqueSingletonField", "14:5 UniqueSingletonLine"]
+        );
+        assert_eq!(schema.subsets[0].fields[0].name, "code");
+        assert!(schema.subsets[0].uniques.is_empty());
+    }
+}
+
+#[test]
+fn a_unique_line_can_name_a_field_whose_type_failed() {
+    let (_, diagnostics) = check(&[
+        "a set of Notes with",
+        "  a Title",
+        "  a Verifed User",
+        "  unique verifedUser and title",
+        "a set of Users",
+    ]);
+    assert_eq!(diagnostics, ["12:5 UnknownSubsetMember"]);
 }
 
 #[test]

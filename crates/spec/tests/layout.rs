@@ -46,6 +46,28 @@ fn the_first_indented_line_sets_the_width_for_every_section() {
 }
 
 #[test]
+fn text_outside_a_section_does_not_establish_the_indent_width() {
+    let source = with_state(&["a set of Notes with", "  a Title"]);
+    let schema = spec::read(&source).schema;
+    for (before, after, diagnostic) in [
+        (
+            "\npurpose\n",
+            "\n    stray\n\tignored\npurpose\n",
+            "3:5 LineOutsideSection",
+        ),
+        (
+            "\nstate\n",
+            "\nappendix\n    skipped\n\tignored\nstate\n",
+            "9:1 UnknownSection",
+        ),
+    ] {
+        let reading = spec::read(&source.replace(before, after));
+        assert_eq!(common::located(&reading), [diagnostic]);
+        assert_eq!(reading.schema, schema);
+    }
+}
+
+#[test]
 fn only_the_first_bad_indent_is_reported_as_the_width() {
     let source =
         with_state(&[" a set of Notes", " a set of Logs"]).replace("  act ()", "   act ()");

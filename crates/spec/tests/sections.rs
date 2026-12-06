@@ -158,25 +158,41 @@ fn a_run_of_lines_before_the_first_section_is_reported_once() {
 }
 
 #[test]
-fn an_indented_section_keyword_is_reported_and_kept_as_prose() {
-    for (section, keyword) in [("purpose", "actions"), ("principle", "state")] {
-        let start = format!("\n{section}\n");
-        let source = COMPLETE.replace(&start, &format!("{start}  {keyword}\n"));
-        let line = source
-            .lines()
-            .position(|line| line.trim() == section)
-            .unwrap()
-            + 2;
-        let reading = spec::read(&source);
-        assert_eq!(located(&reading), [format!("{line}:3 IndentedSection")]);
-        let concept = reading.concept.unwrap();
-        let prose = if section == "purpose" {
-            concept.purpose
-        } else {
-            concept.principle
-        };
-        assert!(prose.text.starts_with(&format!("{keyword} ")));
+fn an_indented_section_keyword_still_starts_a_checked_section() {
+    let source = COMPLETE
+        .replace("\nstate\n", "\n  state\n")
+        .replace("a Title", "a Phantom Thing");
+    let reading = spec::read(&source);
+    assert_eq!(
+        located(&reading),
+        ["12:3 IndentedSection", "14:5 UnknownSubsetMember"]
+    );
+    let concept = reading.concept.unwrap();
+    assert_eq!(
+        concept.principle.text,
+        "Ari drafts a post.\n\nLater she publishes it."
+    );
+    assert_eq!(concept.state.len(), 1);
+}
+
+#[test]
+fn repaired_purpose_headings_keep_their_body() {
+    for heading in ["purpse", "purpose Lets users do things."] {
+        let reading = spec::read(&COMPLETE.replace("\npurpose\n", &format!("\n{heading}\n")));
+        assert_eq!(located(&reading), ["3:1 UnknownSection"]);
+        assert_eq!(
+            reading.concept.unwrap().purpose.text,
+            "Let an item be prepared in private, made public, and later withdrawn."
+        );
     }
+}
+
+#[test]
+fn a_near_miss_state_heading_keeps_its_own_body() {
+    let source = COMPLETE.replace("\nactions\n", "\nstates\n  a set of Notes\n\nactions\n");
+    let reading = spec::read(&source);
+    assert_eq!(located(&reading), ["16:1 UnknownSection"]);
+    assert_eq!(reading.schema.unwrap().sets[1].name, "Notes");
 }
 
 #[test]
@@ -259,6 +275,29 @@ fn raw_sections_preserve_indentation_relative_to_the_section() {
         let concept = reading.concept.unwrap();
         assert_eq!(concept.actions.text, format!("run\n{unit}nested"));
         assert_eq!(concept.queries.unwrap().text, format!("find\n{unit}filter"));
+    }
+}
+
+#[test]
+fn comments_between_raw_entries_keep_their_physical_line() {
+    for indent in ["", "  "] {
+        let source = format!(
+            "concept Example\npurpose\nprinciple\nstate\nactions\n  send ()\n{indent}-- action\n  cancel ()\nqueries\n  find ()\n{indent}-- query\n  count ()\n"
+        );
+        let reading = spec::read(&source);
+        assert!(reading.diagnostics.is_empty());
+        let concept = reading.concept.unwrap();
+        let queries = concept.queries.unwrap();
+        assert_eq!(concept.actions.text, "send ()\n\ncancel ()");
+        assert_eq!(concept.actions.at, Position { line: 6, column: 3 });
+        assert_eq!(queries.text, "find ()\n\ncount ()");
+        assert_eq!(
+            queries.at,
+            Position {
+                line: 10,
+                column: 3
+            }
+        );
     }
 }
 

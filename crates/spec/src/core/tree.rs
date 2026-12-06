@@ -73,14 +73,14 @@ pub(crate) enum Form {
     Leaf,
     Block { scope: Block, with: bool },
     SeqFieldBlock,
-    Unrecognized { opens: bool },
+    Unrecognized,
 }
 
 impl Form {
     pub fn block(self) -> Option<Block> {
         match self {
             Self::Block { scope, .. } => Some(scope),
-            Self::SeqFieldBlock | Self::Unrecognized { opens: true } => Some(Block::Collection),
+            Self::SeqFieldBlock | Self::Unrecognized => Some(Block::Collection),
             _ => None,
         }
     }
@@ -97,7 +97,6 @@ pub(crate) struct Facts {
     pub top: Option<Form>,
     pub member: Option<Form>,
     pub needs_collection: bool,
-    pub ends_with: bool,
 }
 
 impl Facts {
@@ -108,11 +107,9 @@ impl Facts {
             top: None,
             member: None,
             needs_collection: false,
-            ends_with: false,
         };
-        match &line.reading {
-            StateForm::Parsed(forms) | StateForm::Edited(forms, ..) => forms.facts(&mut facts),
-            StateForm::Unread { opens } => facts.ends_with = *opens,
+        if let StateForm::Parsed(forms) | StateForm::Edited(forms, ..) = &line.reading {
+            forms.facts(&mut facts);
         }
         facts
     }
@@ -123,9 +120,7 @@ impl Facts {
         } else {
             (self.member, self.top)
         };
-        here.or(elsewhere).unwrap_or(Form::Unrecognized {
-            opens: self.ends_with,
-        })
+        here.or(elsewhere).unwrap_or(Form::Unrecognized)
     }
 
     pub fn misplaced(self, depth: usize) -> bool {
@@ -208,7 +203,7 @@ fn read_line<'a, T: ReadForm>(
             problems.push(UnrecognizedLine(depth == 1, Err(Box::new(edit))).at(at));
             Some(forms)
         }
-        StateForm::Unread { .. } => {
+        StateForm::Unread => {
             problems.push(unrecognized());
             None
         }

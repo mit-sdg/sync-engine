@@ -32,18 +32,17 @@ pub fn check(concept: &Concept, problems: &mut Vec<Problem>) -> Schema {
     check.bind_classifications(&blocks);
     check.check_fields(&blocks);
     check.check_containments(concept);
-    let mut schema = check.schema;
-
     for line in &concept.state {
         match line {
-            TopLevel::Rule(rule) => schema.rules.push(rule.text.clone()),
+            TopLevel::Rule(rule) => check.schema.rules.push(rule.text.clone()),
             TopLevel::Declaration(declaration) => {
-                collect_rules(&declaration.members, &mut schema.rules)
+                collect_rules(&declaration.members, &mut check.schema.rules)
             }
-            TopLevel::Containment(_) | TopLevel::Unrecognized(_) => {}
+            TopLevel::Unrecognized(line) => check.check_unread_block(&line.members),
+            TopLevel::Containment(_) => {}
         }
     }
-    schema
+    check.schema
 }
 
 fn collect_rules(members: &[Member], rules: &mut Vec<String>) {

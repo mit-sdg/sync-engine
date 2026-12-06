@@ -2,15 +2,7 @@ IndentedFirstLine 1:1: error: The first line starts at the left margin.
   Move `concept Example` to the left margin.
 LineOutsideSection 2:5: error: This indented line comes before any section.
   Put it under `purpose`, `principle`, `state`, `actions`, or `queries`.
-OddIndentation 12:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
-  Indent with four spaces per level.
 OddIndentation 13:1: error: This line is indented by 3 spaces, which is not a whole number of levels.
-  Indent with four spaces per level.
+  Indent with two spaces per level.
 TabInIndentation 14:1: error: This line is indented with a tab or a non-standard space.
-  Indent with four spaces per level.
-OddIndentation 16:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
-  Indent with four spaces per level.
-OddIndentation 17:1: error: This line is indented by 6 spaces, which is not a whole number of levels.
-  Indent with four spaces per level.
-OddIndentation 20:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
-  Indent with four spaces per level.
+  Indent with two spaces per level.

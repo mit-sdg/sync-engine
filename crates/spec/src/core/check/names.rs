@@ -8,7 +8,7 @@ use super::Check;
 use super::resolve::BlockId;
 
 pub(super) struct Block<'a> {
-    pub declaration: Option<&'a Declaration>,
+    pub declaration: &'a Declaration,
     pub members: &'a [Member],
     pub id: BlockId,
 }
@@ -49,15 +49,6 @@ impl Check<'_> {
             let id = self.bind_subset(declaration);
             blocks.push(self.block(declaration, id));
         }
-        for line in &concept.state {
-            if let TopLevel::Unrecognized(line) = line {
-                blocks.push(Block {
-                    declaration: None,
-                    members: &line.members,
-                    id: BlockId::Local(line.text.at.line),
-                });
-            }
-        }
         blocks
     }
 
@@ -71,7 +62,7 @@ impl Check<'_> {
             BlockId::Local(declaration.at.line)
         });
         Block {
-            declaration: Some(declaration),
+            declaration,
             members: &declaration.members,
             id,
         }

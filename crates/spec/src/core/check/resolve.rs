@@ -2,7 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{Position, schema::Type, written::Member};
+use crate::{
+    Position,
+    schema::Type,
+    written::{FieldKind, Member},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum BlockId {
@@ -14,13 +18,14 @@ pub(super) enum BlockId {
 
 #[derive(Clone, Copy)]
 pub(super) struct FieldBinding {
+    at: Position,
     pub collection: bool,
     pub optional: bool,
 }
 
-struct FieldSlot {
-    at: Position,
-    checked: Option<FieldBinding>,
+pub(super) struct ClassificationBinding {
+    pub at: Position,
+    pub values: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -29,9 +34,9 @@ pub(super) struct Resolver {
     pub sets: HashMap<String, usize>,
     pub members: HashMap<String, usize>,
     pub singletons: HashMap<String, usize>,
-    pub classifications: HashSet<String>,
+    pub classifications: HashMap<String, ClassificationBinding>,
     qualifiers: HashMap<usize, HashMap<String, usize>>,
-    fields: HashMap<BlockId, HashMap<String, FieldSlot>>,
+    fields: HashMap<BlockId, HashMap<String, FieldBinding>>,
     within: HashMap<BlockId, BlockId>,
 }
 
@@ -57,23 +62,21 @@ impl Resolver {
 
     pub(super) fn index_fields(&mut self, block: &BlockId, members: &[Member]) {
         for member in members {
-            let (at, nested) = match member {
-                Member::Field(field) => {
-                    self.fields
-                        .entry(*block)
-                        .or_default()
-                        .entry(super::fields::field_name(field))
-                        .or_insert(FieldSlot {
-                            at: field.at,
-                            checked: None,
-                        });
-                    (field.at, field.members.as_slice())
-                }
-                Member::Unrecognized(line) => (line.text.at, line.members.as_slice()),
-                _ => continue,
+            let Member::Field(field) = member else {
+                continue;
             };
-            if !nested.is_empty() {
-                self.index_fields(&BlockId::Local(at.line), nested);
+            let collection = matches!(field.kind, FieldKind::Collection { .. });
+            self.fields
+                .entry(*block)
+                .or_default()
+                .entry(super::fields::field_name(field))
+                .or_insert(FieldBinding {
+                    at: field.at,
+                    collection,
+                    optional: field.optional && !collection,
+                });
+            if !field.members.is_empty() {
+                self.index_fields(&BlockId::Local(field.at.line), &field.members);
             }
         }
     }
@@ -89,23 +92,15 @@ impl Resolver {
         Some(self.fields.get(block)?.get(name)?.at)
     }
 
-    pub(super) fn bind_field(&mut self, block: &BlockId, name: &str, field: FieldBinding) {
-        if let Some(slot) = self
-            .fields
-            .get_mut(block)
-            .and_then(|fields| fields.get_mut(name))
-        {
-            slot.checked = Some(field);
-        }
-    }
-
     pub(super) fn field(&self, block: &BlockId, name: &str) -> Option<(BlockId, FieldBinding)> {
         std::iter::once(*block)
             .chain(self.ancestors(block))
-            .find_map(|owner| {
-                let field = self.fields.get(&owner)?.get(name)?.checked?;
+            .filter_map(|owner| {
+                let field = *self.fields.get(&owner)?.get(name)?;
                 Some((owner, field))
             })
+            // A local redeclaration never replaces an inherited field.
+            .last()
     }
 
     pub fn ancestors(&self, block: &BlockId) -> impl Iterator<Item = BlockId> + '_ {

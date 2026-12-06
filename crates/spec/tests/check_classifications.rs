@@ -112,42 +112,43 @@ fn late_grades_inherit_released_fields() {
 
 #[test]
 fn a_declared_stage_must_use_a_set() {
-    let state = [
-        "a set of Items with",
-        "  a Status is Draft, Published, or Archived",
-        "a seq of Draft Items",
-        "an optional Published Item",
-        "a Archived Item",
-        "a set of Notes with",
-        "  a Published Item",
-    ];
-    let reading = read(&with_state(&state));
-    let schema = reading.schema.unwrap();
-    assert_eq!(schema.subsets.len(), 3);
-    assert_eq!(
-        schema.sets[1].fields[0].ty,
-        subset_member("Items", "Published")
-    );
-}
+    use spec::Kind::{DuplicateSubset, StageDeclaration};
 
-#[test]
-fn a_repeated_stage_declaration_must_also_use_a_set() {
-    let (schema, _) = check(&[
-        "a set of Notes with",
-        "  a Status is Draft or Published",
-        "a set of Draft Notes",
-        "a seq of Draft Notes",
-    ]);
-    assert_eq!(schema.subsets.len(), 2);
-    assert_eq!(schema.subsets[0].qualifier, "Draft");
-    assert_eq!(
-        schema.subsets[0].kind,
-        SubsetKind::Stage {
-            classification: "Status".into(),
-            field: "status".into(),
-            within: None,
-        }
-    );
+    for (draft_declaration, kind) in [
+        ("", StageDeclaration),
+        ("a set of Draft Items", DuplicateSubset),
+    ] {
+        let reading = read(&with_state(&[
+            "a set of Items with",
+            "  a Status is Draft, Published, or Archived",
+            draft_declaration,
+            "a seq of Draft Items",
+            "an optional Published Item",
+            "a Archived Item",
+            "a set of Notes with",
+            "  a Published Item",
+        ]));
+        assert!(reading.diagnostics.iter().map(|d| d.kind).eq([
+            kind,
+            StageDeclaration,
+            StageDeclaration
+        ]));
+        let schema = reading.schema.unwrap();
+        assert_eq!(schema.subsets.len(), 3);
+        assert_eq!(schema.subsets[0].qualifier, "Draft");
+        assert_eq!(
+            schema.subsets[0].kind,
+            SubsetKind::Stage {
+                classification: "Status".into(),
+                field: "status".into(),
+                within: None,
+            }
+        );
+        assert_eq!(
+            schema.sets[1].fields[0].ty,
+            subset_member("Items", "Published")
+        );
+    }
 }
 
 #[test]
@@ -196,13 +197,6 @@ fn a_classification_with_different_values_keeps_its_field_and_stages() {
             ("closedPost", subset_member("Posts", "Closed")),
         ]
     );
-}
-
-#[test]
-fn a_classification_with_one_value_warns_but_keeps_the_stage() {
-    let (schema, _) = check(&["a set of Notes with", "  a Status is Draft"]);
-    assert_eq!(schema.classifications[0].values, ["Draft"]);
-    assert_eq!(schema.subsets[0].qualifier, "Draft");
 }
 
 #[test]
@@ -427,6 +421,82 @@ fn a_subset_cannot_define_itself_as_a_stage() {
             within: Some("Published".into()),
         }
     );
+}
+
+#[test]
+fn each_physical_line_with_a_repeated_or_shared_value_is_reported() {
+    let (_, diagnostics) = check(&[
+        "a set of Notes with",
+        "  a Status is Draft,",
+        "    Draft, Open, Open,",
+        "    Open, or Closed",
+        "  a Phase is Pending, Open,",
+        "    Closed, or Deferred",
+    ]);
+    assert_eq!(
+        diagnostics,
+        [
+            "12:7 RepeatedClassificationValue",
+            "13:7 RepeatedClassificationValue",
+            "14:25 SharedStageValue",
+            "15:7 SharedStageValue",
+        ]
+    );
+}
+
+#[test]
+fn a_rejected_owner_does_not_export_classifications_or_hide_conflicts() {
+    let (schema, diagnostics) = check(&[
+        "a set of Active Lables with",
+        "  a Workflow is Open or Closed",
+        "  a Mode is Dark or Light",
+        "a set of Notes with",
+        "  a Workflow is Draft or Done",
+        "  a Mode",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["10:19 UnknownSubsetSet", "11:7 ClassificationValuesDiffer"]
+    );
+    assert_eq!(schema.classifications.len(), 1);
+    assert_eq!(schema.classifications[0].values, ["Draft", "Done"]);
+    assert_eq!(schema.sets[0].fields[1].ty, Type::Value("Mode".into()));
+}
+
+#[test]
+fn only_retained_set_field_blocks_export_classifications() {
+    let (schema, diagnostics) = check(&[
+        "a set of Teams with",
+        "  a set of People with",
+        "    a Mode is Dark,",
+        "      Dark or Light",
+        "    a Workflow is Open or Closed",
+        "  a Mode",
+        "  a Workflow",
+        "  a set of Ready Items with",
+        "    a Workflow is Draft or Done",
+        "a set of Items with",
+        "  a Status is Ready or Waiting",
+    ]);
+    assert_eq!(
+        diagnostics,
+        [
+            "11:5 MissingCollectionSingular",
+            "13:9 RepeatedClassificationValue",
+            "14:9 ClassificationValuesDiffer",
+        ]
+    );
+    assert_eq!(
+        schema
+            .classifications
+            .iter()
+            .map(|ty| ty.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Workflow", "Status"]
+    );
+    assert_eq!(schema.classifications[0].values, ["Draft", "Done"]);
+    assert_eq!(schema.sets[0].fields[0].ty, Type::Value("Mode".into()));
+    assert_eq!(schema.sets[0].fields[1].ty, stage("Workflow"));
 }
 
 #[test]

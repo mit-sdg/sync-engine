@@ -24,7 +24,6 @@ impl Check<'_> {
             _ => return,
         };
         let set_name = &self.schema.sets[set].name;
-        let mut shared = None;
         for &value in values {
             let kind = SubsetKind::Stage {
                 classification: classification.into(),
@@ -40,7 +39,8 @@ impl Check<'_> {
                     continue;
                 }
                 if matches!(self.schema.subsets[index].kind, SubsetKind::Stage { .. }) {
-                    shared.get_or_insert(value);
+                    self.problems
+                        .push(SharedStageValue(value.text.clone(), set_name.clone()).at(value.at));
                     continue;
                 }
                 if self.resolver.would_cycle(&stage, &owner) {
@@ -68,16 +68,12 @@ impl Check<'_> {
                 self.resolver.link_stage(BlockId::Subset(set, index), owner);
             }
         }
-        if let Some(value) = shared {
-            self.problems
-                .push(SharedStageValue((value.text).to_owned(), set_name.to_owned()).at(value.at));
-        }
     }
 
     pub(super) fn check_stage_declarations(&mut self, blocks: &[Block<'_>]) {
         for block in blocks {
-            if let Some(declaration) = block.declaration
-                && let BlockId::Subset(_, index) = block.id
+            let declaration = block.declaration;
+            if let BlockId::Subset(_, index) = block.id
                 && matches!(self.schema.subsets[index].kind, SubsetKind::Stage { .. })
                 && declaration.count != Count::Set
                 && let Some(qualifier) = declaration.words.first()
