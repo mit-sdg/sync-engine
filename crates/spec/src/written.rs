@@ -20,6 +20,13 @@ pub struct Text {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unrecognized<T> {
+    pub text: Text,
+    /// Possible readings from one small edit, kept when they disagree.
+    pub readings: Vec<T>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Concept {
     pub name: Name,
     pub parameters: Vec<Name>,
@@ -36,7 +43,7 @@ pub enum TopLevel {
     Declaration(Declaration),
     Containment(Containment),
     Rule(Text),
-    Unrecognized(Text),
+    Unrecognized(Unrecognized<TopLevel>),
 }
 
 /// How many members a top-level declaration has: the words before its name.
@@ -81,7 +88,7 @@ pub enum Member {
     Field(Field),
     Unique(UniqueLine),
     Rule(Text),
-    Unrecognized(Text),
+    Unrecognized(Unrecognized<Member>),
 }
 
 /// `a Title`, `a publishedAt Time`, `an optional unique Phone`, `a set of Tags`,

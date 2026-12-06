@@ -120,6 +120,11 @@ pub fn unrecognized_line(at: Position, top_level: bool, hint: Option<Hint>) -> D
         Some(Hint::Keyword { written, keyword }) => {
             format!("Did you mean `{keyword}` instead of `{written}`?")
         }
+        Some(Hint::Capitalize(word)) => format!("Write `{word}` with a capital letter."),
+        Some(Hint::Lowercase(word)) => format!("Write `{word}` with a lowercase letter."),
+        Some(Hint::RemoveWord(word)) => format!("Remove `{word}`."),
+        Some(Hint::AddOr) => "Add `or` before the last value.".into(),
+        Some(Hint::AddAnd) => "Add `and` before the last field.".into(),
         Some(Hint::ModifierOrder) => "Write `optional` before `unique`, each at most once.".into(),
         Some(Hint::RuleMarker) => "Prose goes on a line that starts with `Rule:`.".to_string(),
         Some(Hint::EmptyRule) => "Write the rule after `Rule:`.".into(),

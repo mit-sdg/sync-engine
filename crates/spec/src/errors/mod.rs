@@ -135,6 +135,11 @@ pub enum Hint {
         written: String,
         keyword: &'static str,
     },
+    Capitalize(String),
+    Lowercase(String),
+    RemoveWord(String),
+    AddOr,
+    AddAnd,
     /// Prose that starts with something close to `Rule:`.
     RuleMarker,
     EmptyRule,

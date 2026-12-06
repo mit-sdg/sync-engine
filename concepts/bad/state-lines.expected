@@ -1,7 +1,7 @@
 10:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
-  Did you mean `with` instead of `wiht`?
+  Start with a declaration such as `a set of Items` or put prose after `Rule:`.
 11:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+  Remove `!`.
 14:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
   A classification is a field: put it inside a set, under `a set of ... with`.
 15:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
@@ -15,11 +15,11 @@
 21:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
   Write the rule after `Rule:`.
 23:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+  Write `Text` with a capital letter.
 25:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write the rule after `Rule:`.
 26:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Did you mean `set` instead of `sett`?
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
 27:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
 28:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
@@ -27,15 +27,23 @@
 29:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
 30:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+  Add `or` before the last value.
 31:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+  Add `or` before the last value.
+31:5: error: The field name `state` is already used in this block's scope.
+  Give this field a different name, or remove the repeated field.
 32:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+  Add `and` before the last field.
+32:19: error: The field `voter` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
 33:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+  Add `and` before the last field.
+33:19: error: The field `voter` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
 34:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+  Did you mean `an` instead of `and`?
+34:12: error: The field `an` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
 35:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write `optional` before `unique`, each at most once.
 36:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
@@ -48,6 +56,8 @@
   Write `optional` before `unique`, each at most once.
 40:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write `optional` before `unique`, each at most once.
+41:5: error: The field name `title` is already used in this block's scope.
+  Give this field a different name, or remove the repeated field.
 42:7: error: Nothing can be indented under this line.
   Only a line ending in `with` has lines indented under it.
 44:7: error: Nothing can be indented under this line.

@@ -100,7 +100,8 @@ fn a_jump_on_the_first_state_line_keeps_later_state_lines() {
         panic!("expected both declarations and the unrecognized line");
     };
     assert_eq!(notes.words[0].text, "Notes");
-    assert_eq!(line.text, "???");
+    assert_eq!(line.text.text, "???");
+    assert!(line.readings.is_empty());
     assert_eq!(logs.words[0].text, "Logs");
 }
 

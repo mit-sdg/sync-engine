@@ -6,7 +6,6 @@ use pest_derive::Parser;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::errors::{self, Diagnostic, Position};
-use crate::hints;
 use crate::layout::Line;
 use crate::written::{
     Collection, Containment, Count, Declaration, Field, FieldKind, Member, Name, Text, TopLevel,
@@ -16,6 +15,11 @@ use crate::written::{
 #[derive(Parser)]
 #[grammar = "concept.pest"]
 struct Grammar;
+
+// The SSF keywords in concept.pest. Rule: is a prose marker.
+pub const KEYWORDS: [&str; 11] = [
+    "a", "an", "and", "is", "of", "optional", "or", "seq", "set", "unique", "with",
+];
 
 pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Diagnostic> {
     let mut pairs = Grammar::parse(Rule::header, line.parsed_text())
@@ -35,50 +39,36 @@ pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Diagnostic> {
     Ok((name_of(&name, &at), parameters))
 }
 
-pub fn top_line(line: &Line) -> Result<TopLevel, Diagnostic> {
-    let at = |offset| line.position(offset);
-    let pair = form(Rule::top_line, state_text(line), at(0))?;
-    let top = match pair.as_rule() {
-        Rule::declaration => declaration(pair, &at).map(TopLevel::Declaration),
-        Rule::containment => containment(pair, &at).map(TopLevel::Containment),
-        Rule::rule_line => rule_text(pair, line).map(TopLevel::Rule),
+pub fn top_line(text: &str, at: &dyn Fn(usize) -> Position) -> Option<TopLevel> {
+    let pair = Grammar::parse(Rule::top_line, text).ok()?.next()?;
+    match pair.as_rule() {
+        Rule::declaration => declaration(pair, at).map(TopLevel::Declaration),
+        Rule::containment => containment(pair, at).map(TopLevel::Containment),
+        Rule::rule_line => rule_text(pair, at).map(TopLevel::Rule),
         _ => None,
-    };
-    top.ok_or_else(|| errors::internal(at(0), "incomplete top-level form"))
+    }
 }
 
-pub fn member_line(line: &Line) -> Result<Member, Diagnostic> {
-    let at = |offset| line.position(offset);
-    let pair = form(Rule::member_line, state_text(line), at(0))?;
-    let member = match pair.as_rule() {
-        Rule::field | Rule::classification => field(pair, &at).map(Member::Field),
+pub fn member_line(text: &str, at: &dyn Fn(usize) -> Position) -> Option<Member> {
+    let pair = Grammar::parse(Rule::member_line, text).ok()?.next()?;
+    match pair.as_rule() {
+        Rule::field | Rule::classification => field(pair, at).map(Member::Field),
         Rule::unique_line => {
-            names(pair, &at).map(|fields| Member::Unique(UniqueLine { fields, at: at(0) }))
+            names(pair, at).map(|fields| Member::Unique(UniqueLine { fields, at: at(0) }))
         }
-        Rule::rule_line => rule_text(pair, line).map(Member::Rule),
+        Rule::rule_line => rule_text(pair, at).map(Member::Rule),
         _ => None,
-    };
-    member.ok_or_else(|| errors::internal(at(0), "incomplete member form"))
+    }
 }
 
-pub fn wrapped_classification(
-    text: &str,
-    at: impl Fn(usize) -> Position,
-) -> Result<Field, Diagnostic> {
-    let pair = form(Rule::classification_line, text, at(0))?;
-    field(pair, &at).ok_or_else(|| errors::internal(at(0), "incomplete classification"))
+pub fn wrapped_classification(text: &str, at: &dyn Fn(usize) -> Position) -> Option<Field> {
+    let pair = Grammar::parse(Rule::classification_line, text)
+        .ok()?
+        .next()?;
+    field(pair, at)
 }
 
-fn form(rule: Rule, text: &str, at: Position) -> Result<Pair<'_, Rule>, Diagnostic> {
-    let top_level = rule == Rule::top_line;
-    let mut pairs = Grammar::parse(rule, text)
-        .map_err(|_| errors::unrecognized_line(at, top_level, hints::for_line(text, top_level)))?;
-    pairs
-        .next()
-        .ok_or_else(|| errors::internal(at, "empty line form"))
-}
-
-fn declaration(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Declaration> {
+fn declaration(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Declaration> {
     let count = if child(&pair, Rule::set_of).is_some() {
         Count::Set
     } else if child(&pair, Rule::seq_of).is_some() {
@@ -98,7 +88,7 @@ fn declaration(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Decl
     })
 }
 
-fn containment(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Containment> {
+fn containment(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Containment> {
     Some(Containment {
         subject: names(child(&pair, Rule::type_words)?, at)?,
         target: name_of(&child(&pair, Rule::type_name)?, at),
@@ -106,7 +96,7 @@ fn containment(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Cont
     })
 }
 
-fn field(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Field> {
+fn field(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Field> {
     let type_name = || child(&pair, Rule::type_name).map(|part| name_of(&part, at));
     let words = || names(child(&pair, Rule::type_words)?, at);
     let collection = if child(&pair, Rule::set).is_some() {
@@ -139,14 +129,14 @@ fn field(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Field> {
     })
 }
 
-fn rule_text(pair: Pair<Rule>, line: &Line) -> Option<Text> {
+fn rule_text(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Text> {
     Some(Text {
         text: child(&pair, Rule::rule_text)?.as_str().trim().to_string(),
-        at: line.position(0),
+        at: at(0),
     })
 }
 
-fn state_text(line: &Line) -> &str {
+pub fn state_text(line: &Line) -> &str {
     // Rule prose keeps double hyphens, even at the start of the rule text.
     if line.text.starts_with("Rule:") {
         &line.text
@@ -161,14 +151,14 @@ fn child<'a>(pair: &Pair<'a, Rule>, rule: Rule) -> Option<Pair<'a, Rule>> {
         .find(|part| part.as_rule() == rule)
 }
 
-fn name_of(pair: &Pair<Rule>, at: &impl Fn(usize) -> Position) -> Name {
+fn name_of(pair: &Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Name {
     Name {
         text: pair.as_str().nfc().collect(),
         at: at(pair.as_span().start()),
     }
 }
 
-fn names(pair: Pair<Rule>, at: &impl Fn(usize) -> Position) -> Option<Vec<Name>> {
+fn names(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Vec<Name>> {
     let names: Vec<_> = pair
         .into_inner()
         .filter(|part| matches!(part.as_rule(), Rule::type_name | Rule::field_reference))
