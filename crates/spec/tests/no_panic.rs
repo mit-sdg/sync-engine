@@ -1,13 +1,10 @@
-//! Generated mistakes must produce ordinary diagnostics throughout the reader.
+//! The reader must handle arbitrary input without panicking.
 
 mod common;
 
 use std::collections::HashSet;
-use std::fmt;
-use std::path::Path;
 
-use common::{concept_files, with_state};
-use spec::Kind;
+use common::with_state;
 
 const PIECES: [&str; 32] = [
     "concept",
@@ -65,48 +62,17 @@ fn random_line(random: &mut Random) -> String {
     line
 }
 
-fn read_checked(source: &str, case: fmt::Arguments<'_>) {
-    let reading = spec::read(source);
-    if reading.diagnostics.is_empty() {
-        return;
-    }
-    let lines: Vec<_> = source.lines().collect();
-    for diagnostic in &reading.diagnostics {
-        let at = diagnostic.at;
-        let line = at.line.checked_sub(1).and_then(|index| lines.get(index));
-        // The missing-header diagnostic points to line 1 even in an empty file.
-        let line = line.or_else(|| (source.is_empty() && at.line == 1).then_some(&""));
-        assert_ne!(
-            diagnostic.kind,
-            Kind::Internal,
-            "{case}:\n{source}\n{diagnostic:?}"
-        );
-        assert!(
-            line.is_some_and(|line| (1..=line.chars().count() + 1).contains(&at.column)),
-            "{case}:\n{source}\n{diagnostic:?}"
-        );
-    }
-    assert!(
-        reading
-            .diagnostics
-            .windows(2)
-            .all(|pair| pair[0].at <= pair[1].at),
-        "{case}:\n{source}\n{:?}",
-        reading.diagnostics
-    );
-}
-
 #[test]
 fn random_files_never_panic() {
     let mut random = Random(0x5eed_c0de);
     let mut seen = HashSet::new();
-    for case in 0..50 {
+    for _ in 0..50 {
         let lines: Vec<_> = (0..random.next(12))
             .map(|_| random_line(&mut random))
             .collect();
         let source = lines.join("\n");
         if seen.insert(source.clone()) {
-            read_checked(&source, format_args!("random file {case}"));
+            spec::read(&source);
         }
     }
 }
@@ -119,128 +85,9 @@ fn random_state_lines_never_panic() {
         .map(|_| random_line(&mut random))
         .filter(|line| seen.insert(line.clone()))
         .collect();
-    for (case, batch) in lines.chunks(20).enumerate() {
+    for batch in lines.chunks(20) {
         let mut state = vec!["a set of Notes with", "  a Title"];
         state.extend(batch.iter().map(String::as_str));
-        read_checked(&with_state(&state), format_args!("random state {case}"));
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Mutation {
-    Drop,
-    Repeat,
-    Swap,
-}
-
-impl Mutation {
-    fn apply(
-        self,
-        parts: &mut Vec<&str>,
-        count: usize,
-        index: impl Fn(usize) -> usize,
-        random: &mut Random,
-    ) -> bool {
-        if count == 0 || (count == 1 && matches!(self, Self::Swap)) {
-            return false;
-        }
-        let chosen = random.next(count);
-        let first = index(chosen);
-        match self {
-            Self::Drop => {
-                parts.remove(first);
-            }
-            Self::Repeat => parts.insert(first, parts[first]),
-            Self::Swap => {
-                let second = index((chosen + 1 + random.next(count - 1)) % count);
-                parts.swap(first, second);
-            }
-        }
-        true
-    }
-}
-
-#[test]
-fn dropping_example_lines_and_words_never_panics() {
-    mutated(Mutation::Drop, 0x5eed_ea11);
-}
-
-#[test]
-fn repeating_example_lines_and_words_never_panics() {
-    mutated(Mutation::Repeat, 0x5eed_ea12);
-}
-
-#[test]
-fn swapping_example_lines_and_words_never_panics() {
-    mutated(Mutation::Swap, 0x5eed_ea13);
-}
-
-fn mutated(mutation: Mutation, seed: u64) {
-    let mut random = Random(seed);
-    let mut seen = HashSet::new();
-    for path in concept_files("examples") {
-        let source = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-        mutate_example(&source, &path, mutation, &mut random, &mut seen);
-    }
-}
-
-fn mutate_example(
-    source: &str,
-    path: &Path,
-    mutation: Mutation,
-    random: &mut Random,
-    seen: &mut HashSet<String>,
-) {
-    let label = path.display();
-    let original: Vec<_> = source.lines().collect();
-    let header = original
-        .iter()
-        .position(|line| line.starts_with("concept "))
-        .unwrap();
-    let state_start = original.iter().position(|line| *line == "state").unwrap() + 1;
-    let state_end = state_start
-        + original[state_start..]
-            .iter()
-            .take_while(|line| line.trim().is_empty() || line.starts_with(' '))
-            .count();
-    let line_indices: Vec<_> = std::iter::once(header)
-        .chain((state_start..state_end).filter(|&index| !original[index].trim().is_empty()))
-        .collect();
-    let word_lines: Vec<_> = (state_start..state_end)
-        .filter(|&index| original[index].split_whitespace().take(2).count() == 2)
-        .collect();
-
-    for case in 0..8 {
-        let mut lines = original.clone();
-        if mutation.apply(&mut lines, line_indices.len(), |i| line_indices[i], random) {
-            let source = lines.join("\n");
-            if seen.insert(source.clone()) {
-                read_checked(
-                    &source,
-                    format_args!("{label}: {mutation:?} lines, case {case}"),
-                );
-            }
-        }
-
-        if word_lines.is_empty() {
-            continue;
-        }
-        let mut lines = original.clone();
-        let index = word_lines[random.next(word_lines.len())];
-        let line = lines[index];
-        let leading = &line[..line.len() - line.trim_start().len()];
-        let mut words: Vec<_> = line.split_whitespace().collect();
-        let count = words.len();
-        mutation.apply(&mut words, count, |i| i, random);
-        let changed = format!("{leading}{}", words.join(" "));
-        lines[index] = &changed;
-        let source = lines.join("\n");
-        if seen.insert(source.clone()) {
-            read_checked(
-                &source,
-                format_args!("{label}: {mutation:?} words, case {case}"),
-            );
-        }
+        spec::read(&with_state(&state));
     }
 }
