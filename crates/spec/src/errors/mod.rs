@@ -59,12 +59,14 @@ pub enum Kind {
     SingletonFieldType,
     UnknownSubsetMember,
     MissingCollectionSingular,
+    CollectionSingularMismatch,
     NamedCollectionSingular,
     SeqFieldBlock,
     OptionalCollection,
     UniqueCollection,
     UniqueSingletonField,
     ClassificationValuesDiffer,
+    ClassificationTypeCollision,
     RepeatedClassificationValue,
     SharedStageValue,
     /// A bug in this crate, never a mistake in the file.
@@ -72,6 +74,8 @@ pub enum Kind {
     // Checking: uniqueness and containment
     UnknownUniqueField,
     UniqueSingletonLine,
+    RepeatedUniqueField,
+    RepeatedUnique,
     OptionalUniqueField,
     ContainmentSubjectWordCount,
     UnknownContainmentMember,
@@ -79,6 +83,7 @@ pub enum Kind {
     UnknownContainmentTarget,
     WholeSetContainment,
     EqualContainmentSubsets,
+    RepeatedContainment,
     ContainmentSetName,
     // Checking: near misses
     AccidentalSubset,

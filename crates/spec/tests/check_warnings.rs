@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{FIRST_STATE_LINE, with_state};
+use common::{FIRST_STATE_LINE, check, with_state};
 use spec::{Kind, Position, Reading, Severity, read};
 
 fn check_warnings(reading: &Reading, expected: &[(Kind, usize, usize)]) {
@@ -49,7 +49,7 @@ fn subset_qualifiers_can_be_mistaken_for_another_set_or_parameter() {
 
 #[test]
 fn other_qualifiers_and_per_owner_fields_are_clear() {
-    let reading = read(&with_state(&[
+    let (_, diagnostics) = check(&[
         "a set of Ingredients",
         "a set of Fresh Ingredients",
         "a set of Ingredient Ingredients",
@@ -57,8 +57,8 @@ fn other_qualifiers_and_per_owner_fields_are_clear() {
         "a set of Recipes with",
         "  a set of Ingredients with",
         "    an Amount",
-    ]));
-    check_warnings(&reading, &[]);
+    ]);
+    assert_eq!(diagnostics, []);
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn inferred_field_names_can_also_resemble_keywords() {
 
 #[test]
 fn keywords_used_as_intended_and_other_field_names_are_clear() {
-    let reading = read(&with_state(&[
+    let (_, diagnostics) = check(&[
         "a set of Notes with",
         "  an optional Text",
         "  a unique Title",
@@ -101,8 +101,8 @@ fn keywords_used_as_intended_and_other_field_names_are_clear() {
         "  a set of Tags with",
         "    a Code",
         "  a seq of Items",
-    ]));
-    check_warnings(&reading, &[]);
+    ]);
+    assert_eq!(diagnostics, []);
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn value_types_can_resemble_member_parameter_and_classification_types() {
 
 #[test]
 fn both_names_need_five_letters_for_a_spelling_warning() {
-    let reading = read(&with_state(&[
+    let (_, diagnostics) = check(&[
         "a set of Notes with",
         "  a Code",
         "  a Mode is Low or High",
@@ -141,13 +141,13 @@ fn both_names_need_five_letters_for_a_spelling_warning() {
         "  a Times",
         "  a Modl",
         "  a Model is Basic or Advanced",
-    ]));
-    check_warnings(&reading, &[]);
+    ]);
+    assert_eq!(diagnostics, []);
 }
 
 #[test]
 fn resolved_types_and_distant_value_types_are_clear() {
-    let reading = read(&with_state(&[
+    let (_, diagnostics) = check(&[
         "a set of Notes with",
         "  a Category",
         "  a source Item",
@@ -156,8 +156,8 @@ fn resolved_types_and_distant_value_types_are_clear() {
         "  a Text",
         "  a X",
         "a set of Categories (Category)",
-    ]));
-    check_warnings(&reading, &[]);
+    ]);
+    assert_eq!(diagnostics, []);
 }
 
 #[test]
@@ -200,18 +200,18 @@ fn a_plural_ending_in_es_can_need_an_explicit_singular() {
 
 #[test]
 fn a_shared_stem_does_not_imply_a_plural_near_miss() {
-    let reading = read(&with_state(&["a set of Votes with", "  a Voter"]));
-    check_warnings(&reading, &[]);
+    let (_, diagnostics) = check(&["a set of Votes with", "  a Voter"]);
+    assert_eq!(diagnostics, []);
 }
 
 #[test]
 fn a_set_with_an_explicit_singular_does_not_get_a_plural_suggestion() {
-    let reading = read(&with_state(&[
+    let (_, diagnostics) = check(&[
         "a set of Categories (Grouping)",
         "a Limits with",
         "  a Category",
-    ]));
-    check_warnings(&reading, &[]);
+    ]);
+    assert_eq!(diagnostics, []);
 }
 
 #[test]

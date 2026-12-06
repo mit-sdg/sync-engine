@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use spec::schema::Schema;
 use spec::written::{Declaration, Field, FieldKind, Member, Name, TopLevel};
 use spec::{Kind, Reading};
 
@@ -18,6 +19,19 @@ pub fn with_state(state: &[&str]) -> String {
         "concept Example [Item]\n\npurpose\n  Exists for tests.\n\nprinciple\n  Nothing happens.\n\nstate\n{}\n\nactions\n  act ()\n",
         state.join("\n")
     )
+}
+
+pub fn check(lines: &[&str]) -> (Schema, Vec<Kind>) {
+    let reading = spec::read(&with_state(lines));
+    let diagnostics = kinds(&reading);
+    (reading.schema.unwrap(), diagnostics)
+}
+
+pub fn field_types(fields: &[spec::schema::Field]) -> Vec<(&str, spec::schema::Type)> {
+    fields
+        .iter()
+        .map(|field| (field.name.as_str(), field.ty.clone()))
+        .collect()
 }
 
 /// Reads a concept with the given state lines and returns its state and the

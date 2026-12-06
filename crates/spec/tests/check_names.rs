@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{kinds, with_state};
+use common::{check, field_types, kinds, with_state};
 use spec::schema::{Declared, Owner, SingletonCount, Type};
 use spec::written::Collection;
 use spec::{Kind, read};
@@ -38,16 +38,17 @@ fn written_sets_supply_parameters_and_unused_parameters_have_implicit_sets() {
 }
 
 #[test]
-fn a_parameter_gets_one_set_name() {
-    let source = with_state(&["a set of Items (Product) with", "  a Title"])
-        .replace("[Item]", "[Item, Item]");
+fn a_parameter_can_only_be_listed_once() {
+    let source = with_state(&["a set of Notes"]).replace("[Item]", "[Item, Item]");
     let reading = read(&source);
-    assert_eq!(
-        kinds(&reading),
-        [Kind::DuplicateParameter, Kind::ParameterSetName]
-    );
-    let schema = reading.schema.unwrap();
-    assert_eq!(schema.parameters, ["Item"]);
+    assert_eq!(kinds(&reading), [Kind::DuplicateParameter]);
+    assert_eq!(reading.schema.unwrap().parameters, ["Item"]);
+}
+
+#[test]
+fn a_parameter_sets_name_is_reserved_for_its_member_type() {
+    let (schema, diagnostics) = check(&["a set of Items (Product) with", "  a Title"]);
+    assert_eq!(diagnostics, [Kind::ParameterSetName]);
     assert_eq!(schema.sets.len(), 1);
     assert_eq!(schema.sets[0].member, "Item");
     assert_eq!(schema.sets[0].declared, Declared::Implicit);
@@ -55,79 +56,133 @@ fn a_parameter_gets_one_set_name() {
 
 #[test]
 fn a_set_needs_a_final_s_or_an_explicit_singular() {
-    let reading = read(&with_state(&[
+    let (schema, diagnostics) = check(&[
         "a set of People",
         "a seq of Children",
         "a set of Categories (Category)",
         "a set of Diarys",
-    ]));
+    ]);
     assert_eq!(
-        kinds(&reading),
+        diagnostics,
         [Kind::MissingSetSingular, Kind::MissingSetSingular]
     );
-    let schema = reading.schema.unwrap();
     assert_eq!(schema.sets[0].member, "Category");
     assert_eq!(schema.sets[1].member, "Diary");
 }
 
 #[test]
-fn a_singleton_has_a_count_and_no_explicit_singular() {
-    let reading = read(&with_state(&[
+fn a_singleton_has_an_exact_or_optional_count() {
+    let (schema, diagnostics) = check(&[
         "a Limits with",
         "  a Duration",
         "an optional Terms with",
         "  a Body",
-        "a Policy (Policies)",
-    ]));
-    assert_eq!(kinds(&reading), [Kind::SingletonSingular]);
-    let schema = reading.schema.unwrap();
-    assert_eq!(schema.singletons[0].name, "Limits");
+    ]);
+    assert_eq!(diagnostics, []);
     assert_eq!(schema.singletons[0].count, SingletonCount::Exactly);
-    assert_eq!(schema.singletons[0].fields[0].name, "duration");
     assert_eq!(schema.singletons[1].count, SingletonCount::AtMost);
     assert_eq!(
-        schema.singletons[1].fields[0].ty,
-        Type::Value("Body".into())
+        field_types(&schema.singletons[0].fields),
+        vec![("duration", Type::Value("Duration".into()))]
+    );
+    assert_eq!(
+        field_types(&schema.singletons[1].fields),
+        vec![("body", Type::Value("Body".into()))]
     );
 }
 
 #[test]
-fn declarations_and_member_types_must_be_distinct() {
-    let reading = read(&with_state(&[
-        "a set of Reviews (Review)",
-        "a seq of Notes",
-        "a set of Reviews (Report)",
-        "a set of Reports (Review)",
-        "a Limits",
-        "an optional Limits",
-    ]));
-    assert_eq!(
-        kinds(&reading),
-        [
-            Kind::DuplicateDeclaration,
-            Kind::DuplicateMemberType,
-            Kind::DuplicateDeclaration,
-        ]
-    );
-    let schema = reading.schema.unwrap();
+fn a_singleton_cannot_declare_a_singular() {
+    let (schema, diagnostics) = check(&["a Policy (Policies)"]);
+    assert_eq!(diagnostics, [Kind::SingletonSingular]);
+    assert_eq!(schema.singletons[0].name, "Policy");
+}
+
+#[test]
+fn a_repeated_set_checks_only_its_first_block_for_fields() {
+    let (schema, diagnostics) = check(&[
+        "a set of Reviews with",
+        "  a Title",
+        "a seq of Reviews (Report) with",
+        "  a Status is Draft or Posted",
+        "  a Unknown Person",
+        "  unique missing",
+        "a set of Notes with",
+        "  a Posted Review",
+    ]);
+    assert_eq!(diagnostics, [Kind::DuplicateDeclaration]);
     assert_eq!(schema.sets[0].member, "Review");
-    assert_eq!(schema.sets[1].member, "Note");
-    assert_eq!(schema.sets.len(), 3);
-    assert_eq!(schema.singletons.len(), 1);
+    assert_eq!(schema.sets[0].collection, Collection::Set);
+    assert_eq!(
+        field_types(&schema.sets[0].fields),
+        vec![("title", Type::Value("Title".into()))]
+    );
+    assert_eq!(
+        field_types(&schema.sets[1].fields),
+        vec![(
+            "postedReview",
+            Type::SubsetMember {
+                set: "Reviews".into(),
+                qualifier: "Posted".into()
+            }
+        )]
+    );
+}
+
+#[test]
+fn a_repeated_singleton_checks_only_its_first_block_for_fields() {
+    let (schema, diagnostics) = check(&[
+        "a Limits with",
+        "  a Title",
+        "an optional Limits with",
+        "  a Status is Draft or Posted",
+        "  a Unknown Person",
+        "  unique missing",
+    ]);
+    assert_eq!(diagnostics, [Kind::DuplicateDeclaration]);
+    assert_eq!(schema.singletons[0].count, SingletonCount::Exactly);
+    assert_eq!(
+        field_types(&schema.singletons[0].fields),
+        vec![("title", Type::Value("Title".into()))]
+    );
+    assert_eq!(schema.classifications[0].name, "Status");
+}
+
+#[test]
+fn two_sets_cannot_have_the_same_member_type() {
+    let (schema, diagnostics) = check(&[
+        "a set of Reviews",
+        "a set of Reports (Review)",
+        "a set of Pinned Reviews",
+        "a set of Pinned Reports",
+        "a set of Notes with",
+        "  a Pinned Review",
+    ]);
+    assert_eq!(diagnostics, [Kind::DuplicateMemberType]);
+    assert_eq!(schema.subsets.len(), 1);
+    assert_eq!(
+        field_types(&schema.sets[1].fields),
+        vec![(
+            "pinnedReview",
+            Type::SubsetMember {
+                set: "Reviews".into(),
+                qualifier: "Pinned".into()
+            }
+        )]
+    );
 }
 
 #[test]
 fn a_singleton_name_cannot_be_a_set_member_or_parameter_name() {
-    let reading = read(&with_state(&[
+    let (schema, diagnostics) = check(&[
         "a Reviews",
         "a Review",
         "a Item",
         "a Items",
         "a Limits",
         "a set of Reviews",
-    ]));
-    assert_eq!(kinds(&reading), [Kind::SingletonNameCollision; 4]);
-    let schema = reading.schema.unwrap();
+    ]);
+    assert_eq!(diagnostics, [Kind::SingletonNameCollision; 4]);
     assert_eq!(schema.singletons.len(), 1);
     assert_eq!(schema.singletons[0].name, "Limits");
 }

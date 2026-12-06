@@ -20,6 +20,24 @@ pub fn unique_singleton_line(at: Position) -> Diagnostic {
     )
 }
 
+pub fn repeated_unique_field(at: Position, name: &str) -> Diagnostic {
+    error(
+        Kind::RepeatedUniqueField,
+        at,
+        format!("The field `{name}` appears more than once in this `unique` line."),
+        Some("List each field once.".into()),
+    )
+}
+
+pub fn repeated_unique(at: Position) -> Diagnostic {
+    error(
+        Kind::RepeatedUnique,
+        at,
+        "These fields are already made unique in this block.",
+        Some("Keep one `unique` line or modifier for these fields.".into()),
+    )
+}
+
 pub fn optional_unique_field(at: Position, name: &str) -> Diagnostic {
     warning(
         Kind::OptionalUniqueField,
@@ -83,6 +101,15 @@ pub fn unknown_containment_target(at: Position, target: &str, set: &str) -> Diag
         at,
         format!("`{target}` does not name a subset of `{set}`."),
         Some("Use the qualifier of a subset of the subject's set.".into()),
+    )
+}
+
+pub fn repeated_containment(at: Position) -> Diagnostic {
+    error(
+        Kind::RepeatedContainment,
+        at,
+        "This containment sentence is already written.",
+        Some("Remove the repeated sentence.".into()),
     )
 }
 

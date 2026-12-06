@@ -165,6 +165,15 @@ pub fn missing_collection_singular(at: Position, plural: &str) -> Diagnostic {
     )
 }
 
+pub fn collection_singular_mismatch(at: Position, set: &str, member: &str) -> Diagnostic {
+    error(
+        Kind::CollectionSingularMismatch,
+        at,
+        format!("The member type of `{set}` is `{member}`."),
+        Some(format!("Use `({member})` or omit the name in parentheses.")),
+    )
+}
+
 pub fn optional_collection(at: Position) -> Diagnostic {
     error(
         Kind::OptionalCollection,
@@ -188,6 +197,17 @@ pub fn unique_singleton_field(at: Position, name: &str) -> Diagnostic {
         at,
         format!("The singleton's field `{name}` cannot be unique."),
         Some("Remove `unique` from the field.".into()),
+    )
+}
+
+pub fn classification_type_collision(at: Position, name: &str) -> Diagnostic {
+    error(
+        Kind::ClassificationTypeCollision,
+        at,
+        format!(
+            "The classification type `{name}` is already used by a member type, parameter, or singleton."
+        ),
+        Some("Give the classification type a different name.".into()),
     )
 }
 

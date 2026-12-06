@@ -153,9 +153,10 @@ fn a_unique_line_lists_fields() {
         "  a Person",
         "  a Target",
         "  a Kind is Like or Laugh",
+        "  a Time",
         "  unique person and target",
         "  unique person, target, and kind",
-        "  unique person, target and kind",
+        "  unique person, target and time",
     ]);
     assert_eq!(kinds, vec![]);
     let lists: Vec<Vec<&str>> = declarations(&state)[0]
@@ -168,7 +169,7 @@ fn a_unique_line_lists_fields() {
         .collect();
     assert_eq!(lists[0], vec!["person", "target"]);
     assert_eq!(lists[1], vec!["person", "target", "kind"]);
-    assert_eq!(lists[2], vec!["person", "target", "kind"]);
+    assert_eq!(lists[2], vec!["person", "target", "time"]);
 }
 
 #[test]

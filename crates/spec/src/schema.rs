@@ -9,10 +9,13 @@ pub struct Schema {
     pub parameters: Vec<String>,
     pub sets: Vec<Set>,
     pub singletons: Vec<Singleton>,
+    /// Declared subsets in source order, then undeclared stages in source order.
     pub subsets: Vec<Subset>,
     pub classifications: Vec<ClassificationType>,
     pub containments: Vec<ContainmentRule>,
-    /// Value types, in order of first use. The implementation must define each.
+    /// Value types in order of first use across sets, singletons, and subsets.
+    /// Each block visits its fields in order, including collection elements and
+    /// their `with` fields. The implementation must define each value type.
     pub value_types: Vec<String>,
     /// The text of `Rule:` lines.
     pub rules: Vec<String>,
