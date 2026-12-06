@@ -45,16 +45,12 @@ examples and checks one message per mistake, pairs of mistakes, and the
 recovered schema; it keeps a baseline of known failures (29 single, 0 pair,
 16 schema) that may only go down.
 
-Today: `crates/spec/src` is about 4,770 lines, of which `core/` is about
-2,750, `recover/` about 760, and `report/` about 630 (most of it message
-wording). `crates/spec/tests` has about 135 tests plus the `concepts/bad/`
-snapshots that pin every diagnostic's position and wording; a test run takes
-under a second. A new `crates/codegen` (about 770 lines) generates Rust types
-from a schema; it is in scope only for bugs and clear simplifications.
-
-**Size matters in this round.** `core/` was expected to be about 1,500 lines;
-it is about 2,750. Point to concrete reductions, especially in `core/check/`,
-that keep behavior.
+Today: `crates/spec/src` is about 4,860 lines. `crates/spec/tests` has about
+130 tests plus the `concepts/bad/` snapshots; a test run takes about a second.
+The mistakes test's known failures are 20 single, 0 pair, 3 schema. The
+indentation rule is two or four spaces per level, the same throughout a file
+(decided). `crates/codegen` and `crates/engine` are out of scope for this
+round: they are being rewritten.
 
 ## What the lead designer wants
 
