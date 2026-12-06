@@ -35,6 +35,8 @@ decided, one piece at a time.
   and ends with how the decision was made.
 - **Undecided items** go in [open-questions.md](open-questions.md), and move
   out when decided.
+- **Each crate** has a `README.md`: what it does, its status, one example
+  with its output, how to run its tests, and links to its design notes.
 - **A new advisory round** gets the next numbered folder in `advisors/`, a
   self-contained brief, the verbatim answers, and a row in
   [advisors/README.md](advisors/README.md).

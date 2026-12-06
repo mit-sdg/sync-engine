@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 description = "Reads .concept files."
+readme = "README.md"
 
 [dependencies]
 # The grammar for SSF line forms.
