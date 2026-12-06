@@ -8,33 +8,43 @@ line forms.
 ```text
 .concept text
    │
-   ▼  lines.rs      hand-written: lines, indentation, comments, locations, the tree of indented lines
-   ▼  sections.rs   hand-written: header line and the five sections
+   ▼  layout.rs     hand-written: lines, indentation, comments, locations, the header line, the five sections
    ▼  grammar.rs    reads each line with concept.pest; the only module that sees pest
-   ▼  state.rs      the blocks under declarations and set fields, and wrapped classifications
-   ▼  check.rs      names, plurals, subsets, classifications, uniqueness, warnings (not built yet)
-   ▼  schema.rs     the checked result (not built yet)
+   ▼  state.rs      the tree of state lines, the blocks under declarations and set fields, wrapped classifications
+   ▼  check/        names, plurals, subsets, classifications, uniqueness, warnings
+   ▼  schema.rs     the checked result
 
-errors.rs holds every message; hints.rs finds near misses for suggestions.
+errors/ holds every message; hints.rs finds near misses for suggestions.
 ```
 
 ## The layout reader
 
 The reader owns everything that grammar tools handle badly:
 
-- rejecting tabs, indentation that is not a multiple of two spaces, and jumps
-  of more than one level;
+- rejecting indentation that is not ASCII spaces (a tab, a no-break space, an
+  ideographic space), indentation that is not a multiple of two spaces, and
+  jumps of more than one level, once per line;
 - stripping `--` comments, and keeping blank and comment-only lines from
   changing the indentation;
 - splitting the file into the header and the five sections;
 - keeping purpose and principle as prose with paragraph breaks, and actions and
   queries as raw text with locations;
-- building the tree of state lines from indentation alone, keeping each line's
-  original text and location.
+- keeping each line's original text and location.
 
-A line ending in `with` opens a block of children. The lines indented under a
-classification (`a Stage is`) are its continuation, since a classification has
-no children.
+`state.rs` builds the tree of state lines from indentation alone, starting at
+depth 0, so a jump on the first line never hides the lines after it. Only a
+declaration or a set field takes a block (a line ending in `with`); lines
+indented under anything else are reported as unexpected indentation.
+
+A line is parsed on its own first. Only when it fails **and** ends in ` is` or
+`,` are the lines under it joined as a wrapped classification
+(`a Stage is` / `  Draft or Published`). Each name on a continuation line keeps
+its own line and column, and anything indented under a continuation line is
+unexpected indentation.
+
+A malformed header does not stop reading: the sections and state lines are
+still read and their syntax errors reported. Only checking needs a valid
+header.
 
 ## The grammar
 
@@ -42,6 +52,11 @@ no children.
 collection fields, classifications, uniqueness lines, containment sentences,
 and `Rule:` lines. Each state line is parsed on its own, so one bad line never
 hides another, and all errors come back together.
+
+The grammar fixes two details of the forms: the modifiers come in one order,
+each at most once (`an optional unique Phone`; `unique optional` gets a hint),
+and a list of two or more names needs its final `or` or `and`
+(`Draft, Published, or Archived`; `Draft, Published` is rejected).
 
 Why pest:
 
@@ -74,9 +89,11 @@ tree is about two dozen crates (December 2026).
 
 ## Unicode
 
-- **Normalization.** The text is normalized (NFC) when it is read, so "É"
-  written as one character and as "E" plus an accent are the same name. This
-  needs the `unicode-normalization` crate.
+- **Normalization.** Each name is normalized (NFC) when it is read, so "É"
+  written as one character and as "E" plus an accent are the same name. The
+  file itself is not normalized, so columns in messages always count the
+  characters as written. Names may contain combining marks. This needs the
+  `unicode-normalization` crate.
 - **Field names derived from types.** `an Item` gives the field `item` by
   lowercasing the first letter with Unicode's standard, locale-independent
   lowercasing. Azerbaijani expects "I" to lowercase to "ı", which this does

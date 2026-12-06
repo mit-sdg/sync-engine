@@ -24,7 +24,17 @@ pub struct Reading {
 ```
 
 A schema is produced even when there are errors, from whatever could be
-resolved, so later stages and the editor have something to work with.
+resolved, so later stages and the editor have something to work with. It is
+only trustworthy when there are no errors.
+
+**Recovery: report once, keep what was written.** After a mistake is reported,
+the checker keeps as much of the line as it can, so later references resolve
+and give no second message. A repeated declaration takes the first one's
+place; a classification that breaks a rule still gives its field a type and
+still adds the stages that don't clash. Only a set declaration that cannot be
+kept (a reserved parameter name, a second set with the same member type, a
+missing singular) is dropped; the words it wrote go on one list, and an
+"unknown name" error is skipped when the unknown word is on that list.
 
 ## The schema (`schema.rs`)
 
@@ -35,10 +45,10 @@ pub struct Schema {
     pub parameters: Vec<String>,
     pub sets: Vec<Set>,
     pub singletons: Vec<Singleton>,
-    pub subsets: Vec<Subset>,
+    pub subsets: Vec<Subset>,       // declared subsets in source order, then undeclared stages
     pub classifications: Vec<ClassificationType>,
     pub containments: Vec<ContainmentRule>,
-    /// Value types, in order of first use. The implementation must define each.
+    /// Value types, in schema order (sets, singletons, subsets). The implementation must define each.
     pub value_types: Vec<String>,
     /// The text of `Rule:` lines.
     pub rules: Vec<String>,
@@ -143,17 +153,18 @@ pub struct ContainmentRule {
 ## The checker (`check/`)
 
 ```text
-check/mod.rs        check(&Concept, &mut Vec<Diagnostic>) -> Schema; runs the steps in order
-check/names.rs      step 1: sets, singletons, parameters, plurals
-check/subsets.rs    step 2: subsets and stages
-check/fields.rs     step 3: classifications and fields, with their types
-check/rules.rs      step 4: uniqueness and containment
-check/warnings.rs   step 5: near misses
+check/mod.rs             check(&Concept, &mut Vec<Diagnostic>) -> Schema; runs the passes in order
+check/names.rs           sets, singletons, parameters, plurals, subset declarations
+check/classifications.rs classification types and stages
+check/fields.rs          one pass per block: fields, uniqueness, field warnings
+check/types.rs           resolving type words and collection elements
+check/containment.rs     containment sentences
+check/warnings.rs        the near-miss warnings, called from the passes above
 ```
 
-Each step reads `&Concept` and the schema built so far, adds to the schema,
-and pushes diagnostics. Message wording goes in `errors.rs`, with a new `Kind`
-per message.
+The steps below are the rules, grouped by topic. The code runs fewer passes
+than there are steps (see "Order of work"). Message wording goes in
+`errors/`, with a new `Kind` per message.
 
 ### Step 1: names
 
@@ -171,7 +182,9 @@ per message.
   - Error: an explicit singular on a singleton.
 - **Duplicates and collisions.** Error: two declarations with the same name;
   two sets with the same member type; a singleton named like a set, a member
-  type, or a parameter.
+  type, or a parameter. A repeated declaration's block is read as part of the
+  first declaration for classifications (so its stages exist), but its fields
+  are not checked.
 
 ### Step 2: subsets and stages
 
@@ -195,6 +208,10 @@ per message.
   `a set of Released Grades with`) makes stages of the **top-level** set:
   `Late Grades`.
 - Error: the same subset declared twice.
+- **Order.** `schema.subsets` lists declared subsets in source order, then
+  stages that are never declared, in the order of their classification lines.
+  A declared subset that turns out to be a stage keeps its place and becomes a
+  `Stage` subset.
 
 ### Step 3: classifications and fields
 
@@ -216,10 +233,16 @@ blocks of set fields.
   - three or more words: error.
 - **Collection fields.** With a written name (`an items seq of Item`), the
   words are the element type as written. Without one (`a set of Tags`), the
-  words are plural: the element type is the explicit singular or the words
-  minus a final `s` (error if there is no `s`). The element type is resolved as
-  above. A `with` block's fields and uniques belong to each (owner, element)
-  pair.
+  words are plural, and only the **last** word is replaced to get the element
+  type: by the explicit singular if written (`a set of Verified People (Person)`
+  → `Verified Person`); else, if the last word is a declared set's plural name,
+  by that set's member type (`a set of Categories` → `Category`); else by the
+  word minus a final `s` (error if there is no `s`). The element type is then
+  resolved as above. A `with` block's fields and uniques belong to each
+  (owner, element) pair.
+  - Error: an explicit singular that is not the member type of the declared
+    set its last word names (`a set of People (Human)` beside
+    `a set of People (Person)`).
   - Error: `optional` on a collection (an empty collection already means
     absence).
   - Error: a `with` block on a `seq` field. Fields on a seq field are not
@@ -238,6 +261,9 @@ blocks of set fields.
     error ("give the second one another name").
   - Two classifications on one set (including its stages' classifications)
     must not share a value, since both would name the same subset.
+  - A classification type must not share a name with a set's member type, a
+    parameter, or a singleton (`a Priority is Low or High` beside
+    `a set of Priorities (Priority)`): one type name means one type.
 - **`unique` modifier.** Adds a one-field `Unique` to the block. Error on a
   singleton's own field.
 
@@ -249,6 +275,9 @@ blocks of set fields.
   collection is dropped.
   Error inside a singleton's own block. A warning when a named field is
   optional: members without it never collide.
+- Error: a field named twice in one line (`unique item and item`); the same
+  fields made unique twice in one block, in any order, by modifier or line
+  (`a unique Email` and `unique email`). Each is recorded once.
 - **Containment.** `a Q M is T`:
   - `Q M` must be a subset of the set whose member is `M`; error otherwise;
   - `T` must be the qualifier of a subset of the same set; error otherwise;
@@ -257,7 +286,8 @@ blocks of set fields.
     (`ContainmentRule.subject` is `None`);
   - when the subject's last word is a set's plural name
     (`a Trusted Users is Verified`), the error suggests the member type;
-  - a warning when two sentences make two subsets equal.
+  - a warning when two sentences make two subsets equal;
+  - error: the same sentence written twice (recorded once).
 
 ### Step 5: near misses (warnings)
 
@@ -284,10 +314,21 @@ blocks of set fields.
 
 ### Order of work
 
-Classification lines must be collected before subsets are resolved (step 2
-needs the stage values), and subsets before field types (step 3 needs
-subsets). So `check/mod.rs` runs: names → collect classification types (part
-of `fields.rs`) → subsets → field types → rules → warnings.
+Four passes, so that names can be used before they are declared:
+
+1. **Names:** parameters, sets, singletons, and subset declarations. Each
+   block gets its target (`Set`, `Singleton`, or `Subset`, by index).
+2. **Classifications:** types and stages, over every block.
+3. **Fields:** one pass per block, set and singleton blocks first, then subset
+   blocks (a subset inherits its set's fields). Each field's name, type,
+   modifiers, `with` block, and warnings are handled where the field is read;
+   `unique` lines are resolved at the end of their block, so they may name a
+   field written below them.
+4. **Containment** sentences.
+
+Then `Rule:` text is collected and `value_types` is computed from the finished
+schema. The accidental-subset warning is given in the names pass, where the
+subset's set is found.
 
 ## Tests
 
