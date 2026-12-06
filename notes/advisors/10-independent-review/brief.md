@@ -42,8 +42,7 @@ How recovery works is in `notes/engine/03-recovery.md` (read its
 "Priority" section first). `crates/spec/tests/mistakes.rs` applies many kinds
 of ordinary mistakes to every state line of the examples.
 
-Today: `crates/spec/src` is about 4,330 lines (`core/` about 2,580,
-`recover/` about 680, `report/` about 600). `crates/spec/tests` is about 3,930
+Today: `crates/spec/src` is about 4,190 lines. `crates/spec/tests` is about 3,910
 lines; each diagnostic kind's position and wording is pinned once, in the
 `concepts/bad/` snapshots, and the Rust tests cover schema shape and what
 recovery keeps. The mistakes test checks that every mistake gets at least one
