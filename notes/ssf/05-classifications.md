@@ -305,6 +305,26 @@ a set of Excused Grades with
 Only released grades have a timeliness, just as only released grades have a
 `releasedOn`. Every name is still two words.
 
+**A stage inside a stage has the fields of both.** `Late Grades` and
+`Punctual Grades` are subsets of Grades, and every late grade is a released
+grade (only released grades have a timeliness). So a `Late Grades` block sees
+the fields of Grades, of Released Grades, and its own:
+
+```text
+a set of Late Grades with
+  a penalty Number
+  unique releasedOn          -- fine: releasedOn is a field of every late grade
+```
+
+Declaring `a releasedOn Time` again under `Late Grades` is an error: it is
+already a field of Released Grades. The same holds for a classification on a
+plain subset (`a Severity is Minor or Major` under `a set of Flagged Items
+with` gives `Major Items`, which sees Flagged Items' fields), and it chains: a
+classification declared inside `Late Grades` would give stages that see all
+three blocks' fields. The schema records which subset each such stage lies
+inside (`Late` lies inside `Released`), so the engine knows that a grade
+leaving Released also leaves Late.
+
 ### Leaving a stage: its fields go with it
 
 ```text

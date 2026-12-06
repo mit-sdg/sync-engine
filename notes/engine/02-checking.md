@@ -118,7 +118,9 @@ pub enum SubsetKind {
     Singleton { count: SingletonCount },
     /// A value of a classification: `Published Items` from
     /// `a Status is Draft, Published, or Archived`.
-    Stage { classification: String },
+    /// `within` names the subset whose block declared the classification
+    /// (`Released` for `Late Grades`), or `None` when it is declared on the set.
+    Stage { classification: String, within: Option<String> },
 }
 
 pub struct Field {
@@ -219,7 +221,13 @@ than there are steps (see "Order of work"). Message wording goes in
   singleton subset"). A classification declared on a subset (a stage
   classification, such as `a Timeliness is Late or Punctual` under
   `a set of Released Grades with`) makes stages of the **top-level** set:
-  `Late Grades`.
+  `Late Grades`, recorded as lying inside `Released`
+  (`Stage { classification: "Timeliness", within: Some("Released") }`). A
+  stage's block inherits the fields of its set and of every subset it lies
+  inside, following the chain (`Late` inside `Released`, `Released` inside
+  nothing): a field name repeated from any of them is a duplicate, and
+  `unique` lines may name any of them. Blocks are checked after the blocks
+  they inherit from.
 - Error: the same subset declared twice.
 - **Order.** `schema.subsets` lists declared subsets in source order, then
   stages that are never declared, in the order of their classification lines.

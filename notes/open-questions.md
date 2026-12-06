@@ -52,17 +52,6 @@ These go into the SSF proposal as open questions.
   (see "Classifications in signatures" in [Classifications](ssf/05-classifications.md)).
 - **Wire casing of multi-word classification values** (`"inreview"` or
   `"in_review"`).
-- **Fields of a stage whose classification is declared on a subset**
-  (code review round 1). `a Timeliness is Late or Punctual` under
-  `a set of Released Grades with` makes `Late Grades`, whose members are all
-  Released. Today a `Late Grades` block inherits only the top-level set's
-  fields, so it can redeclare `releasedAt` and cannot name it in a `unique`
-  line. *Recommendation:* the stage also inherits the declaring subset's
-  fields, and the schema records that the stage lies inside that subset.
-  Waiting for the lead designer.
-
-## Queries
-
 - **Query rows that mix stages:** how a query over all grades returns
   stage-specific fields such as `releasedOn`, and how it reports a nested
   classification that only some rows have. This belongs with queries.
