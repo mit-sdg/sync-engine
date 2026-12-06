@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use engine::{Pairs, Set};
 
 use crate::{featuring, post_publishing, publishing, surveying};
 
@@ -52,13 +52,12 @@ fn published_rows_carry_their_stage_fields() {
 fn identity_collections_and_fieldless_pair_choices_are_usable() {
     // These function bodies type-check insertions without manufacturing identities.
     let _choose = |response: &mut surveying::Response, option: surveying::Option| {
-        let _: &mut HashSet<surveying::Option> = &mut response.chosen;
+        let _: &mut Set<surveying::Option> = &mut response.chosen;
         response.chosen.insert(option);
     };
     let _tag = |settings: &mut post_publishing::Settings, tag: post_publishing::Tag| {
-        let _: &mut HashMap<post_publishing::Tag, post_publishing::SettingsTag> =
-            &mut settings.tags;
-        settings.tags.insert(
+        let _: &mut Pairs<post_publishing::Tag, post_publishing::SettingsTag> = &mut settings.tags;
+        settings.tags.set(
             tag,
             post_publishing::SettingsTag {
                 status: post_publishing::Status::Archived,
@@ -67,7 +66,7 @@ fn identity_collections_and_fieldless_pair_choices_are_usable() {
     };
     let settings = post_publishing::Settings {
         status: post_publishing::Status::Draft,
-        tags: HashMap::new(),
+        tags: Pairs::new(),
     };
     assert!(settings.tags.is_empty());
     assert_eq!(std::mem::size_of::<engine::Ref>(), 16);

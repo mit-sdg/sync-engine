@@ -3,7 +3,92 @@ pub mod featuring {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct Item(::engine::Ref);
 
+    #[derive(Clone)]
     pub struct FeaturedItem {
         pub featured_at: values::Time,
     }
+
+    mod state_access {
+        #[allow(unused_imports)]
+        use super::*;
+        #[allow(unused_imports)]
+        use ::std::option::Option::{None as __None, Some as __Some};
+        #[allow(unused_imports)]
+        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+        #[derive(Clone)]
+        pub struct State {
+            relations: ::engine::Relations,
+            data_1: ::engine::Cell<(::engine::Ref, FeaturedItem)>,
+        }
+
+        impl State {
+            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
+                let state = Self {
+                    relations: ::engine::Relations::new(store),
+                    data_1: ::engine::Cell::new(store),
+                };
+                let startup = state.clone();
+                store.on_startup(move |flow| startup.startup(flow));
+                __Ok(state)
+            }
+            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
+                if !self.relations.belongs_to(flow) {
+                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Featuring", vec![])));
+                }
+                __Ok(Tx { state: self, flow })
+            }
+            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            }
+        }
+
+        pub struct Tx<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+
+        impl<'store> Tx<'_, 'store> {
+            pub fn now(&self) -> u64 { self.flow.now() }
+            pub fn random(&mut self) -> u64 { self.flow.random() }
+            pub fn featured_item(&mut self) -> FeaturedItemAccess<'_, 'store> { FeaturedItemAccess { state: self.state, flow: self.flow } }
+        }
+
+        #[derive(Clone, Copy)]
+        pub struct FeaturedItemView<'a> { _row: &'a FeaturedItem }
+        impl<'a> FeaturedItemView<'a> {
+            pub fn featured_at(&self) -> &'a values::Time { &self._row.featured_at }
+        }
+
+        pub struct FeaturedItemAccess<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+        impl FeaturedItemAccess<'_, '_> {
+            pub fn fields(&self) -> ::std::option::Option<FeaturedItemView<'_>> { self.state.data_1.get(self.flow).map(|(_, row)| FeaturedItemView { _row: row }) }
+            pub fn get(&self) -> ::std::option::Option<Item> { self.state.data_1.get(self.flow).map(|(id, _)| Item(*id)) }
+            pub fn set(&mut self, id: Item, row: FeaturedItem) {
+                let previous = self.state.data_1.get(self.flow).map(|(id, _)| *id);
+                self.state.data_1.put(self.flow, __Some((id.0, row)));
+                if let __Some(previous) = previous.filter(|previous| *previous != id.0) { self.state.refresh_0(self.flow, previous); }
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn clear(&mut self) {
+                let previous = self.state.data_1.get(self.flow).map(|(id, _)| *id);
+                self.state.data_1.put(self.flow, __None);
+                if let __Some(previous) = previous { self.state.refresh_0(self.flow, previous); }
+            }
+        }
+
+        impl State {
+            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
+                let _subject = ::engine::Subject::row(0, id);
+                let mut facts = ::engine::Facts::default();
+                if let __Some(_row) = self.data_1.get(flow).filter(|(member, _)| *member == id).map(|(_, row)| row) {
+                    facts.present(1, id);
+                }
+                self.relations.replace(flow, _subject, facts);
+            }
+        }
+
+    }
+    pub use state_access::*;
 }

@@ -1,0 +1,263 @@
+use engine::{Failure, Fault, FaultKind, Promise, Store};
+
+use super::{
+    values::{Alias, Code, Step},
+    *,
+};
+
+fn task(priority: u64, next: Option<TaskId>) -> Task {
+    Task {
+        next,
+        priority: Code(priority),
+        alias: None,
+        status: TaskStatus::Done {
+            notes: engine::Sequence::new(),
+        },
+        trail: engine::Sequence::new(),
+        parts: engine::Pairs::new(),
+    }
+}
+
+fn fault<T>(result: Result<T, Failure<Fault>>, kind: FaultKind, declaration: &str) -> Fault {
+    let Err(Failure::Fault(fault)) = result else {
+        panic!("expected fault for {declaration}")
+    };
+    assert_eq!(fault.kind, kind);
+    assert_eq!(fault.declaration, declaration);
+    fault
+}
+
+#[test]
+fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store).unwrap();
+    let labels = engine::Origin::new(&mut store).unwrap();
+    let (one, two) = store
+        .startup(0, 0, |flow| {
+            let label = Label(labels.allocate(flow));
+            let mut tx = state.tx(flow)?;
+            let badge = tx.badges().add(Badge {});
+            assert!(tx.badges().get(badge).is_some());
+            let marker = tx.markers().add(Marker { label });
+            assert_eq!(*tx.markers().get(marker).unwrap().label(), label);
+            assert!(tx.defaults().try_get().unwrap().parts().is_empty());
+            let one = tx.tasks().reserve();
+            let two = tx.tasks().reserve();
+            assert!(tx.tasks().get(one).is_none());
+            tx.tasks().fill(one, task(1, Some(two)));
+            tx.tasks().fill(two, task(2, Some(one)));
+            tx.root_task().set(one);
+            Ok::<_, Fault>((one, two))
+        })
+        .unwrap();
+
+    let mut escaped = None;
+    fault(
+        store.flow(1, 0, |flow| {
+            escaped = Some(state.tx(flow)?.tasks().reserve());
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::Required),
+        "Tasks",
+    );
+
+    store
+        .flow(2, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            assert!(tx.tasks().get(escaped.unwrap()).is_none());
+            let three = tx.tasks().append(task(3, None));
+            assert_ne!(Some(three), escaped);
+            assert!(tx.tasks().move_before(three, two));
+            assert_eq!(tx.tasks().iter().collect::<Vec<_>>(), [one, three, two]);
+            tx.tasks().set_alias(three, Some(Alias(3)));
+            assert_eq!(tx.tasks().find_by_alias(&Alias(3)), Some(three));
+            tx.task_trail(one).append(two);
+            tx.task_trail(one).append(three);
+            tx.task_trail(one).append(two);
+            assert!(tx.task_trail(one).move_before(2, 0));
+            assert_eq!(
+                tx.task_trail(one).iter().copied().collect::<Vec<_>>(),
+                [two, two, three]
+            );
+            assert_eq!(tx.task_trail(one).remove(0), Some(two));
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store).unwrap();
+    let (root, child, review) = store
+        .startup(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let root = tx.tasks().append(task(1, None));
+            let child = tx.tasks().append(task(2, None));
+            let review = tx.reviews().add(Review { done_task: child });
+            tx.root_task().set(root);
+            tx.featured_task().set(child);
+            tx.done_task_notes(root).append(child);
+            Ok::<_, Fault>((root, child, review))
+        })
+        .unwrap();
+
+    let problem = fault(
+        store.flow(1, 0, |flow| {
+            state.tx(flow)?.tasks().set_status(child, TaskStatus::Todo);
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::SubsetMember),
+        "Reviews.doneTask",
+    );
+    assert!(
+        problem
+            .members
+            .iter()
+            .any(|member| member.id() == Some(child.0))
+    );
+    assert!(
+        problem
+            .members
+            .iter()
+            .any(|member| member.id() == Some(review.0))
+    );
+
+    fault(
+        store.flow(2, 0, |flow| {
+            state.tx(flow)?.tasks().remove(child);
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::SetMember),
+        "Done Tasks.notes",
+    );
+
+    store
+        .flow(3, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            assert_eq!(tx.featured_task().get(), Some(child));
+            tx.reviews().remove(review);
+            tx.done_task_notes(root).remove(0);
+            tx.tasks().remove(child);
+            assert_eq!(tx.featured_task().get(), None);
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+
+    fault(
+        store.flow(4, 0, |flow| {
+            state.tx(flow)?.tasks().remove(root);
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::Required),
+        "Root Task",
+    );
+
+    fault(
+        store.flow(5, 0, |flow| {
+            state.tx(flow)?.tasks().set_status(root, TaskStatus::Todo);
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::Containment),
+        "a Root Task is Done",
+    );
+}
+
+#[test]
+fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store).unwrap();
+    let (one, two, bolts, wire) = store
+        .startup(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let one = tx.tasks().append(task(1, None));
+            let two = tx.tasks().append(task(2, None));
+            tx.root_task().set(one);
+            let bolts = tx.parts().add(Part {
+                code: Code(11),
+                readiness: PartReadiness::Ready,
+            });
+            let wire = tx.parts().add(Part {
+                code: Code(12),
+                readiness: PartReadiness::Waiting,
+            });
+            tx.task_parts(one).set(bolts, TaskPart { step: Step(1) });
+            tx.task_parts(two).set(wire, TaskPart { step: Step(1) });
+            tx.flagged_tasks().add(one);
+            tx.flagged_tasks().add(two);
+            Ok::<_, Fault>((one, two, bolts, wire))
+        })
+        .unwrap();
+
+    fault(
+        store.flow(1, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            tx.task_parts(one).set(wire, TaskPart { step: Step(1) });
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::Unique),
+        "Tasks.parts: unique step",
+    );
+
+    fault(
+        store.flow(2, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            tx.tasks().set_priority(two, Code(1));
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::Unique),
+        "Flagged Tasks: unique priority",
+    );
+
+    store
+        .flow(3, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            assert_eq!(tx.task_parts(one).find_by_step(&Step(1)), Some(bolts));
+            assert_eq!(tx.task_parts(two).find_by_step(&Step(1)), Some(wire));
+            assert!(tx.task_parts(one).get(wire).is_none());
+            assert_eq!(tx.flagged_tasks().find_by_priority(&Code(2)), Some(two));
+            tx.tasks().remove(two);
+            assert!(!tx.flagged_tasks().contains(two));
+            tx.parts().remove(wire);
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_flow_rolls_back_more_than_one_concept() {
+    let mut store = Store::new().unwrap();
+    let mut first = State::new(&mut store).unwrap();
+    let mut second = State::new(&mut store).unwrap();
+    let (one, two) = store
+        .startup(0, 0, |flow| {
+            let mut a = first.tx(flow)?;
+            let one = a.tasks().append(task(1, None));
+            a.root_task().set(one);
+            let mut b = second.tx(flow)?;
+            let two = b.tasks().append(task(2, None));
+            b.root_task().set(two);
+            Ok::<_, Fault>((one, two))
+        })
+        .unwrap();
+    fault(
+        store.flow(1, 0, |flow| {
+            first.tx(flow)?.tasks().set_priority(one, Code(3));
+            // The two instances share Rust identity types, but not membership.
+            second.tx(flow)?.tasks().set_next(two, Some(one));
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::SetMember),
+        "Tasks.next",
+    );
+    store
+        .flow(2, 0, |flow| {
+            assert_eq!(
+                first.tx(flow)?.tasks().get(one).unwrap().priority(),
+                &Code(1)
+            );
+            assert_eq!(second.tx(flow)?.tasks().get(two).unwrap().next(), &None);
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}

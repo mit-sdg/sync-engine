@@ -1,9 +1,9 @@
 //! Cargo build-script support. No files are written until every concept checks.
 
 use std::{
-    collections::HashMap,
-    fs,
-    path::{Path, PathBuf},
+    collections::{BTreeSet, HashMap},
+    fs, io,
+    path::{Component, Path, PathBuf},
 };
 
 use crate::{errors, input, names, render, rules};
@@ -11,7 +11,8 @@ use crate::{errors, input, names, render, rules};
 /// Reads all `*.concept` files recursively and writes one Rust file per concept.
 ///
 /// Include each `<concept_snake>.rs` within its concept module, alongside the
-/// module's hand-written `values` submodule.
+/// module's hand-written `values` submodule. Use one output directory per
+/// input tree: the output directory records the generated file names.
 pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", concepts_dir.display());
     let mut paths = Vec::new();
@@ -49,6 +50,13 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
     }
 
     fs::create_dir_all(out_dir).map_err(|error| errors::io(out_dir, error))?;
+    let manifest = out_dir.join(".codegen-outputs");
+    let previous = match fs::read_to_string(&manifest) {
+        Ok(previous) => previous,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(errors::io(&manifest, error)),
+    };
+    let mut written = BTreeSet::new();
     for (output, concept) in outputs {
         // Included items cannot attach inner doc comments to their parent.
         // Keep the text here too; the print command documents the module itself.
@@ -57,8 +65,28 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
         source.push_str(&render::items(&concept.schema));
         fs::write(&output, concept.with_purpose("//", &source))
             .map_err(|error| errors::io(&output, error))?;
+        if let Some(name) = output.file_name().and_then(|name| name.to_str()) {
+            written.insert(name.to_owned());
+        }
     }
-    Ok(())
+    for name in previous.lines() {
+        let path = Path::new(name);
+        let mut parts = path.components();
+        if !written.contains(name)
+            && matches!(parts.next(), Some(Component::Normal(part)) if part == name)
+            && parts.next().is_none()
+            && path.extension().is_some_and(|extension| extension == "rs")
+        {
+            let stale = out_dir.join(path);
+            match fs::remove_file(&stale) {
+                Ok(()) => (),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                Err(error) => return Err(errors::io(&stale, error)),
+            }
+        }
+    }
+    let names = written.into_iter().collect::<Vec<_>>().join("\n");
+    fs::write(&manifest, names).map_err(|error| errors::io(&manifest, error))
 }
 
 fn concept_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), String> {

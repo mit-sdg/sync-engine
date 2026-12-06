@@ -15,4 +15,8 @@ pub mod vouching;
 #[cfg(test)]
 pub mod post_publishing;
 #[cfg(test)]
+mod principles;
+#[cfg(test)]
+pub mod store_checks;
+#[cfg(test)]
 mod tests;

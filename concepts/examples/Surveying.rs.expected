@@ -12,10 +12,175 @@ pub mod surveying {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct ResponseId(::engine::Ref);
 
+    #[derive(Clone)]
     pub struct Response {
         pub respondent: Respondent,
         pub question: Question,
-        // Storage may change the collection representation.
-        pub chosen: ::std::collections::HashSet<Option>,
+        pub chosen: ::engine::Set<Option>,
     }
+
+    mod state_access {
+        #[allow(unused_imports)]
+        use super::*;
+        #[allow(unused_imports)]
+        use ::std::option::Option::{None as __None, Some as __Some};
+        #[allow(unused_imports)]
+        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+        #[derive(Clone)]
+        pub struct State {
+            relations: ::engine::Relations,
+            origin_0: ::engine::Origin,
+            data_0: ::engine::Rows<::std::option::Option<Response>>,
+        }
+
+        impl State {
+            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
+                let state = Self {
+                    relations: ::engine::Relations::new(store),
+                    origin_0: ::engine::Origin::new(store)?,
+                    data_0: ::engine::Rows::new(store),
+                };
+                let startup = state.clone();
+                store.on_startup(move |flow| startup.startup(flow));
+                __Ok(state)
+            }
+            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
+                if !self.relations.belongs_to(flow) {
+                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Surveying", vec![])));
+                }
+                __Ok(Tx { state: self, flow })
+            }
+            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            }
+        }
+
+        pub struct Tx<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+
+        impl<'store> Tx<'_, 'store> {
+            pub fn now(&self) -> u64 { self.flow.now() }
+            pub fn random(&mut self) -> u64 { self.flow.random() }
+            pub fn responses(&mut self) -> ResponseAccess<'_, 'store> { ResponseAccess { state: self.state, flow: self.flow } }
+            pub fn response_chosen(&mut self, id: ResponseId) -> ResponseChosenCollection<'_, 'store> { ResponseChosenCollection { state: self.state, flow: self.flow, id } }
+        }
+
+        #[derive(Clone, Copy)]
+        pub struct ResponseView<'a> { _row: &'a Response }
+        impl<'a> ResponseView<'a> {
+            pub fn respondent(&self) -> &'a Respondent { &self._row.respondent }
+            pub fn question(&self) -> &'a Question { &self._row.question }
+            pub fn chosen(&self) -> &'a ::engine::Set<Option> { &self._row.chosen }
+        }
+
+        pub struct ResponseAccess<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+        impl ResponseAccess<'_, '_> {
+            pub fn add(&mut self, row: Response) -> ResponseId {
+                let id = self.reserve();
+                self.fill(id, row);
+                id
+            }
+            pub fn reserve(&mut self) -> ResponseId {
+                let id = self.state.origin_0.allocate(self.flow);
+                self.state.data_0.put(self.flow, id, __Some(__None));
+                self.state.refresh_0(self.flow, id);
+                ResponseId(id)
+            }
+            pub fn fill(&mut self, id: ResponseId, row: Response) {
+                if !matches!(self.state.data_0.get(self.flow, id.0), __Some(__None)) {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::NoReservation, "Responses", vec![::engine::Subject::member(id.0)]));
+                    return;
+                }
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn get(&self, id: ResponseId) -> ::std::option::Option<ResponseView<'_>> {
+                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| ResponseView { _row: row })
+            }
+            pub fn contains(&self, id: ResponseId) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
+            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = ResponseId> + '_ { self.state.relations.members(self.flow, 0).map(ResponseId) }
+            pub fn remove(&mut self, id: ResponseId) -> bool {
+                if !self.contains(id) { return false; }
+                self.state.data_0.put(self.flow, id.0, __None);
+                self.state.refresh_0(self.flow, id.0);
+                true
+            }
+            pub fn set_respondent(&mut self, id: ResponseId, value: Respondent) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Responses", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.respondent = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn set_question(&mut self, id: ResponseId, value: Question) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Responses", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.question = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn set_chosen(&mut self, id: ResponseId, value: ::engine::Set<Option>) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Responses", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.chosen = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            /// Records a fault if the key is ambiguous during this flow.
+            pub fn find_by_respondent_and_question(&mut self, respondent: &Respondent, question: &Question) -> ::std::option::Option<ResponseId> {
+                self.state.relations.find(self.flow, 4, __None, vec![::engine::KeyPart::new(respondent), ::engine::KeyPart::new(question)], "Responses: unique respondent and question")?.id().map(ResponseId)
+            }
+        }
+
+        pub struct ResponseChosenCollection<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+            id: ResponseId,
+        }
+        impl ResponseChosenCollection<'_, '_> {
+            fn collection(&self) -> ::std::option::Option<&::engine::Set<Option>> {
+                let row = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?;
+                __Some(&row.chosen)
+            }
+            fn change<__Output>(&mut self, edit: impl ::std::ops::FnOnce(&mut ::engine::Set<Option>) -> __Output) -> ::std::option::Option<__Output> {
+                let mut row: Response = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?.clone();
+                let result = edit(&mut row.chosen);
+                self.state.data_0.put(self.flow, self.id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, self.id.0);
+                __Some(result)
+            }
+            pub fn add(&mut self, element: Option) -> bool { self.change(|set| set.insert(element)).unwrap_or(false) }
+            pub fn remove(&mut self, element: Option) -> bool { self.change(|set| set.remove(&element)).unwrap_or(false) }
+            pub fn contains(&self, element: Option) -> bool { self.collection().is_some_and(|set| set.contains(&element)) }
+            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = &Option> { self.collection().into_iter().flat_map(|set| set.iter()) }
+        }
+
+        impl State {
+            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
+                let _subject = ::engine::Subject::row(0, id);
+                let mut facts = ::engine::Facts::default();
+                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
+                if matches!(self.data_0.get(flow, id), __Some(__None)) { facts.missing("Responses", &_subject); }
+                if let __Some(_row) = base {
+                    facts.present(0, id);
+                    for _element in _row.chosen.iter() {
+                    }
+                    facts.unique(4, __None, vec![::engine::KeyPart::new(&_row.respondent), ::engine::KeyPart::new(&_row.question)], "Responses: unique respondent and question", &_subject);
+                }
+                self.relations.replace(flow, _subject, facts);
+            }
+        }
+
+    }
+    pub use state_access::*;
 }

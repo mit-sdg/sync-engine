@@ -16,5 +16,5 @@ fn generate() -> Result<(), String> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(env::var("OUT_DIR").map_err(|error| error.to_string())?);
     codegen::build(&manifest.join("../../concepts/examples"), &out)?;
-    codegen::build(&manifest.join("concepts"), &out)
+    codegen::build(&manifest.join("concepts"), &out.join("fixtures"))
 }

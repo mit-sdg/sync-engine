@@ -18,6 +18,13 @@ pub(crate) fn io(path: &Path, error: io::Error) -> String {
     format!("{}: {error}", path.display())
 }
 
+pub(crate) fn concept_name(path: &Path, name: &str) -> String {
+    format!(
+        "{}: The file stem must match the concept name {name:?}.",
+        path.display()
+    )
+}
+
 pub(crate) fn missing_schema(path: &Path) -> String {
     format!("{}: The reader returned no schema.", path.display())
 }

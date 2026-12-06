@@ -1,16 +1,21 @@
-//! Generates the type-level Rust interface to checked SSF concepts.
+//! Generates the typed Rust state interface to checked SSF concepts.
 
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod access;
 mod build;
 mod classifications;
+mod collections;
 mod errors;
+mod facts;
 mod input;
+mod model;
 mod names;
 mod render;
+mod state;
 
 use std::fmt::Write;
 

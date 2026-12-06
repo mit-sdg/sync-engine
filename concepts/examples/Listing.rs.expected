@@ -11,9 +11,170 @@ pub mod listing {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct ListId(::engine::Ref);
 
+    #[derive(Clone)]
     pub struct List {
         pub owner: Owner,
         pub name: values::Name,
-        pub items: ::std::vec::Vec<Item>,
+        pub items: ::engine::Sequence<Item>,
     }
+
+    mod state_access {
+        #[allow(unused_imports)]
+        use super::*;
+        #[allow(unused_imports)]
+        use ::std::option::Option::{None as __None, Some as __Some};
+        #[allow(unused_imports)]
+        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+        #[derive(Clone)]
+        pub struct State {
+            relations: ::engine::Relations,
+            origin_0: ::engine::Origin,
+            data_0: ::engine::Rows<::std::option::Option<List>>,
+        }
+
+        impl State {
+            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
+                let state = Self {
+                    relations: ::engine::Relations::new(store),
+                    origin_0: ::engine::Origin::new(store)?,
+                    data_0: ::engine::Rows::new(store),
+                };
+                let startup = state.clone();
+                store.on_startup(move |flow| startup.startup(flow));
+                __Ok(state)
+            }
+            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
+                if !self.relations.belongs_to(flow) {
+                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Listing", vec![])));
+                }
+                __Ok(Tx { state: self, flow })
+            }
+            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            }
+        }
+
+        pub struct Tx<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+
+        impl<'store> Tx<'_, 'store> {
+            pub fn now(&self) -> u64 { self.flow.now() }
+            pub fn random(&mut self) -> u64 { self.flow.random() }
+            pub fn lists(&mut self) -> ListAccess<'_, 'store> { ListAccess { state: self.state, flow: self.flow } }
+            pub fn list_items(&mut self, id: ListId) -> ListItemsCollection<'_, 'store> { ListItemsCollection { state: self.state, flow: self.flow, id } }
+        }
+
+        #[derive(Clone, Copy)]
+        pub struct ListView<'a> { _row: &'a List }
+        impl<'a> ListView<'a> {
+            pub fn owner(&self) -> &'a Owner { &self._row.owner }
+            pub fn name(&self) -> &'a values::Name { &self._row.name }
+            pub fn items(&self) -> &'a ::engine::Sequence<Item> { &self._row.items }
+        }
+
+        pub struct ListAccess<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+        }
+        impl ListAccess<'_, '_> {
+            pub fn add(&mut self, row: List) -> ListId {
+                let id = self.reserve();
+                self.fill(id, row);
+                id
+            }
+            pub fn reserve(&mut self) -> ListId {
+                let id = self.state.origin_0.allocate(self.flow);
+                self.state.data_0.put(self.flow, id, __Some(__None));
+                self.state.refresh_0(self.flow, id);
+                ListId(id)
+            }
+            pub fn fill(&mut self, id: ListId, row: List) {
+                if !matches!(self.state.data_0.get(self.flow, id.0), __Some(__None)) {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::NoReservation, "Lists", vec![::engine::Subject::member(id.0)]));
+                    return;
+                }
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn get(&self, id: ListId) -> ::std::option::Option<ListView<'_>> {
+                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| ListView { _row: row })
+            }
+            pub fn contains(&self, id: ListId) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
+            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = ListId> + '_ { self.state.relations.members(self.flow, 0).map(ListId) }
+            pub fn remove(&mut self, id: ListId) -> bool {
+                if !self.contains(id) { return false; }
+                self.state.data_0.put(self.flow, id.0, __None);
+                self.state.refresh_0(self.flow, id.0);
+                true
+            }
+            pub fn set_owner(&mut self, id: ListId, value: Owner) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Lists", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.owner = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn set_name(&mut self, id: ListId, value: values::Name) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Lists", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.name = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+            pub fn set_items(&mut self, id: ListId, value: ::engine::Sequence<Item>) {
+                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
+                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Lists", vec![::engine::Subject::member(id.0)]));
+                    return;
+                };
+                row.items = value;
+                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, id.0);
+            }
+        }
+
+        pub struct ListItemsCollection<'a, 'store> {
+            state: &'a State,
+            flow: &'a mut ::engine::Flow<'store>,
+            id: ListId,
+        }
+        impl ListItemsCollection<'_, '_> {
+            fn collection(&self) -> ::std::option::Option<&::engine::Sequence<Item>> {
+                let row = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?;
+                __Some(&row.items)
+            }
+            fn change<__Output>(&mut self, edit: impl ::std::ops::FnOnce(&mut ::engine::Sequence<Item>) -> __Output) -> ::std::option::Option<__Output> {
+                let mut row: List = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?.clone();
+                let result = edit(&mut row.items);
+                self.state.data_0.put(self.flow, self.id.0, __Some(__Some(row)));
+                self.state.refresh_0(self.flow, self.id.0);
+                __Some(result)
+            }
+            pub fn append(&mut self, element: Item) -> bool { self.change(|seq| seq.append(element)).is_some() }
+            pub fn move_before(&mut self, position: usize, before: usize) -> bool { self.change(|seq| seq.move_before(position, before)).unwrap_or(false) }
+            pub fn remove(&mut self, position: usize) -> ::std::option::Option<Item> { self.change(|seq| seq.remove(position)).flatten() }
+            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = &Item> { self.collection().into_iter().flat_map(|seq| seq.iter()) }
+        }
+
+        impl State {
+            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
+                let _subject = ::engine::Subject::row(0, id);
+                let mut facts = ::engine::Facts::default();
+                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
+                if matches!(self.data_0.get(flow, id), __Some(__None)) { facts.missing("Lists", &_subject); }
+                if let __Some(_row) = base {
+                    facts.present(0, id);
+                    for _element in _row.items.iter() {
+                    }
+                }
+                self.relations.replace(flow, _subject, facts);
+            }
+        }
+
+    }
+    pub use state_access::*;
 }

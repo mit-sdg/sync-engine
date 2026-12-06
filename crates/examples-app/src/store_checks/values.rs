@@ -1,0 +1,8 @@
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Alias(pub u64);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Code(pub u64);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Step(pub u64);
