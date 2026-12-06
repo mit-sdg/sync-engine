@@ -165,16 +165,18 @@ pub struct ContainmentRule {
 }
 ```
 
-## The checker (`check/`)
+## The checker (`core/check/`)
 
 ```text
-check/mod.rs             check(&Concept, &mut Vec<Diagnostic>) -> Schema; runs the passes in order
-core/check/names.rs      sets, singletons, parameters, plurals, subset declarations
-check/classifications.rs classification types and stages
-core/check/fields.rs     one pass per block: fields, uniqueness, field warnings
-check/types.rs           resolving type words and collection elements
-check/containment.rs     containment sentences
-check/warnings.rs        the near-miss warnings, called from the passes above
+core/check/mod.rs              runs the passes in order; returns the schema and raw problems
+core/check/names.rs            sets, singletons, parameters, plurals, subset declarations
+core/check/classifications.rs  classification types
+core/check/stages.rs           stages and what they lie inside
+core/check/fields.rs           one pass per block: fields, uniqueness, field warnings
+core/check/types.rs            resolving type words and collection elements
+core/check/resolve.rs          looking names up in their scopes
+core/check/containment.rs      containment sentences
+core/check/warnings.rs         the near-miss warnings, called from the passes above
 ```
 
 The steps below are the rules, grouped by topic. The code runs fewer passes
@@ -407,10 +409,8 @@ concepts must check with no diagnostics, and new bad files go in
 
 ## Code layout notes
 
-- `errors` is a module folder: `errors/mod.rs` holds the types and `Display`,
-  `errors/reading.rs` the messages for layout, sections, and state lines, and
-  `errors/checking.rs` the messages for checking. All wording stays in that
-  one module.
+- The checker emits raw problems (`problem.rs`); `report/` turns them into
+  diagnostics, and `report/messages` holds all wording.
 - Each subset declaration's parent is resolved once, and the result is reused
   by every step that needs it.
 
