@@ -48,7 +48,7 @@ fn near_keyword(word: &str) -> Option<&'static str> {
 
 /// Whether two words differ by one letter changed, added, or removed, or by
 /// two neighbouring letters swapped.
-fn one_edit_apart(a: &str, b: &str) -> bool {
+pub(crate) fn one_edit_apart(a: &str, b: &str) -> bool {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     if a == b {

@@ -1,8 +1,9 @@
 //! Messages for checking a concept.
 
-use crate::written::Collection;
+use crate::schema::{Owner, Set};
+use crate::written::{Collection, Name};
 
-use super::{Diagnostic, Kind, Position, error};
+use super::{Diagnostic, Kind, Position, Severity, error};
 
 fn check_error(kind: Kind, at: Position, message: String, hint: impl Into<String>) -> Diagnostic {
     error(kind, at, message, Some(hint.into()))
@@ -247,5 +248,78 @@ pub fn seq_field_block(at: Position) -> Diagnostic {
         at,
         "Only set fields can have a `with` block.",
         Some("Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.".into()),
+    )
+}
+
+// Checking: near misses
+
+fn near_miss(kind: Kind, at: Position, message: String, hint: String) -> Diagnostic {
+    Diagnostic {
+        kind,
+        severity: Severity::Warning,
+        at,
+        message,
+        hint: Some(hint),
+    }
+}
+
+pub fn accidental_subset(qualifier: &Name, base: &str, parent: &Set, owner: &Set) -> Diagnostic {
+    let qualifier_text = &qualifier.text;
+    let parent = &parent.name;
+    let owner_name = &owner.name;
+    let owner_collection = match owner.collection {
+        Collection::Set => "set",
+        Collection::Seq => "seq",
+    };
+    let role = match owner.owner {
+        Owner::Concept => format!("the member type of `{owner_name}`"),
+        Owner::Parameter => "a parameter".into(),
+    };
+    near_miss(
+        Kind::AccidentalSubset,
+        qualifier.at,
+        format!(
+            "`{qualifier_text} {base}` declares a subset of `{parent}`. The qualifier `{qualifier_text}` is also {role}."
+        ),
+        format!(
+            "To record an amount for each pair, use a set field with a `with` block.\n    a {owner_collection} of {owner_name} with\n      a set of {parent} with\n        an Amount\n  For a new type, write its name as one word, such as `{qualifier_text}{base}`."
+        ),
+    )
+}
+
+pub fn keyword_like_field(at: Position, name: &str, keyword: &str) -> Diagnostic {
+    near_miss(
+        Kind::KeywordLikeField,
+        at,
+        format!("`{name}` is read as a field name."),
+        format!("Did you mean the keyword `{keyword}`?"),
+    )
+}
+
+pub fn near_value_type(at: Position, name: &str, known: &str) -> Diagnostic {
+    near_miss(
+        Kind::NearValueType,
+        at,
+        format!("`{name}` is read as a value type."),
+        format!("Did you mean `{known}`?"),
+    )
+}
+
+pub fn implicit_set_singular(at: Position, name: &str, set: &Set) -> Diagnostic {
+    let plural = &set.name;
+    let collection = match set.collection {
+        Collection::Set => "set",
+        Collection::Seq => "seq",
+    };
+    near_miss(
+        Kind::ImplicitSetSingular,
+        at,
+        format!(
+            "`{name}` is read as a value type. The member type of `{plural}` is `{}`.",
+            set.member
+        ),
+        format!(
+            "If you meant a member of `{plural}`, write `a {collection} of {plural} ({name})`."
+        ),
     )
 }
