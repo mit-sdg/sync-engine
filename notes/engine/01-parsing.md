@@ -62,11 +62,21 @@ unexpected indentation.
 A line that matches no form is kept in "what was written" as unrecognized,
 and the lines under it are still read for their own syntax errors. The
 checker treats its words as names that failed (no "unknown name" errors for
-them). A failed wrapped classification gives one message, at its first line.
-Lines indented under a line that takes no block are reported once; under a
-field or `unique` line they are then read as members of the enclosing block,
-elsewhere (under a `seq` field, a containment sentence, or an unrecognized
-line) for syntax only. A repeated section's state is read occurrence by
+them). A failed line with lines under it is joined with them and tried as a
+classification, so a classification may wrap at any word; if the join fails
+too, it gives one message, at its first line. Lines indented under a line
+that takes no block are reported once (not again if their indentation was
+already reported); under a field or `unique` line they are then read as
+members of the enclosing block. Under a `seq` field (one message:
+`SeqFieldBlock` with `with`, unexpected indentation without), under a
+containment sentence, and under an unrecognized line (no indentation message,
+since the broken line may have been meant to take a block), they are read for
+syntax only.
+
+A line that jumps more than one level is read one level below the previous
+line, and the lines after it are read relative to it until one comes back to
+its written depth, so a shifted block gives one message and keeps its shape.
+Indentation messages are not given in purpose and principle, which are prose. A repeated section's state is read occurrence by
 occurrence, so no block crosses a heading. `Rule:` needs text after it.
 
 A malformed header does not stop reading: the sections and state lines are

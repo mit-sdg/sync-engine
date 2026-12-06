@@ -344,6 +344,10 @@ blocks of set fields.
 - **A value type named like a set.** A value type equal to a declared set's
   plural name (`a pinned set of Notes`, where a named collection takes its
   words as the element type): suggest the member type (`Note`).
+- **Irregular plurals of a parameter.** With `[Category]`, a declaration
+  `a set of Categories` (no singular) or a field `a set of Categories` would
+  silently mean a second set or the value type `Categorie`: warn and suggest
+  `(Category)`.
 - **Irregular plurals.** When a set has no explicit singular and its name is
   the value type with a final `y` replaced by `ies` (`a Category` beside
   `a set of Categories`) or the value type plus `es` (`a Class` beside

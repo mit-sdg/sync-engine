@@ -87,11 +87,12 @@ coverage, or adds a missing rule.
 **Out of scope.** The design itself (what SSF means, the format, the message
 wording, the recovery policy in `02-checking.md`, the order of lists in the
 schema) is decided. If you think part of the design is wrong, say so in one
-short "Design note" at the end; it does not count against your verdict. Leave
-these two alone: `--` comments (just decided: comments only where text is
-parsed, not in prose or `Rule:` text; that change is being made separately),
-and whether a stage of a classification declared on a subset inherits that
-subset's fields (waiting for the lead designer).
+short "Design note" at the end; it does not count against your verdict. Two recent
+decisions are part of the design: `--` comments only where text is parsed
+(not in prose or `Rule:` text), and a stage inherits the fields of the subset
+its classification is declared on (`notes/ssf/05-classifications.md`). Do not
+propose threads in the reader or the tests: the lead designer wants
+parallelism in parsing only for a large measured gain.
 
 **Considered and declined** (raise again only with a new argument):
 - `Count::Many(Collection)` in `written.rs`;
@@ -109,6 +110,10 @@ subset's fields (waiting for the lead designer).
 - optimizing dependencies in the dev profile: no clear gain measured;
 - checking the blocks of dropped declarations: the design notes say they are
   not checked;
+- folding the three example-mutation tests into one (they run in parallel
+  as separate tests);
+- a warning for a singular written as a set name (`a set of Address`): left
+  for later;
 - design questions already noted for the lead designer: one-value
   classifications (`a Status is Draft`), containment between two stages of one
   classification, and the extra errors after a missing singular on an
