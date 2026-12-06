@@ -59,8 +59,14 @@ words, in the position it was written:
 - one word removed (`a Reporter !` → `a Reporter`);
 - `or` / `and` inserted before the last item of a list.
 
-If the edits that parse all mean the same thing (they declare the same
-names), that reading is used **provisionally**: the line keeps its one error
+Edits are tried in rank order, and only the first rank with any parsing edit
+counts: (1) fixing a keyword's spelling or case, or a name's first-letter
+case; (2) inserting `or` / `and`; (3) removing one word. So `a set of Notes
+wiht` is `with` (rank 1), not `a set of Notes` (rank 3): an edit that keeps
+every word wins.
+
+If the edits that parse (in that rank) all mean the same thing, that reading
+is used **provisionally**: the line keeps its one error
 message, whose hint names the edit ("did you mean `with`?"), and everything
 else treats it as written correctly. The hints that today only suggest a fix
 become the fix the reader uses.
@@ -90,23 +96,41 @@ grammar and each word's own position: a line plus the deeper lines that
 complete it become one line. A wrap never absorbs a line that is a field or
 `unique` line on its own.
 
-The state reader then gives every line a depth so the result is a valid tree,
-ranking readings by, in order:
+A form **fits** a position when it is valid there given its parent's form:
+top-level forms directly under `state`; member forms under a declaration or
+set field; and `unique` lines (and the `unique` modifier) only under a
+collection's block (a set or seq declaration, a subset of one, a set field),
+never under a singleton.
 
-1. **Fewest corrections.** A correction is: a run of consecutive lines moved
-   by the same number of levels (one message at the run's first line, "indented
-   N level(s) too far/too little"); an opener with nothing under it
-   (`EmptyWith`); a `can_open` line with lines under it but no `with`
-   (`MissingWith`); a line whose form does not fit where it stands (its
-   unrecognized-line message). A line whose indentation the layout reader
-   already reported (a tab, an odd number of spaces) is moved without a new
-   message.
-2. **Fewest lines whose form is lost.** Keep every parsed line in a position
-   where its form is valid.
-3. **Openers keep their promise.** Prefer readings where each `with` gets
-   lines under it.
-4. **Fewest moved lines, then the smallest moves.**
-5. **The structure as written.**
+The state reader then gives every line a depth so the result is a valid tree,
+choosing the reading with the lowest **cost**, then the fewest moved lines,
+then the smallest total move, then the structure as written:
+
+| Correction | Cost | Message (at) |
+| --- | ---: | --- |
+| a run of consecutive lines moved by the same number of levels | 1 | "indented N level(s) too far/too little" (first line of the run) |
+| the same, when the run starts with an opener whose block is intact as written (its next line is deeper) | 2 | same |
+| an opener with nothing under it | 1 | `EmptyWith` (the opener) |
+| a `can_open` line with lines under it but no `with` | 1 | `MissingWith` (the line) |
+| a line whose form does not fit where it stands | 2 | its unrecognized-line message (the line) |
+
+A run whose first line's indentation the layout reader already reported (a
+tab, an odd number of spaces) costs 0: it already has its message. Moving an
+intact block costs more because a complete declaration with its own block is
+strong evidence it is where the author meant it; a misplaced form costs more
+than a move because it loses the line's meaning.
+
+Examples of the ranking (the probe's and the advisors' cases):
+
+- `a set of Sessions with` pushed one level in under a singleton's block, its
+  fields not: moving only `Sessions` back (1 line) beats moving its fields
+  in, and beats `EmptyWith` plus a `unique` field under a singleton.
+- a block pushed in as a whole, with a later line aligned with its opener:
+  the run moves back; ties go to fewer moved lines, so the later line may join
+  the inner block. One message either way.
+- a field pulled out of the middle of a block, where `unique` lines follow:
+  reading it as a singleton missing `with` would put the `unique` line under a
+  singleton (a misfit, cost 2), so the field moves back in (cost 1).
 
 Documented conventions where text cannot tell two histories apart:
 
@@ -140,6 +164,15 @@ independent mistakes inside it; the only message is `SeqFieldBlock`.
 | `a set of Sessions with` pushed under a singleton block | moved back out; its fields stay its own | 1 |
 | a whole block pushed in | moved back together | 1 |
 | `unique a and b` pushed under the field before it | moved back | 1 |
+
+### At most one error per line
+
+After reading and checking, a line keeps only its **first** error (reading
+errors come before checking errors), and a line with an error keeps no
+warnings. A second, independent mistake on the same line shows up once the
+first is fixed. This is what makes a repaired or misplaced line's own
+consequences (a repaired classification whose values differ, a singleton
+read from a misplaced field that collides with a type) stay one message.
 
 ## Names: one resolver, typed keys, failed bindings
 
