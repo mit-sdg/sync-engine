@@ -118,7 +118,7 @@ How its weak points are handled:
 
 | Weak point | Handling |
 | --- | --- |
-| Walking pest's untyped parse tree is long and can hide panics | Confined to `grammar.rs`, which converts the tree into typed data. A broken assumption becomes an internal-error diagnostic, never a panic. A no-panic test feeds random text through the entry point. |
+| Walking pest's untyped parse tree is long and can hide panics | Confined to `grammar.rs`, which converts the tree into typed data. A broken assumption reads as a line that does not parse (or a malformed header), never a panic. A no-panic test feeds random text through the entry point. |
 | Keywords and field names are both lowercase words | The grammar's keyword rule requires a word boundary after each keyword. |
 | pest's raw errors list expected rules | Never shown to users. Common mistakes get specific messages, with suggestions, in `report/messages`. |
 | Indentation in pest is hard to read | Not done in pest; the layout reader does it. |

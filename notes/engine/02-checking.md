@@ -29,7 +29,7 @@ only trustworthy when there are no errors.
 
 **Recovery: report every mistake, keep what was written.** After a mistake is
 reported, the checker keeps as much as it can, so later references usually
-resolve. A repeated declaration takes the first one's place; a classification
+resolve. A repeated declaration's block adds nothing; a classification
 that breaks a rule still gives its field a type and still adds the stages
 that don't clash; a set missing its singular is kept with an unknown member
 type. The blocks of repeated and dropped declarations are still checked for
@@ -187,9 +187,9 @@ than there are steps (see "Order of work"). Message wording goes in
   - Error: an explicit singular on a singleton.
 - **Duplicates and collisions.** Error: two declarations with the same name;
   two sets with the same member type; a singleton named like a set, a member
-  type, or a parameter. A repeated declaration's block is read as part of the
-  first declaration for classifications (so its stages exist), and is still
-  checked for its own mistakes.
+  type, or a parameter. A repeated declaration's block adds nothing to the
+  schema (no fields, no classifications, no stages), but it is still checked
+  for its own mistakes.
 
 ### Step 2: subsets and stages
 

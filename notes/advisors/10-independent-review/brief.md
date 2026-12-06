@@ -31,9 +31,9 @@ on its own:
 
 ```text
 crates/spec/src/core/     reads valid SSF: layout, grammar, wraps, blocks, checking;
-                          emits raw problems (with `needs` and `declares`)
-crates/spec/src/recover/  runs only on failures: one-edit line repair, the block
-                          structure with the fewest corrections, failed names
+                          emits raw problems
+crates/spec/src/recover/  runs only on failures: one-edit line repair, and the
+                          block structure with the fewest corrections
 crates/spec/src/report/   raw problems -> diagnostics: which to show, and all wording
 written.rs, schema.rs     the public data; lib.rs `spec::read`
 ```
