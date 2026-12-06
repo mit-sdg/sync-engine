@@ -1,6 +1,5 @@
 use std::ops::Range;
 
-use spec::Kind;
 use spec::written::{FieldKind, Member, Name, TopLevel};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -21,22 +20,21 @@ pub enum Mistake {
     MissingKeyword,
     FourSpaces,
     SplitWrap,
+    DamagedSingular,
 }
 
 #[derive(Clone, Copy)]
 pub enum Expectation {
     Clean,
     ValidChange,
-    Warning(Kind),
-    Repair(Kind),
-    Alternate(Kind),
-    ExtraWith,
-    Structure,
+    Warning,
+    Repair,
+    Error,
 }
 
 impl Expectation {
     pub fn same_schema(self) -> bool {
-        matches!(self, Self::Clean | Self::Repair(_))
+        matches!(self, Self::Clean | Self::Repair)
     }
 }
 
@@ -58,7 +56,9 @@ enum Role {
     Containment,
     Classification,
     Rule,
+    WrappedHead,
     WrappedContinuation,
+    Unique,
     #[default]
     Other,
 }
@@ -69,6 +69,8 @@ struct Form {
     first_type: Option<usize>,
     field_name: Option<usize>,
     value: bool,
+    words: usize,
+    singleton_subset: bool,
 }
 
 fn column(name: Option<&Name>) -> Option<usize> {
@@ -86,7 +88,8 @@ fn mark_fields(members: &[Member], forms: &mut [Form]) {
                     }
                     FieldKind::Classification { type_name, values } => {
                         forms[index].role = Role::Classification;
-                        if let Some(last) = values.last() {
+                        if let Some(last) = values.last().filter(|last| last.at.line > index + 1) {
+                            forms[index].role = Role::WrappedHead;
                             for form in &mut forms[index + 1..last.at.line] {
                                 form.role = Role::WrappedContinuation;
                             }
@@ -98,11 +101,14 @@ fn mark_fields(members: &[Member], forms: &mut [Form]) {
                     forms[first.at.line - 1].first_type = column(Some(first));
                 }
                 forms[index].field_name = column(field.name.as_ref());
-                forms[index].value = matches!(field.kind, FieldKind::Value { .. });
+                if let FieldKind::Value { words } = &field.kind {
+                    forms[index].value = true;
+                    forms[index].words = words.len();
+                }
                 mark_fields(&field.members, forms);
             }
             Member::Rule(rule) => forms[rule.at.line - 1].role = Role::Rule,
-            Member::Unique(_) => {}
+            Member::Unique(line) => forms[line.at.line - 1].role = Role::Unique,
             Member::Unrecognized(text) => panic!("unrecognized control line {text:?}"),
         }
     }
@@ -111,7 +117,6 @@ fn mark_fields(members: &[Member], forms: &mut [Form]) {
 pub struct StateLine<'a> {
     pub index: usize,
     pub owner: usize,
-    pub declaration: Option<usize>,
     raw: &'a str,
     content: &'a str,
     indent: usize,
@@ -126,6 +131,11 @@ pub fn state_lines<'a>(lines: &[&'a str], state: &[TopLevel]) -> Vec<StateLine<'
                 forms[declaration.at.line - 1] = Form {
                     role: Role::Declaration,
                     first_type: column(declaration.words.first()),
+                    singleton_subset: declaration.words.len() == 2
+                        && matches!(
+                            declaration.count,
+                            spec::written::Count::One | spec::written::Count::Optional
+                        ),
                     ..Form::default()
                 };
                 mark_fields(&declaration.members, &mut forms);
@@ -158,12 +168,9 @@ pub fn state_lines<'a>(lines: &[&'a str], state: &[TopLevel]) -> Vec<StateLine<'
             ancestors.pop();
         }
         let owner = ancestors.last().map_or(heading, |&(index, _)| index);
-        let root = ancestors.first().map_or(index, |&(index, _)| index);
-        let declaration = (forms[root].role == Role::Declaration).then_some(root);
         state_lines.push(StateLine {
             index,
             owner,
-            declaration,
             raw,
             content,
             indent,
@@ -182,29 +189,24 @@ pub struct Mutation {
 }
 
 impl StateLine<'_> {
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.content
-            .split(|ch: char| ch.is_whitespace() || ",()".contains(ch))
-            .filter(|word| {
-                self.form.role != Role::Rule
-                    && !word.is_empty()
-                    && !matches!(*word, "a" | "an")
-                    && !KEYWORD_TYPOS.iter().any(|(keyword, _)| word == keyword)
-            })
-    }
-
     fn replace(&self, kind: Mistake, range: Range<usize>, replacement: &str) -> Mutation {
-        use Expectation::{Repair, Structure, ValidChange};
+        use Expectation::{Error, Repair, ValidChange};
         use Mistake::*;
 
         let expectation = match kind {
             Junk | ExtraWith if self.form.role == Role::Rule => ValidChange,
-            ExtraWith => Expectation::ExtraWith,
-            TooFar if replacement == " " => Repair(Kind::OddIndentation),
-            TooFar | TooLittle | ColumnOne | BlockShift => Structure,
-            MissingWith => Repair(Kind::MissingWith),
-            Tab => Repair(Kind::TabInIndentation),
-            _ => Repair(Kind::UnrecognizedLine),
+            TooFar if replacement == " " => Repair,
+            ExtraWith | BrokenWrap | SplitWrap | TooFar | TooLittle | ColumnOne | BlockShift => {
+                Error
+            }
+            _ if matches!(
+                self.form.role,
+                Role::WrappedHead | Role::WrappedContinuation
+            ) && kind != Tab =>
+            {
+                Error
+            }
+            _ => Repair,
         };
         let mut changed = self.raw.to_owned();
         changed.replace_range(range, replacement);
@@ -250,9 +252,11 @@ impl StateLine<'_> {
                 let after = &self.content[start + word.len()..];
                 let end = self.content.len() - after.trim_start().len();
                 let mut mutation = self.replace(kind, start..end, "");
-                if self.form.role == Role::Containment && word == "is" {
-                    // A containment with two subject words becomes a three-word declaration.
-                    mutation.expectation = Expectation::Alternate(Kind::SubsetWordCount);
+                if (self.form.role == Role::Containment && word == "is")
+                    || (matches!(word, "a" | "an") && after.trim_start().starts_with("unique "))
+                {
+                    // A containment can become a declaration; a field can become a unique line.
+                    mutation.expectation = Expectation::Error;
                 }
                 mutation
             })
@@ -271,14 +275,21 @@ impl StateLine<'_> {
                 && matches!(self.content[..start].trim(), "a" | "an")
             {
                 // The misspelling is now a written field name, not a syntax error.
-                mutation.expectation = Expectation::Warning(Kind::KeywordLikeField);
+                mutation.expectation = Expectation::Warning;
+            }
+            if self.form.singleton_subset && word == "optional" {
+                mutation.expectation = Expectation::Error;
             }
             Some(mutation)
         })
     }
 }
 
-pub fn mutations(line: &StateLine, following: &[StateLine]) -> Vec<Mutation> {
+pub fn mutations(
+    line: &StateLine,
+    previous: Option<&StateLine>,
+    following: &[StateLine],
+) -> Vec<Mutation> {
     use Mistake::*;
 
     let children = following
@@ -305,19 +316,40 @@ pub fn mutations(line: &StateLine, following: &[StateLine]) -> Vec<Mutation> {
             MissingConjunction
         };
         mutations.extend(line.remove_words(conjunction, &["or", "and"]));
-        mutations.extend(line.remove_words(MissingKeyword, &["a", "an", "of", "is"]));
-        mutations.extend(
-            line.change_case(LowercaseType, line.form.first_type, |first| {
-                first.to_lowercase().collect()
-            }),
-        );
+        // A wrapped head without `is` can be a valid field; only its continuation is wrong.
+        let keywords: &[_] = if line.form.role == Role::WrappedHead {
+            &["a", "an", "of"]
+        } else {
+            &["a", "an", "of", "is"]
+        };
+        mutations.extend(line.remove_words(MissingKeyword, keywords));
+        if line.form.role == Role::Declaration {
+            for (index, _) in line.content.match_indices(['(', ')']) {
+                mutations.push(line.replace(DamagedSingular, index..index + 1, ""));
+            }
+        }
+        // Lowercasing a qualifier can produce a written field name rather
+        // than a misspelled type. At the top, a containment can also be read
+        // as a misplaced classification.
+        if !line.form.singleton_subset
+            && !(line.form.value && line.form.words == 2 && line.form.field_name.is_none())
+            && let Some(mut mutation) =
+                line.change_case(LowercaseType, line.form.first_type, |first| {
+                    first.to_lowercase().collect()
+                })
+        {
+            if line.form.role == Role::Containment {
+                mutation.expectation = Expectation::Error;
+            }
+            mutations.push(mutation);
+        }
         if let Some(mut mutation) = line.change_case(CapitalField, line.form.field_name, |first| {
             first.to_uppercase().collect()
         }) {
             if line.form.value {
                 // Capitalizing the name of a value field can spell a two-word
                 // subset-member reference instead of a field with a written name.
-                mutation.expectation = Expectation::Alternate(Kind::UnknownSubsetMember);
+                mutation.expectation = Expectation::Error;
             }
             mutations.push(mutation);
         }
@@ -325,22 +357,38 @@ pub fn mutations(line: &StateLine, following: &[StateLine]) -> Vec<Mutation> {
 
     mutations.extend([
         line.replace(TooFar, 0..0, " "),
-        line.replace(TooFar, 0..0, "  "),
         line.replace(Tab, 0..2, "\t"),
         line.replace(ColumnOne, 0..line.indent, ""),
     ]);
+    // One extra level is unambiguous after a sibling that cannot take children.
+    // In particular, moving the first line could just establish four-space indentation.
+    if !has_children
+        && previous.is_some_and(|prev| {
+            prev.indent == line.indent
+                && (prev.form.value || matches!(prev.form.role, Role::Rule | Role::Unique))
+        })
+    {
+        mutations.push(line.replace(TooFar, 0..0, "  "));
+    }
+    // Moving an opener alone may leave its children too far in instead.
     // For top-level lines, removing one level is already the column-one case.
-    if line.indent > 2 {
+    if line.indent > 2 && !has_children {
         mutations.push(line.replace(TooLittle, 0..2, ""));
     }
     if line.form.role == Role::Declaration && has_children {
+        // A one-level shift can legitimately turn a declaration into a set
+        // field. Force a jump from the previous line while keeping the block intact.
+        let extra = previous.map_or(4, |prev| {
+            (prev.indent + 4).saturating_sub(line.indent).max(4)
+        });
+        let shift = " ".repeat(extra);
         mutations.push(Mutation {
             kind: BlockShift,
             edits: std::iter::once(line)
                 .chain(children)
-                .map(|line| (line.index, format!("  {}", line.raw)))
+                .map(|line| (line.index, format!("{shift}{}", line.raw)))
                 .collect(),
-            expectation: Expectation::Structure,
+            expectation: Expectation::Error,
             error_line: line.index + 1,
         });
     }

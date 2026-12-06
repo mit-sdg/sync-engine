@@ -13,8 +13,11 @@
 23:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `or` before the last value.
 26:3: warning: `Draft` and `Published` are stages of the same classification. This sentence makes the `Draft` stage always empty.
-29:7: error: The classification type `Status` already has different values.
-  Use the same values or give this classification type another name.
-30:16: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Add `or` before the last value.
-33:3: warning: `Pending` and `Accepted` are stages of the same classification. This sentence makes the `Pending` stage always empty.
+29:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Remove `is`.
+30:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+32:5: error: `Pending Report` does not name a member of a known subset.
+  Declare that subset, or use `Report` if the field need not require membership in it.
+33:5: error: `Pending Report` does not name a known subset.
+  Use a subset qualifier of the set whose member type follows it.

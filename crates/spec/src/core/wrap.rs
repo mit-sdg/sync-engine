@@ -22,13 +22,8 @@ pub(crate) struct ReadLine<'a> {
 
 pub(crate) enum StateForm {
     Parsed(Forms),
-    Edited(Forms, Position, Edit),
-    Unread { readings: Vec<Forms>, opens: bool },
-}
-
-pub(crate) enum Site<'a> {
-    Line(usize),
-    Wrap(&'a str),
+    Edited(Forms, Edit),
+    Unread { opens: bool },
 }
 
 pub(crate) fn read(section: &Section) -> Vec<ReadLine<'_>> {
@@ -48,12 +43,12 @@ pub(crate) fn read(section: &Section) -> Vec<ReadLine<'_>> {
         let forms = Forms::parse(text, &at);
         if can_wrap(forms.as_ref())
             && let Some(joined) = Wrap::join(&lines, index)
-            && let Some((reading, count)) = joined.read(text, forms.is_some())
+            && let Some((reading, count)) = joined.read()
         {
             result.push(ReadLine {
                 line,
                 text: joined.prefix(count).to_owned().into(),
-                reading,
+                reading: StateForm::Parsed(reading),
                 misaligned: joined.consume(count, &mut continued),
             });
             continue;
@@ -71,11 +66,7 @@ pub(crate) fn read(section: &Section) -> Vec<ReadLine<'_>> {
         let reading = forms
             .filter(|_| !stray_with)
             .map(StateForm::Parsed)
-            .or_else(|| recover::line::state(text, &at, Site::Line(line.depth)))
-            .unwrap_or(StateForm::Unread {
-                readings: Vec::new(),
-                opens: false,
-            });
+            .unwrap_or_else(|| recover::line::state(text, &at, line.depth));
         result.push(ReadLine {
             line,
             text: text.into(),
@@ -84,13 +75,6 @@ pub(crate) fn read(section: &Section) -> Vec<ReadLine<'_>> {
         });
     }
     result
-}
-
-pub(crate) fn classification(field: Field) -> Forms {
-    Forms {
-        top: None,
-        member: Some(Member::Field(field)),
-    }
 }
 
 fn can_wrap(forms: Option<&Forms>) -> bool {
@@ -154,30 +138,18 @@ impl<'lines, 'a> Wrap<'lines, 'a> {
         &self.text[..end]
     }
 
-    fn read(&self, head: &str, parsed_head: bool) -> Option<(StateForm, usize)> {
+    fn read(&self) -> Option<(Forms, usize)> {
         let at = |offset| self.position(offset);
-        let counts = (2..=self.parts.len()).rev();
-        let parsed = counts.clone().find_map(|count| {
-            grammar::wrapped_classification(self.prefix(count), &at)
-                .map(|field| (StateForm::Parsed(classification(field)), count))
-        });
-        // The grammar may confirm an aligned continuation, but a repair
-        // must not absorb a separate damaged line at the same depth.
-        if self.lines[self.parts[0].1].depth == self.lines[self.parts[1].1].depth {
-            return parsed;
-        }
-        let shorter = parsed.as_ref().map_or(1, |(_, count)| *count);
-        let mut unread = None;
-        for count in counts.take_while(|&count| count > shorter) {
-            match recover::line::state(self.prefix(count), &at, Site::Wrap(head)) {
-                Some(reading @ StateForm::Edited(..)) => return Some((reading, count)),
-                Some(reading) if parsed.is_none() && !parsed_head => {
-                    unread.get_or_insert((reading, count));
-                }
-                _ => {}
-            }
-        }
-        parsed.or(unread)
+        (2..=self.parts.len()).rev().find_map(|count| {
+            let field = grammar::wrapped_classification(self.prefix(count), &at)?;
+            Some((
+                Forms {
+                    top: None,
+                    member: Some(Member::Field(field)),
+                },
+                count,
+            ))
+        })
     }
 
     fn consume(&self, count: usize, continued: &mut [bool]) -> Vec<&'a Line> {

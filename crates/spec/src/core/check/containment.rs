@@ -1,6 +1,6 @@
 //! Checks containment sentences in source order.
 
-use crate::problem::{ContainmentSpelling, Key, MemberSpelling, ProblemKind::*, SetName};
+use crate::problem::{ContainmentSpelling, ProblemKind::*};
 use crate::schema::{ContainmentRule, SubsetKind};
 use crate::written::{Concept, Containment, TopLevel};
 
@@ -33,56 +33,40 @@ impl Check<'_> {
             .get(&member.text)
             .or_else(|| self.resolver.sets.get(&member.text))
         else {
-            let name = &member.text;
-            self.problems.push(
-                UnknownContainmentMember(name.clone())
-                    .at(member.at)
-                    .needing(Key::Any(vec![
-                        Key::RequiredMember(name.clone(), MemberSpelling::Written),
-                        Key::Set(name.clone()),
-                    ])),
-            );
+            self.problems
+                .push(UnknownContainmentMember(member.text.clone()).at(member.at));
             return None;
         };
         let set = &self.schema.sets[index];
         let plural_subject = set.member.as_deref() != Some(&member.text);
-        if plural_subject {
-            let problem = if let Some(singular) = &set.member {
+        if plural_subject && let Some(singular) = &set.member {
+            self.problems.push(
                 ContainmentSetName(Box::new(ContainmentSpelling {
                     set: set.name.clone(),
                     member: singular.clone(),
                     qualifier: qualifier.map(|name| name.text.clone()),
                     target: sentence.target.text.clone(),
                 }))
-                .at(member.at)
-            } else {
-                UnavailableType(set.name.clone())
-                    .at(member.at)
-                    .needing(Key::MemberOfSet(set.name.clone()))
-            };
-            self.problems.push(problem);
+                .at(member.at),
+            );
         }
-        let domain = SetName::Written(set.name.clone());
         let subject_index = qualifier.and_then(|name| {
-            let index = self.resolver.qualifier(&domain, &name.text);
+            let index = self.resolver.qualifier(&set.name, &name.text);
             if index.is_none() {
                 self.problems.push(
                     UnknownContainmentSubject(
                         name.text.clone(),
                         set.member.as_ref().unwrap_or(&member.text).clone(),
                     )
-                    .at(name.at)
-                    .needing(Key::Qualifier(domain.clone(), name.text.clone())),
+                    .at(name.at),
                 );
             }
             index
         });
         let target = &sentence.target;
-        let Some(target_index) = self.resolver.qualifier(&domain, &target.text) else {
+        let Some(target_index) = self.resolver.qualifier(&set.name, &target.text) else {
             self.problems.push(
-                UnknownContainmentTarget(target.text.clone(), set.name.clone())
-                    .at(target.at)
-                    .needing(Key::Qualifier(domain, target.text.clone())),
+                UnknownContainmentTarget(target.text.clone(), set.name.clone()).at(target.at),
             );
             return None;
         };

@@ -97,9 +97,9 @@ fn the_first_indented_line_sets_the_width_for_every_section() {
     );
     assert_eq!(reading.schema, schema);
     for width in [1, 3, 5, 6] {
-        let source = canonical.replace("  Exists", &format!("{}Exists", " ".repeat(width)));
+        let source = canonical.replace("  a set", &format!("{}a set", " ".repeat(width)));
         let reading = spec::read(&source);
-        assert_eq!(located(&reading), ["4:1 OddIndentation"]);
+        assert_eq!(located(&reading), ["10:1 OddIndentation"]);
         assert_eq!(reading.schema, schema);
     }
 }
@@ -141,11 +141,11 @@ fn comments_and_blank_lines_do_not_end_a_block() {
 }
 
 #[test]
-fn an_overindented_first_state_line_keeps_later_state_lines() {
-    let (state, diagnostics) = read_state(&["  a set of Notes", "???", "a set of Logs"]);
+fn an_invalid_first_indent_keeps_later_state_lines() {
+    let (state, diagnostics) = read_state(&["    a set of Notes", "???", "a set of Logs"]);
     assert_eq!(
         diagnostics,
-        ["10:1 IndentedTooFar", "11:3 UnrecognizedLine"]
+        ["10:1 OddIndentation", "11:3 UnrecognizedLine"]
     );
     let [
         TopLevel::Declaration(notes),
@@ -157,7 +157,6 @@ fn an_overindented_first_state_line_keeps_later_state_lines() {
     };
     assert_eq!(notes.words[0].text, "Notes");
     assert_eq!(line.text.text, "???");
-    assert!(line.readings.is_empty());
     assert_eq!(logs.words[0].text, "Logs");
 }
 
@@ -182,8 +181,10 @@ fn moving_a_block_keeps_its_following_sibling() {
             &["title"],
         ),
     ] {
-        let (schema, diagnostics) = common::check(lines);
-        assert_eq!(diagnostics, ["10:1 IndentedTooFar"], "{lines:?}");
+        let mut state = vec!["Rule: establish two-space indentation"];
+        state.extend_from_slice(lines);
+        let (schema, diagnostics) = common::check(&state);
+        assert_eq!(diagnostics, ["11:1 IndentedTooFar"], "{lines:?}");
         assert_eq!(
             schema.sets[0]
                 .fields

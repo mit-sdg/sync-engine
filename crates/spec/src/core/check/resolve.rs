@@ -2,12 +2,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{
-    Position,
-    problem::{BlockId, SetName},
-    schema::Schema,
-    written::Member,
-};
+use crate::{Position, written::Member};
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum BlockId {
+    Set(String),
+    Subset(String, String),
+    Singleton(usize),
+    Local(usize),
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct FieldBinding {
@@ -21,33 +24,23 @@ struct FieldSlot {
 }
 
 #[derive(Default)]
-pub(crate) struct Resolver {
+pub(super) struct Resolver {
     pub parameters: HashSet<String>,
     pub sets: HashMap<String, usize>,
     pub members: HashMap<String, usize>,
     pub singletons: HashMap<String, usize>,
     pub classifications: HashSet<String>,
-    qualifiers: HashMap<SetName, HashMap<String, usize>>,
+    qualifiers: HashMap<String, HashMap<String, usize>>,
     fields: HashMap<BlockId, HashMap<String, FieldSlot>>,
-    within: HashMap<BlockId, Vec<BlockId>>,
-    local_domains: HashMap<BlockId, BlockId>,
+    within: HashMap<BlockId, BlockId>,
 }
 
 impl Resolver {
-    pub fn member_set(&self, member: &str, schema: &Schema) -> (Option<usize>, SetName) {
-        let index = self.members.get(member).copied();
-        let set = index.map_or_else(
-            || SetName::UnboundMember(member.into()),
-            |index| SetName::Written(schema.sets[index].name.clone()),
-        );
-        (index, set)
-    }
-
-    pub fn qualifier(&self, set: &SetName, name: &str) -> Option<usize> {
+    pub fn qualifier(&self, set: &str, name: &str) -> Option<usize> {
         self.qualifiers.get(set)?.get(name).copied()
     }
 
-    pub fn bind_qualifier(&mut self, set: SetName, name: String, index: usize) {
+    pub fn bind_qualifier(&mut self, set: String, name: String, index: usize) {
         self.qualifiers.entry(set).or_default().insert(name, index);
     }
 
@@ -65,7 +58,7 @@ impl Resolver {
                         });
                     (field.at, field.members.as_slice())
                 }
-                Member::Unrecognized(line) => (line.text.at, line.block()),
+                Member::Unrecognized(line) => (line.text.at, line.members.as_slice()),
                 _ => continue,
             };
             if !nested.is_empty() {
@@ -76,21 +69,12 @@ impl Resolver {
 
     pub(super) fn duplicate_field(&self, block: &BlockId, at: Position, name: &str) -> bool {
         self.written_field(block, name) != Some(at)
-            || (!matches!(block, BlockId::Local(_))
-                && self
-                    .ancestors(block)
-                    .iter()
-                    .any(|owner| self.written_field(owner, name).is_some()))
+            || self
+                .ancestors(block)
+                .any(|owner| self.written_field(&owner, name).is_some())
     }
 
-    pub fn unbound_parent(&self, block: &BlockId) -> bool {
-        matches!(
-            self.local_domains.get(block),
-            Some(BlockId::Subset(SetName::UnboundMember(_), _))
-        )
-    }
-
-    pub fn written_field(&self, block: &BlockId, name: &str) -> Option<Position> {
+    fn written_field(&self, block: &BlockId, name: &str) -> Option<Position> {
         Some(self.fields.get(block)?.get(name)?.at)
     }
 
@@ -107,40 +91,32 @@ impl Resolver {
     pub(super) fn field(&self, block: &BlockId, name: &str) -> Option<(BlockId, FieldBinding)> {
         std::iter::once(block.clone())
             .chain(self.ancestors(block))
-            .find_map(|owner| Some((owner.clone(), self.fields.get(&owner)?.get(name)?.checked?)))
+            .find_map(|owner| {
+                let field = self.fields.get(&owner)?.get(name)?.checked?;
+                Some((owner, field))
+            })
     }
 
-    pub fn inherit_scope(&mut self, block: BlockId, domain: BlockId) {
-        self.local_domains.insert(block, domain);
-    }
-
-    pub fn ancestors(&self, block: &BlockId) -> Vec<BlockId> {
-        let block = self.local_domains.get(block).unwrap_or(block);
-        let mut ancestors = self.enclosing_subsets(block);
-        if let BlockId::Subset(set, _) = block {
-            ancestors.push(BlockId::Set(set.clone()));
-        }
-        ancestors
+    pub fn ancestors(&self, block: &BlockId) -> impl Iterator<Item = BlockId> + '_ {
+        let set = match block {
+            BlockId::Subset(set, _) => Some(BlockId::Set(set.clone())),
+            _ => None,
+        };
+        self.enclosing_subsets(block).cloned().chain(set)
     }
 
     pub fn would_cycle(&self, stage: &BlockId, owner: &BlockId) -> bool {
-        stage == owner || self.enclosing_subsets(owner).contains(stage)
+        stage == owner || self.enclosing_subsets(owner).any(|parent| parent == stage)
     }
 
     pub fn link_stage(&mut self, stage: BlockId, owner: BlockId) {
-        self.within.entry(stage).or_default().push(owner);
+        self.within.insert(stage, owner);
     }
 
-    fn enclosing_subsets(&self, block: &BlockId) -> Vec<BlockId> {
-        let mut ancestors = Vec::new();
-        let mut seen = HashSet::new();
-        let mut pending: Vec<_> = self.within.get(block).into_iter().flatten().rev().collect();
-        while let Some(parent) = pending.pop() {
-            if seen.insert(parent) {
-                ancestors.push(parent.clone());
-                pending.extend(self.within.get(parent).into_iter().flatten().rev());
-            }
-        }
-        ancestors
+    fn enclosing_subsets<'a>(
+        &'a self,
+        block: &BlockId,
+    ) -> impl Iterator<Item = &'a BlockId> + use<'a> {
+        std::iter::successors(self.within.get(block), |parent| self.within.get(*parent))
     }
 }

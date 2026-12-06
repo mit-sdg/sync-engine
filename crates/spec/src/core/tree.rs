@@ -112,7 +112,7 @@ impl Facts {
         };
         match &line.reading {
             StateForm::Parsed(forms) | StateForm::Edited(forms, ..) => forms.facts(&mut facts),
-            StateForm::Unread { opens, .. } => facts.ends_with = *opens,
+            StateForm::Unread { opens } => facts.ends_with = *opens,
         }
         facts
     }
@@ -159,7 +159,7 @@ pub(crate) fn read(layout: &Layout, problems: &mut Vec<Problem>) -> Vec<TopLevel
 trait ReadForm: Sized {
     fn select(forms: Forms) -> Option<Self>;
     fn attach(&mut self, members: Vec<Member>);
-    fn unrecognized(line: Unrecognized<Self>) -> Self;
+    fn unrecognized(line: Unrecognized) -> Self;
 }
 
 impl ReadForm for TopLevel {
@@ -171,7 +171,7 @@ impl ReadForm for TopLevel {
             declaration.members = members;
         }
     }
-    fn unrecognized(line: Unrecognized<Self>) -> Self {
+    fn unrecognized(line: Unrecognized) -> Self {
         Self::Unrecognized(line)
     }
 }
@@ -185,7 +185,7 @@ impl ReadForm for Member {
             field.members = members;
         }
     }
-    fn unrecognized(line: Unrecognized<Self>) -> Self {
+    fn unrecognized(line: Unrecognized) -> Self {
         Self::Unrecognized(line)
     }
 }
@@ -203,14 +203,14 @@ fn read_line<'a, T: ReadForm>(
     let misplaced = fact.misplaced(depth);
     let unrecognized = || UnrecognizedLine(depth == 1, Ok(line.text.to_string())).at(at);
     let reading = match line.reading {
-        StateForm::Parsed(forms) => Ok(forms),
-        StateForm::Edited(forms, at, edit) => {
+        StateForm::Parsed(forms) => Some(forms),
+        StateForm::Edited(forms, edit) => {
             problems.push(UnrecognizedLine(depth == 1, Err(Box::new(edit))).at(at));
-            Ok(forms)
+            Some(forms)
         }
-        StateForm::Unread { readings, .. } => {
+        StateForm::Unread { .. } => {
             problems.push(unrecognized());
-            Err(readings)
+            None
         }
     };
     problems.extend(
@@ -248,22 +248,15 @@ fn read_line<'a, T: ReadForm>(
     while let Some(child) = lines.next_if(deeper) {
         members.push(read_line(child, lines, problems));
     }
-    let readings = match reading {
-        Ok(forms) => match T::select(forms) {
-            Some(mut reading) if !misplaced => {
-                reading.attach(members);
-                return reading;
-            }
-            reading => reading.into_iter().collect(),
-        },
-        Err(forms) => forms.into_iter().filter_map(T::select).collect(),
-    };
+    if let Some(mut reading) = reading.and_then(T::select) {
+        reading.attach(members);
+        return reading;
+    }
     T::unrecognized(Unrecognized {
         text: Text {
             text: line.text.into_owned(),
             at,
         },
-        readings,
         members,
     })
 }

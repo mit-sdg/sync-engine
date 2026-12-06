@@ -7,69 +7,41 @@ use crate::core::{
     layout::SectionName,
     one_edit_apart,
     tree::Forms,
-    wrap::{Site, StateForm, classification},
+    wrap::StateForm,
 };
 use crate::{Position, problem::Edit};
 
-pub(crate) fn state(
-    text: &str,
-    at: &dyn Fn(usize) -> Position,
-    site: Site<'_>,
-) -> Option<StateForm> {
-    let repaired = repair(text, at, |text, at| match site {
+pub(crate) fn state(text: &str, at: &dyn Fn(usize) -> Position, depth: usize) -> StateForm {
+    let parse = |text: &str, at: &dyn Fn(usize) -> Position| {
         // An edit must parse in the written position.
-        Site::Line(depth) if depth <= 1 => grammar::top_line(text, at).map(|top| Forms {
-            top: Some(top),
-            member: None,
-        }),
-        Site::Line(_) => grammar::member_line(text, at).map(|member| Forms {
-            top: None,
-            member: Some(member),
-        }),
-        Site::Wrap(_) => grammar::wrapped_classification(text, at).map(classification),
-    });
-    match repaired {
-        Ok(repair) => {
-            let at = if matches!(site, Site::Line(_)) {
-                at(0)
-            } else {
-                repair.edited_at
-            };
-            Some(StateForm::Edited(repair.reading, at, repair.edit))
-        }
-        Err(readings) => {
-            if readings.is_empty()
-                && matches!(site, Site::Wrap(head) if !head.ends_with(" is") && !head.ends_with(','))
-            {
-                return None;
-            }
-            Some(StateForm::Unread {
-                readings,
-                opens: text.ends_with(" with"),
+        if depth <= 1 {
+            grammar::top_line(text, at).map(|top| Forms {
+                top: Some(top),
+                member: None,
+            })
+        } else {
+            grammar::member_line(text, at).map(|member| Forms {
+                top: None,
+                member: Some(member),
             })
         }
-    }
-}
-
-struct Repair<T> {
-    pub reading: T,
-    pub edit: Edit,
-    pub edited_at: Position,
-}
-
-/// Use a repair only when every edit that parses has the same reading.
-fn repair<T: Eq>(
-    text: &str,
-    at: &dyn Fn(usize) -> Position,
-    parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
-) -> Result<Repair<T>, Vec<T>> {
+    };
     for rank in [Rank::Spelling, Rank::Insertion, Rank::Removal] {
-        match repair_at_rank(text, at, &parse, rank) {
-            Err(readings) if readings.is_empty() => {}
-            result => return result,
+        match repair_at_rank(text, at, parse, rank) {
+            Repair::None => {}
+            Repair::Ambiguous => break,
+            Repair::Found(reading, edit) => return StateForm::Edited(*reading, edit),
         }
     }
-    Err(Vec::new())
+    StateForm::Unread {
+        opens: text.ends_with(" with"),
+    }
+}
+
+enum Repair {
+    None,
+    Ambiguous,
+    Found(Box<Forms>, Edit),
 }
 
 #[derive(Clone, Copy)]
@@ -79,14 +51,13 @@ enum Rank {
     Removal,
 }
 
-fn repair_at_rank<T: Eq>(
+fn repair_at_rank(
     text: &str,
     at: &dyn Fn(usize) -> Position,
-    parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
+    parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<Forms>,
     rank: Rank,
-) -> Result<Repair<T>, Vec<T>> {
-    let mut readings = Vec::new();
-    let mut first: Option<(T, Edit, Position)> = None;
+) -> Repair {
+    let mut first: Option<(Forms, Forms, Edit)> = None;
     let mut disagree = false;
     let mut try_edit = |range: Range<usize>, replacement: &str, hint| {
         let mut edited = String::from(&text[..range.start]);
@@ -94,38 +65,24 @@ fn repair_at_rank<T: Eq>(
         edited.push_str(&text[range.end..]);
 
         // A constant position lets the parser compare meanings independently
-        // of which original words survived. Only successful edits parse twice.
-        if let Some(meaning) = parse(&edited, &|_| at(0))
-            && let Some(reading) = parse(&edited, &|offset| {
-                let end = range.start + replacement.len();
-                at(if offset < range.start {
-                    offset
-                } else if offset < end {
-                    range.start
-                } else {
-                    range.end + (offset - end)
-                })
-            })
-        {
+        // of which original words survived.
+        if let Some(meaning) = parse(&edited, &|_| at(0)) {
             match &first {
                 None => {
-                    let edited = range.end - text[range].trim_start().len();
-                    // When a wrap omits `is` at the join, point to the
-                    // end of the head rather than its first continuation value.
-                    let edited = if matches!(hint, Edit::InsertKeyword("is"))
-                        && edited > 0
-                        && at(edited - 1).line != at(edited).line
-                    {
-                        edited - 1
-                    } else {
-                        edited
-                    };
-                    first = Some((meaning, hint, at(edited)));
+                    let end = range.start + replacement.len();
+                    if let Some(reading) = parse(&edited, &|offset| {
+                        at(if offset < range.start {
+                            offset
+                        } else if offset < end {
+                            range.start
+                        } else {
+                            range.end + (offset - end)
+                        })
+                    }) {
+                        first = Some((meaning, reading, hint));
+                    }
                 }
                 Some((original, ..)) => disagree |= *original != meaning,
-            }
-            if !readings.contains(&reading) {
-                readings.push(reading);
             }
             true
         } else {
@@ -194,16 +151,9 @@ fn repair_at_rank<T: Eq>(
     }
 
     match first {
-        Some((_, hint, edited_at)) if !disagree => readings
-            .into_iter()
-            .next()
-            .map(|reading| Repair {
-                reading,
-                edit: hint,
-                edited_at,
-            })
-            .ok_or_else(Vec::new),
-        _ => Err(readings),
+        Some((_, reading, edit)) if !disagree => Repair::Found(Box::new(reading), edit),
+        Some(_) => Repair::Ambiguous,
+        None => Repair::None,
     }
 }
 

@@ -1,11 +1,11 @@
 //! Binds parameters, sets, singletons, and declared subsets.
 
-use crate::problem::{BlockId, Key, MemberSpelling, Problem, ProblemKind::*, SetName};
-use crate::schema::{Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind};
+use crate::problem::{Problem, ProblemKind::*};
+use crate::schema::{Declared, Owner, Set, Singleton, SingletonCount, Subset, SubsetKind};
 use crate::written::{Collection, Concept, Count, Declaration, Field, Member, Name, TopLevel};
 
 use super::Check;
-use super::resolve::Resolver;
+use super::resolve::{BlockId, Resolver};
 
 #[derive(Clone, Copy)]
 pub(super) enum Scope {
@@ -14,37 +14,22 @@ pub(super) enum Scope {
     Subset(usize),
 }
 
-pub(crate) struct Block<'a> {
+pub(super) struct Block<'a> {
     pub declaration: Option<&'a Declaration>,
     pub members: &'a [Member],
     pub id: BlockId,
-    pub domain: Option<BlockId>,
-    pub(super) scope: Option<Scope>,
-    pub rejection: Option<usize>,
+    pub scope: Option<Scope>,
 }
 
-impl<'a> Block<'a> {
-    pub fn local(id: BlockId, members: &'a [Member]) -> Self {
-        Self {
-            declaration: None,
-            members,
-            id,
-            domain: None,
-            scope: None,
-            rejection: None,
-        }
-    }
-}
-
-pub(crate) enum Form<'a> {
+enum Form<'a> {
     Set(&'a Name, Collection, Option<&'a str>),
     Singleton(&'a Name, SingletonCount),
-    Subset(&'a Name, &'a Name, SubsetKind, SetName, Option<usize>),
+    Subset(&'a Name, &'a Name, SubsetKind, Option<usize>),
     Invalid,
 }
 
 impl<'a> Form<'a> {
-    pub fn of(declaration: &'a Declaration, resolver: &Resolver, schema: &Schema) -> Self {
+    fn of(declaration: &'a Declaration, resolver: &Resolver) -> Self {
         let collection = match declaration.count {
             Count::Set => Some(Collection::Set),
             Count::Seq => Some(Collection::Seq),
@@ -69,45 +54,20 @@ impl<'a> Form<'a> {
                 None => Self::Singleton(name, count),
             },
             [qualifier, base] => {
-                let (index, set, kind) = if let Some(collection) = collection {
+                let (index, kind) = if let Some(collection) = collection {
                     (
                         resolver.sets.get(&base.text).copied(),
-                        SetName::Written(base.text.clone()),
                         SubsetKind::Plain { collection },
                     )
                 } else {
-                    let (index, set) = resolver.member_set(&base.text, schema);
-                    (index, set, SubsetKind::Singleton { count })
+                    (
+                        resolver.members.get(&base.text).copied(),
+                        SubsetKind::Singleton { count },
+                    )
                 };
-                Self::Subset(qualifier, base, kind, set, index)
+                Self::Subset(qualifier, base, kind, index)
             }
             _ => Self::Invalid,
-        }
-    }
-
-    pub fn domain(&self) -> Option<BlockId> {
-        match self {
-            Self::Set(name, ..) => Some(BlockId::Set(SetName::Written(name.text.clone()))),
-            Self::Subset(qualifier, _, _, set, _) => {
-                Some(BlockId::Subset(set.clone(), qualifier.text.clone()))
-            }
-            _ => None,
-        }
-    }
-
-    pub fn declare(&self, problem: &mut Problem) {
-        match self {
-            Self::Set(name, _, member) => {
-                problem.declares.push(Key::Set(name.text.clone()));
-                problem
-                    .declares
-                    .extend(member.map(|member| Key::Member(member.into())));
-            }
-            Self::Singleton(name, _) => problem.declares.push(Key::Singleton(name.text.clone())),
-            Self::Subset(qualifier, _, _, set, _) => problem
-                .declares
-                .push(Key::Qualifier(set.clone(), qualifier.text.clone())),
-            Self::Invalid => {}
         }
     }
 }
@@ -128,7 +88,7 @@ impl Check<'_> {
             _ => None,
         });
         for declaration in declarations.clone() {
-            let form = Form::of(declaration, &self.resolver, &self.schema);
+            let form = Form::of(declaration, &self.resolver);
             if matches!(form, Form::Set(..)) {
                 blocks.push(self.declaration(declaration, form));
             }
@@ -138,7 +98,7 @@ impl Check<'_> {
         // schema order without making checking order depend on that order.
         for singletons in [true, false] {
             for declaration in declarations.clone() {
-                let form = Form::of(declaration, &self.resolver, &self.schema);
+                let form = Form::of(declaration, &self.resolver);
                 if !matches!(form, Form::Set(..))
                     && singletons == matches!(form, Form::Singleton(..))
                 {
@@ -146,33 +106,42 @@ impl Check<'_> {
                 }
             }
         }
+        for line in &concept.state {
+            if let TopLevel::Unrecognized(line) = line {
+                blocks.push(Block {
+                    declaration: None,
+                    members: &line.members,
+                    id: BlockId::Local(line.text.at.line),
+                    scope: None,
+                });
+            }
+        }
         blocks
     }
+
     fn declaration<'a>(&mut self, declaration: &'a Declaration, form: Form<'_>) -> Block<'a> {
-        let local = BlockId::Local(declaration.at.line);
-        let mut domain = form.domain();
-        let (id, scope, rejection) = match self.bind(declaration, &form) {
+        let (id, scope) = match self.bind(declaration, &form) {
             Ok(scope) => {
-                if let Scope::Singleton(index) = scope {
-                    domain = Some(BlockId::Singleton(index));
-                }
-                (domain.clone().unwrap_or(local), Some(scope), None)
+                let id = match scope {
+                    Scope::Set(index) => BlockId::Set(self.schema.sets[index].name.clone()),
+                    Scope::Singleton(index) => BlockId::Singleton(index),
+                    Scope::Subset(index) => {
+                        let subset = &self.schema.subsets[index];
+                        BlockId::Subset(subset.set.clone(), subset.qualifier.clone())
+                    }
+                };
+                (id, Some(scope))
             }
-            Err(mut problem) => {
-                form.declare(&mut problem);
-                if let Some(domain) = &domain {
-                    self.resolver.inherit_scope(local.clone(), domain.clone());
-                }
-                (local, None, Some(problem.emit(self.problems)))
+            Err(problem) => {
+                self.problems.push(problem);
+                (BlockId::Local(declaration.at.line), None)
             }
         };
         Block {
             declaration: Some(declaration),
             members: &declaration.members,
             id,
-            domain,
             scope,
-            rejection,
         }
     }
 
@@ -182,22 +151,15 @@ impl Check<'_> {
                 self.bind_set(declaration, name, *member, *collection)
             }
             Form::Singleton(name, count) => self.bind_singleton(declaration, name, count.clone()),
-            Form::Subset(qualifier, base, kind, set, binding) => {
+            Form::Subset(qualifier, base, kind, binding) => {
                 if let Some(singular) = &declaration.singular {
                     self.problems.push(SubsetSingular.at(singular.at));
                 }
                 let index = binding.ok_or_else(|| {
-                    let collection = matches!(kind, SubsetKind::Plain { .. });
-                    let key = if collection {
-                        Key::Set(base.text.clone())
-                    } else {
-                        Key::RequiredMember(base.text.clone(), MemberSpelling::Written)
-                    };
-                    UnknownSubsetSet(base.text.clone(), collection)
+                    UnknownSubsetSet(base.text.clone(), matches!(kind, SubsetKind::Plain { .. }))
                         .at(base.at)
-                        .needing(key)
                 })?;
-                self.bind_subset(qualifier, base, index, set, kind.clone())
+                self.bind_subset(qualifier, base, index, kind.clone())
             }
             Form::Invalid => Err(SubsetWordCount.at(declaration.at)),
         }
@@ -237,9 +199,8 @@ impl Check<'_> {
                 );
             }
         } else {
-            let mut problem = MissingSetSingular(name.text.clone(), collection).at(name.at);
-            problem.declares = vec![Key::AnyMember, Key::MemberOfSet(name.text.clone())];
-            self.problems.push(problem);
+            self.problems
+                .push(MissingSetSingular(name.text.clone(), collection).at(name.at));
         }
         Ok(Scope::Set(self.add_set(
             &name.text,
@@ -323,17 +284,20 @@ impl Check<'_> {
         qualifier: &Name,
         base: &Name,
         set: usize,
-        domain: &SetName,
         kind: SubsetKind,
     ) -> Result<Scope, Problem> {
         let set_name = self.schema.sets[set].name.clone();
-        if self.resolver.qualifier(domain, &qualifier.text).is_some() {
+        if self
+            .resolver
+            .qualifier(&set_name, &qualifier.text)
+            .is_some()
+        {
             return Err(DuplicateSubset(qualifier.text.clone(), set_name.clone()).at(qualifier.at));
         }
         self.warn_subset(qualifier, base, set);
         let index = self.schema.subsets.len();
         self.resolver
-            .bind_qualifier(domain.clone(), qualifier.text.clone(), index);
+            .bind_qualifier(set_name.clone(), qualifier.text.clone(), index);
         self.schema.subsets.push(Subset {
             qualifier: qualifier.text.clone(),
             set: set_name,

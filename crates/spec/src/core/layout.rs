@@ -5,14 +5,13 @@ use crate::problem::{Problem, ProblemKind::*};
 use crate::recover;
 use crate::written::Text;
 
-/// One line of a `.concept` file, with its indentation and trailing spaces removed.
+/// One line of a `.concept` file, with trailing spaces removed.
 pub struct Line {
     /// Line number, starting at 1.
     pub number: usize,
     /// Written indentation in levels, estimated for bad indentation.
     pub depth: usize,
-    /// How many leading characters were removed, for columns in messages.
-    pub indent: usize,
+    leading: String,
     /// Whether layout already reported this indentation.
     pub bad_indent: bool,
     /// The full text after the indentation.
@@ -34,7 +33,7 @@ impl Line {
         let before = self.text.get(..offset).unwrap_or(&self.text);
         Position {
             line: self.number,
-            column: self.indent + 1 + before.chars().count(),
+            column: self.leading.chars().count() + 1 + before.chars().count(),
         }
     }
 }
@@ -51,8 +50,8 @@ fn read_line(
     let text = content.trim_start();
     let leading = &content[..content.len() - text.len()];
     let indent = leading.chars().count();
-    let parsed = if prose { text } else { without_comment(text) };
-    let (depth, what) = if indent == 0 || parsed.is_empty() {
+    let parsed = without_comment(text);
+    let (depth, what) = if prose || indent == 0 || parsed.is_empty() {
         (0, None)
     } else if first {
         // The header belongs at the margin, so it cannot establish an indent level.
@@ -81,7 +80,7 @@ fn read_line(
         Line {
             number,
             depth,
-            indent,
+            leading: leading.into(),
             bad_indent: what.is_some(),
             text: text.into(),
         },
@@ -144,11 +143,16 @@ pub struct Section {
 pub struct Layout {
     pub header: Option<Line>,
     sections: Vec<Section>,
+    unit: usize,
 }
 
 impl Layout {
     pub fn section(&self, name: SectionName) -> Option<&Section> {
         self.sections(name).next()
+    }
+
+    pub fn raw(&self, name: SectionName) -> Option<Text> {
+        self.section(name).map(|section| section.raw(self.unit))
     }
 
     pub fn sections(&self, name: SectionName) -> impl Iterator<Item = &Section> {
@@ -183,7 +187,11 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
     let mut previous = None;
     let mut skipping = false;
     let mut first = header.is_none();
+    let mut raw_depth = 0;
     for (index, raw) in lines {
+        if raw.starts_with("--") {
+            continue;
+        }
         let section = current
             .filter(|_| !skipping)
             .map(|index| sections[index].name);
@@ -194,13 +202,25 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         let state_line = section == Some(SectionName::State)
             && (matches!(text.split_whitespace().next(), Some("a" | "an" | "unique"))
                 || text.starts_with("Rule:"));
-        let body = line.is_blank() || line.depth > 0 || state_line;
+        let body =
+            line.is_blank() || line.depth > 0 || (prose && !line.leading.is_empty()) || state_line;
         if body {
             if skipping {
                 continue;
             }
             if let Some(index) = current {
                 problems.extend(problem);
+                if matches!(section, Some(SectionName::Actions | SectionName::Queries))
+                    && !line.is_blank()
+                {
+                    if line.depth > raw_depth + 1 && !line.bad_indent {
+                        problems.push(IndentedTooFar(line.depth - raw_depth - 1).at(Position {
+                            line: line.number,
+                            column: 1,
+                        }));
+                    }
+                    raw_depth = line.depth;
+                }
                 sections[index].lines.push(line);
             } else if !line.is_blank() {
                 problems.push(LineOutsideSection.at(line.position(0)));
@@ -208,6 +228,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             }
             continue;
         }
+        raw_depth = 0;
         problems.extend(problem);
         let at = line.position(0);
         let name = heading(text);
@@ -250,7 +271,11 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             problems.push(MissingSection(name.keyword()).at(header_at));
         }
     }
-    Layout { header, sections }
+    Layout {
+        header,
+        sections,
+        unit: unit.unwrap_or(2),
+    }
 }
 
 impl Section {
@@ -261,9 +286,9 @@ impl Section {
         }
     }
 
-    pub fn raw(&self) -> Text {
+    fn raw(&self, unit: usize) -> Text {
         Text {
-            text: raw(&self.lines),
+            text: raw(&self.lines, unit),
             at: self
                 .lines
                 .iter()
@@ -290,7 +315,7 @@ fn prose(lines: &[Line]) -> String {
 }
 
 /// Raw text: comments removed, with indentation relative to the section.
-fn raw(lines: &[Line]) -> String {
+fn raw(lines: &[Line], unit: usize) -> String {
     let kept: Vec<String> = lines
         .iter()
         .map(|line| {
@@ -298,7 +323,15 @@ fn raw(lines: &[Line]) -> String {
             if text.is_empty() {
                 String::new()
             } else {
-                format!("{}{text}", "  ".repeat(line.depth.saturating_sub(1)))
+                let indent = line.leading.strip_prefix('\t').unwrap_or_else(|| {
+                    let first_level = line
+                        .leading
+                        .char_indices()
+                        .nth(unit)
+                        .map_or(line.leading.len(), |(index, _)| index);
+                    &line.leading[first_level..]
+                });
+                format!("{indent}{text}")
             }
         })
         .collect();

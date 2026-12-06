@@ -58,18 +58,20 @@ fn a_complete_concept_reads_without_diagnostics() {
 }
 
 #[test]
-fn prose_keeps_double_hyphens_and_reports_bad_indentation() {
+fn prose_keeps_indented_double_hyphens_and_does_not_set_the_indent_width() {
     let source = "\
 concept Sharing
 
 purpose
-  Lets authors
+    Lets authors
       share drafts
    -- privately
+-- comment before principle
 
 principle
 \tAri shares a draft.
   -- Ben reads it.
+-- comment within principle
 
 \u{a0}Ari withdraws it.
 
@@ -80,14 +82,7 @@ actions
   share ()
 ";
     let reading = spec::read(source);
-    assert_eq!(
-        located(&reading),
-        [
-            "6:1 OddIndentation",
-            "9:1 TabInIndentation",
-            "12:1 TabInIndentation"
-        ]
-    );
+    assert!(reading.diagnostics.is_empty());
     let concept = reading.concept.expect("a concept");
     assert_eq!(
         concept.purpose.text,
@@ -328,6 +323,74 @@ fn a_recovered_heading_gets_one_diagnostic_and_keeps_its_body() {
         let schema = reading.schema.unwrap();
         let found: Vec<_> = schema.sets.iter().map(|set| set.name.as_str()).collect();
         assert_eq!(found, sets);
+    }
+}
+
+#[test]
+fn missing_sections_do_not_hide_header_errors() {
+    let reading = spec::read("concept Test [Item, Item]\nstate\n");
+    assert_eq!(
+        located(&reading),
+        [
+            "1:1 MissingSection",
+            "1:1 MissingSection",
+            "1:1 MissingSection",
+            "1:21 DuplicateParameter",
+        ]
+    );
+    for (diagnostic, section) in reading
+        .diagnostics
+        .iter()
+        .zip(["purpose", "principle", "actions"])
+    {
+        assert!(diagnostic.message.contains(&format!("`{section}`")));
+    }
+}
+
+#[test]
+fn raw_sections_report_only_indentation_errors() {
+    let source = "\
+concept Test
+purpose
+principle
+state
+  a set of Items
+actions
+    ??? first
+  ??? second
+
+  -- comments and blank lines do not change depth
+      ??? jumped
+queries
+    ??? first
+  ??? second
+   ??? odd
+\t??? tab
+";
+    let reading = spec::read(source);
+    assert_eq!(
+        located(&reading),
+        [
+            "7:1 IndentedTooFar",
+            "11:1 IndentedTooFar",
+            "13:1 IndentedTooFar",
+            "15:1 OddIndentation",
+            "16:1 TabInIndentation",
+        ]
+    );
+}
+
+#[test]
+fn raw_sections_preserve_indentation_relative_to_the_section() {
+    for unit in ["  ", "    "] {
+        let source = format!(
+            "concept Test\npurpose\nprinciple\nstate\nactions\n{unit}run\n{unit}{unit}nested\nqueries\n{unit}find\n{unit}{unit}filter\n"
+        );
+        let reading = spec::read(&source);
+        assert!(reading.diagnostics.is_empty());
+        let concept = reading.concept.unwrap();
+        assert_eq!(concept.actions.text, format!("run\n{unit}nested"));
+        assert_eq!(concept.queries.unwrap().text, format!("find\n{unit}filter"));
     }
 }
 

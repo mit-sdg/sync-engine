@@ -174,24 +174,6 @@ fn set_fields_of_a_singleton_can_have_unique_lines() {
 }
 
 #[test]
-fn a_unique_line_skips_an_unresolved_field_but_reports_an_independent_unknown_name() {
-    let (schema, diagnostics) = check(&[
-        "a set of Verified Users with",
-        "  unique email",
-        "  unique email and missing",
-        "a set of Users with",
-        "  an email Unknown Address",
-        "  unique email",
-    ]);
-    assert_eq!(
-        diagnostics,
-        ["12:22 UnknownUniqueField", "14:5 UnknownSubsetMember"]
-    );
-    assert!(schema.sets[0].uniques.is_empty());
-    assert!(schema.subsets[0].uniques.is_empty());
-}
-
-#[test]
 fn a_unique_modifier_can_apply_to_optional_and_classification_fields() {
     let (schema, diagnostics) = check(&[
         "a set of Items with",

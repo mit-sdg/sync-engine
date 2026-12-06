@@ -6,9 +6,7 @@ use crate::problem::{ProblemKind::*, SubsetSpelling};
 use crate::schema::{Declared, Owner};
 use crate::written::Name;
 
-use crate::problem::{BlockId, SetName};
-
-use super::Check;
+use super::{Check, resolve::BlockId};
 
 impl Check<'_> {
     pub(super) fn warn_subset(&mut self, qualifier: &Name, base: &Name, parent: usize) {
@@ -110,8 +108,8 @@ impl Check<'_> {
                 continue;
             };
             let (set, qualifier) = match owner {
-                BlockId::Set(SetName::Written(set)) => (set, None),
-                BlockId::Subset(SetName::Written(set), qualifier) => (set, Some(qualifier)),
+                BlockId::Set(set) => (set, None),
+                BlockId::Subset(set, qualifier) => (set, Some(qualifier)),
                 _ => continue,
             };
             self.problems.push(

@@ -7,15 +7,16 @@ and queries. It returns three things:
 - **the schema**: the meaning of the state section (written in SSF), with every
   name resolved: sets, singletons, subsets, classifications, fields and their
   types, uniqueness, and containment;
-- **every error and warning**, each with a line and column, a message, and a
+- **diagnostics**, each with a line and column, a message, and a
   hint that says what to do.
 
 It is the first part of the Rust sync-engine. It does no input or output:
 text in, data out.
 
 **Status:** early and unpublished (version 0.1.0). The public types still
-change, and error recovery is being rebuilt. Actions and queries are kept as
-text until their syntax is designed.
+change. Actions and queries are kept as text until their syntax is designed:
+comments are removed and one level of indentation is stripped; any remaining
+indentation is kept as written.
 
 ## Requirements
 
@@ -80,7 +81,7 @@ With `a set of People (Person)` the file reads with no diagnostics, and
 | --- | --- |
 | `concept: Option<Concept>` | What was written ([`spec::written`](src/written.rs)). `None` only when the header cannot be read. |
 | `schema: Option<Schema>` | The checked state ([`spec::schema`](src/schema.rs)), resolved as far as possible. It is consistent only when there are no errors. |
-| `diagnostics: Vec<Diagnostic>` | Every error and warning, sorted by position. |
+| `diagnostics: Vec<Diagnostic>` | Reported errors and warnings, sorted by position. |
 
 A `Diagnostic` has a `kind` (a stable `Kind`, which tests match on, so the
 wording can change), a `severity` (`Error` or `Warning`), a position `at`
@@ -88,8 +89,8 @@ wording can change), a `severity` (`Error` or `Warning`), a position `at`
 and usually a `hint`. Displaying it gives the `line:column: severity: message`
 form shown above.
 
-The reader aims for one message per mistake, and keeps going after one, so a
-file with several independent mistakes reports all of them in one run.
+The reader keeps going after a mistake. It aims to report each mistake where
+it was made, but an unresolved reference can get its own message, too.
 
 ## How it reads a file
 
@@ -105,8 +106,7 @@ src/
   recover/
     line.rs          one-edit repairs and near-miss headings
     structure.rs     the block structure requiring the fewest corrections
-    names.rs         names and stage relationships from unread or rejected blocks
-  problem.rs         raw problems and typed name keys
+  problem.rs         raw problems
   report/
     mod.rs           decides which problems to show
     messages/        public kinds, severity, wording, and hints
@@ -114,9 +114,9 @@ src/
   schema.rs          the checked result
 ```
 
-The core records problems without deciding which to show. The report drops a
-problem when earlier failures explain all of its missing names, keeps the
+The core records problems without deciding which to show. The report keeps the
 first error on each line, drops warnings on those lines, and sorts by position.
+Missing sections are all reported at the header without taking its error slot.
 
 ## Developing
 
@@ -134,11 +134,12 @@ The tests read real `.concept` text through `spec::read`:
 - [`concepts/examples/`](../../concepts/examples/) holds eleven example
   concepts, which must read with no diagnostics.
 - [`concepts/bad/`](../../concepts/bad/) holds files with mistakes; each `.expected` file pins every
-  message's kind, position, and wording. Review the diff after refreshing
+  message's position and wording. Review the diff after refreshing
   them.
 - `tests/mistakes.rs` applies ordinary mistakes (typos, junk, wrong
-  indentation, and more) to every state line of the examples and checks one
-  message per mistake.
+  indentation, and more) to the examples. It checks for a message at the edit
+  or its opener, the original schema for clear repairs, and a message on each
+  edited line when two mistakes are made together.
 
 The code guidelines are in [`AGENTS.md`](../../AGENTS.md).
 

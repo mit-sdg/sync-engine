@@ -43,10 +43,8 @@ pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Co
             .section(SectionName::Principle)
             .map_or_else(|| empty.clone(), Section::prose),
         state,
-        actions: layout
-            .section(SectionName::Actions)
-            .map_or(empty, Section::raw),
-        queries: layout.section(SectionName::Queries).map(Section::raw),
+        actions: layout.raw(SectionName::Actions).unwrap_or(empty),
+        queries: layout.raw(SectionName::Queries),
     })
 }
 

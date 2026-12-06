@@ -1,0 +1,37 @@
+concept Repairs
+
+purpose
+  Exercise the hints for one-edit repairs.
+
+principle
+  Read each damaged line as far as possible.
+
+state
+  a set fo Flags with
+    a Author
+    a Reporter
+    unique author, reporter
+    unique Reporter
+  A set of Alerts with
+    a Reporter
+  a set of notices with
+    a Reporter
+  a set of Reports wiht
+    a Title
+  a set of Baskets with
+    a label Text with
+    unique label
+  set of Items with
+    a Title
+    a Status Draft, Published, or Archived
+  a set Logs with
+    a Title
+  a set of People (Person with
+    an Email
+  a set of Children Child) with
+    a Name
+  a set of Notes with
+    a Phase is Draft
+      ro Published
+
+actions

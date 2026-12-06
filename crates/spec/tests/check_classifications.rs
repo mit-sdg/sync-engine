@@ -360,7 +360,7 @@ fn stage_inheritance_cannot_form_a_cycle() {
 }
 
 #[test]
-fn repeated_declarations_keep_the_first_block_and_fail_names_from_later_blocks() {
+fn repeated_declarations_keep_the_first_block_and_check_the_rejected_block() {
     for (first, repeated, duplicate) in [
         (
             "a set of Items with",
@@ -393,20 +393,24 @@ fn repeated_declarations_keep_the_first_block_and_fail_names_from_later_blocks()
             lines.push("  a Draft Item");
         }
         let (schema, found) = check(&lines);
-        assert_eq!(found, [duplicate, "14:5 UnknownSubsetMember"], "{first}");
+        let mut expected = vec![duplicate, "14:5 UnknownSubsetMember"];
+        if first != "a Settings with" {
+            expected.extend(["15:12 UnknownUniqueField", "18:5 UnknownSubsetMember"]);
+        }
+        assert_eq!(found, expected, "{first}");
         assert!(schema.classifications.is_empty());
         assert_eq!(
             schema.subsets.len(),
             usize::from(first == "a set of Ready Items with")
         );
-        assert!(
-            schema
-                .sets
-                .iter()
-                .find(|set| set.name == "Notices")
-                .unwrap()
-                .fields
-                .is_empty()
+        let notices = schema
+            .sets
+            .iter()
+            .find(|set| set.name == "Notices")
+            .unwrap();
+        assert_eq!(
+            field_types(&notices.fields),
+            [("status", Type::Value("Status".into()))]
         );
         let fields = match first {
             "a set of Items with" => {
@@ -582,5 +586,6 @@ fn a_duplicate_set_fields_block_does_not_contribute_classifications() {
     assert_eq!(diagnostics, ["13:5 DuplicateField"]);
     assert_eq!(schema.classifications[0].values, ["Whole", "Broken"]);
     assert_eq!(schema.classifications.len(), 1);
-    assert_eq!(schema.sets[0].fields.len(), 1);
+    assert_eq!(schema.sets[0].fields.len(), 2);
+    assert_eq!(schema.sets[0].fields[1].ty, Type::Value("Shape".into()));
 }

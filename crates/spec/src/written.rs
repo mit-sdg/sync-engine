@@ -20,34 +20,10 @@ pub struct Text {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unrecognized<T> {
+pub struct Unrecognized {
     pub text: Text,
-    /// Possible readings from one small edit, or a reading that did not fit.
-    pub readings: Vec<T>,
-    /// The lines under a rejected opener, kept even when they have no owner.
+    /// The lines under an unrecognized opener, kept even when they have no owner.
     pub members: Vec<Member>,
-}
-
-impl Unrecognized<Member> {
-    pub(crate) fn block(&self) -> &[Member] {
-        // An opener that has no possible owner leaves its members as syntax only.
-        if self.readings.iter().any(|member| {
-            matches!(
-                member,
-                Member::Field(Field {
-                    kind: FieldKind::Collection {
-                        collection: Collection::Set,
-                        ..
-                    },
-                    ..
-                }) | Member::Field(Field { with: true, .. })
-            )
-        }) {
-            &self.members
-        } else {
-            &[]
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,7 +43,7 @@ pub enum TopLevel {
     Declaration(Declaration),
     Containment(Containment),
     Rule(Text),
-    Unrecognized(Unrecognized<TopLevel>),
+    Unrecognized(Unrecognized),
 }
 
 /// How many members a top-level declaration has: the words before its name.
@@ -118,7 +94,7 @@ pub enum Member {
     Field(Field),
     Unique(UniqueLine),
     Rule(Text),
-    Unrecognized(Unrecognized<Member>),
+    Unrecognized(Unrecognized),
 }
 
 /// `a Title`, `a publishedAt Time`, `an optional unique Phone`, `a set of Tags`,

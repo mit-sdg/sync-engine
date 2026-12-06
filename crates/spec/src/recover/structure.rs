@@ -79,29 +79,6 @@ impl Candidate {
     }
 }
 
-#[derive(Eq, Hash, PartialEq)]
-enum Parents {
-    // Only depth matters once no later line needs a collection.
-    Depth(usize),
-    Scopes(Vec<Block>),
-}
-
-impl Parents {
-    fn len(&self) -> usize {
-        match self {
-            Self::Depth(len) => *len,
-            Self::Scopes(scopes) => scopes.len(),
-        }
-    }
-
-    fn parent_at(&self, index: usize) -> Option<Block> {
-        match self {
-            Self::Depth(len) => (index < *len).then_some(Block::Collection),
-            Self::Scopes(scopes) => scopes.get(index).copied(),
-        }
-    }
-}
-
 struct Step {
     rank: Rank,
     child_of: Option<Block>,
@@ -111,7 +88,7 @@ impl Step {
     fn advance(
         lines: &[Facts],
         index: usize,
-        parents: &Parents,
+        parents: &[Block],
         depth: usize,
         mut rank: Rank,
     ) -> Option<Self> {
@@ -129,7 +106,8 @@ impl Step {
         } else {
             None
         };
-        let parent = child_of.or_else(|| depth.checked_sub(2).and_then(|i| parents.parent_at(i)));
+        let parent =
+            child_of.or_else(|| depth.checked_sub(2).and_then(|i| parents.get(i).copied()));
         let misfit = line.misplaced(depth)
             || (line.needs_collection && parent.is_some_and(|scope| scope != Block::Collection));
         rank.cost += 2 * usize::from(misfit);
@@ -157,51 +135,40 @@ impl Step {
         Some(Self { rank, child_of })
     }
 
-    fn place(&self, parents: &Parents, depth: usize) -> Parents {
-        match parents {
-            Parents::Scopes(scopes) => {
-                let mut chosen = scopes[..scopes.len().min(depth - 1)].to_vec();
-                chosen.extend(self.child_of);
-                Parents::Scopes(chosen)
-            }
-            _ => Parents::Depth(depth - 1),
-        }
+    fn place(&self, parents: &[Block], depth: usize) -> Vec<Block> {
+        let mut chosen = parents[..parents.len().min(depth - 1)].to_vec();
+        chosen.extend(self.child_of);
+        chosen
     }
 }
 
 fn choose(lines: &[Facts]) -> Vec<usize> {
     // A flat tree is always possible and costs at most five per line. Try
     // small budgets first so a local correction need not explore trees that
-    // disturb much of the section. No candidate within the budget is pruned.
+    // disturb much of the section. Allow one extra level for underindented
+    // lines without exploring ever deeper scopes as the budget grows.
+    let limit = lines.iter().map(|line| line.written).max().unwrap_or(0) + 1;
     let mut budget = 1;
     loop {
-        if let Some(depths) = within_budget(lines, budget) {
+        if let Some(depths) = within_budget(lines, budget, limit) {
             return depths;
         }
         budget = budget.saturating_mul(2);
     }
 }
 
-fn within_budget(lines: &[Facts], budget: usize) -> Option<Vec<usize>> {
-    let last_unique = lines.iter().rposition(|line| line.needs_collection);
-    let root = if last_unique.is_some() {
-        Parents::Scopes(Vec::new())
-    } else {
-        Parents::Depth(0)
-    };
-    let mut prefixes = HashMap::from([(root, Prefix::default())]);
-    let mut next = HashMap::<Parents, Candidate>::new();
-    let mut by_depth: Vec<Option<Candidate>> = Vec::new();
+fn within_budget(lines: &[Facts], budget: usize, limit: usize) -> Option<Vec<usize>> {
+    let mut prefixes = HashMap::from([(Vec::new(), Prefix::default())]);
+    let mut next = HashMap::<Vec<Block>, Candidate>::new();
     let mut history: Vec<Link> = Vec::new();
     let mut frontier = Vec::new();
     for index in 0..lines.len() {
-        let keep_scopes = last_unique.is_some_and(|last| last > index);
-        if !keep_scopes {
-            let count = prefixes.keys().map(Parents::len).max()? + 2;
-            by_depth.resize_with(count, || None);
-        }
         for (parents, prefix) in prefixes.drain() {
-            let max_depth = if index == 0 { 1 } else { parents.len() + 2 };
+            let max_depth = if index == 0 {
+                1
+            } else {
+                (parents.len() + 2).min(limit)
+            };
             for depth in 1..=max_depth {
                 let Some(step) = Step::advance(lines, index, &parents, depth, prefix.rank) else {
                     continue;
@@ -219,34 +186,18 @@ fn within_budget(lines: &[Facts], budget: usize) -> Option<Vec<usize>> {
                     },
                 };
                 // Only the current depth and ancestor scopes affect later costs.
-                if keep_scopes {
-                    match next.entry(step.place(&parents, depth)) {
-                        Entry::Vacant(entry) => {
-                            entry.insert(candidate);
-                        }
-                        Entry::Occupied(mut entry) if candidate.order() < entry.get().order() => {
-                            entry.insert(candidate);
-                        }
-                        _ => {}
+                match next.entry(step.place(&parents, depth)) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(candidate);
                     }
-                } else {
-                    let best = &mut by_depth[depth - 1];
-                    if best
-                        .as_ref()
-                        .is_none_or(|best| candidate.order() < best.order())
-                    {
-                        *best = Some(candidate);
+                    Entry::Occupied(mut entry) if candidate.order() < entry.get().order() => {
+                        entry.insert(candidate);
                     }
+                    _ => {}
                 }
             }
         }
         frontier.extend(next.drain());
-        frontier.extend(
-            by_depth
-                .iter_mut()
-                .enumerate()
-                .filter_map(|(depth, best)| Some((Parents::Depth(depth), best.take()?))),
-        );
         if frontier.is_empty() {
             return None;
         }

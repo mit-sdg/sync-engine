@@ -33,7 +33,7 @@ pub struct Reading {
     /// The state resolved as far as possible, if there is a concept.
     /// The schema is consistent only when there are no errors.
     pub schema: Option<Schema>,
-    /// Diagnostics in source order, with at most one error per line.
+    /// Diagnostics in source order. A line gets at most one error, plus any missing sections.
     pub diagnostics: Vec<Diagnostic>,
 }
 

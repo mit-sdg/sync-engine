@@ -152,7 +152,11 @@ fn containment_recovery_keeps_only_resolved_distinct_rules() {
                 "an Open Thing is Kept",
                 "a Thing is Kept",
             ],
-            &["10:12 ParameterSetName"],
+            &[
+                "10:12 ParameterSetName",
+                "11:11 UnknownContainmentMember",
+                "12:5 UnknownContainmentMember",
+            ],
             vec![],
         ),
         (

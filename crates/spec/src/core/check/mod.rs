@@ -2,16 +2,13 @@
 
 mod classifications;
 mod containment;
-pub(crate) mod fields;
-pub(crate) mod names;
-pub(crate) mod resolve;
+mod fields;
+mod names;
+mod resolve;
 mod stages;
 mod types;
 mod warnings;
 
-use std::collections::HashMap;
-
-use crate::Position;
 use crate::problem::Problem;
 use crate::schema::Schema;
 use crate::written::{Concept, Member, TopLevel};
@@ -20,7 +17,6 @@ struct Check<'a> {
     schema: Schema,
     resolver: resolve::Resolver,
     problems: &'a mut Vec<Problem>,
-    rejected: HashMap<Position, usize>,
 }
 
 pub fn check(concept: &Concept, problems: &mut Vec<Problem>) -> Schema {
@@ -31,10 +27,9 @@ pub fn check(concept: &Concept, problems: &mut Vec<Problem>) -> Schema {
         },
         resolver: resolve::Resolver::default(),
         problems,
-        rejected: HashMap::new(),
     };
-    let mut blocks = check.bind_names(concept);
-    check.bind_classifications(concept, &mut blocks);
+    let blocks = check.bind_names(concept);
+    check.bind_classifications(&blocks);
     check.check_fields(&blocks);
     check.check_containments(concept);
     let mut schema = check.schema;

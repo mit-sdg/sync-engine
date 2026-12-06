@@ -308,157 +308,8 @@ fn lines_under_rules_are_moved_to_the_rules_depth() {
 }
 
 #[test]
-fn recovery_suppresses_only_follow_on_diagnostics() {
-    for (state, expected) in [
-        // Rule 1: each agreed repair keeps the field.
-        (
-            &[
-                "a set of Items with",
-                "  a Title !",
-                "a set of Tags with",
-                "  a sett of Tags",
-            ][..],
-            &["11:5 UnrecognizedLine", "13:5 UnrecognizedLine"][..],
-        ),
-        // Layout recovery places the field without losing its name.
-        (
-            &["a set of Notes with", "  a Title", "   a Body"],
-            &["12:1 OddIndentation"],
-        ),
-        // Block recovery places Slug where unique can find it.
-        (
-            &[
-                "a set of Notes with",
-                "  a Title",
-                "  unique title",
-                "    a Slug",
-                "  unique slug",
-            ],
-            &["13:1 IndentedTooFar"],
-        ),
-        // The resolver records Slug as failed under a rejected declaration.
-        (
-            &[
-                "a set of Notes with",
-                "  a Title",
-                "a set of Notes with",
-                "  a Slug",
-                "a set of Pinned Notes with",
-                "  unique slug",
-            ],
-            &["12:12 DuplicateDeclaration"],
-        ),
-        // Rule 1: adding `or` keeps the stages of a single-line classification.
-        (
-            &[
-                "a set of Items with",
-                "  a Status is Draft, Published",
-                "a set of Reviews with",
-                "  a Draft Item",
-                "a Draft Item is Published",
-            ],
-            &["11:5 UnrecognizedLine", "14:3 DisjointStageContainment"],
-        ),
-        // Rule 1 applies to the joined text of a wrapped classification too.
-        (
-            &[
-                "a set of Items with",
-                "  a Status is",
-                "    Draft, Published",
-                "a set of Reviews with",
-                "  a Draft Item",
-                "a Draft Item is Published",
-            ],
-            &["12:14 UnrecognizedLine", "15:3 DisjointStageContainment"],
-        ),
-        // Rule 1 keeps Title but cannot hide an unrelated missing field.
-        (
-            &[
-                "a set of Notes with",
-                "  a Title !",
-                "  unique title and missing",
-            ],
-            &["11:5 UnrecognizedLine", "12:22 UnknownUniqueField"],
-        ),
-        // Rule 2: dropping either modifier would declare email, but the
-        // repairs disagree, so only email has a failed binding.
-        (
-            &[
-                "a set of Notes with",
-                "  a unique optional Email",
-                "  unique email",
-                "  unique missing",
-            ],
-            &["11:5 UnrecognizedLine", "13:12 UnknownUniqueField"],
-        ),
-        // Rule 2: the possible set and seq readings share the broken subset's
-        // block. Published is failed, but an unrelated qualifier is missing.
-        (
-            &[
-                "a set of Notes",
-                "a set seq of Flagged Notes with",
-                "  a Status is Draft or Published",
-                "a set of Known Notes",
-                "a Known Note is Published",
-                "a Known Note is Unknown",
-            ],
-            &["11:3 UnrecognizedLine", "15:19 UnknownContainmentTarget"],
-        ),
-        // Rule 2: the nested block has a possible collection owner, so its
-        // classification type fails but its independent type error is checked.
-        (
-            &[
-                "a set of Notes with",
-                "  a set seq of Tags with",
-                "    a Status is Draft or Published",
-                "    a missing Unknown Note",
-                "    unique missing",
-                "  a Status",
-                "  unique status",
-            ],
-            &["11:5 UnrecognizedLine", "13:7 UnknownSubsetMember"],
-        ),
-        // Rule 3: the unreadable lines bind nothing. Use a known qualifier on
-        // the other side to test missing subjects and targets independently.
-        (
-            &[
-                "a set of Notes with",
-                "  a set of Tags with",
-                "    a Status is Draft, ! Published",
-                "    a Absent ! ?",
-                "  a Absent",
-                "a set of Ready Absent",
-                "a Absent is Published",
-                "a Unknown Note is Known",
-                "a Known Note is Published",
-                "a Draft Note is Known",
-                "a Known Note is Unknown",
-                "a set of Known Notes",
-            ],
-            &[
-                "12:7 UnrecognizedLine",
-                "13:7 UnrecognizedLine",
-                "15:18 UnknownSubsetSet",
-                "16:5 UnknownContainmentMember",
-                "17:5 UnknownContainmentSubject",
-                "18:19 UnknownContainmentTarget",
-                "19:5 UnknownContainmentSubject",
-                "20:19 UnknownContainmentTarget",
-            ],
-        ),
-    ] {
-        let reading = spec::read(&with_state(state));
-        assert_eq!(located(&reading), expected, "{state:?}");
-        if expected == ["12:1 OddIndentation"] {
-            let schema = reading.schema.unwrap();
-            assert_eq!(schema.value_types, ["Title", "Body"]);
-        }
-    }
-}
-
-#[test]
 fn discarded_text_does_not_bind_names_in_the_checker() {
-    // Rule 3: Flagged Notes has no repair, so neither its stages nor the
+    // Flagged Notes has no repair, so neither its stages nor the
     // declarations in its nested block bind anything.
     let (schema, diagnostics) = common::check(&[
         "a set of Notes",
@@ -490,28 +341,33 @@ fn discarded_text_does_not_bind_names_in_the_checker() {
 }
 
 #[test]
-fn failed_wrapped_classifications_keep_the_joined_text() {
+fn a_failed_wrap_keeps_each_physical_line() {
     let (state, diagnostics) = read_state(&[
-        "a Stage is",
-        "  Draft, ! Published",
         "a set of Items with",
         "  a Status is",
         "    Draft,",
-        "    ! Published",
+        "    ! ? Published",
     ]);
     assert_eq!(
         diagnostics,
-        ["10:3 UnrecognizedLine", "13:5 UnrecognizedLine"]
+        [
+            "11:5 UnrecognizedLine",
+            "12:7 UnrecognizedLine",
+            "13:7 UnrecognizedLine",
+        ]
     );
-    let [TopLevel::Unrecognized(top), TopLevel::Declaration(items)] = state.as_slice() else {
-        panic!("expected the unrecognized line and a declaration");
-    };
-    let [Member::Unrecognized(member)] = items.members.as_slice() else {
-        panic!("expected one unrecognized member");
-    };
-    assert_eq!(top.text.text, "a Stage is Draft, ! Published");
-    assert_eq!(member.text.text, "a Status is Draft, ! Published");
-    assert!(member.readings.is_empty());
+    let members = &declarations(&state)[0].members;
+    assert!(
+        matches!(&members[0], Member::Field(field) if matches!(field.kind, FieldKind::Value { .. }))
+    );
+    let texts: Vec<_> = members[1..]
+        .iter()
+        .map(|member| match member {
+            Member::Unrecognized(line) => line.text.text.as_str(),
+            _ => panic!("expected a separate unrecognized line"),
+        })
+        .collect();
+    assert_eq!(texts, ["Draft,", "! ? Published"]);
 }
 
 #[test]
@@ -537,7 +393,7 @@ fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
 
 #[test]
 fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
-    // Rule 3: both openers have no repairs. Keep their blocks and syntax
+    // Neither opener has a repair. Keep their blocks and syntax
     // errors, but bind no names from the openers or their children.
     let reading = spec::read(&with_state(&[
         "a set of Flags ! ? with",
@@ -583,7 +439,6 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         panic!("expected the unrecognized field and the unique line");
     };
     assert_eq!(flags.text.text, "a set of Flags ! ? with");
-    assert!(flags.readings.is_empty());
     assert_eq!(flags.members.len(), 1);
     assert_eq!(
         flags.text.at,
@@ -593,7 +448,6 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         }
     );
     assert_eq!(field.text.text, "a title set of text ! ? with");
-    assert!(field.readings.is_empty());
     assert_eq!(field.members.len(), 2);
     assert_eq!(
         field.text.at,
@@ -647,142 +501,6 @@ fn read_repair(lines: &[&str], diagnostic: &str, hint: &str) -> spec::Reading {
 }
 
 #[test]
-fn one_edit_repairs_keep_the_schema_and_explain_the_edit() {
-    for (original, broken, line, diagnostic, hint) in [
-        (
-            &["a set of Flags with", "  a Reporter", "a set of Open Flags"][..],
-            "a set fo Flags with",
-            0,
-            "10:3",
-            "Did you mean `of` instead of `fo`?",
-        ),
-        (
-            &["a set of Flags with", "  a Reporter", "a set of Open Flags"],
-            "A set of Flags with",
-            0,
-            "10:3",
-            "Did you mean `a` instead of `A`?",
-        ),
-        (
-            &["a set of Flags with", "  a Reporter", "a set of Open Flags"],
-            "a set of flags with",
-            0,
-            "10:3",
-            "Write `Flags` with a capital letter.",
-        ),
-        (
-            &["a set of Flags with", "  a Reporter", "  unique reporter"],
-            "  unique Reporter",
-            2,
-            "12:5",
-            "Write `reporter` with a lowercase letter.",
-        ),
-        (
-            &["a set of Notes with", "  a Title"],
-            "a set of Notes wiht",
-            0,
-            "10:3",
-            "Did you mean `with` instead of `wiht`?",
-        ),
-        (
-            &["a set of Baskets with", "  a label Text", "  unique label"],
-            "  a label Text with",
-            1,
-            "11:5",
-            "Remove `with`.",
-        ),
-        (
-            &[
-                "a set of Flags with",
-                "  a Author",
-                "  a Reporter",
-                "  unique author, and reporter",
-            ],
-            "  unique author, reporter",
-            3,
-            "13:5",
-            "Add `and` before the last field.",
-        ),
-        (
-            &[
-                "a set of Items with",
-                "  a Title",
-                "a set of Published Items",
-            ],
-            "set of Items with",
-            0,
-            "10:3",
-            "Add `a`.",
-        ),
-        (
-            &[
-                "a set of Items with",
-                "  a Title",
-                "a set of Published Items",
-            ],
-            "a set Items with",
-            0,
-            "10:3",
-            "Add `of`.",
-        ),
-        (
-            &[
-                "a set of Items with",
-                "  a Status is Draft, Published, or Archived",
-                "a set of Published Items",
-            ],
-            "  a Status Draft, Published, or Archived",
-            1,
-            "11:5",
-            "Add `is`.",
-        ),
-        (
-            &[
-                "a set of People (Person) with",
-                "  an Email",
-                "a set of Featured People",
-                "an optional Chosen Person",
-            ],
-            "a set of People (Person with",
-            0,
-            "10:3",
-            "Add `)` after the singular.",
-        ),
-        (
-            &[
-                "a set of People (Person) with",
-                "  an Email",
-                "a set of Featured People",
-                "an optional Chosen Person",
-            ],
-            "a set of People Person) with",
-            0,
-            "10:3",
-            "Add `(` before the singular.",
-        ),
-        (
-            &[
-                "a set of Notes with",
-                "  a Status is Draft",
-                "    or Published",
-                "a set of Published Notes",
-            ],
-            "    ro Published",
-            2,
-            "12:7",
-            "Did you mean `or` instead of `ro`?",
-        ),
-    ] {
-        let original_reading = spec::read(&with_state(original));
-        assert!(original_reading.diagnostics.is_empty(), "{original:?}");
-        let mut changed = original.to_vec();
-        changed[line] = broken;
-        let reading = read_repair(&changed, &format!("{diagnostic} UnrecognizedLine"), hint);
-        assert_eq!(reading.schema, original_reading.schema, "{changed:?}");
-    }
-}
-
-#[test]
 fn removing_a_word_keeps_the_field_available_to_unique() {
     for line in ["  a Reporter !", "  a ! Reporter"] {
         let reading = read_repair(
@@ -808,54 +526,13 @@ fn removing_a_word_keeps_the_field_available_to_unique() {
 }
 
 #[test]
-fn a_classification_repair_adds_or_and_keeps_its_stages() {
-    for lines in [
-        &["  a Status is Draft, Published"][..],
-        &["  a Status is", "    Draft,", "    Published"],
-    ] {
-        let mut state = vec!["a set of Items with"];
-        state.extend_from_slice(lines);
-        state.push("a set of Published Items");
-        let diagnostic = if lines.len() == 1 {
-            "11:5 UnrecognizedLine"
-        } else {
-            "13:7 UnrecognizedLine"
-        };
-        let reading = read_repair(&state, diagnostic, "Add `or` before the last value.");
-        let concept = reading.concept.unwrap();
-        let (_, values) = classification(declarations(&concept.state)[0]);
-        assert_eq!(texts(values), ["Draft", "Published"]);
-        let last = lines.last().unwrap();
-        assert_eq!(
-            values[1].at,
-            Position {
-                line: 10 + lines.len(),
-                column: last.find("Published").unwrap() + 3,
-            }
-        );
-        assert!(
-            reading
-                .schema
-                .unwrap()
-                .subsets
-                .iter()
-                .any(|subset| subset.qualifier == "Published")
-        );
-    }
-}
-
-#[test]
-fn disagreeing_repairs_in_the_same_rank_keep_their_readings() {
+fn disagreeing_repairs_leave_the_line_unrecognized() {
     let (state, diagnostics) = read_state(&["a set of Flags with", "  a unique optional Email"]);
     assert_eq!(diagnostics, ["11:5 UnrecognizedLine"]);
     let [Member::Unrecognized(line)] = declarations(&state)[0].members.as_slice() else {
         panic!("expected an unrecognized field");
     };
-    let [Member::Field(first), Member::Field(second)] = line.readings.as_slice() else {
-        panic!("expected two possible fields");
-    };
-    assert!(first.optional && !first.unique);
-    assert!(second.unique && !second.optional);
+    assert_eq!(line.text.text, "a unique optional Email");
 }
 
 #[test]

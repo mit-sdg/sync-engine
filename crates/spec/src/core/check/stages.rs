@@ -6,7 +6,7 @@ use crate::written::{Count, Name};
 
 use super::Check;
 use super::names::Block;
-use crate::problem::{BlockId, SetName};
+use super::resolve::BlockId;
 
 pub(super) fn bind(
     owner: &BlockId,
@@ -16,10 +16,7 @@ pub(super) fn bind(
     check: &mut Check<'_>,
     diagnostics: &mut Vec<Problem>,
 ) {
-    let (BlockId::Set(set) | BlockId::Subset(set, _)) = owner else {
-        return;
-    };
-    let SetName::Written(set_name) = set else {
+    let (BlockId::Set(set_name) | BlockId::Subset(set_name, _)) = owner else {
         return;
     };
     let within = match owner {
@@ -28,13 +25,13 @@ pub(super) fn bind(
     };
     let mut shared = None;
     for &value in values {
-        let stage = BlockId::Subset(set.clone(), value.text.clone());
+        let stage = BlockId::Subset(set_name.clone(), value.text.clone());
         let kind = SubsetKind::Stage {
             classification: classification.into(),
             field: field.into(),
             within: within.clone(),
         };
-        if let Some(index) = check.resolver.qualifier(set, &value.text) {
+        if let Some(index) = check.resolver.qualifier(set_name, &value.text) {
             if *owner == stage {
                 diagnostics.push(
                     OwnSubsetAsStage((value.text).to_owned(), set_name.to_owned()).at(value.at),
@@ -55,7 +52,7 @@ pub(super) fn bind(
             check.schema.subsets[index].kind = kind;
         } else {
             check.resolver.bind_qualifier(
-                set.clone(),
+                set_name.clone(),
                 value.text.clone(),
                 check.schema.subsets.len(),
             );
@@ -81,7 +78,7 @@ impl Check<'_> {
     pub(super) fn check_stage_declarations(&mut self, blocks: &[Block<'_>]) {
         for block in blocks {
             if let Some(declaration) = block.declaration
-                && let Some(BlockId::Subset(set, qualifier)) = &block.domain
+                && let BlockId::Subset(set, qualifier) = &block.id
                 && let Some(index) = self.resolver.qualifier(set, qualifier)
                 && matches!(self.schema.subsets[index].kind, SubsetKind::Stage { .. })
                 && declaration.count != Count::Set

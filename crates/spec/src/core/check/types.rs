@@ -2,8 +2,7 @@
 
 use crate::{
     Position,
-    problem::{Key, MemberSpelling, Problem, ProblemKind::*, SetName},
-    recover,
+    problem::{Problem, ProblemKind::*},
     schema::Type,
     written::{Field, Name},
 };
@@ -15,7 +14,6 @@ impl Check<'_> {
         &self,
         words: impl IntoIterator<Item = &'a str>,
         at: Position,
-        member_spelling: MemberSpelling,
     ) -> Result<Type, Problem> {
         let mut words = words.into_iter();
         match (words.next(), words.next(), words.next()) {
@@ -29,58 +27,28 @@ impl Check<'_> {
                 } else if self.resolver.singletons.contains_key(name) {
                     Err(SingletonFieldType(name.into()).at(at))
                 } else {
-                    self.new_value(
-                        name,
-                        Key::Any(vec![
-                            Key::Member(name.into()),
-                            Key::Classification(name.into()),
-                            Key::Singleton(name.into()),
-                        ]),
-                        at,
-                    )?;
                     Ok(Type::Value(name.into()))
                 }
             }
             (Some(qualifier), Some(member), None) => {
-                let (binding, set) = self.resolver.member_set(member, &self.schema);
-                if let Some(index) = self.resolver.qualifier(&set, qualifier) {
+                if let Some(&set) = self.resolver.members.get(member)
+                    && let Some(index) = self
+                        .resolver
+                        .qualifier(&self.schema.sets[set].name, qualifier)
+                {
                     return Ok(Type::SubsetMember {
                         set: self.schema.subsets[index].set.clone(),
                         qualifier: qualifier.into(),
                     });
                 }
-                let qualifier_key = Key::Qualifier(set, qualifier.into());
-                let need = if binding.is_some() {
-                    qualifier_key
-                } else {
-                    Key::Any(vec![
-                        qualifier_key,
-                        Key::RequiredMember(member.into(), member_spelling),
-                    ])
-                };
-                Err(UnknownSubsetMember(qualifier.into(), member.into())
-                    .at(at)
-                    .needing(need))
+                Err(UnknownSubsetMember(qualifier.into(), member.into()).at(at))
             }
             _ => Err(FieldTypeWordCount.at(at)),
         }
     }
 
-    // A written declaration reserves its name even when it could not be bound.
-    // Only a genuinely new name can introduce a value type by use.
-    fn new_value(&self, name: &str, key: Key, at: Position) -> Result<(), Problem> {
-        if recover::names::reserves(self.problems, &key) {
-            return Err(UnavailableType(name.into()).at(at).needing(key));
-        }
-        Ok(())
-    }
-
     pub fn value(&self, field: &Field, words: &[Name]) -> Result<Type, Problem> {
-        self.resolve(
-            words.iter().map(|name| name.text.as_str()),
-            field.at,
-            MemberSpelling::Written,
-        )
+        self.resolve(words.iter().map(|name| name.text.as_str()), field.at)
     }
 
     pub fn element(
@@ -88,9 +56,9 @@ impl Check<'_> {
         field: &Field,
         words: &[Name],
         singular: Option<&Name>,
-    ) -> Result<Type, Problem> {
+    ) -> Result<Option<Type>, Problem> {
         if field.name.is_some() {
-            return self.value(field, words);
+            return self.value(field, words).map(Some);
         }
         let missing_singular = || {
             MissingCollectionSingular(
@@ -105,11 +73,10 @@ impl Check<'_> {
         let (last, prefix) = words.split_last().ok_or_else(missing_singular)?;
         let member = if let Some(&index) = self.resolver.sets.get(&last.text) {
             let set = &self.schema.sets[index];
-            let member = set.member.as_deref().ok_or_else(|| {
-                UnavailableType(set.name.clone())
-                    .at(field.at)
-                    .needing(Key::MemberOfSet(set.name.clone()))
-            })?;
+            let Some(member) = set.member.as_deref() else {
+                // The set declaration already reports the missing singular.
+                return Ok(None);
+            };
             if let Some(singular) = singular
                 && singular.text != member
             {
@@ -119,18 +86,6 @@ impl Check<'_> {
             }
             member
         } else {
-            let set = Key::Set(last.text.clone());
-            self.new_value(
-                &last.text,
-                match prefix {
-                    [qualifier] => Key::Any(vec![
-                        set,
-                        Key::Qualifier(SetName::Written(last.text.clone()), qualifier.text.clone()),
-                    ]),
-                    _ => set,
-                },
-                field.at,
-            )?;
             singular
                 .map(|name| name.text.as_str())
                 .or_else(|| last.text.strip_suffix('s'))
@@ -139,11 +94,7 @@ impl Check<'_> {
         self.resolve(
             prefix.iter().map(|word| word.text.as_str()).chain([member]),
             field.at,
-            if singular.is_some() {
-                MemberSpelling::Written
-            } else {
-                MemberSpelling::Inferred
-            },
         )
+        .map(Some)
     }
 }

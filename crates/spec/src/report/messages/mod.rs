@@ -345,8 +345,6 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             format!("`{set}` is read as a value type and is also the name of a set."),
             Some(format!("Write `{member}` for a member of `{set}`.")),
         ),
-        UnavailableType(name) as Internal => (Severity::Error,
-            format!("The declared type `{name}` could not be resolved."), None),
     }
 }
 

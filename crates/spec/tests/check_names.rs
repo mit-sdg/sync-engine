@@ -88,7 +88,7 @@ fn a_set_needs_a_final_s_or_an_explicit_singular() {
 }
 
 #[test]
-fn a_missing_set_singular_only_suggests_a_unique_written_member_type() {
+fn a_missing_set_singular_suggests_a_name_only_when_the_unresolved_uses_agree() {
     let featured = "an optional Featured Person";
     let verified = ["a set of Teams with", "  a Verified Person"];
     let containment = "a Featured Person is Big";
@@ -113,8 +113,8 @@ fn a_missing_set_singular_only_suggests_a_unique_written_member_type() {
             lines.push(extra);
             let reading = read(&with_state(&lines));
             assert_eq!(
-                reading.diagnostics,
-                [Diagnostic {
+                reading.diagnostics[0],
+                Diagnostic {
                     kind: Kind::MissingSetSingular,
                     severity: Severity::Error,
                     at: Position {
@@ -123,7 +123,7 @@ fn a_missing_set_singular_only_suggests_a_unique_written_member_type() {
                     },
                     message: "The name `People` has no final `s` to remove.".into(),
                     hint: Some(hint.into()),
-                }],
+                },
                 "{lines:?}",
             );
         }
@@ -137,7 +137,7 @@ fn a_missing_set_singular_only_suggests_a_unique_written_member_type() {
     ]));
     assert_eq!(
         reading.diagnostics[0].hint.as_deref(),
-        Some("`Guest` is used below as a member type: write `a seq of GuestsPresent (Guest)`."),
+        Some("Write the member type in parentheses, as in `a seq of People (Person)`."),
     );
 }
 
@@ -150,9 +150,13 @@ fn two_sets_with_missing_singulars_get_only_the_general_hint() {
     ]));
     assert_eq!(
         common::located(&reading),
-        ["10:12 MissingSetSingular", "11:12 MissingSetSingular"]
+        [
+            "10:12 MissingSetSingular",
+            "11:12 MissingSetSingular",
+            "12:24 UnknownSubsetSet"
+        ]
     );
-    for diagnostic in reading.diagnostics {
+    for diagnostic in &reading.diagnostics[..2] {
         assert_eq!(
             diagnostic.hint.as_deref(),
             Some("Write the member type in parentheses, as in `a set of People (Person)`.",)
@@ -191,7 +195,10 @@ fn two_sets_cannot_have_the_same_member_type() {
         "a set of Notes with",
         "  a Pinned Review",
     ]);
-    assert_eq!(diagnostics, ["11:12 DuplicateMemberType"]);
+    assert_eq!(
+        diagnostics,
+        ["11:12 DuplicateMemberType", "13:19 UnknownSubsetSet"]
+    );
     assert_eq!(schema.subsets.len(), 1);
     assert_eq!(
         field_types(&schema.sets[1].fields),

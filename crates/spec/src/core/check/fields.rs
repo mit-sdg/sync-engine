@@ -4,13 +4,12 @@ use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::Position;
-use crate::problem::{BlockId, Key, Problem, ProblemKind::*, SetName};
-use crate::recover;
+use crate::problem::{Problem, ProblemKind::*};
 use crate::schema::{Field, Type, Unique};
 use crate::written::{self, Collection, FieldKind, Member, Name, UniqueLine};
 
 use super::names::{Block, Scope, written_fields};
-use super::resolve::FieldBinding;
+use super::resolve::{BlockId, FieldBinding};
 use super::{Check, warnings::PairField};
 
 impl Check<'_> {
@@ -18,7 +17,7 @@ impl Check<'_> {
         let mut pair_fields = Vec::new();
         let mut checked: Vec<_> = blocks.iter().map(|_| None).collect();
         let mut order: Vec<_> = blocks.iter().enumerate().collect();
-        order.sort_by_key(|(_, block)| self.resolver.ancestors(&block.id).len());
+        order.sort_by_key(|(_, block)| self.resolver.ancestors(&block.id).count());
         for (index, block) in order {
             let singleton = block
                 .declaration
@@ -74,33 +73,25 @@ impl Check<'_> {
         let mut checked = CheckedBlock::default();
         for member in members {
             if let Member::Unrecognized(line) = member {
-                self.discard_block(line.block(), line.text.at);
+                self.discard_block(&line.members, line.text.at);
             }
         }
         for line in written_fields(members) {
             let name = field_name(line);
             if self.resolver.duplicate_field(id, line.at, &name) {
-                if !self.rejected.contains_key(&line.at) {
-                    self.problems.push(DuplicateField(name).at(line.at));
-                }
+                self.problems.push(DuplicateField(name).at(line.at));
                 self.discard_block(&line.members, line.at);
                 continue;
             }
             if let Some(written) = &line.name {
                 self.warn_field(written.at, &name);
             }
-            let ty = if let Some(&index) = self.rejected.get(&line.at) {
-                self.problems[index]
-                    .declares
-                    .push(Key::Field(id.clone(), name.clone()));
-                None
-            } else {
-                self.field_type(line, &mut checked)
-                    .map_err(|mut problem| {
-                        problem.declares.push(Key::Field(id.clone(), name.clone()));
-                        self.problems.push(problem);
-                    })
-                    .ok()
+            let ty = match self.field_type(line, &mut checked) {
+                Ok(ty) => ty,
+                Err(problem) => {
+                    self.problems.push(problem);
+                    None
+                }
             };
             if ty.is_none() {
                 self.discard_block(&line.members, line.at);
@@ -161,15 +152,15 @@ impl Check<'_> {
         &mut self,
         line: &written::Field,
         checked: &mut CheckedBlock,
-    ) -> Result<Type, Problem> {
+    ) -> Result<Option<Type>, Problem> {
         match &line.kind {
             FieldKind::Classification { type_name, .. } => {
-                Ok(Type::Classification(type_name.text.clone()))
+                Ok(Some(Type::Classification(type_name.text.clone())))
             }
             FieldKind::Value { words } => {
                 let ty = self.value(line, words)?;
                 self.note_value(line, &ty, checked);
-                Ok(ty)
+                Ok(Some(ty))
             }
             FieldKind::Collection {
                 collection,
@@ -177,14 +168,15 @@ impl Check<'_> {
                 singular,
             } => {
                 collection_problems(line, singular.as_ref(), self.problems);
-                let element = self.element(line, words, singular.as_ref())?;
+                let Some(element) = self.element(line, words, singular.as_ref())? else {
+                    return Ok(None);
+                };
                 self.note_value(line, &element, checked);
                 let pair = match &element {
-                    Type::Member { set } => Some(BlockId::Set(SetName::Written(set.clone()))),
-                    Type::SubsetMember { set, qualifier } => Some(BlockId::Subset(
-                        SetName::Written(set.clone()),
-                        qualifier.clone(),
-                    )),
+                    Type::Member { set } => Some(BlockId::Set(set.clone())),
+                    Type::SubsetMember { set, qualifier } => {
+                        Some(BlockId::Subset(set.clone(), qualifier.clone()))
+                    }
                     _ => None,
                 };
                 let mut nested = CheckedBlock::default();
@@ -200,12 +192,12 @@ impl Check<'_> {
                     checked.values.append(&mut nested.values);
                     checked.pairs.append(&mut nested.pairs);
                 }
-                Ok(Type::Collection {
+                Ok(Some(Type::Collection {
                     collection: *collection,
                     element: Box::new(element),
                     fields: nested.fields,
                     uniques: nested.uniques,
-                })
+                }))
             }
         }
     }
@@ -250,23 +242,8 @@ impl Check<'_> {
                     }
                 }
             } else {
-                let scopes = std::iter::once(id.clone()).chain(self.resolver.ancestors(id));
-                let key = Key::Any(
-                    scopes
-                        .map(|owner| Key::Field(owner, name.text.clone()))
-                        .chain(recover::names::unbound_fields(
-                            &self.resolver,
-                            &self.schema,
-                            id,
-                            &name.text,
-                        ))
-                        .collect(),
-                );
-                self.problems.push(
-                    UnknownUniqueField(name.text.clone())
-                        .at(name.at)
-                        .needing(key),
-                );
+                self.problems
+                    .push(UnknownUniqueField(name.text.clone()).at(name.at));
             }
         }
         if fields.len() != names.len() {
@@ -287,7 +264,7 @@ impl Check<'_> {
     }
 }
 
-pub(super) fn collection_problems(
+fn collection_problems(
     field: &written::Field,
     singular: Option<&Name>,
     problems: &mut Vec<Problem>,
@@ -305,7 +282,7 @@ pub(super) fn collection_problems(
     }
 }
 
-pub(crate) fn field_name(field: &written::Field) -> String {
+pub(super) fn field_name(field: &written::Field) -> String {
     if let Some(name) = &field.name {
         return name.text.clone();
     }

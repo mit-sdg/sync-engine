@@ -16,6 +16,7 @@ fn many_misplaced_lines_read_quickly() {
             "  a Title".into(),
             "    a Body".into(),
             "  a Summary".into(),
+            "  unique title".into(),
         ]);
     }
     let lines: Vec<_> = lines.iter().map(String::as_str).collect();
@@ -23,7 +24,7 @@ fn many_misplaced_lines_read_quickly() {
     let start = Instant::now();
     let reading = spec::read(&source);
     let elapsed = start.elapsed();
-    println!("800 state lines, 200 misplaced: {elapsed:?}");
+    println!("1,000 state lines, 200 misplaced, with uniqueness: {elapsed:?}");
     assert!(elapsed < Duration::from_millis(750), "{elapsed:?}");
     assert_eq!(reading.diagnostics.len(), 200);
     assert!(
@@ -39,7 +40,7 @@ fn many_misplaced_lines_read_quickly() {
             .sets
             .iter()
             .take(200)
-            .all(|set| set.fields.len() == 3)
+            .all(|set| set.fields.len() == 3 && set.uniques.len() == 1)
     );
 }
 
@@ -105,9 +106,14 @@ fn the_ranked_reading_chooses_the_block_tree() {
         ),
         (
             "only a declaration pushed in",
-            &["  a set of Notes with", "  a Title", "  a Body"],
-            &[1, 2, 2],
-            "10:1 IndentedTooFar",
+            &[
+                "Rule: notes have titles",
+                "  a set of Notes with",
+                "  a Title",
+                "  a Body",
+            ],
+            &[1, 1, 2, 2],
+            "11:1 IndentedTooFar",
         ),
         (
             "whole block pushed in; the later field can stay as written",

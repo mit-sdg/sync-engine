@@ -115,7 +115,12 @@ fn a_set_with_no_singular_keeps_its_set_name_without_binding_a_member_type() {
     ]);
     assert_eq!(
         diagnostics,
-        ["10:12 MissingSetSingular", "12:21 UnknownSubsetSet"]
+        [
+            "10:12 MissingSetSingular",
+            "12:21 UnknownSubsetSet",
+            "13:24 UnknownSubsetSet",
+            "17:5 UnknownSubsetMember"
+        ]
     );
     assert_eq!(schema.subsets.len(), 1);
     assert_eq!(schema.subsets[0].set, "People");

@@ -17,3 +17,5 @@
   Remove `!`.
 29:12: error: `Votes` is already declared.
   Merge the declarations or give this one a different name.
+32:12: error: The field `ballot` is outside this `unique` line's scope.
+  Use a field of this block or, for a subset, a field of its set.
