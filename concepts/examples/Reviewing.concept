@@ -1,0 +1,36 @@
+-- Reviewing.concept
+
+concept Reviewing [Reviewer, Item]
+
+purpose
+  Let people rate and review things, one review each.
+
+principle
+  Bo gives the bread 5 stars and Cy gives it 3; the average is 4. Bo cannot
+  review the bread a second time, but he can edit his review. Staff pin Cy's
+  review to the top, then Bo's under it.
+
+state
+  a seq of Reviews with
+    an Item
+    a Reviewer
+    a Rating
+    an optional Note
+    unique item and reviewer
+
+  a seq of Pinned Reviews
+
+actions
+  review (item: Item, reviewer: Reviewer, rating: Rating, note: Note) : (review: Review)
+  edit (review: Review, rating: Rating, note: Note)
+  pin (review: Review)
+  movePin (review: Review, before: Review)
+  unpin (review: Review)
+
+queries
+  _reviews (item: Item) : many (review: Review, reviewer: Reviewer, rating: Rating)
+    in the order the reviews arrived
+  _pinned () : many (review: Review)
+    in pin order
+  _average (item: Item) : optional (average: Rating)
+    computed from the reviews; not stored

@@ -1,0 +1,27 @@
+-- Surveying.concept
+
+concept Surveying [Respondent, Question, Option]
+
+purpose
+  Collect each respondent's choices for multiple-choice questions.
+
+principle
+  Asked which allergies she has, Ari picks peanuts. Bo answers that he has
+  none. Cy has not answered, so he is still asked. Later Ari changes her answer
+  to peanuts and dairy.
+
+state
+  a set of Responses with
+    a Respondent
+    a Question
+    a chosen set of Option
+    unique respondent and question
+
+  -- Bo's response exists and has no options chosen; Cy has no response.
+
+actions
+  respond (respondent: Respondent, question: Question, chosen: set of Option) : (response: Response)
+    replaces any earlier response to the same question
+
+queries
+  _response (respondent: Respondent, question: Question) : optional (chosen: set of Option)

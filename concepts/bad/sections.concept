@@ -1,0 +1,11 @@
+concept Example [Item]
+
+Purpose
+  Shows section mistakes.
+
+state
+  a set of Items with
+    a Title
+
+principle
+  Nothing happens.

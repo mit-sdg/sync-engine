@@ -1,0 +1,24 @@
+concept Example [Item]
+
+purpose
+  Show checking messages.
+
+principle
+  Each mistake has a suggested fix.
+
+state
+  a set of People
+  a Limits (Limit)
+  a set of Trusted Verified Users
+  a set of Ready Reports
+  a set of Items with
+    a Status is Draft or Published
+    an optional set of Tags
+    a unique set of Names
+    a Limits
+    a title Text
+    a title Name
+  a seq of Published Items
+
+actions
+  act ()

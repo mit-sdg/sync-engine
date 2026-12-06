@@ -1,0 +1,17 @@
+concept Example [Item]
+
+purpose
+  Shows indentation mistakes.
+
+principle
+  Nothing happens.
+
+state
+  a set of Items with
+   a Title
+	a Body
+  a set of Tags with
+      a Name
+
+actions
+  act ()

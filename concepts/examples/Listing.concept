@@ -1,0 +1,28 @@
+-- Listing.concept
+
+concept Listing [Owner, Item]
+
+purpose
+  Let people keep ordered lists of things, such as playlists or meal plans.
+
+principle
+  Ari makes a list called "this week" with pasta, soup, pasta, curry. Pasta is
+  on it twice. She moves curry to the top.
+
+state
+  a set of Lists with
+    an Owner
+    a Name
+    an items seq of Item
+
+  Rule: a list holds at most 100 items
+
+actions
+  create (owner: Owner, name: Name) : (list: List)
+  append (list: List, item: Item)
+  move (list: List, from: Position, to: Position)
+  removeAt (list: List, position: Position)
+
+queries
+  _items (list: List) : many (item: Item)
+    in list order

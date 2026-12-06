@@ -1,0 +1,12 @@
+10:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+  Did you mean `with` instead of `wiht`?
+12:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+  A classification is a field: put it inside a set, under `a set of ... with`.
+13:3: error: This line has lines indented under it, but does not end in `with`.
+  Add `with` at the end of the line, or unindent the lines under it.
+14:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Did you mean `set` instead of `sett`?
+15:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+  Prose goes on a line that starts with `Rule:`.
+16:3: error: This line ends in `with`, but nothing is indented under it.
+  Indent at least one field under it, or remove `with`.

@@ -1,0 +1,41 @@
+-- Vouching.concept
+
+concept Vouching [User]
+
+purpose
+  Build trust among users without a central authority.
+
+principle
+  Ari, a verified user, vouches for Bo. Once Bo has enough vouches, he is
+  verified. Moderators mark some verified users as trusted. Revoking Bo's
+  verification while he is trusted is refused until he is untrusted first.
+
+state
+  a set of Users with
+    a Reputation
+
+  a set of Verified Users with
+    a verifiedOn Time
+
+  a set of Trusted Users
+
+  a Trusted User is Verified
+
+  a set of Vouches (Vouch) with
+    a sponsor User
+    a candidate User
+    unique sponsor and candidate
+
+actions
+  vouch (sponsor: User, candidate: User)
+    requires the sponsor to be verified; raises the candidate's reputation
+  verify (user: User)
+  trust (user: User)
+    requires a verified user
+  untrust (user: User)
+  revoke (user: User)
+    requires a user who is not trusted; the user stops being verified
+
+queries
+  _reputation (user: User) : (reputation: Reputation)
+  _verified () : many (user: User, verifiedOn: Time)

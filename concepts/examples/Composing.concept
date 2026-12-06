@@ -1,0 +1,25 @@
+-- Composing.concept
+
+concept Composing [Whole, Part]
+
+purpose
+  Record how much of each part goes into a whole.
+
+principle
+  The bread uses 500 g of flour and 10 g of salt; the cake uses 200 g of flour.
+  Changing the cake's flour does not change the bread's. Clearing the bread
+  removes all of its amounts.
+
+state
+  a set of Wholes with
+    a set of Parts with
+      an Amount
+
+actions
+  set (whole: Whole, part: Part, amount: Amount)
+  remove (whole: Whole, part: Part)
+  clear (whole: Whole)
+
+queries
+  _parts (whole: Whole) : many (part: Part, amount: Amount)
+  _wholesUsing (part: Part) : many (whole: Whole, amount: Amount)

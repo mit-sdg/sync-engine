@@ -1,0 +1,30 @@
+-- Publishing.concept
+
+concept Publishing [Item]
+
+purpose
+  Let an item be prepared in private, made public, and later withdrawn.
+
+principle
+  Ari drafts a post; nobody else can see it. She publishes it, and it becomes
+  visible, with the time it was published. Later she archives it: it is no
+  longer visible, and it no longer has a published time.
+
+state
+  a set of Items with
+    a Status is Draft, Published, or Archived
+
+  a set of Published Items with
+    a publishedAt Time
+
+actions
+  draft (item: Item)
+    the item becomes a draft
+  publish (item: Item)
+    requires a draft; it becomes published, and publishedAt is now
+  archive (item: Item)
+    requires a published item; it becomes archived
+
+queries
+  _status (item: Item) : (status: Status)
+  _published () : many (item: Item, publishedAt: Time)

@@ -1,0 +1,33 @@
+-- Flagging.concept
+
+concept Flagging [Reporter, Target]
+
+purpose
+  Let people flag content, and let moderators decide each flag.
+
+principle
+  Bo flags a post as spam. While his flag is open, he cannot flag the same post
+  again. A moderator dismisses it with an explanation; Bo can then flag the
+  post again.
+
+state
+  a set of Flags with
+    a Reporter
+    a Target
+    a Reason
+    a Stage is Open, Upheld, or Dismissed
+
+  a set of Open Flags with
+    unique reporter and target
+
+  a set of Dismissed Flags with
+    an Explanation
+
+actions
+  flag (reporter: Reporter, target: Target, reason: Reason) : (flag: Flag)
+  uphold (flag: Flag)
+  dismiss (flag: Flag, explanation: Explanation)
+
+queries
+  _open () : many (flag: Flag, target: Target, reason: Reason)
+  _flag (flag: Flag) : (target: Target, stage: Stage)

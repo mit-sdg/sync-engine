@@ -1,0 +1,6 @@
+1:1: error: The concept has no `actions` section.
+  Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.
+3:1: error: `Purpose` is not a section.
+  Did you mean `purpose`?
+10:1: error: The `principle` section is out of order.
+  The sections go in this order: `purpose`, `principle`, `state`, `actions`, `queries`.

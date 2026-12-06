@@ -1,0 +1,25 @@
+-- Categorizing.concept
+
+concept Categorizing [Item]
+
+purpose
+  Group items under named categories.
+
+principle
+  Staff create "Breakfast" and "Dessert". Ari's pancakes go in both. Creating
+  a second category named "Breakfast" is refused.
+
+state
+  a set of Categories (Category) with
+    a unique Name
+    an items set of Item
+
+actions
+  create (name: Name) : (category: Category)
+  rename (category: Category, name: Name)
+  add (category: Category, item: Item)
+  remove (category: Category, item: Item)
+
+queries
+  _categories () : many (category: Category, name: Name)
+  _items (category: Category) : many (item: Item)

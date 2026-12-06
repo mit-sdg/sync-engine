@@ -1,0 +1,22 @@
+-- Featuring.concept
+
+concept Featuring [Item]
+
+purpose
+  Highlight one item at a time.
+
+principle
+  Staff feature Ari's post, and the front page shows it. Featuring Bo's post
+  replaces it. After staff unfeature it, nothing is featured.
+
+state
+  an optional Featured Item with
+    a featuredAt Time
+
+actions
+  feature (item: Item)
+    the item becomes the featured one, replacing any other
+  unfeature ()
+
+queries
+  _featured () : optional (item: Item, featuredAt: Time)

@@ -1,0 +1,30 @@
+-- Sessioning.concept
+
+concept Sessioning [Subject]
+
+purpose
+  Keep people signed in for a while, without them proving who they are on
+  every request.
+
+principle
+  After Ari signs in, each request carrying her token is hers, until she signs
+  out or the session lifetime passes. Refreshing gives her a new token for the
+  same session.
+
+state
+  a Limits with
+    a sessionLifetime Duration
+
+  a set of Sessions with
+    a Subject
+    a unique Token
+    a startedAt Time
+    an expiresAt Time
+
+actions
+  start (subject: Subject) : (token: Token)
+  refresh (token: Token) : (token: Token)
+  end (token: Token)
+
+queries
+  _current (token: Token) : optional (subject: Subject)

@@ -1,0 +1,29 @@
+-- Sharing.concept
+
+concept Sharing [Item, Person, Circle]
+
+purpose
+  Share something either with one person or with a whole circle.
+
+principle
+  Ari shares her recipe with Bo directly, and with her "family" circle. Bo, and
+  everyone in the family circle, can open it.
+
+state
+  a set of Shares with
+    an Item
+    a Kind is Direct or Group
+
+  a set of Direct Shares with
+    a Person
+
+  a set of Group Shares with
+    a Circle
+
+actions
+  shareWith (item: Item, person: Person) : (share: Share)
+  shareWithCircle (item: Item, circle: Circle) : (share: Share)
+  unshare (share: Share)
+
+queries
+  _shares (item: Item) : many (share: Share, kind: Kind)

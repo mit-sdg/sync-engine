@@ -1,0 +1,75 @@
+// The line forms of a `.concept` file.
+//
+// Each rule reads one line whose indentation and comment the layout reader
+// has already removed. What each form means is defined in notes/ssf/.
+
+// The header ------------------------------------------------------------------
+
+// `concept Publishing [Item]`
+header     = { SOI ~ "concept" ~ end ~ sp ~ type_name ~ parameters? ~ EOI }
+parameters = { sp? ~ "[" ~ sp? ~ type_name ~ (sp? ~ "," ~ sp? ~ type_name)* ~ sp? ~ "]" }
+
+// State lines -----------------------------------------------------------------
+
+// A line directly under `state`.
+top_line = { SOI ~ (rule_line | containment | declaration) ~ EOI }
+
+// A line inside a `with` block.
+member_line = { SOI ~ (rule_line | unique_line | classification | field) ~ EOI }
+
+// `a set of Items with`, `an optional Featured Item`, `a set of Categories (Category)`
+declaration = { article ~ sp ~ (count ~ sp)? ~ type_words ~ (sp ~ singular)? ~ (sp ~ with)? }
+count       = { set_of | seq_of | optional }
+set_of      = { "set" ~ end ~ sp ~ "of" ~ end }
+seq_of      = { "seq" ~ end ~ sp ~ "of" ~ end }
+
+// `a Trusted User is Verified`
+containment = { article ~ sp ~ type_words ~ sp ~ "is" ~ end ~ sp ~ type_name }
+
+// `a Title`, `a publishedAt Time`, `an optional unique Phone`,
+// `a set of Tags`, `an items seq of Item`, `a set of Parts with`
+field            = { article ~ sp ~ (modifier ~ sp)* ~ (collection_field | value_field) }
+modifier         = { optional | unique }
+collection_field = { (field_name ~ sp)? ~ collection ~ sp ~ "of" ~ end ~ sp ~ type_words ~ (sp ~ singular)? ~ (sp ~ with)? }
+collection       = { set | seq }
+value_field      = { (field_name ~ sp)? ~ type_words }
+
+// `a Status is Draft, Published, or Archived`
+classification = { article ~ sp ~ (modifier ~ sp)* ~ (field_name ~ sp)? ~ type_name ~ sp ~ "is" ~ end ~ sp ~ values }
+values         = { type_name ~ (sp? ~ "," ~ sp ~ type_name)* ~ ((sp? ~ ",")? ~ sp ~ "or" ~ end ~ sp ~ type_name)? }
+
+// `unique item and voter`, `unique person, target, and kind`
+unique_line = { "unique" ~ end ~ sp ~ field_names }
+field_names = { field_name ~ (sp? ~ "," ~ sp ~ field_name)* ~ ((sp? ~ ",")? ~ sp ~ "and" ~ end ~ sp ~ field_name)? }
+
+// `Rule: a published item has at least one step`
+rule_line = { "Rule:" ~ sp? ~ rule_text }
+rule_text = { ANY* }
+
+// Words -----------------------------------------------------------------------
+
+singular   = { "(" ~ type_name ~ ")" }
+type_words = { type_name ~ (sp ~ type_name)* }
+
+// Types and sets start with an uppercase letter, fields with a lowercase one,
+// in any cased script.
+type_name  = @{ UPPERCASE_LETTER ~ name_char* }
+field_name = @{ !keyword ~ LOWERCASE_LETTER ~ name_char* }
+name_char  = _{ LETTER | NUMBER | "_" }
+
+with     = { "with" ~ end }
+optional = { "optional" ~ end }
+unique   = { "unique" ~ end }
+set      = { "set" ~ end }
+seq      = { "seq" ~ end }
+article  = _{ ("an" | "a") ~ end }
+
+// Each keyword carries its own word-boundary check, so that `and` is not read
+// as `an` followed by `d`.
+keyword = _{
+    "and" ~ end | "an" ~ end | "a" ~ end | "is" ~ end | "of" ~ end | "optional" ~ end
+  | "or" ~ end | "seq" ~ end | "set" ~ end | "unique" ~ end | "with" ~ end
+}
+
+end = _{ !name_char }
+sp  = _{ " "+ }
