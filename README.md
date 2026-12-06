@@ -1,37 +1,37 @@
 # sync-engine
 
-sync-engine is a framework for building applications with concept design. An
-application is made of small, independent concepts, such as `Publishing`,
-`Flagging`, or `Sessioning`. Each concept has its own purpose, state, actions,
-and queries, and never refers to another concept; reactions compose concepts
-into the application's behavior. Background on concept design is collected at
-<https://61040.github.io/fa26/resources/>.
+sync-engine is a framework for building applications out of **concepts**.
 
-Each concept is written as a `.concept` file, its **specification**, with
-plain sections for `purpose`, `principle`, `state`, `actions`, and `queries`.
-The `state` section is written in **SSF** (Simple State Form), a small
-indentation-based language.
+## What a concept is
 
-The specification is the source of truth. At build time, Rust is generated
-from it, and the concept's implementation must use that generated interface,
-so the code cannot drift from the specification. The engine owns all concept
-state, in memory. Every **flow** (a chain of actions) runs as one transaction
-that keeps all its changes or none, and the promises the state makes are
-checked when the flow commits.
+A concept is one piece of an application's behavior, written so that it
+stands on its own. Publishing is an example: it lets someone keep an item as
+a private draft, publish it, and later archive it.
 
-## Status
+A concept does not know what the rest of the application is. Publishing does
+not care whether the items are blog posts or photos, or who the users are.
+That is what lets the same concept be reused in another application.
 
-Early work in a single Cargo workspace. Nothing is published yet, and interfaces are still changing.
+Each concept has four parts:
 
-Today the workspace reads and checks the `state` section, generates Rust interfaces from it, and runs single-writer in-memory flows with commit-time promise checks. Actions and queries are kept as plain text until their syntax is designed. Generating action traits and query signatures, parallel flows, persistence, and a wire encoding for identities are planned.
+- a **purpose**: what it is for, in a sentence or two;
+- a **state**: the data it keeps (for Publishing, which items are drafts,
+  which are published, and when each was published);
+- **actions**: what can change that state (draft, publish, archive);
+- **queries**: what can be asked about it (which items are published).
 
-## Example
+Concepts never call each other. An application connects them with
+**reactions**: when an action happens in one concept, an action runs in
+another. For example, when an item is published, a notification is sent.
+Designing software this way is called concept design; background reading is
+collected at <https://61040.github.io/fa26/resources/>.
 
-A concept specification ([`concepts/examples/Publishing.concept`](concepts/examples/Publishing.concept)):
+## How a concept is written
+
+Each concept is a `.concept` file, its **specification**. Here is the
+Publishing concept ([`concepts/examples/Publishing.concept`](concepts/examples/Publishing.concept)):
 
 ```text
--- Publishing.concept
-
 concept Publishing [Item]
 
 purpose
@@ -63,14 +63,57 @@ queries
   _published () : many (item: Item, publishedAt: Time)
 ```
 
-## Crates
+Reading it from the top:
 
-The crates form a pipeline: `spec` → `codegen` → generated Rust in an app's concept modules → `engine`. `examples-app` exercises all three.
+- `[Item]` says the items come from outside the concept.
+- The **principle** is a short story of how the concept is meant to be used.
+- The **state** is written in SSF (Simple State Form), a small language where
+  each line declares something the concept keeps. Here: every item has a
+  status, which is Draft, Published, or Archived; and the items that are
+  published also have the time they were published.
+- The **actions** and **queries** list what the concept does and answers.
 
-- [`crates/spec`](crates/spec/README.md): reads a `.concept` file and returns what was written, the checked **schema**, and diagnostics with positions and hints.
-- [`crates/codegen`](crates/codegen/README.md): turns a concept specification into the Rust interface its implementation must use (state today; action traits and query signatures once their syntax is designed).
-- [`crates/engine`](crates/engine/README.md): the in-memory runtime: opaque identities, transactional flows with an undo log, and commit-time promise checks.
-- [`crates/examples-app`](crates/examples-app/README.md): a test fixture (not a runnable app) that generates and compiles the eleven example concepts and runs principles as flows.
+## What sync-engine does with it
+
+1. **Checks the specification.** The `state` section must make sense: for
+   example, a subset must belong to a set that exists, and nothing may be
+   declared twice. Mistakes are reported with their line, column, and a hint.
+2. **Generates Rust from it.** The concept's code, which you write in Rust,
+   must use the generated types. For example, an item cannot be marked
+   Published without a published time: that would not compile. So the code
+   cannot drift from the specification.
+3. **Runs it.** The engine keeps every concept's state in memory. A **flow**
+   is one request worked through the application: an action, and the
+   reactions it sets off. Each flow runs as one transaction: it keeps all its
+   changes or none. When a flow finishes, the engine checks that the state
+   still keeps the promises its specification makes (for example, that a
+   published item has a published time) before keeping the changes.
+
+## Status
+
+Early work. Nothing is published yet, and interfaces are still changing.
+
+Built today: checking specifications, generating Rust from the `state`
+section, and running flows in memory, one at a time, with the promises
+checked. Not built yet: the syntax of actions and queries (they are kept as
+plain text for now), reactions, running flows in parallel, saving state to
+disk, and a server.
+
+## The code
+
+The three steps above are three crates, in this order:
+
+- [`crates/spec`](crates/spec/README.md) does step 1. It reads a `.concept`
+  file, reports mistakes, and produces the **schema**: the checked meaning of
+  the `state` section.
+- [`crates/codegen`](crates/codegen/README.md) does step 2. It generates the
+  Rust that a concept's code must use (from the state today; from actions and
+  queries once their syntax is designed).
+- [`crates/engine`](crates/engine/README.md) does step 3. It keeps the state
+  in memory, runs flows, and checks the promises.
+- [`crates/examples-app`](crates/examples-app/README.md) is not an
+  application. It is a test: it generates and compiles the Rust for the
+  eleven example concepts, and runs three of them through real flows.
 
 ## Where to start reading
 
