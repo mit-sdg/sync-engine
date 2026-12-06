@@ -33,11 +33,16 @@ and give no second message. A repeated declaration takes the first one's
 place; a classification that breaks a rule still gives its field a type and
 still adds the stages that don't clash. Only a set declaration that cannot be
 kept (a reserved parameter name, a second set with the same member type, a
-missing singular) is dropped; the words it wrote go on one list (a member
-type owned by a kept set is left off), and an "unknown name" error is skipped
-when the unknown word is on that list. The list is consulted only when a
-lookup fails: if `Item`'s set is found but has no `Trusted` subset,
-`a Trusted Item` is always an error. A classification on a field whose name
+missing singular) is dropped; the words it wrote go on one list, together
+with every word of a line that matched no form (at any depth). A word on that
+list never gets an "unknown name" error, in any position (member type,
+qualifier, containment subject or target, subset base), and a field name in a
+`unique` line is skipped when it is such a word with its first letter
+lowercased. Member types and set names owned by a kept set are left off the
+list, so with `a set of Items` kept, `a Trusted Item` is still an error. The
+blocks of dropped declarations are not checked (like the fields of a repeated
+declaration), so a mistake inside one shows up once the declaration is fixed.
+A classification on a field whose name
 is already taken (in its block, or for a subset, in its set) is still
 collected, so its type and its stages that don't clash exist, but quietly:
 the duplicate field is its only message. Classifications are collected in

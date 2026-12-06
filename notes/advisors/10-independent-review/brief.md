@@ -73,7 +73,11 @@ test run takes about 0.4 seconds after building.
    what it finds; and which important rule has **no** failing-case test.
 4. **Deletions.** Anything that can simply go.
 
-**The bar.** Report a bug of any size. Report a simplification only if it
+**The bar.** Report a bug of any size, with one limit for recovery bugs
+(one mistake giving several messages, or hiding another): each mistake
+involved must be one an author could plausibly make on its own. Combinations
+of unusual mistakes on the same names, and implausible names (a type named
+`And`), are below the bar. Report a simplification only if it
 saves about 10 lines or more, or removes a type, module, or concept. Report a
 test change only if it cuts test code or run time without losing a rule's
 coverage, or adds a missing rule.
@@ -98,6 +102,11 @@ subset's fields (waiting for the lead designer).
   one;
 - a depth limit against stack exhaustion from very deep nesting: a chain deep
   enough to matter needs a file of many megabytes;
+- skipping `ImplicitSetSingular` for an explicit singular equal to the stem
+  (`a set of Categories (Categorie)`): the warning is still right;
+- optimizing dependencies in the dev profile: no clear gain measured;
+- checking the blocks of dropped declarations: the design notes say they are
+  not checked;
 - design questions already noted for the lead designer: one-value
   classifications (`a Status is Draft`), containment between two stages of one
   classification, and the extra errors after a missing singular on an

@@ -62,7 +62,12 @@ unexpected indentation.
 A line that matches no form is kept in "what was written" as unrecognized,
 and the lines under it are still read for their own syntax errors. The
 checker treats its words as names that failed (no "unknown name" errors for
-them). `Rule:` needs text after it.
+them). A failed wrapped classification gives one message, at its first line.
+Lines indented under a line that takes no block are reported once; under a
+field or `unique` line they are then read as members of the enclosing block,
+elsewhere (under a `seq` field, a containment sentence, or an unrecognized
+line) for syntax only. A repeated section's state is read occurrence by
+occurrence, so no block crosses a heading. `Rule:` needs text after it.
 
 A malformed header does not stop reading: the sections and state lines are
 still read and their syntax errors reported. Only checking needs a valid
