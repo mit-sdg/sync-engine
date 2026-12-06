@@ -38,19 +38,18 @@ crates/spec/src/report/   raw problems -> diagnostics: which to show, and all wo
 written.rs, schema.rs     the public data; lib.rs `spec::read`
 ```
 
-How recovery is meant to work is in `notes/engine/03-recovery.md`. The rule
-"one mistake, one message" is tested by `crates/spec/tests/mistakes.rs`, which
-applies thirteen kinds of ordinary mistakes to every state line of the
-examples and checks one message per mistake, pairs of mistakes, and the
-recovered schema; it keeps a baseline of known failures (29 single, 0 pair,
-16 schema) that may only go down.
+How recovery works is in `notes/engine/03-recovery.md` (read its
+"Priority" section first). `crates/spec/tests/mistakes.rs` applies many kinds
+of ordinary mistakes to every state line of the examples.
 
-Today: `crates/spec/src` is about 4,860 lines. `crates/spec/tests` has about
-130 tests plus the `concepts/bad/` snapshots; a test run takes about a second.
-The mistakes test's known failures are 20 single, 0 pair, 3 schema. The
+Today: `crates/spec/src` is about 4,170 lines (`core/` about 2,490,
+`recover/` about 600, `report/` about 620). `crates/spec/tests` is about 4,420
+lines plus the `concepts/bad/` snapshots. The mistakes test now checks that
+every mistake gets at least one message (at its line or its opener) and that
+clear repairs keep the schema; it no longer counts extra messages. The
 indentation rule is two or four spaces per level, the same throughout a file
-(decided). `crates/codegen` and `crates/engine` are out of scope for this
-round: they are being rewritten.
+(decided). `crates/codegen`, `crates/engine`, and `crates/examples-app` are
+out of scope for this round.
 
 ## What the lead designer wants
 
