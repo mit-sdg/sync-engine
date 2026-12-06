@@ -56,26 +56,26 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
             let relations = engine::Relations::new(
-                __store,
+                store,
                 &[ITEMS, PUBLISHED_ITEMS, DRAFT_ITEMS, ARCHIVED_ITEMS],
             );
             let items = engine::Table::<ItemFields>::new(
-                __store,
+                store,
                 relations,
                 ITEMS,
                 engine::TableOrder::Set,
                 engine::TableSource::Parameter,
-                move |__row, _, _, __facts| match &__row.status {
+                move |row, _, _, facts| match &row.status {
                     ItemStatus::Draft => {
-                        __facts.member_of(DRAFT_ITEMS);
+                        facts.member_of(DRAFT_ITEMS);
                     }
                     ItemStatus::Published { .. } => {
-                        __facts.member_of(PUBLISHED_ITEMS);
+                        facts.member_of(PUBLISHED_ITEMS);
                     }
                     ItemStatus::Archived => {
-                        __facts.member_of(ARCHIVED_ITEMS);
+                        facts.member_of(ARCHIVED_ITEMS);
                     }
                 },
             )?;

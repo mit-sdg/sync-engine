@@ -34,16 +34,16 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[CATEGORIES]);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[CATEGORIES]);
             let categories = engine::Table::<Category>::new(
-                __store,
+                store,
                 relations,
                 CATEGORIES,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |__row, _, _, __facts| {
-                    __facts.unique(CATEGORIES_UNIQUE_NAME, &__row.name);
+                move |row, _, _, facts| {
+                    facts.unique(CATEGORIES_UNIQUE_NAME, &row.name);
                 },
             )?;
             Ok(Self {
@@ -81,8 +81,8 @@ mod state_access {
                 self.flow,
                 engine::RowSource::Table(self.state.categories, id.0),
                 (),
-                |__row, _| Some(&__row.items),
-                |__row, _| Some(&mut __row.items),
+                |row, _| Some(&row.items),
+                |row, _| Some(&mut row.items),
             )
         }
     }

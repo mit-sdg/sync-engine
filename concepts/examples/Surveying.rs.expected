@@ -54,20 +54,20 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[RESPONSES]);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[RESPONSES]);
             let responses = engine::Table::<Response>::new(
-                __store,
+                store,
                 relations,
                 RESPONSES,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |__row, _, _, __facts| {
-                    __facts.unique_parts(
+                move |row, _, _, facts| {
+                    facts.unique_parts(
                         RESPONSES_UNIQUE_RESPONDENT_AND_QUESTION,
                         vec![
-                            engine::KeyPart::new(&__row.respondent),
-                            engine::KeyPart::new(&__row.question),
+                            engine::KeyPart::new(&row.respondent),
+                            engine::KeyPart::new(&row.question),
                         ],
                     );
                 },
@@ -107,8 +107,8 @@ mod state_access {
                 self.flow,
                 engine::RowSource::Table(self.state.responses, id.0),
                 (),
-                |__row, _| Some(&__row.chosen),
-                |__row, _| Some(&mut __row.chosen),
+                |row, _| Some(&row.chosen),
+                |row, _| Some(&mut row.chosen),
             )
         }
     }

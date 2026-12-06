@@ -51,11 +51,11 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
             let relations =
-                engine::Relations::new(__store, &[USERS, VOUCHES, VERIFIED_USERS, TRUSTED_USERS]);
+                engine::Relations::new(store, &[USERS, VOUCHES, VERIFIED_USERS, TRUSTED_USERS]);
             let users = engine::Table::<UserFields>::new(
-                __store,
+                store,
                 relations,
                 USERS,
                 engine::TableOrder::Set,
@@ -63,25 +63,25 @@ mod state_access {
                 |_, _, _, _| {},
             )?;
             let vouches = engine::Table::<Vouch>::new(
-                __store,
+                store,
                 relations,
                 VOUCHES,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |__row, _, _, __facts| {
-                    __facts.set_member(USERS, __row.sponsor.0, "Vouches.sponsor");
-                    __facts.set_member(USERS, __row.candidate.0, "Vouches.candidate");
-                    __facts.unique_parts(
+                move |row, _, _, facts| {
+                    facts.set_member(USERS, row.sponsor.0, "Vouches.sponsor");
+                    facts.set_member(USERS, row.candidate.0, "Vouches.candidate");
+                    facts.unique_parts(
                         VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE,
                         vec![
-                            engine::KeyPart::new(&__row.sponsor),
-                            engine::KeyPart::new(&__row.candidate),
+                            engine::KeyPart::new(&row.sponsor),
+                            engine::KeyPart::new(&row.candidate),
                         ],
                     );
                 },
             )?;
             let verified_users = engine::Table::<VerifiedUser>::new(
-                __store,
+                store,
                 relations,
                 VERIFIED_USERS,
                 engine::TableOrder::Set,
@@ -89,13 +89,13 @@ mod state_access {
                 |_, _, _, _| {},
             )?;
             let trusted_users = engine::Table::<()>::new(
-                __store,
+                store,
                 relations,
                 TRUSTED_USERS,
                 engine::TableOrder::Set,
                 engine::TableSource::Subset(users.members()),
-                move |_, _, _, __facts| {
-                    __facts.containment(VERIFIED_USERS, "a Trusted User is Verified");
+                move |_, _, _, facts| {
+                    facts.containment(VERIFIED_USERS, "a Trusted User is Verified");
                 },
             )?;
             Ok(Self {

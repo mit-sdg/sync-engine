@@ -13,8 +13,9 @@ use crate::{
 
 pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kind<'_>]) -> String {
     let mut out = String::new();
-    let collectors = facts::render(model, &mut out);
-    state::render(model, &collectors, &mut out);
+    let locals = state::locals(model);
+    let collectors = facts::render(model, &locals, &mut out);
+    state::render(model, &locals, &collectors, &mut out);
     out.push_str("pub struct Tx<'a> {\n");
     if model
         .blocks

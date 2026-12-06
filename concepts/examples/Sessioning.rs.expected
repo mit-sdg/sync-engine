@@ -43,20 +43,20 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[SESSIONS, LIMITS]);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[SESSIONS, LIMITS]);
             let sessions = engine::Table::<Session>::new(
-                __store,
+                store,
                 relations,
                 SESSIONS,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |__row, _, _, __facts| {
-                    __facts.unique(SESSIONS_UNIQUE_TOKEN, &__row.token);
+                move |row, _, _, facts| {
+                    facts.unique(SESSIONS_UNIQUE_TOKEN, &row.token);
                 },
             )?;
             let limits = engine::Single::<Limits>::new(
-                __store,
+                store,
                 relations,
                 LIMITS,
                 engine::Count::Required,

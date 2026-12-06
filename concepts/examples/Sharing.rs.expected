@@ -74,20 +74,20 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[SHARES, DIRECT_SHARES, GROUP_SHARES]);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[SHARES, DIRECT_SHARES, GROUP_SHARES]);
             let shares = engine::Table::<Share>::new(
-                __store,
+                store,
                 relations,
                 SHARES,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |__row, _, _, __facts| match &__row.kind {
+                move |row, _, _, facts| match &row.kind {
                     ShareKind::Direct { .. } => {
-                        __facts.member_of(DIRECT_SHARES);
+                        facts.member_of(DIRECT_SHARES);
                     }
                     ShareKind::Group { .. } => {
-                        __facts.member_of(GROUP_SHARES);
+                        facts.member_of(GROUP_SHARES);
                     }
                 },
             )?;

@@ -99,8 +99,8 @@ impl Access {
         };
         let mut ids = String::new();
         for (pair, ty) in &self.pairs {
-            let _ = write!(params, ", __key_{pair}: {ty}");
-            let _ = write!(ids, "__key_{pair},");
+            let _ = write!(params, ", key_{pair}: {ty}");
+            let _ = write!(ids, "key_{pair},");
         }
         let keys = if ids.is_empty() {
             "_".into()
@@ -110,7 +110,7 @@ impl Access {
         let mut handle =
             format!("engine::FieldTx::new(self.flow, engine::RowSource::{source}, ({ids}),\n");
         for mode in [Projection::Read, Projection::Write] {
-            let _ = writeln!(handle, "|__row, {keys}| {{");
+            let _ = writeln!(handle, "|row, {keys}| {{");
             let value = self.project(model, self.block, self.field, mode, &mut handle);
             let _ = writeln!(handle, "Some({value})\n}},");
         }
@@ -150,8 +150,8 @@ impl {name}<'_> {{"
         let mut path = String::from("owner");
         for (pair, _) in &self.pairs {
             let key = &model.blocks[*pair].key;
-            let _ = write!(parameters, "__key_{pair},");
-            let _ = write!(path, ".pair({key}, engine::KeyPart::new(__key_{pair}))");
+            let _ = write!(parameters, "key_{pair},");
+            let _ = write!(path, ".pair({key}, engine::KeyPart::new(key_{pair}))");
         }
         let keys = if parameters.is_empty() {
             "_".into()
@@ -201,7 +201,7 @@ impl {name}<'_> {{"
                 let ty = &classification.value;
                 let _ = write!(
                     out,
-                    "let {ty}::{variant} {{ {field}: __field, .. }} = {value}"
+                    "let {ty}::{variant} {{ {field}: field, .. }} = {value}"
                 );
                 if classification
                     .stage
@@ -210,7 +210,7 @@ impl {name}<'_> {{"
                     out.push_str(" else { return None; }");
                 }
                 out.push_str(";\n");
-                "__field".into()
+                "field".into()
             }
             BlockKind::Pair {
                 owner,
@@ -219,10 +219,10 @@ impl {name}<'_> {{"
             } => {
                 let value = self.project(model, owner, index, mode, out);
                 let value = value.strip_prefix(borrow).unwrap_or(&value);
-                let _ = writeln!(out, "let __pair = {value}.{get}(__key_{block})?;");
-                format!("{borrow}__pair.{field}")
+                let _ = writeln!(out, "let pair = {value}.{get}(key_{block})?;");
+                format!("{borrow}pair.{field}")
             }
-            _ => format!("{borrow}__row.{field}"),
+            _ => format!("{borrow}row.{field}"),
         };
         if member.ssf.optional {
             format!(

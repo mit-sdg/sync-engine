@@ -74,33 +74,31 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(
-                __store,
-                &[FLAGS, OPEN_FLAGS, DISMISSED_FLAGS, UPHELD_FLAGS],
-            );
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations =
+                engine::Relations::new(store, &[FLAGS, OPEN_FLAGS, DISMISSED_FLAGS, UPHELD_FLAGS]);
             let flags = engine::Table::<Flag>::new(
-                __store,
+                store,
                 relations,
                 FLAGS,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |__row, _, _, __facts| match &__row.stage {
+                move |row, _, _, facts| match &row.stage {
                     FlagStage::Open => {
-                        __facts.member_of(OPEN_FLAGS);
-                        __facts.unique_parts(
+                        facts.member_of(OPEN_FLAGS);
+                        facts.unique_parts(
                             OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET,
                             vec![
-                                engine::KeyPart::new(&__row.reporter),
-                                engine::KeyPart::new(&__row.target),
+                                engine::KeyPart::new(&row.reporter),
+                                engine::KeyPart::new(&row.target),
                             ],
                         );
                     }
                     FlagStage::Upheld => {
-                        __facts.member_of(UPHELD_FLAGS);
+                        facts.member_of(UPHELD_FLAGS);
                     }
                     FlagStage::Dismissed { .. } => {
-                        __facts.member_of(DISMISSED_FLAGS);
+                        facts.member_of(DISMISSED_FLAGS);
                     }
                 },
             )?;

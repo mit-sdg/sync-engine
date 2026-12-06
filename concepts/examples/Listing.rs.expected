@@ -45,10 +45,10 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[LISTS]);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[LISTS]);
             let lists = engine::Table::<List>::new(
-                __store,
+                store,
                 relations,
                 LISTS,
                 engine::TableOrder::Set,
@@ -87,8 +87,8 @@ mod state_access {
                 self.flow,
                 engine::RowSource::Table(self.state.lists, id.0),
                 (),
-                |__row, _| Some(&__row.items),
-                |__row, _| Some(&mut __row.items),
+                |row, _| Some(&row.items),
+                |row, _| Some(&mut row.items),
             )
         }
     }

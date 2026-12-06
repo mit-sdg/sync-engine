@@ -79,3 +79,50 @@ actions
         assert!(rust.contains(line), "missing {line:?} in {rust}");
     }
 }
+
+#[test]
+fn plain_locals_do_not_capture_state_handles_or_stage_fields() {
+    let rust = generate(
+        r#"concept PlainNames [Output]
+
+purpose
+  Test generated local names.
+
+principle
+  Select outputs and complete tasks.
+
+state
+  a set of Outputs
+  a set of Picked Outputs
+  an optional Members_0
+  an optional Store
+  a set of Row (Entry) with
+    an optional Code
+  a set of Done Row with
+    a value Code
+    unique code and value
+  a set of Tasks with
+    a Status is Done or Todo
+  a set of Done Tasks with
+    an optional facts Entry
+    an edit seq of Code
+
+actions
+  act ()
+"#,
+    );
+    for line in [
+        "pub fn new(store: &mut engine::Store)",
+        "store: store_field,",
+        "members_0: members_0_field,",
+        "engine::TableSource::Subset(members_0)",
+        "move |row, flow, id, facts|",
+        "let base = row_field.get(flow, id);",
+        "engine::KeyPart::new(&row.value)",
+        "TaskStatus::Done { facts: field_",
+        "{ edit: field, .. }",
+    ] {
+        assert!(rust.contains(line), "missing {line:?} in {rust}");
+    }
+    assert!(!rust.contains("__"), "{rust}");
+}

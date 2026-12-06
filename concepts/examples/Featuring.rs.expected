@@ -30,12 +30,12 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[ITEMS, FEATURED_ITEM]);
-            let __members_0 = engine::Members::implicit(__store, relations, ITEMS);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[ITEMS, FEATURED_ITEM]);
+            let members_0 = engine::Members::implicit(store, relations, ITEMS);
             let featured_item = engine::SingleSubset::<FeaturedItem>::subset(
-                __store,
-                __members_0,
+                store,
+                members_0,
                 FEATURED_ITEM,
                 engine::Count::Optional,
                 |_, _, _, _| {},

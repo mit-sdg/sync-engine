@@ -49,26 +49,26 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[REVIEWS, PINNED_REVIEWS]);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[REVIEWS, PINNED_REVIEWS]);
             let reviews = engine::Table::<Review>::new(
-                __store,
+                store,
                 relations,
                 REVIEWS,
                 engine::TableOrder::Seq,
                 engine::TableSource::Owned,
-                move |__row, _, _, __facts| {
-                    __facts.unique_parts(
+                move |row, _, _, facts| {
+                    facts.unique_parts(
                         REVIEWS_UNIQUE_ITEM_AND_REVIEWER,
                         vec![
-                            engine::KeyPart::new(&__row.item),
-                            engine::KeyPart::new(&__row.reviewer),
+                            engine::KeyPart::new(&row.item),
+                            engine::KeyPart::new(&row.reviewer),
                         ],
                     );
                 },
             )?;
             let pinned_reviews = engine::Table::<()>::new(
-                __store,
+                store,
                 relations,
                 PINNED_REVIEWS,
                 engine::TableOrder::Seq,

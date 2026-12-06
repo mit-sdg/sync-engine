@@ -44,10 +44,10 @@ mod state_access {
     }
 
     impl State {
-        pub fn new(__store: &mut engine::Store) -> Result<Self, engine::Fault> {
-            let relations = engine::Relations::new(__store, &[WHOLES]);
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[WHOLES]);
             let wholes = engine::Table::<WholeFields>::new(
-                __store,
+                store,
                 relations,
                 WHOLES,
                 engine::TableOrder::Set,
@@ -86,8 +86,8 @@ mod state_access {
                 self.flow,
                 engine::RowSource::Table(self.state.wholes, id.0),
                 (),
-                |__row, _| Some(&__row.parts),
-                |__row, _| Some(&mut __row.parts),
+                |row, _| Some(&row.parts),
+                |row, _| Some(&mut row.parts),
             )
         }
     }
