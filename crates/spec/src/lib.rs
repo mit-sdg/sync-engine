@@ -40,28 +40,11 @@ pub struct Reading {
 /// Reads the text of a `.concept` file.
 pub fn read(source: &str) -> Reading {
     let mut problems = Vec::new();
-    let layout = core::layout::read(
-        source,
-        &mut problems,
-        recover::line::heading,
-        recover::structure::indentation,
-    );
-    let concept = core::concept(&layout, &mut problems, |layout, problems| {
-        core::tree::read(
-            layout,
-            problems,
-            recover::line::state,
-            recover::structure::place,
-        )
-    });
-    let schema = concept.as_ref().map(|concept| {
-        core::check::check(
-            concept,
-            &mut problems,
-            recover::names::supply,
-            recover::names::reserves,
-        )
-    });
+    let layout = core::layout::read(source, &mut problems);
+    let concept = core::concept(&layout, &mut problems);
+    let schema = concept
+        .as_ref()
+        .map(|concept| core::check::check(concept, &mut problems));
     Reading {
         concept,
         schema,

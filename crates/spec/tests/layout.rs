@@ -63,6 +63,48 @@ fn indentation_errors_recover_the_written_set_and_field_depths() {
 }
 
 #[test]
+fn the_first_indented_line_sets_the_width_for_every_section() {
+    let canonical = with_state(&[
+        "a set of Items with",
+        "  a Title",
+        "  a Status is Draft",
+        "    or Published",
+    ]);
+    let schema = spec::read(&canonical).schema;
+    let wide = canonical
+        .lines()
+        .map(|line| {
+            format!(
+                "{}{}",
+                " ".repeat(line.len() - line.trim_start().len()),
+                line
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let reading = spec::read(&wide);
+    assert!(reading.diagnostics.is_empty());
+    assert_eq!(reading.schema, schema);
+    let reading =
+        spec::read(&wide.replace("            or Published", "                or Published"));
+    assert_eq!(located(&reading), ["13:1 IndentedTooFar"]);
+    assert_eq!(reading.schema, schema);
+    let reading = spec::read(&wide.replace("        a Title", "      a Title"));
+    assert_eq!(located(&reading), ["11:1 OddIndentation"]);
+    assert_eq!(
+        reading.diagnostics[0].hint.as_deref(),
+        Some("Indent with four spaces per level.")
+    );
+    assert_eq!(reading.schema, schema);
+    for width in [1, 3, 5, 6] {
+        let source = canonical.replace("  Exists", &format!("{}Exists", " ".repeat(width)));
+        let reading = spec::read(&source);
+        assert_eq!(located(&reading), ["4:1 OddIndentation"]);
+        assert_eq!(reading.schema, schema);
+    }
+}
+
+#[test]
 fn layout_errors_take_priority_over_line_repairs_and_checker_warnings() {
     let reading = spec::read(&with_state(&[
         "a set of Notes with",

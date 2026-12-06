@@ -3,6 +3,7 @@
 use crate::{
     Position,
     problem::{Key, MemberSpelling, Problem, ProblemKind::*, SetName},
+    recover,
     schema::Type,
     written::{Field, Name},
 };
@@ -68,7 +69,7 @@ impl Check<'_> {
     // A written declaration reserves its name even when it could not be bound.
     // Only a genuinely new name can introduce a value type by use.
     fn new_value(&self, name: &str, key: Key, at: Position) -> Result<(), Problem> {
-        if (self.reserves)(self.problems, &key) {
+        if recover::names::reserves(self.problems, &key) {
             return Err(UnavailableType(name.into()).at(at).needing(key));
         }
         Ok(())

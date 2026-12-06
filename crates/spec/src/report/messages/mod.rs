@@ -158,13 +158,17 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
                 hint,
             )
         },
-        TabInIndentation => error(
+        TabInIndentation(unit) => error(
             "This line is indented with a tab or a non-standard space.",
-            "Indent with two spaces per level.",
+            indentation_hint(unit),
         ),
-        OddIndentation(spaces) => error(
+        IndentationUnit(spaces) as OddIndentation => error(
+            format!("The first indented line has {spaces} spaces."),
+            "Indent the first indented line with two or four spaces.",
+        ),
+        OddIndentation(spaces, unit) => error(
             format!("This line is indented by {spaces} spaces, which is not a whole number of levels."),
-            "Indent with two spaces per level.",
+            indentation_hint(unit),
         ),
         IndentedTooFar(levels) => indentation(levels, "too far", "left"),
         IndentedTooLittle(levels) => indentation(levels, "too little", "right"),
@@ -368,6 +372,14 @@ fn collection_keyword(collection: Collection) -> &'static str {
     }
 }
 
+fn indentation_hint(unit: usize) -> &'static str {
+    if unit == 4 {
+        "Indent with four spaces per level."
+    } else {
+        "Indent with two spaces per level."
+    }
+}
+
 fn unrecognized(top_level: bool, line: Result<String, Box<Edit>>) -> Message {
     let (hint, text) = match line {
         Ok(text) => (None, text),
@@ -385,8 +397,11 @@ fn unrecognized(top_level: bool, line: Result<String, Box<Edit>>) -> Message {
         Some(Edit::Capitalize(word)) => format!("Write `{word}` with a capital letter."),
         Some(Edit::Lowercase(word)) => format!("Write `{word}` with a lowercase letter."),
         Some(Edit::RemoveWord(word)) => format!("Remove `{word}`."),
-        Some(Edit::AddOr) => "Add `or` before the last value.".into(),
-        Some(Edit::AddAnd) => "Add `and` before the last field.".into(),
+        Some(Edit::InsertKeyword("or")) => "Add `or` before the last value.".into(),
+        Some(Edit::InsertKeyword("and")) => "Add `and` before the last field.".into(),
+        Some(Edit::InsertKeyword(word)) => format!("Add `{word}`."),
+        Some(Edit::CloseSingular) => "Add `)` after the singular.".into(),
+        Some(Edit::OpenSingular) => "Add `(` before the singular.".into(),
         None if text == "Rule:" => "Write the rule after `Rule:`.".into(),
         None if rule_marker(&text) => "Prose goes on a line that starts with `Rule:`.".into(),
         None if !top_level && misplaced_modifiers(&text) => {

@@ -63,7 +63,7 @@ fn repair<T: Eq>(
     at: &dyn Fn(usize) -> Position,
     parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
 ) -> Result<Repair<T>, Vec<T>> {
-    for rank in [Rank::Spelling, Rank::Conjunction, Rank::Removal] {
+    for rank in [Rank::Spelling, Rank::Insertion, Rank::Removal] {
         match repair_at_rank(text, at, &parse, rank) {
             Err(readings) if readings.is_empty() => {}
             result => return result,
@@ -75,7 +75,7 @@ fn repair<T: Eq>(
 #[derive(Clone, Copy)]
 enum Rank {
     Spelling,
-    Conjunction,
+    Insertion,
     Removal,
 }
 
@@ -110,6 +110,16 @@ fn repair_at_rank<T: Eq>(
             match &first {
                 None => {
                     let edited = range.end - text[range].trim_start().len();
+                    // When a wrap omits `is` at the join, point to the
+                    // end of the head rather than its first continuation value.
+                    let edited = if matches!(hint, Edit::InsertKeyword("is"))
+                        && edited > 0
+                        && at(edited - 1).line != at(edited).line
+                    {
+                        edited - 1
+                    } else {
+                        edited
+                    };
                     first = Some((meaning, hint, at(edited)));
                 }
                 Some((original, ..)) => disagree |= *original != meaning,
@@ -125,7 +135,6 @@ fn repair_at_rank<T: Eq>(
 
     let separator = |ch: char| ch.is_whitespace() || matches!(ch, ',' | '(' | ')');
     let mut start = 0;
-    let mut last = None;
     for chunk in text.split_inclusive(separator) {
         let word = chunk.trim_end_matches(separator);
         let range = start..start + word.len();
@@ -133,8 +142,6 @@ fn repair_at_rank<T: Eq>(
         if word.is_empty() {
             continue;
         }
-        last = Some(range.start);
-
         match rank {
             Rank::Spelling => {
                 let lower = word.to_lowercase();
@@ -163,17 +170,27 @@ fn repair_at_rank<T: Eq>(
             Rank::Removal => {
                 try_edit(removal(text, range), "", Edit::RemoveWord(word.to_owned()));
             }
-            Rank::Conjunction => {}
+            Rank::Insertion => {
+                for keyword in ["a", "an", "of", "is", "or", "and"] {
+                    let space = if text[..range.start].ends_with(',') {
+                        " "
+                    } else {
+                        ""
+                    };
+                    try_edit(
+                        range.start..range.start,
+                        &format!("{space}{keyword} "),
+                        Edit::InsertKeyword(keyword),
+                    );
+                }
+                // The grammar requires a single word inside the singular.
+                if text[..range.start].ends_with('(') && !text.contains(')') {
+                    try_edit(range.end..range.end, ")", Edit::CloseSingular);
+                } else if text[range.end..].starts_with(')') && !text.contains('(') {
+                    try_edit(range.start..range.start, "(", Edit::OpenSingular);
+                }
+            }
         }
-    }
-    if matches!(rank, Rank::Conjunction)
-        && let Some(last) = last.filter(|&last| last > 0)
-    {
-        let after_comma = text[..last].ends_with(',');
-        let or = if after_comma { " or " } else { "or " };
-        let and = if after_comma { " and " } else { "and " };
-        try_edit(last..last, or, Edit::AddOr);
-        try_edit(last..last, and, Edit::AddAnd);
     }
 
     match first {
@@ -246,12 +263,7 @@ mod tests {
             matches!(&diagnostic[..], [d] if d.kind == Kind::UnknownSection
             && d.at == Position { line: 1, column: 1 })
         );
-        let layout = layout::read(
-            source,
-            &mut Vec::new(),
-            heading,
-            crate::recover::structure::indentation,
-        );
+        let layout = layout::read(source, &mut Vec::new());
         assert_eq!(
             layout.section(SectionName::Purpose).unwrap().prose().text,
             "Let authors publish drafts."

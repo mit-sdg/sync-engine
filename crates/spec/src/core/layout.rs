@@ -2,13 +2,14 @@
 
 use crate::Position;
 use crate::problem::{Problem, ProblemKind::*};
+use crate::recover;
 use crate::written::Text;
 
 /// One line of a `.concept` file, with its indentation and trailing spaces removed.
 pub struct Line {
     /// Line number, starting at 1.
     pub number: usize,
-    /// Written indentation: two spaces per level, estimated for bad indentation.
+    /// Written indentation in levels, estimated for bad indentation.
     pub depth: usize,
     /// How many leading characters were removed, for columns in messages.
     pub indent: usize,
@@ -39,53 +40,58 @@ impl Line {
 }
 
 /// Reads indentation with each line so problems can be skipped with discarded lines.
-fn read_lines(
-    source: &str,
-    estimate: fn(&str, usize) -> usize,
-) -> impl Iterator<Item = (Line, Option<Problem>)> {
-    let mut first = true;
-    source.lines().enumerate().map(move |(index, raw)| {
-        let number = index + 1;
-        let content = raw.trim_end();
-        let text = content.trim_start();
-        let parsed = without_comment(text);
-        let leading = &content[..content.len() - text.len()];
-        let at = Position {
-            line: number,
-            column: 1,
-        };
-        let indent = leading.chars().count();
-        let (depth, problem) = if parsed.is_empty() {
-            (0, None)
-        } else if std::mem::take(&mut first) {
-            (
-                0,
-                (indent > 0).then(|| IndentedFirstLine(parsed.to_owned()).at(at)),
-            )
+fn read_line(
+    number: usize,
+    raw: &str,
+    unit: &mut Option<usize>,
+    first: bool,
+    prose: bool,
+) -> (Line, Option<Problem>) {
+    let content = raw.trim_end();
+    let text = content.trim_start();
+    let leading = &content[..content.len() - text.len()];
+    let indent = leading.chars().count();
+    let parsed = if prose { text } else { without_comment(text) };
+    let (depth, what) = if indent == 0 || parsed.is_empty() {
+        (0, None)
+    } else if first {
+        // The header belongs at the margin, so it cannot establish an indent level.
+        (0, Some(IndentedFirstLine(parsed.to_owned())))
+    } else {
+        let non_space = leading.chars().any(|c| c != ' ');
+        let first_indent = unit.is_none();
+        let width = *unit.get_or_insert(if !non_space && indent == 4 { 4 } else { 2 });
+        let what = if non_space {
+            Some(TabInIndentation(width))
+        } else if first_indent && !matches!(indent, 2 | 4) {
+            Some(IndentationUnit(indent))
+        } else if !indent.is_multiple_of(width) {
+            Some(OddIndentation(indent, width))
         } else {
-            let what = if leading.chars().any(|c| c != ' ') {
-                Some(TabInIndentation)
-            } else if !indent.is_multiple_of(2) {
-                Some(OddIndentation(indent))
-            } else {
-                None
-            };
-            match what {
-                Some(what) => (estimate(leading, indent), Some(what.at(at))),
-                None => (indent / 2, None),
-            }
+            None
         };
-        (
-            Line {
-                number,
-                depth,
-                indent,
-                bad_indent: problem.is_some(),
-                text: text.into(),
-            },
-            problem,
-        )
-    })
+        let depth = if what.is_some() {
+            recover::structure::indentation(leading, indent, width)
+        } else {
+            indent / width
+        };
+        (depth, what)
+    };
+    (
+        Line {
+            number,
+            depth,
+            indent,
+            bad_indent: what.is_some(),
+            text: text.into(),
+        },
+        what.map(|what| {
+            what.at(Position {
+                line: number,
+                column: 1,
+            })
+        }),
+    )
 }
 
 fn without_comment(line: &str) -> &str {
@@ -153,23 +159,22 @@ impl Layout {
 }
 
 /// Reads the header and the sections. Indented lines belong to the section above them.
-pub fn read(
-    source: &str,
-    problems: &mut Vec<Problem>,
-    recover_heading: fn(&str) -> Option<SectionName>,
-    estimate_indent: fn(&str, usize) -> usize,
-) -> Layout {
-    let heading = |text: &str| SectionName::heading(text).or_else(|| recover_heading(text));
+pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
+    let heading = |text: &str| SectionName::heading(text).or_else(|| recover::line::heading(text));
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut lines = read_lines(source, estimate_indent)
-        .skip_while(|(line, _)| line.is_blank())
+    let mut lines = source
+        .lines()
+        .enumerate()
+        .skip_while(|(_, raw)| without_comment(raw.trim()).is_empty())
         .peekable();
+    let mut unit = None;
     let header = lines
-        .next_if(|(line, _)| {
-            let text = line.parsed_text();
+        .next_if(|(_, raw)| {
+            let text = without_comment(raw.trim());
             super::grammar::starts_header(text) || heading(text).is_none()
         })
-        .map(|(line, problem)| {
+        .map(|(index, raw)| {
+            let (line, problem) = read_line(index + 1, raw, &mut unit, true, false);
             problems.extend(problem);
             line
         });
@@ -177,10 +182,16 @@ pub fn read(
     let mut current: Option<usize> = None;
     let mut previous = None;
     let mut skipping = false;
-    for (line, problem) in lines {
+    let mut first = header.is_none();
+    for (index, raw) in lines {
+        let section = current
+            .filter(|_| !skipping)
+            .map(|index| sections[index].name);
+        let prose = matches!(section, Some(SectionName::Purpose | SectionName::Principle));
+        let (line, problem) =
+            read_line(index + 1, raw, &mut unit, std::mem::take(&mut first), prose);
         let text = line.parsed_text();
-        let state_line = !skipping
-            && current.is_some_and(|index| sections[index].name == SectionName::State)
+        let state_line = section == Some(SectionName::State)
             && (matches!(text.split_whitespace().next(), Some("a" | "an" | "unique"))
                 || text.starts_with("Rule:"));
         let body = line.is_blank() || line.depth > 0 || state_line;
@@ -189,9 +200,7 @@ pub fn read(
                 continue;
             }
             if let Some(index) = current {
-                if sections[index].name >= SectionName::State {
-                    problems.extend(problem);
-                }
+                problems.extend(problem);
                 sections[index].lines.push(line);
             } else if !line.is_blank() {
                 problems.push(LineOutsideSection.at(line.position(0)));

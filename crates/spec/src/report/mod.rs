@@ -10,10 +10,10 @@ use std::collections::HashSet;
 use crate::problem::{Key, Problem, ProblemKind};
 
 pub(crate) fn diagnostics(problems: Vec<Problem>) -> Vec<Diagnostic> {
-    let member_hint = if problems
+    let mut missing_singulars = problems
         .iter()
-        .any(|problem| matches!(problem.what, ProblemKind::MissingSetSingular(..)))
-    {
+        .filter(|problem| matches!(problem.what, ProblemKind::MissingSetSingular(..)));
+    let member_hint = if missing_singulars.next().is_some() && missing_singulars.next().is_none() {
         sole_undeclared_member(&problems).map(str::to_owned)
     } else {
         None

@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use spec::Kind;
 use spec::written::{FieldKind, Member, Name, TopLevel};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -17,21 +18,25 @@ pub enum Mistake {
     BlockShift,
     ColumnOne,
     BrokenWrap,
+    MissingKeyword,
+    FourSpaces,
+    SplitWrap,
 }
 
-impl Mistake {
-    pub fn clear_location(self) -> bool {
-        matches!(
-            self,
-            Self::MissingWith
-                | Self::Tab
-                | Self::KeywordTypo
-                | Self::MissingConjunction
-                | Self::Junk
-                | Self::LowercaseType
-                | Self::CapitalField
-                | Self::BrokenWrap
-        )
+#[derive(Clone, Copy)]
+pub enum Expectation {
+    Clean,
+    ValidChange,
+    Warning(Kind),
+    Repair(Kind),
+    Alternate(Kind),
+    ExtraWith,
+    Structure,
+}
+
+impl Expectation {
+    pub fn same_schema(self) -> bool {
+        matches!(self, Self::Clean | Self::Repair(_))
     }
 }
 
@@ -50,6 +55,8 @@ const KEYWORD_TYPOS: [(&str, &str); 9] = [
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Role {
     Declaration,
+    Containment,
+    Classification,
     Rule,
     WrappedContinuation,
     #[default]
@@ -61,13 +68,14 @@ struct Form {
     role: Role,
     first_type: Option<usize>,
     field_name: Option<usize>,
+    value: bool,
 }
 
 fn column(name: Option<&Name>) -> Option<usize> {
     name.map(|name| name.at.column)
 }
 
-fn mark_fields(members: &[Member], lines: &[&str], forms: &mut [Form]) {
+fn mark_fields(members: &[Member], forms: &mut [Form]) {
     for member in members {
         match member {
             Member::Field(field) => {
@@ -77,18 +85,21 @@ fn mark_fields(members: &[Member], lines: &[&str], forms: &mut [Form]) {
                         words.first()
                     }
                     FieldKind::Classification { type_name, values } => {
-                        if lines[index].trim_end().ends_with(" is") {
-                            for value in values.iter().filter(|value| value.at.line > field.at.line)
-                            {
-                                forms[value.at.line - 1].role = Role::WrappedContinuation;
+                        forms[index].role = Role::Classification;
+                        if let Some(last) = values.last() {
+                            for form in &mut forms[index + 1..last.at.line] {
+                                form.role = Role::WrappedContinuation;
                             }
                         }
                         Some(type_name)
                     }
                 };
-                forms[index].first_type = column(first_type);
+                if let Some(first) = first_type {
+                    forms[first.at.line - 1].first_type = column(Some(first));
+                }
                 forms[index].field_name = column(field.name.as_ref());
-                mark_fields(&field.members, lines, forms);
+                forms[index].value = matches!(field.kind, FieldKind::Value { .. });
+                mark_fields(&field.members, forms);
             }
             Member::Rule(rule) => forms[rule.at.line - 1].role = Role::Rule,
             Member::Unique(_) => {}
@@ -115,11 +126,12 @@ pub fn state_lines<'a>(lines: &[&'a str], state: &[TopLevel]) -> Vec<StateLine<'
                 forms[declaration.at.line - 1] = Form {
                     role: Role::Declaration,
                     first_type: column(declaration.words.first()),
-                    field_name: None,
+                    ..Form::default()
                 };
-                mark_fields(&declaration.members, lines, &mut forms);
+                mark_fields(&declaration.members, &mut forms);
             }
             TopLevel::Containment(rule) => {
+                forms[rule.at.line - 1].role = Role::Containment;
                 forms[rule.at.line - 1].first_type = column(rule.subject.first());
             }
             TopLevel::Rule(rule) => forms[rule.at.line - 1].role = Role::Rule,
@@ -165,6 +177,8 @@ pub fn state_lines<'a>(lines: &[&'a str], state: &[TopLevel]) -> Vec<StateLine<'
 pub struct Mutation {
     pub kind: Mistake,
     pub edits: Vec<(usize, String)>,
+    pub expectation: Expectation,
+    pub error_line: usize,
 }
 
 impl StateLine<'_> {
@@ -180,11 +194,25 @@ impl StateLine<'_> {
     }
 
     fn replace(&self, kind: Mistake, range: Range<usize>, replacement: &str) -> Mutation {
+        use Expectation::{Repair, Structure, ValidChange};
+        use Mistake::*;
+
+        let expectation = match kind {
+            Junk | ExtraWith if self.form.role == Role::Rule => ValidChange,
+            ExtraWith => Expectation::ExtraWith,
+            TooFar if replacement == " " => Repair(Kind::OddIndentation),
+            TooFar | TooLittle | ColumnOne | BlockShift => Structure,
+            MissingWith => Repair(Kind::MissingWith),
+            Tab => Repair(Kind::TabInIndentation),
+            _ => Repair(Kind::UnrecognizedLine),
+        };
         let mut changed = self.raw.to_owned();
         changed.replace_range(range, replacement);
         Mutation {
             kind,
             edits: vec![(self.index, changed)],
+            expectation,
+            error_line: self.index + 1,
         }
     }
 
@@ -211,20 +239,41 @@ impl StateLine<'_> {
         self.replace(kind, end..end, text)
     }
 
-    fn remove_conjunction(&self, kind: Mistake) -> impl Iterator<Item = Mutation> {
+    fn remove_words(
+        &self,
+        kind: Mistake,
+        words: &'static [&'static str],
+    ) -> impl Iterator<Item = Mutation> {
         self.tokens()
-            .filter(|&(_, word)| matches!(word, "or" | "and"))
+            .filter(move |&(_, word)| words.contains(&word))
             .map(move |(start, word)| {
                 let after = &self.content[start + word.len()..];
                 let end = self.content.len() - after.trim_start().len();
-                self.replace(kind, start..end, "")
+                let mut mutation = self.replace(kind, start..end, "");
+                if self.form.role == Role::Containment && word == "is" {
+                    // A containment with two subject words becomes a three-word declaration.
+                    mutation.expectation = Expectation::Alternate(Kind::SubsetWordCount);
+                }
+                mutation
             })
     }
 
     fn keyword_typos(&self) -> impl Iterator<Item = Mutation> {
         self.tokens().filter_map(move |(start, word)| {
             let (_, typo) = KEYWORD_TYPOS.iter().find(|(keyword, _)| word == *keyword)?;
-            Some(self.replace(Mistake::KeywordTypo, start..start + word.len(), typo))
+            let mut mutation = self.replace(Mistake::KeywordTypo, start..start + word.len(), typo);
+            if matches!(word, "unique" | "optional")
+                && self.form.role != Role::Declaration
+                && self.form.field_name.is_none()
+                && self.content[start + word.len()..]
+                    .trim_start()
+                    .starts_with(char::is_uppercase)
+                && matches!(self.content[..start].trim(), "a" | "an")
+            {
+                // The misspelling is now a written field name, not a syntax error.
+                mutation.expectation = Expectation::Warning(Kind::KeywordLikeField);
+            }
+            Some(mutation)
         })
     }
 }
@@ -255,17 +304,23 @@ pub fn mutations(line: &StateLine, following: &[StateLine]) -> Vec<Mutation> {
         } else {
             MissingConjunction
         };
-        mutations.extend(line.remove_conjunction(conjunction));
+        mutations.extend(line.remove_words(conjunction, &["or", "and"]));
+        mutations.extend(line.remove_words(MissingKeyword, &["a", "an", "of", "is"]));
         mutations.extend(
             line.change_case(LowercaseType, line.form.first_type, |first| {
                 first.to_lowercase().collect()
             }),
         );
-        mutations.extend(
-            line.change_case(CapitalField, line.form.field_name, |first| {
-                first.to_uppercase().collect()
-            }),
-        );
+        if let Some(mut mutation) = line.change_case(CapitalField, line.form.field_name, |first| {
+            first.to_uppercase().collect()
+        }) {
+            if line.form.value {
+                // Capitalizing the name of a value field can spell a two-word
+                // subset-member reference instead of a field with a written name.
+                mutation.expectation = Expectation::Alternate(Kind::UnknownSubsetMember);
+            }
+            mutations.push(mutation);
+        }
     }
 
     mutations.extend([
@@ -285,7 +340,45 @@ pub fn mutations(line: &StateLine, following: &[StateLine]) -> Vec<Mutation> {
                 .chain(children)
                 .map(|line| (line.index, format!("  {}", line.raw)))
                 .collect(),
+            expectation: Expectation::Structure,
+            error_line: line.index + 1,
         });
     }
+    if line.form.role == Role::Classification && !has_children {
+        for (offset, _) in line.tokens().skip(1) {
+            let head = line.content[..offset].trim();
+            let tail = &line.content[offset..];
+            let continuation = " ".repeat(line.indent + 2);
+            let mut split = line.replace(
+                SplitWrap,
+                line.indent..line.content.len(),
+                &format!("{head}\n{continuation}{tail}"),
+            );
+            split.expectation = Expectation::Clean;
+            mutations.push(split);
+            if tail.split_whitespace().any(|word| word == "or") {
+                let broken = format!("{head}\n{continuation}{}", tail.replacen("or ", "ro ", 1));
+                let mut split = line.replace(SplitWrap, line.indent..line.content.len(), &broken);
+                split.error_line += 1;
+                mutations.push(split);
+            }
+        }
+    }
     mutations
+}
+
+pub fn four_spaces(lines: &[&str]) -> Mutation {
+    Mutation {
+        kind: Mistake::FourSpaces,
+        edits: lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                let indent = line.len() - line.trim_start_matches(' ').len();
+                (indent > 0).then(|| (index, format!("{}{line}", " ".repeat(indent))))
+            })
+            .collect(),
+        expectation: Expectation::Clean,
+        error_line: 0,
+    }
 }

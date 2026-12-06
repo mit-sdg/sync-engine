@@ -142,6 +142,25 @@ fn a_missing_set_singular_only_suggests_a_unique_written_member_type() {
 }
 
 #[test]
+fn two_sets_with_missing_singulars_get_only_the_general_hint() {
+    let reading = read(&with_state(&[
+        "a set of People",
+        "a set of Cattle",
+        "an optional Featured Person",
+    ]));
+    assert_eq!(
+        common::located(&reading),
+        ["10:12 MissingSetSingular", "11:12 MissingSetSingular"]
+    );
+    for diagnostic in reading.diagnostics {
+        assert_eq!(
+            diagnostic.hint.as_deref(),
+            Some("Write the member type in parentheses, as in `a set of People (Person)`.",)
+        );
+    }
+}
+
+#[test]
 fn a_singleton_has_an_exact_or_optional_count() {
     let (schema, diagnostics) = check(&[
         "a Limits with",

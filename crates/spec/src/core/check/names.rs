@@ -14,16 +14,6 @@ pub(super) enum Scope {
     Subset(usize),
 }
 
-impl Scope {
-    pub fn order(self) -> u8 {
-        match self {
-            Self::Set(_) => 0,
-            Self::Singleton(_) => 1,
-            Self::Subset(_) => 2,
-        }
-    }
-}
-
 pub(crate) struct Block<'a> {
     pub declaration: Option<&'a Declaration>,
     pub members: &'a [Member],
@@ -133,18 +123,27 @@ impl Check<'_> {
             }
         }
         let mut blocks = Vec::new();
-        // A subset can reference a set or parameter declared anywhere in the concept.
-        for sets in [true, false] {
-            for line in &concept.state {
-                if let TopLevel::Declaration(declaration) = line {
-                    let form = Form::of(declaration, &self.resolver, &self.schema);
-                    if sets == matches!(form, Form::Set(..)) {
-                        blocks.push(self.declaration(declaration, form));
-                    }
-                }
+        let declarations = concept.state.iter().filter_map(|line| match line {
+            TopLevel::Declaration(declaration) => Some(declaration),
+            _ => None,
+        });
+        for declaration in declarations.clone() {
+            let form = Form::of(declaration, &self.resolver, &self.schema);
+            if matches!(form, Form::Set(..)) {
+                blocks.push(self.declaration(declaration, form));
             }
-            if sets {
-                self.implicit_sets();
+        }
+        self.implicit_sets();
+        // Subsets can reference sets anywhere in the concept. Keep blocks in
+        // schema order without making checking order depend on that order.
+        for singletons in [true, false] {
+            for declaration in declarations.clone() {
+                let form = Form::of(declaration, &self.resolver, &self.schema);
+                if !matches!(form, Form::Set(..))
+                    && singletons == matches!(form, Form::Singleton(..))
+                {
+                    blocks.push(self.declaration(declaration, form));
+                }
             }
         }
         blocks

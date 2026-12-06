@@ -2,7 +2,19 @@
   Move `concept Example` to the left margin.
 2:5: error: This indented line comes before any section.
   Put it under `purpose`, `principle`, `state`, `actions`, or `queries`.
+6:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
+  Indent with four spaces per level.
+9:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
+  Indent with four spaces per level.
+12:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
+  Indent with four spaces per level.
 13:1: error: This line is indented by 3 spaces, which is not a whole number of levels.
-  Indent with two spaces per level.
+  Indent with four spaces per level.
 14:1: error: This line is indented with a tab or a non-standard space.
-  Indent with two spaces per level.
+  Indent with four spaces per level.
+16:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
+  Indent with four spaces per level.
+17:1: error: This line is indented by 6 spaces, which is not a whole number of levels.
+  Indent with four spaces per level.
+20:1: error: This line is indented by 2 spaces, which is not a whole number of levels.
+  Indent with four spaces per level.

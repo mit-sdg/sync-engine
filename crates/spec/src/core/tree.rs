@@ -3,13 +3,14 @@
 use crate::{
     Position,
     problem::{Problem, ProblemKind, ProblemKind::*},
+    recover,
     written::{Collection, FieldKind, Member, Text, TopLevel, Unrecognized},
 };
 
 use super::{
     grammar,
     layout::{Layout, SectionName},
-    wrap::{self, ReadLine, RepairLine, StateForm},
+    wrap::{self, ReadLine, StateForm},
 };
 
 #[derive(PartialEq, Eq)]
@@ -127,36 +128,13 @@ impl Facts {
         })
     }
 
-    pub fn misplaced(self, parent: Option<Block>) -> bool {
-        match parent {
-            None => self.top.is_none() && self.member.is_some(),
-            Some(scope) => {
-                self.member.is_none() && self.top.is_some()
-                    || self.needs_collection && scope != Block::Collection
-            }
+    pub fn misplaced(self, depth: usize) -> bool {
+        if depth == 1 {
+            self.top.is_none() && self.member.is_some()
+        } else {
+            self.member.is_none() && self.top.is_some()
         }
     }
-}
-
-fn fits_as_written(lines: &[Facts]) -> bool {
-    let mut stack: Vec<Option<Block>> = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        if line.written == 0 || line.written > stack.len() + 1 {
-            return false;
-        }
-        stack.truncate(line.written - 1);
-        let parent = stack.last().copied();
-        let form = line.form(line.written);
-        let children = lines
-            .get(index + 1)
-            .is_some_and(|next| next.written > line.written);
-        if parent == Some(None) || line.misplaced(parent.flatten()) || form.with_mismatch(children)
-        {
-            return false;
-        }
-        stack.push(form.block());
-    }
-    true
 }
 
 pub(crate) struct Placement {
@@ -164,30 +142,15 @@ pub(crate) struct Placement {
     pub correction: Option<ProblemKind>,
 }
 
-pub(crate) fn read(
-    layout: &Layout,
-    problems: &mut Vec<Problem>,
-    repair: RepairLine,
-    place: fn(&[Facts]) -> Vec<Placement>,
-) -> Vec<TopLevel> {
+pub(crate) fn read(layout: &Layout, problems: &mut Vec<Problem>) -> Vec<TopLevel> {
     let mut state = Vec::new();
     for section in layout.sections(SectionName::State) {
-        let written = wrap::read(section, repair);
+        let written = wrap::read(section);
         let facts: Vec<_> = written.iter().map(Facts::new).collect();
-        let depths = if fits_as_written(&facts) {
-            facts
-                .iter()
-                .map(|fact| Placement {
-                    depth: fact.written,
-                    correction: None,
-                })
-                .collect()
-        } else {
-            place(&facts)
-        };
+        let depths = recover::structure::place(&facts);
         let mut lines = written.into_iter().zip(facts).zip(depths).peekable();
         while let Some(line) = lines.next() {
-            state.push(read_line(line, &mut lines, None, problems));
+            state.push(read_line(line, &mut lines, problems));
         }
     }
     state
@@ -232,13 +195,12 @@ type Placed<'a> = ((ReadLine<'a>, Facts), Placement);
 fn read_line<'a, T: ReadForm>(
     ((line, fact), placement): Placed<'a>,
     lines: &mut std::iter::Peekable<impl Iterator<Item = Placed<'a>>>,
-    parent: Option<Block>,
     problems: &mut Vec<Problem>,
 ) -> T {
     let depth = placement.depth;
     let at = line.line.position(0);
     let form = fact.form(depth);
-    let misplaced = fact.misplaced(parent);
+    let misplaced = fact.misplaced(depth);
     let unrecognized = || UnrecognizedLine(depth == 1, Ok(line.text.to_string())).at(at);
     let reading = match line.reading {
         StateForm::Parsed(forms) => Ok(forms),
@@ -256,6 +218,21 @@ fn read_line<'a, T: ReadForm>(
             .correction
             .map(|what| what.at(Position { column: 1, ..at })),
     );
+    for continuation in line.misaligned {
+        // The head may have moved into alignment with the continuation.
+        let expected = depth + 1;
+        let what = if continuation.depth > expected {
+            IndentedTooFar(continuation.depth - expected)
+        } else if continuation.depth < expected {
+            IndentedTooLittle(expected - continuation.depth)
+        } else {
+            continue;
+        };
+        problems.push(what.at(Position {
+            line: continuation.number,
+            column: 1,
+        }));
+    }
     if misplaced {
         problems.push(unrecognized());
     }
@@ -269,7 +246,7 @@ fn read_line<'a, T: ReadForm>(
     }
     let mut members = Vec::new();
     while let Some(child) = lines.next_if(deeper) {
-        members.push(read_line(child, lines, form.block(), problems));
+        members.push(read_line(child, lines, problems));
     }
     let readings = match reading {
         Ok(forms) => match T::select(forms) {

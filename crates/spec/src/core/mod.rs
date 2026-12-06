@@ -9,15 +9,11 @@ pub(crate) mod wrap;
 use crate::{
     Position,
     problem::Problem,
-    written::{Concept, Text, TopLevel},
+    written::{Concept, Text},
 };
 use layout::{Layout, Section, SectionName};
 
-pub(crate) fn concept(
-    layout: &Layout,
-    problems: &mut Vec<Problem>,
-    state: impl FnOnce(&Layout, &mut Vec<Problem>) -> Vec<TopLevel>,
-) -> Option<Concept> {
+pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Concept> {
     let header = layout
         .header
         .as_ref()
@@ -28,7 +24,7 @@ pub(crate) fn concept(
                 None
             }
         });
-    let state = state(layout, problems);
+    let state = tree::read(layout, problems);
     let (name, parameters) = header?;
     let empty = Text {
         text: String::new(),
@@ -57,31 +53,19 @@ pub(crate) fn concept(
 /// Whether two words differ by one letter changed, added, or removed, or by
 /// two neighbouring letters swapped.
 pub(crate) fn one_edit_apart(a: &str, b: &str) -> bool {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if a == b {
-        return false;
+    let (mut left, mut right) = (a.chars(), b.chars());
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => return false,
+            (Some(a), Some(b)) if a == b => {}
+            (Some(a), Some(b)) => {
+                return left.clone().eq(right.clone())
+                    || left.clone().eq(std::iter::once(b).chain(right.clone()))
+                    || right.clone().eq(std::iter::once(a).chain(left.clone()))
+                    || (left.next() == Some(b) && right.next() == Some(a) && left.eq(right));
+            }
+            (Some(_), None) => return left.next().is_none(),
+            (None, Some(_)) => return right.next().is_none(),
+        }
     }
-    let (short, long) = if a.len() <= b.len() {
-        (&a, &b)
-    } else {
-        (&b, &a)
-    };
-    if long.len() - short.len() > 1 {
-        return false;
-    }
-    let same = short
-        .iter()
-        .zip(long.iter())
-        .take_while(|(x, y)| x == y)
-        .count();
-    if short.len() < long.len() {
-        return short[same..] == long[same + 1..];
-    }
-    let changed = short[same + 1..] == long[same + 1..];
-    let swapped = same + 1 < short.len()
-        && short[same] == long[same + 1]
-        && short[same + 1] == long[same]
-        && short[same + 2..] == long[same + 2..];
-    changed || swapped
 }

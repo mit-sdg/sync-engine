@@ -7,13 +7,35 @@ use crate::{
         names::{Block, Form},
         resolve::Resolver,
     },
-    problem::{self, BlockId, Key, Problem, ProblemKind},
+    problem::{self, BlockId, Key, Problem, ProblemKind, SetName},
     schema::{Schema, SubsetKind},
     written::{Concept, Field, FieldKind, Member, TopLevel},
 };
 
 pub(crate) fn reserves(problems: &[Problem], key: &Key) -> bool {
     key.matches(&|key| problems.iter().any(|p| p.declares.contains(key)))
+}
+
+pub(crate) fn unbound_fields<'a>(
+    resolver: &'a Resolver,
+    schema: &'a Schema,
+    block: &'a BlockId,
+    field: &'a str,
+) -> impl Iterator<Item = Key> + 'a {
+    // A set with no singular may explain the failed field lookup, but it
+    // cannot provide a binding for the subset's member type.
+    resolver
+        .unbound_parent(block)
+        .then_some(&schema.sets)
+        .into_iter()
+        .flatten()
+        .filter(move |set| {
+            set.member.is_none()
+                && resolver
+                    .written_field(&BlockId::Set(SetName::Written(set.name.clone())), field)
+                    .is_some()
+        })
+        .map(|set| Key::MemberOfSet(set.name.clone()))
 }
 
 pub(crate) fn supply<'a>(

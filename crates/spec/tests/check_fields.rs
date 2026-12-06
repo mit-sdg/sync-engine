@@ -255,6 +255,28 @@ fn only_set_fields_can_have_a_with_block() {
 }
 
 #[test]
+fn unique_on_a_singleton_is_checked_without_dropping_its_fields() {
+    let (schema, diagnostics) = common::check(&[
+        "a Settings with",
+        "  a unique Code",
+        "  a Theme",
+        "  unique code",
+    ]);
+    assert_eq!(
+        diagnostics,
+        ["11:5 UniqueSingletonField", "13:5 UniqueSingletonLine"]
+    );
+    let fields = &schema.singletons[0].fields;
+    assert_eq!(
+        fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect::<Vec<_>>(),
+        ["code", "theme"]
+    );
+}
+
+#[test]
 fn a_seq_fields_rejected_block_does_not_make_its_unique_lines_misfit() {
     let (_, diagnostics) = check(&[
         "a set of Notes with",

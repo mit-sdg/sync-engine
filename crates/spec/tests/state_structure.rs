@@ -2,8 +2,46 @@
 
 mod common;
 
+use std::time::{Duration, Instant};
+
 use common::{FIRST_STATE_LINE, located, with_state};
 use spec::written::{Member, TopLevel};
+
+#[test]
+fn many_misplaced_lines_read_quickly() {
+    let mut lines = Vec::new();
+    for index in 0..200 {
+        lines.extend([
+            format!("a set of Items{index} (Item{index}) with"),
+            "  a Title".into(),
+            "    a Body".into(),
+            "  a Summary".into(),
+        ]);
+    }
+    let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+    let source = with_state(&lines);
+    let start = Instant::now();
+    let reading = spec::read(&source);
+    let elapsed = start.elapsed();
+    println!("800 state lines, 200 misplaced: {elapsed:?}");
+    assert!(elapsed < Duration::from_millis(750), "{elapsed:?}");
+    assert_eq!(reading.diagnostics.len(), 200);
+    assert!(
+        reading
+            .diagnostics
+            .iter()
+            .all(|d| d.kind == spec::Kind::IndentedTooFar)
+    );
+    assert!(
+        reading
+            .schema
+            .unwrap()
+            .sets
+            .iter()
+            .take(200)
+            .all(|set| set.fields.len() == 3)
+    );
+}
 
 fn tree_depths(state: &[TopLevel], count: usize) -> Vec<usize> {
     fn record(depths: &mut [usize], line: usize, depth: usize, children: &[Member]) {

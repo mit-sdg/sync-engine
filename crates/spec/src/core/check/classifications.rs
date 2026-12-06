@@ -1,16 +1,16 @@
 //! Binds classification types and stages before checking field types.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::{
-    Position,
     problem::{BlockId, Key, Problem, ProblemKind::*},
+    recover,
     schema::ClassificationType,
     written::{Collection, Field, FieldKind, Member, Name},
 };
 
 use super::{
-    Check, SupplyNames,
+    Check,
     fields::{collection_problems, field_name},
     names::{Block, written_fields},
     stages,
@@ -31,15 +31,14 @@ impl Check<'_> {
         &mut self,
         concept: &'a crate::written::Concept,
         blocks: &mut Vec<Block<'a>>,
-        supply_names: SupplyNames,
-    ) -> HashMap<Position, usize> {
+    ) {
         let mut candidates = Vec::new();
         for block in blocks.iter().filter(|block| block.scope.is_some()) {
             self.members(block.members, &block.id, &mut Vec::new(), &mut candidates);
         }
         if !self.problems.is_empty() {
             // Checked stages take precedence over stage links from unread blocks.
-            supply_names(
+            recover::names::supply(
                 concept,
                 blocks,
                 &mut self.resolver,
@@ -50,9 +49,8 @@ impl Check<'_> {
         for block in blocks.iter() {
             self.resolver.index_fields(&block.id, block.members);
         }
-        let rejected = self.bind_types(candidates);
+        self.bind_types(candidates);
         self.check_stage_declarations(blocks);
-        rejected
     }
 
     fn members<'a>(
@@ -112,8 +110,7 @@ impl Check<'_> {
         }
     }
 
-    fn bind_types(&mut self, mut candidates: Vec<Candidate<'_>>) -> HashMap<Position, usize> {
-        let mut rejected = HashMap::new();
+    fn bind_types(&mut self, mut candidates: Vec<Candidate<'_>>) {
         loop {
             // Classifications can be referenced forward, including by an enclosing
             // collection. Start with all candidates and remove unbound ones.
@@ -124,7 +121,7 @@ impl Check<'_> {
             let before = candidates.len();
             candidates.retain(|candidate| {
                 for (field, scope) in &candidate.containers {
-                    if let Some(index) = self.container_problem(field, scope, &mut rejected) {
+                    if let Some(index) = self.container_problem(field, scope) {
                         self.problems[index]
                             .declares
                             .push(Key::Classification(candidate.type_name.text.clone()));
@@ -140,16 +137,10 @@ impl Check<'_> {
         for candidate in candidates {
             self.classification(candidate);
         }
-        rejected
     }
 
-    fn container_problem(
-        &mut self,
-        field: &Field,
-        scope: &BlockId,
-        rejected: &mut HashMap<Position, usize>,
-    ) -> Option<usize> {
-        if let Some(index) = rejected.get(&field.at) {
+    fn container_problem(&mut self, field: &Field, scope: &BlockId) -> Option<usize> {
+        if let Some(index) = self.rejected.get(&field.at) {
             return Some(*index);
         }
         let name = field_name(field);
@@ -166,7 +157,7 @@ impl Check<'_> {
             return None;
         };
         let index = problem.emit(self.problems);
-        rejected.insert(field.at, index);
+        self.rejected.insert(field.at, index);
         Some(index)
     }
 

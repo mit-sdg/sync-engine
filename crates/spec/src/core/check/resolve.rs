@@ -83,7 +83,14 @@ impl Resolver {
                     .any(|owner| self.written_field(owner, name).is_some()))
     }
 
-    fn written_field(&self, block: &BlockId, name: &str) -> Option<Position> {
+    pub fn unbound_parent(&self, block: &BlockId) -> bool {
+        matches!(
+            self.local_domains.get(block),
+            Some(BlockId::Subset(SetName::UnboundMember(_), _))
+        )
+    }
+
+    pub fn written_field(&self, block: &BlockId, name: &str) -> Option<Position> {
         Some(self.fields.get(block)?.get(name)?.at)
     }
 

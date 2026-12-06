@@ -12,7 +12,8 @@ principle
 
 state
   a set of Items with
-    a Status is Draft, Published, or Archived
+    a Status is
+      Draft, Published, or Archived
 
   a set of Published Items with
     a publishedAt Time

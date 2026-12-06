@@ -9,31 +9,21 @@ mod stages;
 mod types;
 mod warnings;
 
-use crate::problem::{Key, Problem};
+use std::collections::HashMap;
+
+use crate::Position;
+use crate::problem::Problem;
 use crate::schema::Schema;
 use crate::written::{Concept, Member, TopLevel};
-
-type SupplyNames = for<'a> fn(
-    &'a Concept,
-    &mut Vec<names::Block<'a>>,
-    &mut resolve::Resolver,
-    &Schema,
-    &mut Vec<Problem>,
-);
 
 struct Check<'a> {
     schema: Schema,
     resolver: resolve::Resolver,
     problems: &'a mut Vec<Problem>,
-    reserves: fn(&[Problem], &Key) -> bool,
+    rejected: HashMap<Position, usize>,
 }
 
-pub fn check(
-    concept: &Concept,
-    problems: &mut Vec<Problem>,
-    supply_names: SupplyNames,
-    reserves: fn(&[Problem], &Key) -> bool,
-) -> Schema {
+pub fn check(concept: &Concept, problems: &mut Vec<Problem>) -> Schema {
     let mut check = Check {
         schema: Schema {
             concept: concept.name.text.clone(),
@@ -41,11 +31,11 @@ pub fn check(
         },
         resolver: resolve::Resolver::default(),
         problems,
-        reserves,
+        rejected: HashMap::new(),
     };
     let mut blocks = check.bind_names(concept);
-    let rejected = check.bind_classifications(concept, &mut blocks, supply_names);
-    check.check_fields(&blocks, &rejected);
+    check.bind_classifications(concept, &mut blocks);
+    check.check_fields(&blocks);
     check.check_containments(concept);
     let mut schema = check.schema;
 

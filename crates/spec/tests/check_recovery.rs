@@ -111,6 +111,30 @@ fn a_set_with_no_singular_keeps_its_block_and_reports_independent_errors() {
 }
 
 #[test]
+fn a_missing_parent_singular_explains_only_fields_the_parent_could_supply() {
+    let (schema, diagnostics) = check(&[
+        "a set of People with",
+        "  an Email",
+        "a set of Dogs with",
+        "  a Breed",
+        "an optional Featured Person with",
+        "  unique email",
+        "  unique breed",
+        "  unique missing",
+    ]);
+    assert_eq!(
+        diagnostics,
+        [
+            "10:12 MissingSetSingular",
+            "16:12 UnknownUniqueField",
+            "17:12 UnknownUniqueField",
+        ]
+    );
+    assert_eq!(schema.sets[0].member, None);
+    assert!(schema.subsets.is_empty());
+}
+
+#[test]
 fn a_reserved_set_name_fails_only_the_bindings_that_were_rejected() {
     let reading = spec::read(
         &with_state(&[

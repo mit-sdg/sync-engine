@@ -58,7 +58,7 @@ fn a_complete_concept_reads_without_diagnostics() {
 }
 
 #[test]
-fn prose_keeps_double_hyphens_and_accepts_varied_indentation() {
+fn prose_keeps_double_hyphens_and_reports_bad_indentation() {
     let source = "\
 concept Sharing
 
@@ -80,7 +80,14 @@ actions
   share ()
 ";
     let reading = spec::read(source);
-    assert_eq!(located(&reading), Vec::<String>::new());
+    assert_eq!(
+        located(&reading),
+        [
+            "6:1 OddIndentation",
+            "9:1 TabInIndentation",
+            "12:1 TabInIndentation"
+        ]
+    );
     let concept = reading.concept.expect("a concept");
     assert_eq!(
         concept.purpose.text,

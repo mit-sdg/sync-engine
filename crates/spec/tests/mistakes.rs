@@ -9,15 +9,14 @@ mod report;
 use std::collections::BTreeMap;
 
 use common::{concept_files, with_state};
-use mutations::{Mistake, Mutation, StateLine, mutations, state_lines};
+use mutations::{Expectation, Mistake, Mutation, StateLine, four_spaces, mutations, state_lines};
 use report::{Relation, Report};
-use spec::written::{Member, TopLevel};
 use spec::{Diagnostic, Kind, Position, Severity};
 
 // Lower these as recovery improves.
-const SINGLE_FAILURE_BASELINE: usize = 29;
+const SINGLE_FAILURE_BASELINE: usize = 20;
 const PAIR_FAILURE_BASELINE: usize = 0;
-const SCHEMA_FAILURE_BASELINE: usize = 16;
+const SCHEMA_FAILURE_BASELINE: usize = 3;
 
 const PAIRS_PER_RELATION_PER_CONCEPT: usize = 5;
 
@@ -118,56 +117,95 @@ fn error_shape(found: &[LocatedError], edited_line: usize, owner: usize) -> Stri
     format!("[{}]", sites.join(", "))
 }
 
-fn written_owner(source: &str, index: usize, heading: usize) -> usize {
-    let leading = |line: &str| line.len() - line.trim_start().len();
-    let depth = source.lines().nth(index).map_or(0, leading);
-    source
-        .lines()
-        .enumerate()
-        .take(index)
-        .skip(heading + 1)
-        .filter(|&(_, line)| {
-            let text = line.split_once("--").map_or(line, |(code, _)| code);
-            !text.trim().is_empty() && leading(text) < depth
-        })
-        .last()
-        .map_or(heading + 1, |(row, _)| row + 1)
-}
-
-fn chosen_owner(state: &[TopLevel], number: usize, heading: usize) -> Option<usize> {
-    fn in_members(members: &[Member], number: usize, owner: usize) -> Option<usize> {
-        members.iter().find_map(|member| {
-            let (at, children) = match member {
-                Member::Field(field) => (field.at, field.members.as_slice()),
-                Member::Unique(line) => (line.at, &[][..]),
-                Member::Rule(line) => (line.at, &[][..]),
-                Member::Unrecognized(line) => (line.text.at, line.members.as_slice()),
-            };
-            if at.line == number {
-                Some(owner)
-            } else {
-                in_members(children, number, at.line)
-            }
-        })
-    }
-    state.iter().find_map(|line| {
-        let (at, children) = match line {
-            TopLevel::Declaration(line) => (line.at, line.members.as_slice()),
-            TopLevel::Containment(line) => (line.at, &[][..]),
-            TopLevel::Rule(line) => (line.at, &[][..]),
-            TopLevel::Unrecognized(line) => (line.text.at, line.members.as_slice()),
-        };
-        if at.line == number {
-            Some(heading + 1)
-        } else {
-            in_members(children, number, at.line)
-        }
-    })
-}
-
 struct Single {
     mutation: Mutation,
     errors: Vec<LocatedError>,
+}
+
+fn check_mutation(
+    file: &str,
+    lines: &[&str],
+    mutation: &Mutation,
+    schema: &spec::schema::Schema,
+    structure_sites: &[usize],
+    report: &mut Report,
+) -> Option<Vec<LocatedError>> {
+    let kind = mutation.kind;
+    let source = edited_source(lines, &mutation.edits);
+    let reading = spec::read(&source);
+    let found = errors(&reading.diagnostics);
+    let number = mutation.error_line;
+    let at_edit = |kind: Kind, severity: Severity| {
+        matches!(&reading.diagnostics[..], [d]
+            if d.at.line == number && d.kind == kind && d.severity == severity)
+    };
+    let matches_oracle = match mutation.expectation {
+        Expectation::Clean | Expectation::ValidChange => reading.diagnostics.is_empty(),
+        Expectation::Warning(kind) => at_edit(kind, Severity::Warning),
+        Expectation::Repair(kind) | Expectation::Alternate(kind) => at_edit(kind, Severity::Error),
+        Expectation::ExtraWith => {
+            matches!(&found[..], [(at, Kind::UnrecognizedLine | Kind::EmptyWith | Kind::SeqFieldBlock)] if at.line == number)
+        }
+        Expectation::Structure => matches!(&found[..], [(at, kind)]
+            if (structure_sites.contains(&at.line)
+                || mutation.edits.iter().any(|(index, _)| at.line == index + 1))
+            && matches!(kind, Kind::IndentedTooFar | Kind::IndentedTooLittle | Kind::MissingWith | Kind::EmptyWith)),
+    };
+    let problem = diagnostic_problem(&source, &reading.diagnostics);
+    let single_failure = !matches_oracle || problem.is_some();
+    let same_schema = mutation.expectation.same_schema();
+    let schema_failure = same_schema && reading.schema.as_ref() != Some(schema);
+    // A missing diagnostic or a failure of a new exact invariant must
+    // not be masked by a recovery improvement elsewhere in the corpus.
+    assert!(
+        !reading.diagnostics.is_empty()
+            || matches!(
+                mutation.expectation,
+                Expectation::Clean | Expectation::ValidChange
+            ),
+        "{file} {kind:?} at line {number}: expected a diagnostic"
+    );
+    if matches!(
+        kind,
+        Mistake::Tab | Mistake::FourSpaces | Mistake::SplitWrap
+    ) {
+        assert!(
+            !single_failure && !schema_failure,
+            "{file} {kind:?} at line {number}: diagnostics {:?}, schema changed: {schema_failure}",
+            reading.diagnostics
+        );
+    }
+    let counts = report.singles.entry(kind).or_default();
+    counts.cases += 1;
+    counts.valid += usize::from(matches_oracle && reading.diagnostics.is_empty());
+    counts.failures += usize::from(single_failure);
+    counts.schema_cases += usize::from(same_schema);
+    counts.schema_failures += usize::from(schema_failure);
+
+    if single_failure || schema_failure {
+        let shape = error_shape(
+            &found,
+            number,
+            structure_sites.first().copied().unwrap_or(0),
+        );
+        let reason = problem.unwrap_or(if single_failure {
+            "diagnostics differ from the mutation's expectation"
+        } else {
+            "schema differs from the original"
+        });
+        report.failure(
+            file,
+            kind,
+            &mutation.edits,
+            &reading.diagnostics,
+            format!("{reason}; {shape}"),
+        );
+    }
+    (!single_failure
+        && matches!(mutation.expectation, Expectation::Repair(_))
+        && mutation.edits.len() == 1
+        && !mutation.edits[0].1.contains('\n'))
+    .then_some(found)
 }
 
 fn single_cases(
@@ -177,76 +215,60 @@ fn single_cases(
     schema: &spec::schema::Schema,
     report: &mut Report,
 ) -> Vec<Vec<Single>> {
-    let mut singles = Vec::new();
-    let heading = lines.iter().position(|line| *line == "state").unwrap();
-    for (index, line) in state.iter().enumerate() {
-        let mut clear = Vec::new();
-        for mutation in mutations(line, &state[index + 1..]) {
-            let kind = mutation.kind;
-            let counts = report.singles.entry(kind).or_default();
-            counts.cases += 1;
-            let source = edited_source(lines, &mutation.edits);
-            let reading = spec::read(&source);
-            if reading.diagnostics.is_empty() {
-                counts.valid += 1;
-                continue;
-            }
+    check_mutation(file, lines, &four_spaces(lines), schema, &[], report);
+    state
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            // A block correction can start at its opener, its last sibling, or
+            // the next line when repairing the remainder of a displaced block.
+            let sites = [
+                line.owner + 1,
+                state
+                    .get(index.wrapping_sub(1))
+                    .map_or(0, |line| line.index + 1),
+                state.get(index + 1).map_or(0, |line| line.index + 1),
+            ];
+            mutations(line, &state[index + 1..])
+                .into_iter()
+                .filter_map(|mut mutation| {
+                    mutation.expectation =
+                        alternate_reading(file, lines[line.index].trim(), &mutation);
+                    let errors = check_mutation(file, lines, &mutation, schema, &sites, report)?;
+                    Some(Single { mutation, errors })
+                })
+                .collect()
+        })
+        .collect()
+}
 
-            let found = errors(&reading.diagnostics);
-            let number = line.index + 1;
-            let owner = line.owner + 1;
-            let clear_location = kind.clear_location();
-            let matches_oracle = if clear_location {
-                matches!(&reading.diagnostics[..], [message] if message.at.line == number)
-            } else {
-                let under = written_owner(&source, line.index, heading);
-                let chosen = reading
-                    .concept
-                    .as_ref()
-                    .and_then(|concept| chosen_owner(&concept.state, number, heading));
-                found.len() <= 1
-                    && found.iter().all(|(at, _)| {
-                        [number, owner, under].contains(&at.line) || Some(at.line) == chosen
-                    })
-            };
-            let problem = diagnostic_problem(&source, &reading.diagnostics);
-            let single_failure = !matches_oracle || problem.is_some();
-            let schema_failure = clear_location && reading.schema.as_ref() != Some(schema);
-            counts.failures += usize::from(single_failure);
-            counts.schema_cases += usize::from(clear_location);
-            counts.schema_failures += usize::from(schema_failure);
-
-            if single_failure {
-                let shape = error_shape(&found, number, owner);
-                let reason = problem.unwrap_or("message count or line differs");
-                report.failure(
-                    file,
-                    kind,
-                    &mutation.edits,
-                    &reading.diagnostics,
-                    format!("single: {reason}; {shape}"),
-                );
-            }
-            if schema_failure {
-                let shape = error_shape(&found, number, owner);
-                report.failure(
-                    file,
-                    kind,
-                    &mutation.edits,
-                    &reading.diagnostics,
-                    format!("schema: {shape}"),
-                );
-            }
-            if clear_location {
-                clear.push(Single {
-                    mutation,
-                    errors: found,
-                });
-            }
-        }
-        singles.push(clear);
+fn alternate_reading(file: &str, line: &str, mutation: &Mutation) -> Expectation {
+    if !matches!(mutation.expectation, Expectation::Structure) {
+        return mutation.expectation;
     }
-    singles
+    // These particular edits make other valid SSF. The nested declarations
+    // become collection fields of the preceding set, and the rule moves
+    // from the concept into the preceding block.
+    match (mutation.kind, file, line) {
+        (Mistake::BlockShift, "Flagging.concept", "a set of Dismissed Flags with")
+        | (Mistake::BlockShift, "Publishing.concept", "a set of Published Items with")
+        | (Mistake::BlockShift, "Sessioning.concept", "a set of Sessions with")
+        | (
+            Mistake::BlockShift,
+            "Sharing.concept",
+            "a set of Direct Shares with" | "a set of Group Shares with",
+        )
+        | (Mistake::BlockShift, "parameter-set.concept", "a set of Batches with")
+        | (Mistake::TooFar, "Listing.concept", "Rule: a list holds at most 100 items") => {
+            Expectation::ValidChange
+        }
+        (Mistake::TooLittle, "set-field.concept", "unique label")
+            if mutation.edits[0].1.starts_with("    unique") =>
+        {
+            Expectation::Alternate(Kind::RepeatedUnique)
+        }
+        _ => mutation.expectation,
+    }
 }
 
 fn relation(left: &StateLine, right: &StateLine) -> Option<Relation> {

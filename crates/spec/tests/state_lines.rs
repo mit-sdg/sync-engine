@@ -647,54 +647,139 @@ fn read_repair(lines: &[&str], diagnostic: &str, hint: &str) -> spec::Reading {
 }
 
 #[test]
-fn a_keyword_repair_keeps_the_declaration_and_its_block() {
-    for (line, hint) in [
-        ("a set fo Flags with", "Did you mean `of` instead of `fo`?"),
-        ("A set of Flags with", "Did you mean `a` instead of `A`?"),
+fn one_edit_repairs_keep_the_schema_and_explain_the_edit() {
+    for (original, broken, line, diagnostic, hint) in [
+        (
+            &["a set of Flags with", "  a Reporter", "a set of Open Flags"][..],
+            "a set fo Flags with",
+            0,
+            "10:3",
+            "Did you mean `of` instead of `fo`?",
+        ),
+        (
+            &["a set of Flags with", "  a Reporter", "a set of Open Flags"],
+            "A set of Flags with",
+            0,
+            "10:3",
+            "Did you mean `a` instead of `A`?",
+        ),
+        (
+            &["a set of Flags with", "  a Reporter", "a set of Open Flags"],
+            "a set of flags with",
+            0,
+            "10:3",
+            "Write `Flags` with a capital letter.",
+        ),
+        (
+            &["a set of Flags with", "  a Reporter", "  unique reporter"],
+            "  unique Reporter",
+            2,
+            "12:5",
+            "Write `reporter` with a lowercase letter.",
+        ),
+        (
+            &["a set of Notes with", "  a Title"],
+            "a set of Notes wiht",
+            0,
+            "10:3",
+            "Did you mean `with` instead of `wiht`?",
+        ),
+        (
+            &["a set of Baskets with", "  a label Text", "  unique label"],
+            "  a label Text with",
+            1,
+            "11:5",
+            "Remove `with`.",
+        ),
+        (
+            &[
+                "a set of Flags with",
+                "  a Author",
+                "  a Reporter",
+                "  unique author, and reporter",
+            ],
+            "  unique author, reporter",
+            3,
+            "13:5",
+            "Add `and` before the last field.",
+        ),
+        (
+            &[
+                "a set of Items with",
+                "  a Title",
+                "a set of Published Items",
+            ],
+            "set of Items with",
+            0,
+            "10:3",
+            "Add `a`.",
+        ),
+        (
+            &[
+                "a set of Items with",
+                "  a Title",
+                "a set of Published Items",
+            ],
+            "a set Items with",
+            0,
+            "10:3",
+            "Add `of`.",
+        ),
+        (
+            &[
+                "a set of Items with",
+                "  a Status is Draft, Published, or Archived",
+                "a set of Published Items",
+            ],
+            "  a Status Draft, Published, or Archived",
+            1,
+            "11:5",
+            "Add `is`.",
+        ),
+        (
+            &[
+                "a set of People (Person) with",
+                "  an Email",
+                "a set of Featured People",
+                "an optional Chosen Person",
+            ],
+            "a set of People (Person with",
+            0,
+            "10:3",
+            "Add `)` after the singular.",
+        ),
+        (
+            &[
+                "a set of People (Person) with",
+                "  an Email",
+                "a set of Featured People",
+                "an optional Chosen Person",
+            ],
+            "a set of People Person) with",
+            0,
+            "10:3",
+            "Add `(` before the singular.",
+        ),
+        (
+            &[
+                "a set of Notes with",
+                "  a Status is Draft",
+                "    or Published",
+                "a set of Published Notes",
+            ],
+            "    ro Published",
+            2,
+            "12:7",
+            "Did you mean `or` instead of `ro`?",
+        ),
     ] {
-        let reading = read_repair(
-            &[line, "  a Reporter", "a set of Open Flags"],
-            "10:3 UnrecognizedLine",
-            hint,
-        );
-        let concept = reading.concept.unwrap();
-        let [TopLevel::Declaration(flags), TopLevel::Declaration(_)] = concept.state.as_slice()
-        else {
-            panic!("expected two declarations");
-        };
-        assert_eq!(flags.count, Count::Set);
-        assert_eq!(texts(&flags.words), ["Flags"]);
-        assert!(flags.with);
-        assert_eq!(fields(flags).len(), 1);
-        assert_eq!(reading.schema.unwrap().subsets.len(), 1);
+        let original_reading = spec::read(&with_state(original));
+        assert!(original_reading.diagnostics.is_empty(), "{original:?}");
+        let mut changed = original.to_vec();
+        changed[line] = broken;
+        let reading = read_repair(&changed, &format!("{diagnostic} UnrecognizedLine"), hint);
+        assert_eq!(reading.schema, original_reading.schema, "{changed:?}");
     }
-}
-
-#[test]
-fn a_name_repair_capitalizes_the_set_name() {
-    let reading = read_repair(
-        &["a set of flags with", "  a Reporter", "a set of Open Flags"],
-        "10:3 UnrecognizedLine",
-        "Write `Flags` with a capital letter.",
-    );
-    let concept = reading.concept.unwrap();
-    assert_eq!(texts(&declarations(&concept.state)[0].words), ["Flags"]);
-    assert_eq!(reading.schema.unwrap().subsets.len(), 1);
-}
-
-#[test]
-fn a_name_repair_lowercases_the_field_reference() {
-    let reading = read_repair(
-        &["a set of Flags with", "  a Reporter", "  unique Reporter"],
-        "12:5 UnrecognizedLine",
-        "Write `reporter` with a lowercase letter.",
-    );
-    let concept = reading.concept.unwrap();
-    let [_, Member::Unique(unique)] = declarations(&concept.state)[0].members.as_slice() else {
-        panic!("expected a field and a unique line");
-    };
-    assert_eq!(texts(&unique.fields), ["reporter"]);
-    assert_eq!(reading.schema.unwrap().sets[0].uniques.len(), 1);
 }
 
 #[test]
@@ -720,23 +805,6 @@ fn removing_a_word_keeps_the_field_available_to_unique() {
         );
         assert_eq!(reading.schema.unwrap().sets[0].uniques.len(), 1);
     }
-}
-
-#[test]
-fn removing_an_extra_with_keeps_the_value_field_available_to_unique() {
-    // Rule 1: capitalizing `label` only parses as a top-level declaration.
-    let reading = read_repair(
-        &[
-            "a set of Baskets with",
-            "  a label Text with",
-            "  unique label",
-        ],
-        "11:5 UnrecognizedLine",
-        "Remove `with`.",
-    );
-    let schema = reading.schema.unwrap();
-    assert_eq!(schema.sets[0].fields[0].name, "label");
-    assert_eq!(schema.sets[0].uniques[0].fields, ["label"]);
 }
 
 #[test]
@@ -774,42 +842,6 @@ fn a_classification_repair_adds_or_and_keeps_its_stages() {
                 .any(|subset| subset.qualifier == "Published")
         );
     }
-}
-
-#[test]
-fn a_unique_repair_adds_and_between_field_references() {
-    let reading = read_repair(
-        &[
-            "a set of Flags with",
-            "  a Author",
-            "  a Reporter",
-            "  unique author, reporter",
-        ],
-        "13:5 UnrecognizedLine",
-        "Add `and` before the last field.",
-    );
-    let concept = reading.concept.unwrap();
-    let [_, _, Member::Unique(unique)] = declarations(&concept.state)[0].members.as_slice() else {
-        panic!("expected two fields and a unique line");
-    };
-    assert_eq!(texts(&unique.fields), ["author", "reporter"]);
-    assert_eq!(reading.schema.unwrap().sets[0].uniques.len(), 1);
-}
-
-#[test]
-fn a_keyword_repair_wins_over_removing_the_word() {
-    let reading = read_repair(
-        &["a set of Notes wiht", "  a Title"],
-        "10:3 UnrecognizedLine",
-        "Did you mean `with` instead of `wiht`?",
-    );
-    let concept = reading.concept.unwrap();
-    let [TopLevel::Declaration(notes)] = concept.state.as_slice() else {
-        panic!("expected a declaration");
-    };
-    assert!(notes.with);
-    assert_eq!(texts(&notes.words), ["Notes"]);
-    assert_eq!(fields(notes).len(), 1);
 }
 
 #[test]

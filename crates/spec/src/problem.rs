@@ -129,8 +129,9 @@ pub(crate) enum ProblemKind {
     SubsetSingular,
     NamedCollectionSingular,
     IndentedFirstLine(String),
-    TabInIndentation,
-    OddIndentation(usize),
+    TabInIndentation(usize),
+    IndentationUnit(usize),
+    OddIndentation(usize, usize),
     IndentedTooFar(usize),
     IndentedTooLittle(usize),
     MissingHeader,
@@ -187,8 +188,9 @@ pub(crate) enum Edit {
     Capitalize(String),
     Lowercase(String),
     RemoveWord(String),
-    AddOr,
-    AddAnd,
+    InsertKeyword(&'static str),
+    CloseSingular,
+    OpenSingular,
 }
 
 #[derive(Debug)]

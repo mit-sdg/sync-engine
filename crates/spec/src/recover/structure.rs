@@ -1,17 +1,16 @@
 //! Chooses the depths of significant state lines.
 
-use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 use crate::{
     core::tree::{Block, Facts, Form, Placement},
     problem::ProblemKind,
 };
 
-pub(crate) fn indentation(leading: &str, characters: usize) -> usize {
-    // Count tabs as two spaces and round down a stray space, without
-    // dropping an indented line all the way to the margin.
-    ((characters + leading.chars().filter(|&c| c == '\t').count()) / 2).max(1)
+pub(crate) fn indentation(leading: &str, characters: usize, unit: usize) -> usize {
+    // A tab stands in for a level. Round down without dropping the line to the margin.
+    let tabs = leading.chars().filter(|&c| c == '\t').count();
+    (tabs + (characters - tabs) / unit).max(1)
 }
 
 // Move runs count only significant lines, including repaired lines but not wraps' continuations.
@@ -56,22 +55,50 @@ struct Rank {
 #[derive(Default)]
 struct Prefix {
     rank: Rank,
-    depths: Vec<usize>,
+    distances: usize,
+    depths: usize,
+    path: Option<usize>,
 }
 
-impl Prefix {
-    fn compare(&self, other: &Self, lines: &[Facts]) -> Ordering {
-        self.rank.cmp(&other.rank).then_with(|| {
-            // Prefer to preserve the earliest line's written depth, then the
-            // next line's, and so on. Smaller depths settle exact distance ties.
-            let distance = |(line, &depth): (&Facts, &usize)| line.written.abs_diff(depth);
-            lines
-                .iter()
-                .zip(&self.depths)
-                .map(distance)
-                .cmp(lines.iter().zip(&other.depths).map(distance))
-                .then_with(|| self.depths.cmp(&other.depths))
-        })
+#[derive(Clone, Copy)]
+struct Link {
+    previous: Option<usize>,
+    depth: usize,
+}
+
+struct Candidate {
+    rank: Rank,
+    distances: (usize, usize),
+    depths: (usize, usize),
+    link: Link,
+}
+
+impl Candidate {
+    fn order(&self) -> (Rank, (usize, usize), (usize, usize)) {
+        (self.rank, self.distances, self.depths)
+    }
+}
+
+#[derive(Eq, Hash, PartialEq)]
+enum Parents {
+    // Only depth matters once no later line needs a collection.
+    Depth(usize),
+    Scopes(Vec<Block>),
+}
+
+impl Parents {
+    fn len(&self) -> usize {
+        match self {
+            Self::Depth(len) => *len,
+            Self::Scopes(scopes) => scopes.len(),
+        }
+    }
+
+    fn parent_at(&self, index: usize) -> Option<Block> {
+        match self {
+            Self::Depth(len) => (index < *len).then_some(Block::Collection),
+            Self::Scopes(scopes) => scopes.get(index).copied(),
+        }
     }
 }
 
@@ -84,7 +111,7 @@ impl Step {
     fn advance(
         lines: &[Facts],
         index: usize,
-        parents: &[Block],
+        parents: &Parents,
         depth: usize,
         mut rank: Rank,
     ) -> Option<Self> {
@@ -102,9 +129,10 @@ impl Step {
         } else {
             None
         };
-        let parent =
-            child_of.or_else(|| depth.checked_sub(2).and_then(|i| parents.get(i).copied()));
-        rank.cost += 2 * usize::from(line.misplaced(parent));
+        let parent = child_of.or_else(|| depth.checked_sub(2).and_then(|i| parents.parent_at(i)));
+        let misfit = line.misplaced(depth)
+            || (line.needs_collection && parent.is_some_and(|scope| scope != Block::Collection));
+        rank.cost += 2 * usize::from(misfit);
         let delta = movement(line, depth);
         if delta != 0 {
             rank.moved += 1;
@@ -129,9 +157,15 @@ impl Step {
         Some(Self { rank, child_of })
     }
 
-    fn place(&self, parents: &mut Vec<Block>, depth: usize) {
-        parents.truncate(depth - 1);
-        parents.extend(self.child_of);
+    fn place(&self, parents: &Parents, depth: usize) -> Parents {
+        match parents {
+            Parents::Scopes(scopes) => {
+                let mut chosen = scopes[..scopes.len().min(depth - 1)].to_vec();
+                chosen.extend(self.child_of);
+                Parents::Scopes(chosen)
+            }
+            _ => Parents::Depth(depth - 1),
+        }
     }
 }
 
@@ -149,10 +183,23 @@ fn choose(lines: &[Facts]) -> Vec<usize> {
 }
 
 fn within_budget(lines: &[Facts], budget: usize) -> Option<Vec<usize>> {
-    let mut prefixes = HashMap::from([(Vec::new(), Prefix::default())]);
-    let mut next = HashMap::<Vec<Block>, Prefix>::new();
     let last_unique = lines.iter().rposition(|line| line.needs_collection);
+    let root = if last_unique.is_some() {
+        Parents::Scopes(Vec::new())
+    } else {
+        Parents::Depth(0)
+    };
+    let mut prefixes = HashMap::from([(root, Prefix::default())]);
+    let mut next = HashMap::<Parents, Candidate>::new();
+    let mut by_depth: Vec<Option<Candidate>> = Vec::new();
+    let mut history: Vec<Link> = Vec::new();
+    let mut frontier = Vec::new();
     for index in 0..lines.len() {
+        let keep_scopes = last_unique.is_some_and(|last| last > index);
+        if !keep_scopes {
+            let count = prefixes.keys().map(Parents::len).max()? + 2;
+            by_depth.resize_with(count, || None);
+        }
         for (parents, prefix) in prefixes.drain() {
             let max_depth = if index == 0 { 1 } else { parents.len() + 2 };
             for depth in 1..=max_depth {
@@ -162,42 +209,88 @@ fn within_budget(lines: &[Facts], budget: usize) -> Option<Vec<usize>> {
                 if step.rank.cost > budget {
                     continue;
                 }
-                let mut chosen_parents = parents.clone();
-                step.place(&mut chosen_parents, depth);
-                if last_unique.is_none_or(|last| last <= index) {
-                    // These scopes are interchangeable once no later line needs a collection.
-                    chosen_parents.fill(Block::Collection);
-                }
-                let mut depths = prefix.depths.clone();
-                depths.push(depth);
-                let candidate = Prefix {
+                let candidate = Candidate {
                     rank: step.rank,
-                    depths,
-                };
-                // Current depth (the stack's length) determines the current
-                // form and move delta. Only the ancestors' scopes can affect
-                // the fit of later lines after a dedent.
-                let best = next.entry(chosen_parents).or_insert_with(|| Prefix {
-                    rank: Rank {
-                        cost: usize::MAX,
-                        ..Rank::default()
+                    distances: (prefix.distances, lines[index].written.abs_diff(depth)),
+                    depths: (prefix.depths, depth),
+                    link: Link {
+                        previous: prefix.path,
+                        depth,
                     },
-                    depths: Vec::new(),
-                });
-                if candidate.compare(best, lines).is_lt() {
-                    *best = candidate;
+                };
+                // Only the current depth and ancestor scopes affect later costs.
+                if keep_scopes {
+                    match next.entry(step.place(&parents, depth)) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(candidate);
+                        }
+                        Entry::Occupied(mut entry) if candidate.order() < entry.get().order() => {
+                            entry.insert(candidate);
+                        }
+                        _ => {}
+                    }
+                } else {
+                    let best = &mut by_depth[depth - 1];
+                    if best
+                        .as_ref()
+                        .is_none_or(|best| candidate.order() < best.order())
+                    {
+                        *best = Some(candidate);
+                    }
                 }
             }
         }
-        if next.is_empty() {
+        frontier.extend(next.drain());
+        frontier.extend(
+            by_depth
+                .iter_mut()
+                .enumerate()
+                .filter_map(|(depth, best)| Some((Parents::Depth(depth), best.take()?))),
+        );
+        if frontier.is_empty() {
             return None;
         }
-        std::mem::swap(&mut prefixes, &mut next);
+        // Lexicographic order of the full distance sequence comes before
+        // lexicographic order of depths. Rank them separately so a depth tie
+        // at an earlier line cannot take precedence over a later distance.
+        frontier.sort_unstable_by_key(|(_, candidate)| (candidate.distances, candidate.depths));
+        let mut previous = None;
+        let (mut distances, mut depths) = (0, 0);
+        for (parents, candidate) in frontier.drain(..) {
+            if let Some((last_distances, last_depths)) = previous {
+                if last_distances != candidate.distances {
+                    distances += 1;
+                    depths = 0;
+                } else if last_depths != candidate.depths {
+                    depths += 1;
+                }
+            }
+            previous = Some((candidate.distances, candidate.depths));
+            let path = Some(history.len());
+            history.push(candidate.link);
+            prefixes.insert(
+                parents,
+                Prefix {
+                    rank: candidate.rank,
+                    distances,
+                    depths,
+                    path,
+                },
+            );
+        }
     }
-    prefixes
+    let best = prefixes
         .into_values()
-        .min_by(|left, right| left.compare(right, lines))
-        .map(|prefix| prefix.depths)
+        .min_by_key(|prefix| (prefix.rank, prefix.distances, prefix.depths))?;
+    let mut depths = Vec::with_capacity(lines.len());
+    let mut path = best.path;
+    while let Some(index) = path {
+        let link = history[index];
+        depths.push(link.depth);
+        path = link.previous;
+    }
+    depths.reverse();
+    Some(depths)
 }
 
 #[cfg(test)]
