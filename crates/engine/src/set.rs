@@ -3,8 +3,7 @@ use std::{
     hash::Hash,
 };
 
-/// A set field's elements and their pair fields. Positions are internal,
-/// stable keys for indexing pairs, not SSF order.
+/// A set field's elements and pair fields.
 #[derive(Clone, Debug)]
 pub struct Pairs<K, V> {
     keys: HashMap<K, usize>,
@@ -33,7 +32,7 @@ impl<K: Clone + Eq + Hash, V> Pairs<K, V> {
         }
         let position = match self.entries.last_key_value() {
             Some((&usize::MAX, _)) => {
-                // These positions only identify pairs within this row image.
+                // Pair positions are local to this row image.
                 self.entries = std::mem::take(&mut self.entries)
                     .into_values()
                     .enumerate()

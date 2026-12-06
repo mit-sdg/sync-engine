@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use crate::{Fault, FaultKind, Flow, Ref, Store, flow::Slot};
 
-// A retag must leave room even for the largest addressable number of entries.
+// Retagging must fit even a full address space of entries.
 const GAP: i128 = 1 << 48;
 
-/// A field seq may repeat elements; writes address positions, not values.
+/// A seq field with positional edits.
 #[derive(Clone, Debug)]
 pub struct Sequence<T>(BTreeMap<i128, T>);
 
@@ -42,7 +42,7 @@ impl<T> Sequence<T> {
         self.0.remove(&tag)
     }
 
-    /// Positions are zero-based and refer to the order before the move.
+    /// Moves an element using pre-move indices.
     pub fn move_before(&mut self, position: usize, before: usize) -> bool {
         let Some(&before_tag) = self.0.keys().nth(before) else {
             return false;
@@ -113,7 +113,7 @@ impl Tags {
     }
 }
 
-/// Top-level seqs contain each identity at most once, with direct tag lookup.
+/// The order of identities in a top-level seq.
 #[derive(Clone, Copy)]
 pub struct Order(Slot<Tags>);
 
@@ -165,7 +165,6 @@ impl Order {
         self.retag(flow) && self.move_before(flow, id, before)
     }
 
-    // A retag only moves tags, never the rows they order.
     fn retag(self, flow: &mut Flow<'_>) -> bool {
         let Some(tags) = flow.slot_mut(self.0) else {
             return false;

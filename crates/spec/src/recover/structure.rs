@@ -8,12 +8,10 @@ use crate::{
 };
 
 pub(crate) fn indentation(leading: &str, characters: usize, unit: usize) -> usize {
-    // A tab stands in for a level. Round down without dropping the line to the margin.
     let tabs = leading.chars().filter(|&c| c == '\t').count();
     (tabs + (characters - tabs) / unit).max(1)
 }
 
-// Move runs count only significant lines, including repaired lines but not wraps' continuations.
 fn starts_run(movement: isize, previous: Option<isize>) -> bool {
     movement != 0 && Some(movement) != previous
 }
@@ -116,7 +114,7 @@ fn max_depth(lines: &[Facts], index: usize, parents: &[Block]) -> usize {
     let previous = parents.len() + 1;
     let opener = lines[index - 1];
     let form = opener.form(previous);
-    // An unreadable line can keep its written children, not take a sibling.
+    // Do not let unreadable lines claim siblings.
     let can_open = form.block().is_some()
         && (!matches!(form, Form::Unrecognized) || lines[index].written > opener.written);
     previous + usize::from(can_open)
@@ -130,8 +128,7 @@ fn choose(lines: &[Facts]) -> Vec<usize> {
         let mut place =
             |next: &mut BTreeMap<Vec<Block>, Prefix>, parents: &[Block], prefix: &Prefix, depth| {
                 let (parents, rank) = advance(lines, index, parents, depth, prefix.rank);
-                // Only the current depth and ancestor scopes affect later costs.
-                // Keep the first candidate at the same rank.
+                // Prefixes with the same ancestor scopes have the same remaining costs.
                 if next.get(&parents).is_none_or(|best| rank < best.rank) {
                     let path = Some(history.len());
                     history.push(Link {
@@ -149,8 +146,7 @@ fn choose(lines: &[Facts]) -> Vec<usize> {
             }
         }
         if next.is_empty() {
-            // An impossible jump leaves no depth in the window. Keep the best
-            // prefix, place this line as deep as it can go, then resume the search.
+            // An impossible jump can leave no legal depth in the search window.
             if let Some((parents, prefix)) = prefixes.iter().min_by_key(|(_, p)| p.rank) {
                 place(&mut next, parents, prefix, max_depth(lines, index, parents));
             }

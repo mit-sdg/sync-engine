@@ -1,4 +1,4 @@
-//! Binds classification types and stages before checking field types.
+//! Classification type and stage bindings.
 
 use std::collections::{HashSet, hash_map::Entry};
 
@@ -50,7 +50,6 @@ impl Check<'_> {
                 .duplicate_field(scope, field.at, &field_name(field));
             match &field.kind {
                 FieldKind::Classification { type_name, values } => {
-                    // A duplicate classification field still names a type and stages.
                     self.export_classification(type_name, values, duplicate);
                 }
                 FieldKind::Collection {
@@ -58,8 +57,7 @@ impl Check<'_> {
                     words,
                     singular,
                 } if !duplicate && !field.members.is_empty() => {
-                    // Stage names are already bound. A later classification can
-                    // change Value to Classification, but not whether this resolves.
+                    // A later classification can change the element's type, not its validity.
                     if let Ok(Some(_)) = self.element(field, words, singular.as_ref()) {
                         self.export_classifications(&field.members, &BlockId::Local(field.at.line));
                     }
@@ -93,8 +91,7 @@ impl Check<'_> {
                         .collect(),
                 });
             }
-            // Diagnostics use the first written definition that exports a type,
-            // which need not be first in schema order.
+            // Diagnostics use the first written definition, not the first export.
             Entry::Occupied(mut entry) if name.at < entry.get().at => {
                 entry.insert(binding());
             }
@@ -102,7 +99,7 @@ impl Check<'_> {
         }
     }
 
-    // List mistakes stand on their own even when the block has no readable owner.
+    // List mistakes do not depend on a readable owner.
     pub(super) fn check_unread_block(&mut self, members: &[Member]) {
         for member in members {
             match member {

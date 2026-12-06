@@ -1,12 +1,10 @@
-//! Public kinds, severity, wording and hints for raw problems.
+//! Diagnostic kinds, severity, and wording.
 
 use crate::problem::{ContainmentSpelling, Edit, ProblemKind, SubsetSpelling};
 use crate::schema::Owner;
 use crate::written::Collection;
 use crate::{Diagnostic, Kind, Position, Severity};
 
-// Most raw variants share their public kind's name; the few exceptions are
-// explicit here. Each row owns both the message and the hint.
 macro_rules! messages {
     ($at:expr, $what:expr; $( $name:ident $(($($arg:ident),*))? $(as $kind:ident)? => $text:expr, )*) => {
         match $what {

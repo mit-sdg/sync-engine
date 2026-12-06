@@ -102,7 +102,6 @@ impl<'lines, 'a> Wrap<'lines, 'a> {
                 break;
             }
             if previous_depth.is_some_and(|depth| line.depth > depth) {
-                // Lines inside a continuation are not part of the classification.
                 continue;
             }
             previous_depth = Some(line.depth);

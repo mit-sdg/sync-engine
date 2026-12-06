@@ -1,20 +1,18 @@
-//! Reads lines, indentation, comments, the header line, and sections.
+//! Reads the layout of a `.concept` file.
 
 use crate::Position;
 use crate::problem::{Problem, ProblemKind::*};
 use crate::recover;
 use crate::written::Text;
 
-/// One line of a `.concept` file, with trailing spaces removed.
+/// A source line.
 pub struct Line {
-    /// Line number, starting at 1.
     pub number: usize,
-    /// Written indentation in levels, estimated for bad indentation.
+    /// Written indentation in levels.
     pub depth: usize,
     leading: String,
-    /// Whether layout already reported this indentation.
+    /// Whether layout already reported the indentation.
     pub bad_indent: bool,
-    /// The full text after the indentation.
     pub text: String,
 }
 
@@ -23,12 +21,10 @@ impl Line {
         without_comment(&self.text)
     }
 
-    /// Blank for indentation and parsed sections.
     pub fn is_blank(&self) -> bool {
         self.parsed_text().is_empty()
     }
 
-    /// The position of a byte offset within `text`.
     pub fn position(&self, offset: usize) -> Position {
         let before = self.text.get(..offset).unwrap_or(&self.text);
         Position {
@@ -44,7 +40,6 @@ struct Indentation {
     seen: bool,
 }
 
-/// Reads indentation with each line so problems can be skipped with discarded lines.
 fn read_line(
     number: usize,
     raw: &str,
@@ -61,7 +56,7 @@ fn read_line(
     let (depth, what) = if indent == 0 || parsed.is_empty() {
         (0, None)
     } else if first {
-        // The header belongs at the margin, so it cannot establish an indent level.
+        // The header belongs at the margin.
         (0, Some(IndentedFirstLine(parsed.to_owned())))
     } else if skip_indent {
         (0, None)
@@ -120,7 +115,7 @@ fn next_indent<'a>(line: &str, following: impl Iterator<Item = (usize, &'a str)>
         return None;
     }
     let width = leading.len();
-    // A first opener at the wrong depth normally has its first field next.
+    // Treat the next line after an opener as a child, not a sibling.
     let level = if line.ends_with(" with") && matches!(width, 4 | 8) {
         width / 2
     } else {
@@ -136,7 +131,7 @@ fn without_comment(line: &str) -> &str {
     }
 }
 
-/// The sections, in the order they must appear.
+/// Sections in their required order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SectionName {
     Purpose,
@@ -168,14 +163,14 @@ impl SectionName {
     }
 }
 
-/// A section keyword and the lines indented under it.
+/// A section heading and its contents.
 pub struct Section {
     name: SectionName,
     at: Position,
     pub lines: Vec<Line>,
 }
 
-/// The header line, and the sections in the order they were written.
+/// A concept's header and sections.
 pub struct Layout {
     pub header: Option<Line>,
     sections: Vec<Section>,
@@ -198,7 +193,7 @@ impl Layout {
     }
 }
 
-/// Reads the header and the sections. Indented lines belong to the section above them.
+/// Reads a concept's layout.
 pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
     let heading = |text: &str| SectionName::heading(text).or_else(|| recover::line::heading(text));
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
@@ -374,7 +369,7 @@ impl Section {
     }
 }
 
-/// Prose: lines joined into paragraphs, with blank lines between paragraphs.
+/// Section prose.
 fn prose(lines: &[Line]) -> String {
     lines
         .split(|line| line.text.is_empty())
@@ -390,7 +385,7 @@ fn prose(lines: &[Line]) -> String {
         .join("\n\n")
 }
 
-/// Raw text: comments removed, with indentation relative to the section.
+/// Section text with relative indentation.
 fn raw(lines: &[Line], unit: usize) -> String {
     let kept: Vec<String> = lines
         .iter()

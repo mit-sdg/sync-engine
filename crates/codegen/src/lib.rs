@@ -23,10 +23,7 @@ use spec::schema::Schema;
 
 pub use build::build;
 
-/// Generates one Rust module from a checked schema.
-///
-/// Use the file-based entry points to include the concept's purpose, which is
-/// part of the written concept, not the checked schema.
+/// Generates a Rust module from a checked schema.
 pub fn generate(schema: &Schema) -> String {
     let mut source = String::new();
     rules(schema, "///", &mut source);

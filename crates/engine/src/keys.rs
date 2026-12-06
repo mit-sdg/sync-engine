@@ -4,8 +4,7 @@ use std::{
     rc::Rc,
 };
 
-/// A unique key can mix opaque values, identities, and classification values.
-/// Hashes select buckets only; equality still compares typed stored values.
+/// A typed component of a unique key.
 #[derive(Clone)]
 pub struct KeyPart {
     value: Rc<dyn Any>,

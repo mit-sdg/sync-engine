@@ -1,4 +1,4 @@
-//! Finds which fields define stages and which just hold a classification value.
+//! Distinguishes stage definitions from classification-valued fields.
 
 use spec::schema::{Field, Schema, Subset, SubsetKind, Type};
 

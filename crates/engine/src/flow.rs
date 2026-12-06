@@ -32,7 +32,7 @@ impl Store {
         })
     }
 
-    /// Registered by generated state at installation, even for concepts no action visits.
+    /// Registers a callback for store startup.
     pub fn on_startup(&mut self, start: impl Fn(&mut Flow<'_>) + 'static) {
         self.ready = false;
         self.startup.push(Rc::new(start));
@@ -151,7 +151,7 @@ impl Flow<'_> {
         self.now
     }
 
-    /// SplitMix64: deterministic, for replay, not for secret credentials.
+    /// A non-cryptographic SplitMix64 draw.
     pub fn random(&mut self) -> u64 {
         self.random = self.random.wrapping_add(0x9e3779b97f4a7c15);
         let mut n = self.random;

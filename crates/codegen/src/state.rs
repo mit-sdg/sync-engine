@@ -1,4 +1,4 @@
-//! Emits installation, startup, and row propagation shared by the accessors.
+//! Generates state installation, startup, and row updates.
 
 use std::fmt::Write;
 

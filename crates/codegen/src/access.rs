@@ -16,7 +16,7 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
     let mut out = String::new();
     state::render(model, &mut out);
 
-    // The reborrow is shorter than the store's exclusive borrow by the flow.
+    // Separate lifetimes let actions reborrow the flow briefly.
     let state_field = model.tx_state_field();
     let _ = writeln!(
         out,
@@ -401,7 +401,7 @@ fn lookups(model: &Model<'_>, block: BlockId, out: &mut String) {
             let description = format!("{}: unique {}", item.declaration, key.fields.join(" and "));
             let _ = writeln!(
                 out,
-                "    /// Records a fault if the key is ambiguous during this flow.\n    pub fn {name}(&mut self, {parameters}) -> ::std::option::Option<{identity}> {{\n        self.state.relations.find(self.flow, {index}, __None, vec![{parts}], {description:?})?.id().map({identity})\n    }}"
+                "    /// Looks up a unique key and faults on ambiguity.\n    pub fn {name}(&mut self, {parameters}) -> ::std::option::Option<{identity}> {{\n        self.state.relations.find(self.flow, {index}, __None, vec![{parts}], {description:?})?.id().map({identity})\n    }}"
             );
         }
     }

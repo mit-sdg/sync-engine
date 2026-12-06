@@ -1,4 +1,4 @@
-//! Reads the layout, line forms, and blocks, then checks the schema.
+//! Concept reading and checking.
 
 pub(crate) mod check;
 pub(crate) mod grammar;
@@ -42,8 +42,7 @@ pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Co
     })
 }
 
-/// Whether two words differ by one letter changed, added, or removed, or by
-/// two neighbouring letters swapped.
+/// Tests for one spelling edit, including a swap.
 pub(crate) fn one_edit_apart(a: &str, b: &str) -> bool {
     let (mut left, mut right) = (a.chars(), b.chars());
     loop {

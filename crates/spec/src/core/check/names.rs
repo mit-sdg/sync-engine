@@ -44,7 +44,7 @@ impl Check<'_> {
             let id = self.bind_singleton(declaration, name);
             blocks.push(self.block(declaration, id));
         }
-        // Subsets can reference sets anywhere in the concept.
+        // Bind sets first so subsets can refer forward.
         for declaration in subsets {
             let id = self.bind_subset(declaration);
             blocks.push(self.block(declaration, id));
@@ -119,7 +119,6 @@ impl Check<'_> {
     }
 
     fn implicit_sets(&mut self) {
-        // An explicitly named set of the member type supplies that parameter's set.
         for parameter in self.schema.parameters.clone() {
             if !self.resolver.members.contains_key(&parameter) {
                 self.add_set(

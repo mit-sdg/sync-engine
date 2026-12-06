@@ -1,4 +1,4 @@
-//! Checks fields and uniqueness together, with their written scope.
+//! Checks fields and their uniqueness rules.
 
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;

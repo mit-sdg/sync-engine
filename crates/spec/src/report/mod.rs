@@ -1,4 +1,4 @@
-//! Chooses which raw problems to show and renders them as diagnostics.
+//! Selects and formats diagnostics.
 
 mod diagnostic;
 mod messages;

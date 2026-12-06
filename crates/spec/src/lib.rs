@@ -17,23 +17,20 @@ pub use report::{Diagnostic, Kind, Severity};
 use schema::Schema;
 use written::Concept;
 
-/// Where something is in a `.concept` file. Lines and columns start at 1, and
-/// columns count characters, not bytes.
+/// A position in a `.concept` file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
     pub line: usize,
     pub column: usize,
 }
 
-/// What reading a `.concept` file produced.
+/// The result of reading a `.concept` file.
 #[derive(Clone, Debug)]
 pub struct Reading {
-    /// The concept as written, if its header could be read.
     pub concept: Option<Concept>,
-    /// The state resolved as far as possible, if there is a concept.
-    /// The schema is consistent only when there are no errors.
+    /// The recovered schema.
     pub schema: Option<Schema>,
-    /// Diagnostics in source order. A line gets at most one error, plus any missing sections.
+    /// Diagnostics in source order.
     pub diagnostics: Vec<Diagnostic>,
 }
 

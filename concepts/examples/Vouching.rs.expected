@@ -174,7 +174,7 @@ pub mod vouching {
                 self.state.data_1.put(self.flow, id.0, __Some(__Some(row)));
                 self.state.refresh_1(self.flow, id.0);
             }
-            /// Records a fault if the key is ambiguous during this flow.
+            /// Looks up a unique key and faults on ambiguity.
             pub fn find_by_sponsor_and_candidate(&mut self, sponsor: &User, candidate: &User) -> ::std::option::Option<VouchId> {
                 self.state.relations.find(self.flow, 4, __None, vec![::engine::KeyPart::new(sponsor), ::engine::KeyPart::new(candidate)], "Vouches: unique sponsor and candidate")?.id().map(VouchId)
             }

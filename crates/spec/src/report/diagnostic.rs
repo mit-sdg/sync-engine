@@ -8,7 +8,7 @@ pub enum Severity {
     Warning,
 }
 
-/// What went wrong. Tests match on the kind, so the wording can change freely.
+/// A stable diagnostic kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     IndentedFirstLine,
@@ -57,7 +57,6 @@ pub enum Kind {
     SharedStageValue,
     OwnSubsetAsStage,
     SingleClassificationValue,
-    // Checking: uniqueness and containment
     UnknownUniqueField,
     UniqueSingletonLine,
     RepeatedUniqueField,
@@ -73,7 +72,6 @@ pub enum Kind {
     SelfContainment,
     ContainmentSetName,
     DisjointStageContainment,
-    // Checking: near misses
     AccidentalSubset,
     KeywordLikeField,
     NearValueType,

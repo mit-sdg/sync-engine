@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{Fault, FaultKind, Flow, Store, flow::Slot};
 
-/// An opaque identity. Its internal ordering is not part of SSF state.
+/// An opaque identity.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ref {
@@ -43,15 +43,13 @@ impl Origin {
         };
         if let Some(number) = counter.checked_add(1) {
             *counter = number;
-            // Unlike rows, issued identities cannot be rolled back: one may have escaped
-            // into a fault or an action's caller, and must never name a later member.
+            // A rolled-back flow may leak an identity, so never reuse it.
             return Ref {
                 origin: self.origin,
                 number,
             };
         }
         flow.fault(exhausted());
-        // No valid origin is zero. The flow cannot publish this identity.
         Ref::INVALID
     }
 }

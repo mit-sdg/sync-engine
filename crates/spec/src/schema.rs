@@ -2,30 +2,27 @@
 
 use crate::written::Collection;
 
-/// What a concept's state means, with every name resolved.
+/// The resolved state schema.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Schema {
     pub concept: String,
     pub parameters: Vec<String>,
     pub sets: Vec<Set>,
     pub singletons: Vec<Singleton>,
-    /// Declared subsets in source order, then undeclared stages in source order.
+    /// Declared subsets followed by undeclared stages.
     pub subsets: Vec<Subset>,
     pub classifications: Vec<ClassificationType>,
     pub containments: Vec<ContainmentRule>,
-    /// Value types in order of first use across sets, singletons, and subsets.
-    /// Each block visits its fields in order, including collection elements and
-    /// their `with` fields. The implementation must define each value type.
+    /// Value types in first-use order.
     pub value_types: Vec<String>,
-    /// The text of `Rule:` lines.
     pub rules: Vec<String>,
 }
 
-/// A top-level set or seq, or the implicit set of a parameter.
+/// A top-level collection of members.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Set {
     pub name: String,
-    /// The member type, or `None` if the declaration needs an explicit singular.
+    /// The singular member type.
     pub member: Option<String>,
     pub collection: Collection,
     pub owner: Owner,
@@ -34,12 +31,10 @@ pub struct Set {
     pub uniques: Vec<Unique>,
 }
 
-/// Where a set's member identities come from.
+/// The source of a set's member identities.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Owner {
-    /// The concept creates the members' identities.
     Concept,
-    /// The members come from outside, through a parameter.
     Parameter,
 }
 
@@ -47,11 +42,10 @@ pub enum Owner {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Declared {
     Written,
-    /// A parameter's set that the state never declares.
     Implicit,
 }
 
-/// `a Limits with …` or `an optional Terms with …`.
+/// A top-level singleton.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Singleton {
     pub name: String,
@@ -59,7 +53,7 @@ pub struct Singleton {
     pub fields: Vec<Field>,
 }
 
-/// How many members a singleton or singleton subset may have.
+/// The count of a singleton or singleton subset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SingletonCount {
     Exactly,
@@ -72,30 +66,27 @@ pub struct Subset {
     pub qualifier: String,
     pub set: String,
     pub kind: SubsetKind,
-    /// Fields only members of this subset have (stage fields included).
     pub fields: Vec<Field>,
-    /// Uniqueness scoped to this subset.
     pub uniques: Vec<Unique>,
 }
 
-/// How membership in a subset is defined.
+/// The basis of subset membership.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubsetKind {
-    /// `a set of Flagged Notes`, `a seq of Pinned Reviews`.
+    /// Membership stored in a set or seq.
     Plain { collection: Collection },
-    /// `a Root Folder`, `an optional Featured Item`.
+    /// Membership stored in a singleton slot.
     Singleton { count: SingletonCount },
-    /// A value of a classification, such as `Published Items` from `Status`.
     Stage {
         classification: String,
-        /// The field whose `is` line defines this stage.
+        /// The defining classification field.
         field: String,
-        /// The enclosing subset's qualifier, if the classification is on a subset.
+        /// The enclosing subset's qualifier.
         within: Option<String>,
     },
 }
 
-/// A named field with a resolved type.
+/// A checked field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub name: String,
@@ -103,29 +94,28 @@ pub struct Field {
     pub optional: bool,
 }
 
-/// The values a field may hold.
+/// A resolved field type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Type {
-    /// An opaque value type, defined by the implementation.
+    /// An opaque value type.
     Value(String),
-    /// A member of a set, such as `an Author` or `a Category`.
+    /// A reference to a set member.
     Member { set: String },
-    /// A member of a subset, such as `a Verified User` or `a Resolved Note`.
+    /// A reference restricted to a subset.
     SubsetMember { set: String, qualifier: String },
-    /// `a Status is …`; the values are in [`Schema::classifications`].
+    /// A value of a classification.
     Classification(String),
-    /// `a set of Tags`, `an items seq of Item`, or `a set of Parts with …`.
     Collection {
         collection: Collection,
         element: Box<Type>,
-        /// Fields of each (owner, element) pair, from a `with` block.
+        /// Fields on each owner–element pair.
         fields: Vec<Field>,
         /// Uniqueness within one owner.
         uniques: Vec<Unique>,
     },
 }
 
-/// No two members in scope share these fields' values.
+/// Fields that together form a unique key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unique {
     pub fields: Vec<String>,
@@ -138,11 +128,11 @@ pub struct ClassificationType {
     pub values: Vec<String>,
 }
 
-/// `a Trusted User is Verified`: every member of the subject subset is in the target.
+/// A subset containment rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainmentRule {
     pub set: String,
-    /// `None` means the subject is the whole set, as in `a User is Verified`.
+    /// The subject qualifier, absent for the whole set.
     pub subject: Option<String>,
     pub target: String,
 }

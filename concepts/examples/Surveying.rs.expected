@@ -136,7 +136,7 @@ pub mod surveying {
                 self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
                 self.state.refresh_0(self.flow, id.0);
             }
-            /// Records a fault if the key is ambiguous during this flow.
+            /// Looks up a unique key and faults on ambiguity.
             pub fn find_by_respondent_and_question(&mut self, respondent: &Respondent, question: &Question) -> ::std::option::Option<ResponseId> {
                 self.state.relations.find(self.flow, 4, __None, vec![::engine::KeyPart::new(respondent), ::engine::KeyPart::new(question)], "Responses: unique respondent and question")?.id().map(ResponseId)
             }

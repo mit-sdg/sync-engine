@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{Fault, FaultKind, Flow, Ref, Store, flow::Slot};
 
-/// One undo entry per changed row, independent of the number of rows in the set.
+/// Transactional rows keyed by identity.
 pub struct Rows<T>(Slot<BTreeMap<Ref, T>>);
 impl<T> Copy for Rows<T> {}
 impl<T> Clone for Rows<T> {

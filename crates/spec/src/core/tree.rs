@@ -214,7 +214,7 @@ fn read_line<'a, T: ReadForm>(
             .map(|what| what.at(Position { column: 1, ..at })),
     );
     for continuation in line.misaligned {
-        // The head may have moved into alignment with the continuation.
+        // Moving the head can fix the continuation's indentation.
         let expected = depth + 1;
         let what = if continuation.depth > expected {
             IndentedTooFar(continuation.depth - expected)

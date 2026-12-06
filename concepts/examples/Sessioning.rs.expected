@@ -149,7 +149,7 @@ pub mod sessioning {
                 self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
                 self.state.refresh_0(self.flow, id.0);
             }
-            /// Records a fault if the key is ambiguous during this flow.
+            /// Looks up a unique key and faults on ambiguity.
             pub fn find_by_token(&mut self, token: &values::Token) -> ::std::option::Option<SessionId> {
                 self.state.relations.find(self.flow, 3, __None, vec![::engine::KeyPart::new(token)], "Sessions: unique token")?.id().map(SessionId)
             }

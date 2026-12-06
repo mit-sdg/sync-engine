@@ -13,7 +13,6 @@ use crate::{Position, problem::Edit};
 
 pub(crate) fn state(text: &str, at: &dyn Fn(usize) -> Position, depth: usize) -> StateForm {
     let parse = |text: &str, at: &dyn Fn(usize) -> Position| {
-        // An edit must parse in the written position.
         if depth <= 1 {
             grammar::top_line(text, at).map(|top| Forms {
                 top: Some(top),
@@ -62,8 +61,7 @@ fn repair_at_rank(
         edited.push_str(replacement);
         edited.push_str(&text[range.end..]);
 
-        // A constant position lets the parser compare meanings independently
-        // of which original words survived.
+        // Ignore source positions when comparing repaired meanings.
         if let Some(meaning) = parse(&edited, &|_| at(0)) {
             match &first {
                 None => {
@@ -117,8 +115,7 @@ fn repair_at_rank(
                         );
                     }
                 }
-                // Do not turn syntax into a name: repairing `wiht` means
-                // `with`, and flipping `is` in a broken list is not a name edit.
+                // A keyword repair must not compete with a name repair.
                 if !is_keyword
                     && !KEYWORDS.contains(&word)
                     && let Some((changed, hint)) = change_first_case(word)
@@ -147,7 +144,6 @@ fn repair_at_rank(
                         Edit::InsertKeyword(keyword),
                     );
                 }
-                // The grammar requires a single word inside the singular.
                 if text[..range.start].ends_with('(') && !text.contains(')') {
                     try_edit(range.end..range.end, ")", Edit::CloseSingular);
                 } else if text[range.end..].starts_with(')') && !text.contains('(') {
@@ -165,7 +161,7 @@ fn repair_at_rank(
 }
 
 fn change_first_case(word: &str) -> Option<(String, Edit)> {
-    // A near miss on the prose marker has its own hint.
+    // `Rule:` has a dedicated typo hint.
     if word.eq_ignore_ascii_case("Rule:") {
         return None;
     }
@@ -188,7 +184,7 @@ fn change_first_case(word: &str) -> Option<(String, Edit)> {
 }
 
 fn removal(text: &str, word: Range<usize>) -> Range<usize> {
-    // Leave list and singular punctuation in place when removing a word.
+    // Preserve punctuation so removal edits only one word.
     if word.end == text.len() {
         text[..word.start].trim_end().len()..word.end
     } else {

@@ -14,7 +14,7 @@ impl Names {
         if self.0.insert(name.clone()) {
             return name;
         }
-        // SSF does not check collisions between names synthesized by codegen.
+        // Generated names can collide even when SSF names do not.
         let separator = if preferred.starts_with(char::is_uppercase) {
             ""
         } else {
@@ -50,7 +50,7 @@ pub(crate) fn snake(name: &str) -> String {
             snake.push('_');
         }
         snake.extend(c.to_lowercase());
-        // Combining marks belong to the preceding letter when finding word boundaries.
+        // Combining marks do not break words.
         if c == '_' || c.is_alphanumeric() {
             previous = Some(c);
         }
@@ -61,8 +61,7 @@ pub(crate) fn snake(name: &str) -> String {
 pub(crate) fn identifier(name: &str) -> String {
     let name: String = name.nfc().collect();
     if !name.starts_with(is_xid_start) || !name.chars().all(is_xid_continue) {
-        // A leading underscore distinguishes this spelling from any SSF name.
-        // Escape literal underscores too, so the encoding can be reversed.
+        // The reserved prefix and escaped underscores prevent name collisions.
         let mut escaped = String::from("_ssf");
         for c in name.chars() {
             if c != '_' && is_xid_continue(c) {
@@ -98,7 +97,7 @@ mod tests {
         for keyword in raw.split_whitespace() {
             assert_eq!(identifier(keyword), format!("r#{keyword}"));
         }
-        // Rust rejects these four even with the raw identifier prefix.
+        // Rust forbids raw identifiers for these keywords.
         for keyword in ["crate", "self", "Self", "super"] {
             assert_eq!(identifier(keyword), format!("_{keyword}"));
         }

@@ -184,7 +184,7 @@ impl Access<'_> {
                         format!("{}: unique {}", item.declaration, key.fields.join(" and "));
                     let _ = writeln!(
                         out,
-                        "    /// Records a fault if the key is ambiguous during this flow.\n    pub fn {name}(&mut self, {parameters}) -> ::std::option::Option<{element}> {{\n        let (_collection, _owner) = self.project()?;\n        let position = self.state.relations.find(self.flow, {index}, __Some(_owner), vec![{parts}], {description:?})?.position()?;\n        self.collection()?.element(position).cloned()\n    }}"
+                        "    /// Looks up a unique key and faults on ambiguity.\n    pub fn {name}(&mut self, {parameters}) -> ::std::option::Option<{element}> {{\n        let (_collection, _owner) = self.project()?;\n        let position = self.state.relations.find(self.flow, {index}, __Some(_owner), vec![{parts}], {description:?})?.position()?;\n        self.collection()?.element(position).cloned()\n    }}"
                     );
                 }
             }

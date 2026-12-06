@@ -1,4 +1,4 @@
-//! Facts emitted by reading and checking, before choosing what to show.
+//! Problems found while reading and checking.
 
 use crate::{Position, schema::Owner, written::Collection};
 

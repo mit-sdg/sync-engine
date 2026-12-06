@@ -1,5 +1,3 @@
-//! Cargo build-script support. No files are written until every concept checks.
-
 use std::{
     collections::{BTreeSet, HashMap},
     fs, io,
@@ -8,11 +6,7 @@ use std::{
 
 use crate::{errors, input, names, render, rules};
 
-/// Reads all `*.concept` files recursively and writes one Rust file per concept.
-///
-/// Include each `<concept_snake>.rs` within its concept module, alongside the
-/// module's hand-written `values` submodule. Use one output directory per
-/// input tree: the output directory records the generated file names.
+/// Generates includable Rust files from a tree of `.concept` files.
 pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", concepts_dir.display());
     let mut paths = Vec::new();
@@ -58,8 +52,7 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
     };
     let mut written = BTreeSet::new();
     for (output, concept) in outputs {
-        // Included items cannot attach inner doc comments to their parent.
-        // Keep the text here too; the print command documents the module itself.
+        // An included file cannot document its enclosing module.
         let mut source = String::new();
         rules(&concept.schema, "//", &mut source);
         source.push_str(&render::items(&concept.schema));

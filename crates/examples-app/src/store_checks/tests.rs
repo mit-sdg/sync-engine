@@ -243,7 +243,7 @@ fn a_flow_rolls_back_more_than_one_concept() {
     fault(
         store.flow(1, 0, |flow| {
             first.tx(flow)?.tasks().set_priority(one, Code(3));
-            // The two instances share Rust identity types, but not membership.
+            // Membership is per instance even when identity types match.
             second.tx(flow)?.tasks().set_next(two, Some(one));
             Ok(())
         }),

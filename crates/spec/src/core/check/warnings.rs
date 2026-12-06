@@ -1,4 +1,4 @@
-//! Warns about names that may have been read differently than intended.
+//! Warnings for potentially misread names.
 
 use crate::Position;
 use crate::core::one_edit_apart;
@@ -63,11 +63,11 @@ impl Check<'_> {
             );
             return;
         }
-        // A one-letter difference often separates ordinary short names.
+        // Short names are too easily mistaken for typos.
         if name.chars().count() < 5 {
             return;
         }
-        // A parameter is also the member type of its written or implicit set.
+        // Set member types already include parameters.
         let mut known = self
             .schema
             .sets
@@ -102,7 +102,6 @@ impl Check<'_> {
     }
 
     pub(super) fn warn_pair_fields(&mut self, fields: Vec<PairField>) {
-        // Check the element's field scope, including sets declared later.
         for field in fields {
             let Some((owner, _)) = self.resolver.field(&field.element, &field.name) else {
                 continue;

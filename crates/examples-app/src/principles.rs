@@ -11,8 +11,6 @@ fn draft(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
     );
 }
 
-/// `ItemStatus::Published` requires `published_at` in its constructor.
-/// `Archived` has no such field, so changing stages drops the time.
 fn publish(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
     let published_at = publishing::values::Time(tx.now());
     tx.items()

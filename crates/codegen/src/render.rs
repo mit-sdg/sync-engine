@@ -129,7 +129,7 @@ pub(crate) fn items(schema: &Schema) -> String {
         }
         source.push_str("        }\n    }\n}\n\n");
     }
-    // Accessors are sealed even from actions written alongside the include!.
+    // The nested module hides accessor internals from hand-written actions.
     source.push_str("mod state_access {\n    #[allow(unused_imports)]\n    use super::*;\n    #[allow(unused_imports)]\n    use ::std::option::Option::{None as __None, Some as __Some};\n    #[allow(unused_imports)]\n    use ::std::result::Result::{Err as __Err, Ok as __Ok};\n");
     for line in access::render(&mut model, &kinds).lines() {
         if !line.is_empty() {

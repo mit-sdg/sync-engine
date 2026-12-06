@@ -1,4 +1,4 @@
-//! Generates the promises a stored member contributes to the concept's indexes.
+//! Generates index facts for stored members.
 
 use std::fmt::Write;
 

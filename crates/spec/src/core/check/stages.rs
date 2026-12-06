@@ -1,4 +1,4 @@
-//! Binds stage qualifiers and establishes the field scopes that they inherit.
+//! Stage qualifiers and their inherited field scopes.
 
 use crate::problem::ProblemKind::*;
 use crate::schema::{Subset, SubsetKind};

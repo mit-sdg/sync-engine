@@ -1,4 +1,4 @@
-//! The file boundary shared by the build helper and the print command.
+//! Concept input shared by the build helper and print command.
 
 use std::{fmt::Write, fs, path::Path};
 

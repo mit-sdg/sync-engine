@@ -172,7 +172,7 @@ pub mod flagging {
             pub fn open(&self) -> impl ::std::iter::Iterator<Item = FlagId> + '_ { self.state.relations.members(self.flow, 3).map(FlagId) }
             pub fn dismissed(&self) -> impl ::std::iter::Iterator<Item = FlagId> + '_ { self.state.relations.members(self.flow, 4).map(FlagId) }
             pub fn upheld(&self) -> impl ::std::iter::Iterator<Item = FlagId> + '_ { self.state.relations.members(self.flow, 5).map(FlagId) }
-            /// Records a fault if the key is ambiguous during this flow.
+            /// Looks up a unique key and faults on ambiguity.
             pub fn find_open_by_reporter_and_target(&mut self, reporter: &Reporter, target: &Target) -> ::std::option::Option<FlagId> {
                 self.state.relations.find(self.flow, 6, __None, vec![::engine::KeyPart::new(reporter), ::engine::KeyPart::new(target)], "Open Flags: unique reporter and target")?.id().map(FlagId)
             }

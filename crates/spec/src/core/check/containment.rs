@@ -1,4 +1,4 @@
-//! Checks containment sentences in source order.
+//! Checks containment sentences.
 
 use crate::problem::{ContainmentSpelling, ProblemKind::*};
 use crate::schema::{ContainmentRule, SubsetKind};

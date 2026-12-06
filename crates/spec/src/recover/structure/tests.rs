@@ -1,6 +1,6 @@
 use super::{Block, Facts, Form, Rank, choose};
 
-// Score whole assignments independently of the prefix transitions used by the DP.
+// Score whole assignments to check the prefix search independently.
 fn score(lines: &[Facts], depths: &[usize]) -> Option<Rank> {
     let mut rank = Rank::default();
     let mut previous_move = 0;
@@ -121,7 +121,7 @@ fn chosen_rank_matches_exhaustive_search() {
             .collect();
         let mut best = None;
         assignments(&lines, &mut Vec::new(), &mut best);
-        // Cases with no assignment in the window use the reader's forced-jump fallback.
+        // The forced-jump fallback is outside the search being scored.
         if let Some(rank) = best {
             let chosen = choose(&lines);
             assert_eq!(chosen.len(), lines.len());

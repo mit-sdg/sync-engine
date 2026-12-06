@@ -1,4 +1,4 @@
-//! Parses the line forms and turns pest's pairs into what was written.
+//! Parses the written line forms.
 
 use pest::Parser;
 use pest::iterators::Pair;
@@ -18,7 +18,7 @@ use crate::written::{
 #[grammar = "core/concept.pest"]
 struct Grammar;
 
-// The SSF keywords in concept.pest. Rule: is a prose marker.
+// `Rule:` marks prose rather than acting as a keyword.
 pub const KEYWORDS: [&str; 11] = [
     "a", "an", "and", "is", "of", "optional", "or", "seq", "set", "unique", "with",
 ];
@@ -163,7 +163,7 @@ fn rule_text(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Text> {
 }
 
 pub fn state_text(line: &Line) -> &str {
-    // Rule prose keeps double hyphens, even at the start of the rule text.
+    // Double hyphens belong to the prose in `Rule:` lines.
     if line.text.starts_with("Rule:") {
         &line.text
     } else {

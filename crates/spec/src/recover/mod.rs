@@ -1,4 +1,4 @@
-//! Repairs failed readings without choosing which problems to show.
+//! Repairs failed readings.
 
 pub(crate) mod line;
 pub(crate) mod structure;

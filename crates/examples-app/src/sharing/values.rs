@@ -1,1 +1,1 @@
-//! This concept has no value types.
+//! No value types.

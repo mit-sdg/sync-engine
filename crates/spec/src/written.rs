@@ -1,18 +1,15 @@
-//! "What was written": a concept as its author wrote it, with positions, before
-//! any checking. The checked schema is a separate type and is never made by
-//! changing this one.
+//! A concept as written, before checking.
 
 use crate::Position;
 
-/// A name normalized to NFC, and its position in the source.
+/// A source name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Name {
     pub text: String,
     pub at: Position,
 }
 
-/// Text kept as written: purpose and principle, and actions and queries until
-/// their syntax is designed, as well as `Rule:` lines.
+/// Unparsed concept text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text {
     pub text: String,
@@ -22,7 +19,6 @@ pub struct Text {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unrecognized {
     pub text: Text,
-    /// The lines under an unrecognized opener, kept even when they have no owner.
     pub members: Vec<Member>,
 }
 
@@ -37,7 +33,7 @@ pub struct Concept {
     pub queries: Option<Text>,
 }
 
-/// A line directly under `state`, with the block under it.
+/// An entry directly under `state`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TopLevel {
     Declaration(Declaration),
@@ -46,7 +42,7 @@ pub enum TopLevel {
     Unrecognized(Unrecognized),
 }
 
-/// How many members a top-level declaration has: the words before its name.
+/// The count in a top-level declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Count {
     /// `a set of`
@@ -59,15 +55,12 @@ pub enum Count {
     One,
 }
 
-/// `a set of Published Items with`, `an optional Featured Item`, `a Limits with`.
-///
-/// Whether it declares a set or a subset depends on how many words its name
-/// has, which the checker decides.
+/// A written state declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration {
     pub count: Count,
     pub words: Vec<Name>,
-    /// The member type written out, as in `a set of Categories (Category)`.
+    /// The explicit singular member type.
     pub singular: Option<Name>,
     pub with: bool,
     pub members: Vec<Member>,
@@ -80,7 +73,7 @@ impl Declaration {
     }
 }
 
-/// `a Trusted User is Verified`
+/// A written containment sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Containment {
     pub subject: Vec<Name>,
@@ -97,16 +90,13 @@ pub enum Member {
     Unrecognized(Unrecognized),
 }
 
-/// `a Title`, `a publishedAt Time`, `an optional unique Phone`, `a set of Tags`,
-/// `an items seq of Item`, `a set of Parts with`.
+/// A written field declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub optional: bool,
     pub unique: bool,
-    /// The field name, when written; otherwise it comes from the type.
     pub name: Option<Name>,
     pub kind: FieldKind,
-    /// Only a set or seq field can end in `with`.
     pub with: bool,
     pub members: Vec<Member>,
     pub at: Position,
@@ -114,15 +104,14 @@ pub struct Field {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldKind {
-    /// One value or member: `a Title`, `a Verified User`.
+    /// A single value or member reference.
     Value { words: Vec<Name> },
-    /// Several: `a set of Tags`, `an items seq of Item`.
     Collection {
         collection: Collection,
         words: Vec<Name>,
         singular: Option<Name>,
     },
-    /// `a Status is Draft, Published, or Archived`
+    /// A field that defines classification values.
     Classification { type_name: Name, values: Vec<Name> },
 }
 
@@ -132,7 +121,7 @@ pub enum Collection {
     Seq,
 }
 
-/// `unique item and voter`, `unique person, target, and kind`
+/// A written uniqueness line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UniqueLine {
     pub fields: Vec<Name>,

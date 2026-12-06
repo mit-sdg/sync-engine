@@ -50,7 +50,7 @@ fn published_rows_carry_their_stage_fields() {
 
 #[test]
 fn identity_collections_and_fieldless_pair_choices_are_usable() {
-    // These function bodies type-check insertions without manufacturing identities.
+    // Leave the closures uncalled so no fixture identities are needed.
     let _choose = |response: &mut surveying::Response, option: surveying::Option| {
         let _: &mut Set<surveying::Option> = &mut response.chosen;
         response.chosen.insert(option);
