@@ -52,6 +52,20 @@ These go into the SSF proposal as open questions.
   (see "Classifications in signatures" in [Classifications](ssf/05-classifications.md)).
 - **Wire casing of multi-word classification values** (`"inreview"` or
   `"in_review"`).
+- **`--` comments inside prose and `Rule:` text** (raised in code review
+  round 1, `advisors/09-code-review/`). Today `--` starts a comment anywhere,
+  so `Lets authors share drafts -- privately` is silently cut short.
+  *Recommendation:* whole-line comments everywhere; end-of-line comments only
+  in state, actions, and queries; purpose, principle, and `Rule:` text kept as
+  written. Waiting for the lead designer.
+- **Fields of a stage whose classification is declared on a subset**
+  (code review round 1). `a Timeliness is Late or Punctual` under
+  `a set of Released Grades with` makes `Late Grades`, whose members are all
+  Released. Today a `Late Grades` block inherits only the top-level set's
+  fields, so it can redeclare `releasedAt` and cannot name it in a `unique`
+  line. *Recommendation:* the stage also inherits the declaring subset's
+  fields, and the schema records that the stage lies inside that subset.
+  Waiting for the lead designer.
 
 ## Queries
 
