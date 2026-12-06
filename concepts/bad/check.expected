@@ -16,3 +16,9 @@
   Give this field a different name, or remove the repeated field.
 21:12: error: `Published` is a classification value, so its stage must be declared as a set.
   Write `a set of Published Items` to add fields to the stage, or choose a different qualifier.
+22:25: error: A subset declaration cannot specify a singular.
+  Remove the name in parentheses. The parent set already defines the member type.
+24:27: error: A collection field with a written name cannot specify a singular in parentheses.
+  Remove the name in parentheses and write the element type after `of`.
+25:5: error: Only set fields can have a `with` block.
+  Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.

@@ -3,7 +3,9 @@
 mod common;
 
 use common::{kinds, with_state};
-use spec::{Collection, Declared, Kind, Owner, SingletonCount, Type, read};
+use spec::schema::{Declared, Owner, SingletonCount, Type};
+use spec::written::Collection;
+use spec::{Kind, read};
 
 #[test]
 fn written_sets_supply_parameters_and_unused_parameters_have_implicit_sets() {

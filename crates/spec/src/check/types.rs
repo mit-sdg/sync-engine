@@ -111,6 +111,9 @@ pub(super) fn element(
 ) -> Option<Type> {
     let written = words.iter().map(|word| word.text.as_str());
     if field.name.is_some() {
+        if let Some(singular) = singular {
+            diagnostics.push(errors::named_collection_singular(singular.at));
+        }
         types.resolve(written, field.at, diagnostics)
     } else if let Some(singular) = singular {
         types.resolve([singular.text.as_str()], field.at, diagnostics)

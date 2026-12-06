@@ -19,6 +19,11 @@ state
     a title Text
     a title Name
   a seq of Published Items
+  a set of Draft Items (Item)
+  a set of Lists with
+    an items seq of Item (Item)
+    a tags seq of Tag with
+      a Weight
 
 actions
   act ()

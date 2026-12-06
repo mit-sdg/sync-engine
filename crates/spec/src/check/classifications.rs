@@ -8,7 +8,6 @@ use crate::written::{Classification, Member, Name};
 
 use super::fields;
 use super::names::{Names, Scope};
-use super::subsets::{Parents, Unbound};
 
 pub(super) struct Stage<'a> {
     pub set: usize,
@@ -30,23 +29,19 @@ pub(super) fn collect<'a>(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Classifications<'a> {
     let mut classifications = Classifications::default();
-    let mut parents = Parents::default();
     for block in &names.blocks {
         let (set, inherited) = match block.scope {
             Scope::Set(set) => (Some(set), &[][..]),
             Scope::Singleton(_) => (None, &[][..]),
-            Scope::Subset => match parents.bind(block.declaration, names, schema) {
-                Ok((set, _)) => (Some(set), fields::set_members(names, set)),
-                Err(Unbound::Duplicate(set)) => {
-                    for member in &block.declaration.members {
-                        if let Member::Classification(line) = member {
-                            reject(line, Some(set), &mut classifications);
-                        }
+            Scope::Subset { set, .. } => (Some(set), fields::set_members(names, set)),
+            Scope::DuplicateSubset(set) => {
+                for member in &block.declaration.members {
+                    if let Member::Classification(line) = member {
+                        reject(line, Some(set), &mut classifications);
                     }
-                    continue;
                 }
-                Err(_) => continue,
-            },
+                continue;
+            }
         };
         collect_block(
             &block.declaration.members,

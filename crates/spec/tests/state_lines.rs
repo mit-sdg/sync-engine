@@ -3,8 +3,9 @@
 mod common;
 
 use common::{FIRST_STATE_LINE, read_state, with_state};
-use spec::{
-    Classification, Collection, Count, Declaration, Field, FieldKind, Kind, Member, Name, TopLevel,
+use spec::Kind;
+use spec::written::{
+    Classification, Collection, Count, Declaration, Field, FieldKind, Member, Name, TopLevel,
 };
 
 fn texts(names: &[Name]) -> Vec<&str> {

@@ -4,7 +4,7 @@
 use crate::errors::{self, Diagnostic};
 use crate::grammar;
 use crate::lines::{Line, Node};
-use crate::written::{Member, TopLevel};
+use crate::written::{Collection, FieldKind, Member, TopLevel};
 
 /// Reads the top-level state lines and the blocks under them.
 pub fn state(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) -> Vec<TopLevel> {
@@ -31,6 +31,18 @@ fn member(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Member> {
     }
     let mut member = grammar::member_line(&node.line, diagnostics)?;
     match &mut member {
+        Member::Field(field)
+            if matches!(
+                field.kind,
+                FieldKind::Collection {
+                    collection: Collection::Seq,
+                    ..
+                }
+            ) && (field.with || !node.children.is_empty()) =>
+        {
+            // The block cannot describe sequence positions, so reading it would add misleading errors.
+            diagnostics.push(errors::seq_field_block(field.at));
+        }
         Member::Field(field) => field.members = block(node, field.with, diagnostics),
         Member::Classification(_) | Member::Unique(_) | Member::Rule(_) => {
             no_block(node, diagnostics)

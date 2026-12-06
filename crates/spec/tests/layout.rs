@@ -3,7 +3,8 @@
 mod common;
 
 use common::{read_state, with_state};
-use spec::{Kind, Member, TopLevel};
+use spec::Kind;
+use spec::written::{Member, TopLevel};
 
 #[test]
 fn a_tab_in_indentation_is_reported_once() {

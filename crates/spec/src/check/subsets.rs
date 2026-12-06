@@ -4,18 +4,11 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::errors::{self, Diagnostic, Position};
 use crate::schema::{Schema, Subset, SubsetKind};
-use crate::written::{Collection, Declaration, Name};
+use crate::written::{Collection, Declaration};
 
 use super::classifications::Classifications;
 use super::names::{Names, Scope};
 use super::{Form, form};
-
-pub(super) enum Unbound {
-    TooManyWords,
-    UnknownSet,
-    RejectedSet,
-    Duplicate(usize),
-}
 
 /// Tracks both written names and names resolved through a set's member type.
 #[derive(Default)]
@@ -28,47 +21,51 @@ impl<'a> Parents<'a> {
     pub fn bind(
         &mut self,
         declaration: &'a Declaration,
-        names: &Names<'_>,
+        rejected_sets: &[(&str, Option<&str>)],
         schema: &Schema,
-    ) -> Result<(usize, &'a Name), Unbound> {
-        let (set, qualifier, base) = parent(declaration, names, schema)?;
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Option<Scope<'a>> {
+        let [qualifier, base] = declaration.words.as_slice() else {
+            diagnostics.push(errors::subset_word_count(declaration.at));
+            return None;
+        };
+        if let Some(singular) = &declaration.singular {
+            diagnostics.push(errors::subset_singular(singular.at));
+        }
+        let collection = matches!(form(declaration), Form::Collection(_));
+        let set = schema.sets.iter().position(|set| {
+            if collection {
+                set.name == base.text
+            } else {
+                set.member == base.text
+            }
+        });
+        let Some(set) = set else {
+            let rejected = rejected_sets.iter().any(|&(name, member)| {
+                if collection {
+                    name == base.text
+                } else {
+                    member == Some(base.text.as_str())
+                }
+            });
+            if !rejected {
+                diagnostics.push(errors::unknown_subset_set(base.at, &base.text, collection));
+            }
+            return None;
+        };
         if !self.written.insert((&qualifier.text, &base.text))
             || !self.resolved.insert((set, &qualifier.text))
         {
-            return Err(Unbound::Duplicate(set));
-        }
-        Ok((set, qualifier))
-    }
-}
-
-/// Classification collection needs the parent before it can create stages.
-fn parent<'a>(
-    declaration: &'a Declaration,
-    names: &Names<'_>,
-    schema: &Schema,
-) -> Result<(usize, &'a Name, &'a Name), Unbound> {
-    let [qualifier, base] = declaration.words.as_slice() else {
-        return Err(Unbound::TooManyWords);
-    };
-    let collection = matches!(form(declaration), Form::Collection(_));
-    if let Some(set) = schema.sets.iter().position(|set| {
-        if collection {
-            set.name == base.text
+            diagnostics.push(errors::duplicate_subset(
+                qualifier.at,
+                &qualifier.text,
+                &schema.sets[set].name,
+            ));
+            // Classification references can still depend on the rejected block.
+            Some(Scope::DuplicateSubset(set))
         } else {
-            set.member == base.text
+            Some(Scope::Subset { set, qualifier })
         }
-    }) {
-        Ok((set, qualifier, base))
-    } else if names.rejected_sets.iter().any(|&(name, member)| {
-        if collection {
-            name == base.text
-        } else {
-            member == Some(base.text.as_str())
-        }
-    }) {
-        Err(Unbound::RejectedSet)
-    } else {
-        Err(Unbound::UnknownSet)
     }
 }
 
@@ -94,38 +91,11 @@ pub(super) fn check(
             (stage.at, None, subset)
         })
         .collect();
-    let mut parents = Parents::default();
     for block in &names.blocks {
-        if !matches!(block.scope, Scope::Subset) {
+        let Scope::Subset { set, qualifier } = block.scope else {
             continue;
-        }
-        let declaration = block.declaration;
-        let (set, qualifier) = match parents.bind(declaration, names, schema) {
-            Ok(binding) => binding,
-            Err(Unbound::TooManyWords) => {
-                diagnostics.push(errors::subset_word_count(declaration.at));
-                continue;
-            }
-            Err(Unbound::UnknownSet) => {
-                let base = &declaration.words[1];
-                diagnostics.push(errors::unknown_subset_set(
-                    base.at,
-                    &base.text,
-                    matches!(form(declaration), Form::Collection(_)),
-                ));
-                continue;
-            }
-            Err(Unbound::RejectedSet) => continue,
-            Err(Unbound::Duplicate(set)) => {
-                let qualifier = &declaration.words[0];
-                diagnostics.push(errors::duplicate_subset(
-                    qualifier.at,
-                    &qualifier.text,
-                    &schema.sets[set].name,
-                ));
-                continue;
-            }
         };
+        let declaration = block.declaration;
         let set = &schema.sets[set].name;
         if let Some((at, written, _)) = subsets
             .iter_mut()

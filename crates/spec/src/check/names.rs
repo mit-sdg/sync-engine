@@ -2,20 +2,22 @@
 
 use crate::errors::{self, Diagnostic};
 use crate::schema::{Declared, Owner, Schema, Set, Singleton};
-use crate::written::{Collection, Concept, Declaration, TopLevel};
+use crate::written::{Collection, Concept, Declaration, Name, TopLevel};
 
+use super::subsets::Parents;
 use super::{Form, form};
 
 #[derive(Clone, Copy)]
-pub(super) enum Scope {
+pub(super) enum Scope<'a> {
     Set(usize),
     Singleton(usize),
-    Subset,
+    Subset { set: usize, qualifier: &'a Name },
+    DuplicateSubset(usize),
 }
 
 pub(super) struct Block<'a> {
     pub declaration: &'a Declaration,
-    pub scope: Scope,
+    pub scope: Scope<'a>,
 }
 
 pub(super) struct Names<'a> {
@@ -109,6 +111,7 @@ pub(super) fn collect<'a>(
         }
     }
 
+    let mut parents = Parents::default();
     for (declaration, scope) in declarations.iter().zip(&mut scopes) {
         match declaration.words.as_slice() {
             [name] => {
@@ -135,7 +138,7 @@ pub(super) fn collect<'a>(
                     });
                 }
             }
-            _ => *scope = Some(Scope::Subset),
+            _ => *scope = parents.bind(declaration, &rejected_sets, schema, diagnostics),
         }
     }
 

@@ -3,7 +3,9 @@
 mod common;
 
 use common::{kinds, with_state};
-use spec::{Collection, Kind, SingletonCount, SubsetKind, Type, read};
+use spec::schema::{SingletonCount, SubsetKind, Type};
+use spec::written::Collection;
+use spec::{Kind, read};
 
 #[test]
 fn subsets_use_the_set_name_or_member_type_according_to_the_count() {
@@ -184,4 +186,30 @@ fn a_rejected_set_does_not_also_report_an_unknown_subset_parent() {
     ]));
     assert_eq!(kinds(&reading), [Kind::MissingSetSingular]);
     assert!(reading.schema.unwrap().subsets.is_empty());
+}
+
+#[test]
+fn a_subset_uses_its_parent_sets_member_type_without_an_explicit_singular() {
+    let state = [
+        "a set of Items with",
+        "  a Status is Draft or Published",
+        "a set of Published Items (Other) with",
+        "  a publishedAt Time",
+    ];
+    let reading = read(&with_state(&state));
+    assert_eq!(kinds(&reading), [Kind::SubsetSingular]);
+    let at = reading.diagnostics[0].at;
+    assert_eq!(at.line, common::FIRST_STATE_LINE + 2);
+    assert_eq!(at.column, state[2].find('(').unwrap() + 4);
+    let schema = reading.schema.unwrap();
+
+    let reading = read(&with_state(&[
+        state[0],
+        state[1],
+        "a set of Published Items with",
+        state[3],
+    ]));
+    assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);
+    assert_eq!(reading.schema.unwrap(), schema);
+    assert_eq!(schema.subsets[1].fields[0].name, "publishedAt");
 }

@@ -5,7 +5,13 @@ concept's state means, with every name resolved. It reports every rule from
 `notes/ssf/` that can be checked by reading one concept. Nothing here runs the
 engine; promises checked at commit belong to the store, later.
 
-## Entry point
+## Entry point and public surface
+
+The crate's public surface is `read`, `Reading`, the diagnostic types
+(`Diagnostic`, `Kind`, `Position`, `Severity`), and two public modules:
+`spec::written` (what was written) and `spec::schema` (what it means). Types
+are not re-exported at the crate root, so names such as `Field` exist once in
+each module and never need aliases.
 
 `spec::read` keeps its signature and gains one field:
 
@@ -177,6 +183,8 @@ per message.
   - Error: no such set.
 - Error: three or more words (`Trusted Verified Users`). Suggest one qualifier
   and a containment sentence.
+- Error: an explicit singular on a subset (`a set of Published Items (Item)`);
+  a subset's members are its set's members.
 - **Stages.** Every value of every classification on a set (found in step 3's
   collection of classification lines; see "Order of work" below) creates a
   `SubsetKind::Stage` subset, even if never declared. A declaration whose
@@ -214,6 +222,12 @@ blocks of set fields.
   pair.
   - Error: `optional` on a collection (an empty collection already means
     absence).
+  - Error: a `with` block on a `seq` field. Fields on a seq field are not
+    designed yet, because a field seq may repeat and actions cannot yet point
+    at a position. Only set fields take a `with` block.
+  - Error: an explicit singular on a collection field with a written name
+    (`an items seq of Item (Item)`); the written words are already the
+    element type.
   - Error: `unique` on a collection (uniqueness over a whole collection is
     dropped). The hint names the two alternatives: a field on the element's
     side (`a set of Learners with an optional Team`) or a membership set with
@@ -267,6 +281,15 @@ using real `.concept` text through `spec::read`, and matching on `Kind`. Each
 rule above gets at least one passing and one failing case. The eleven example
 concepts must check with no diagnostics, and new bad files go in
 `concepts/bad/` with expected messages.
+
+## Code layout notes
+
+- `errors` is a module folder: `errors/mod.rs` holds the types and `Display`,
+  `errors/reading.rs` the messages for layout, sections, and state lines, and
+  `errors/checking.rs` the messages for checking. All wording stays in that
+  one module.
+- Each subset declaration's parent is resolved once, and the result is reused
+  by every step that needs it.
 
 ## Small decisions made here
 

@@ -17,20 +17,14 @@ mod lines;
 pub mod schema;
 mod sections;
 mod state;
-mod written;
+pub mod written;
 
 pub use errors::{Diagnostic, Kind, Position, Severity};
-pub use schema::{
-    ClassificationType, ContainmentRule, Declared, Field as SchemaField, Owner, Schema, Set,
-    Singleton, SingletonCount, Subset, SubsetKind, Type, Unique,
-};
-pub use written::{
-    Classification, Collection, Concept, Containment, Count, Declaration, Field, FieldKind, Member,
-    Name, RuleLine, Text, TopLevel, UniqueLine,
-};
 
+use schema::Schema;
 use sections::{Layout, Section, SectionName};
 use unicode_normalization::UnicodeNormalization;
+use written::{Concept, Text};
 
 /// What reading a `.concept` file produced.
 #[derive(Clone, Debug)]

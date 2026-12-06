@@ -3,7 +3,9 @@
 mod common;
 
 use common::{kinds, with_state};
-use spec::{Collection, Kind, Type, read};
+use spec::schema::Type;
+use spec::written::Collection;
+use spec::{Kind, read};
 
 #[test]
 fn fields_resolve_members_subsets_classifications_and_opaque_values() {
@@ -311,4 +313,64 @@ fn the_unique_modifier_applies_to_fields_of_sets_but_not_singletons() {
         panic!("expected a collection field")
     };
     assert_eq!(uniques[0].fields, ["name"]);
+}
+
+#[test]
+fn only_set_fields_can_have_a_with_block() {
+    let state = [
+        "a set of Lists with",
+        "  an items seq of Item with",
+        "    a Bad Unknown Type",
+        "    a Status is Active or Inactive",
+        "    Rule: discarded sequence position",
+        "    not a field",
+        "  a set of Tags with",
+        "    a Weight",
+    ];
+    let reading = read(&with_state(&state));
+    assert_eq!(kinds(&reading), [Kind::SeqFieldBlock]);
+    let schema = reading.schema.unwrap();
+    assert_eq!(
+        schema.sets[0].fields[0].ty,
+        Type::Collection {
+            collection: Collection::Seq,
+            element: Box::new(Type::Member {
+                set: "Items".into()
+            }),
+            fields: vec![],
+            uniques: vec![],
+        }
+    );
+    assert!(schema.classifications.is_empty());
+    assert!(schema.rules.is_empty());
+    assert_eq!(schema.value_types, ["Tag", "Weight"]);
+
+    let reading = read(&with_state(&[
+        state[0],
+        "  an items seq of Item",
+        state[6],
+        state[7],
+    ]));
+    assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);
+    assert_eq!(reading.schema.unwrap(), schema);
+}
+
+#[test]
+fn only_unnamed_collection_fields_can_specify_an_explicit_singular() {
+    let state = [
+        "a set of Lists with",
+        "  an items seq of Item (Other)",
+        "  a set of People (Person)",
+    ];
+    let reading = read(&with_state(&state));
+    assert_eq!(kinds(&reading), [Kind::NamedCollectionSingular]);
+    let at = reading.diagnostics[0].at;
+    assert_eq!(at.line, common::FIRST_STATE_LINE + 1);
+    assert_eq!(at.column, state[1].find('(').unwrap() + 4);
+    let schema = reading.schema.unwrap();
+
+    let reading = read(&with_state(&[state[0], "  an items seq of Item", state[2]]));
+    assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);
+    assert_eq!(reading.schema.unwrap(), schema);
+    assert_eq!(schema.value_types, ["Person"]);
 }

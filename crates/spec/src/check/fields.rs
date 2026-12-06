@@ -21,14 +21,8 @@ pub(super) fn check(
         let declaration = block.declaration;
         let subset = subsets.get(&declaration.at).copied();
         let inherited = match block.scope {
-            Scope::Subset => {
-                let Some(subset) = subset else { continue };
-                schema
-                    .sets
-                    .iter()
-                    .position(|set| set.name == schema.subsets[subset].set)
-                    .map_or(&[][..], |set| set_members(names, set))
-            }
+            Scope::Subset { set, .. } => set_members(names, set),
+            Scope::DuplicateSubset(_) => continue,
             _ => &[],
         };
         let uniqueness = match block.scope {
@@ -54,12 +48,13 @@ pub(super) fn check(
                 schema.sets[set].uniques = uniques;
             }
             Scope::Singleton(singleton) => schema.singletons[singleton].fields = fields,
-            Scope::Subset => {
+            Scope::Subset { .. } => {
                 if let Some(subset) = subset {
                     schema.subsets[subset].fields = fields;
                     schema.subsets[subset].uniques = uniques;
                 }
             }
+            Scope::DuplicateSubset(_) => {}
         }
     }
 }

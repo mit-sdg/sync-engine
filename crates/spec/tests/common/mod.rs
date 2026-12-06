@@ -2,7 +2,8 @@
 
 #![allow(dead_code)]
 
-use spec::{Kind, Reading, TopLevel};
+use spec::written::TopLevel;
+use spec::{Kind, Reading};
 
 /// The line number of the first state line in a file made by [`with_state`].
 pub const FIRST_STATE_LINE: usize = 10;

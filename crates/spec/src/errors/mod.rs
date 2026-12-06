@@ -1,0 +1,121 @@
+//! Every error and warning, with its wording, in one place so the messages can
+//! be reviewed together.
+
+use std::fmt;
+
+mod checking;
+mod reading;
+
+pub use checking::*;
+pub use reading::*;
+
+/// Where something is in a `.concept` file. Lines and columns start at 1, and
+/// columns count characters, not bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// What went wrong. Tests match on the kind, so the wording can change freely.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    TabInIndentation,
+    OddIndentation,
+    IndentationJump,
+    MissingHeader,
+    MalformedHeader,
+    LineOutsideSection,
+    UnknownSection,
+    DuplicateSection,
+    SectionOutOfOrder,
+    MissingSection,
+    UnrecognizedLine,
+    MissingWith,
+    EmptyWith,
+    UnexpectedIndent,
+    DuplicateParameter,
+    ParameterSetName,
+    DuplicateDeclaration,
+    DuplicateMemberType,
+    MissingSetSingular,
+    SingletonSingular,
+    SingletonNameCollision,
+    SubsetWordCount,
+    SubsetSingular,
+    UnknownSubsetSet,
+    DuplicateSubset,
+    StageDeclaration,
+    DuplicateField,
+    FieldTypeWordCount,
+    SingletonFieldType,
+    UnknownSubsetMember,
+    MissingCollectionSingular,
+    NamedCollectionSingular,
+    SeqFieldBlock,
+    OptionalCollection,
+    UniqueCollection,
+    UniqueSingletonField,
+    ClassificationValuesDiffer,
+    RepeatedClassificationValue,
+    SharedStageValue,
+    /// A bug in this crate, never a mistake in the file.
+    Internal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub kind: Kind,
+    pub severity: Severity,
+    pub at: Position,
+    pub message: String,
+    pub hint: Option<String>,
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let severity = match self.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        write!(
+            f,
+            "{}:{}: {}: {}",
+            self.at.line, self.at.column, severity, self.message
+        )?;
+        if let Some(hint) = &self.hint {
+            write!(f, "\n  {hint}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A suggestion for a line that matches no form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hint {
+    /// A word that is one letter away from a keyword, or a keyword in the wrong case.
+    Keyword {
+        written: String,
+        keyword: &'static str,
+    },
+    /// Prose that starts with something close to `Rule:`.
+    RuleMarker,
+    /// A classification written at the top level instead of inside a set.
+    ClassificationOutsideSet,
+}
+
+fn error(kind: Kind, at: Position, message: impl Into<String>, hint: Option<String>) -> Diagnostic {
+    Diagnostic {
+        kind,
+        severity: Severity::Error,
+        at,
+        message: message.into(),
+        hint,
+    }
+}
