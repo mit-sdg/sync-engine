@@ -42,7 +42,7 @@ queries
 | Sections | `purpose`, `principle`, `state`, `actions`, `queries`. Each keyword sits at the left margin; its content is indented below it. |
 | Order | Fixed, in the order above, so every concept reads the same way. |
 | Required | All sections except `queries`, which may be left out. |
-| Indentation | Spaces only, two per level. A tab is an error. Indentation carries meaning in SSF, so there is exactly one way to write it. |
+| Indentation | Spaces only: two or four per level, the same throughout the file, set by the first indented line (decided 2026-12-06, as in Python: any consistent choice reads the same). A tab is an error, and so is a line that is not a whole number of levels. |
 | Comments | `--` to the end of the line, in everything that is parsed: the header, section keywords, state lines, actions, and queries. Prose is kept exactly as written, so in purpose, principle, and the text after `Rule:`, `--` is ordinary text (`drafts -- privately`). |
 | Prose | Purpose and principle are plain text. Blank lines separate paragraphs; nothing in them is interpreted. |
 | Files | One concept per file; the file name matches the concept. |

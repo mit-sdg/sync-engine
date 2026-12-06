@@ -38,7 +38,7 @@ drops `publishedAt`, and so on.
 | 5 | Workspace layout | decided: one `spec` crate to start, shared `concepts/` test files at the root ([01-parsing.md](01-parsing.md)) |
 | 6 | How Rust code is generated from a specification (build script, procedural macro, or runtime schema) | decided 2026-12-06: a build script, a `codegen` crate, stage fields in enum variants, one module per concept ([04-codegen.md](04-codegen.md)) |
 | 7 | Value types in Rust: required traits, and enforcing normalized decoding | open |
-| 8 | Storage and transactions inside the engine: layout, indexes, savepoints, snapshots | open |
+| 8 | Storage and transactions inside the engine: layout, indexes, savepoints, snapshots | first milestone decided 2026-12-06: one writer at a time, replayable interface for parallel flows later ([05-store.md](05-store.md)) |
 | 9 | Whether the checked schema is saved to a file for code generation | decided 2026-12-06: no ([04-codegen.md](04-codegen.md)) |
 
 ## Progress

@@ -21,8 +21,10 @@ errors/ holds every message; hints.rs finds near misses for suggestions.
 
 The reader owns everything that grammar tools handle badly:
 
+- the indentation unit: two or four spaces, set by the file's first indented
+  line and the same throughout;
 - rejecting indentation that is not ASCII spaces (a tab, a no-break space, an
-  ideographic space), indentation that is not a multiple of two spaces, and
+  ideographic space), indentation that is not a whole number of levels, and
   jumps of more than one level, once per line;
 - reading the first non-blank line at the left margin whatever its
   indentation, with one message if it is indented, so an indented header is
