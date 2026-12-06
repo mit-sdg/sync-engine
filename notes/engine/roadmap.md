@@ -36,10 +36,10 @@ drops `publishedAt`, and so on.
 | 3 | How `.concept` files are parsed | decided: [01-parsing.md](01-parsing.md) |
 | 4 | Code guidelines | decided: [code-guidelines.md](code-guidelines.md) |
 | 5 | Workspace layout | decided: one `spec` crate to start, shared `concepts/` test files at the root ([01-parsing.md](01-parsing.md)) |
-| 6 | How Rust code is generated from a specification (build script, procedural macro, or runtime schema) | open; leaning: a build script |
+| 6 | How Rust code is generated from a specification (build script, procedural macro, or runtime schema) | decided 2026-12-06: a build script, a `codegen` crate, stage fields in enum variants, one module per concept ([04-codegen.md](04-codegen.md)) |
 | 7 | Value types in Rust: required traits, and enforcing normalized decoding | open |
 | 8 | Storage and transactions inside the engine: layout, indexes, savepoints, snapshots | open |
-| 9 | Whether the checked schema is saved to a file for code generation | open; decided with 6 |
+| 9 | Whether the checked schema is saved to a file for code generation | decided 2026-12-06: no ([04-codegen.md](04-codegen.md)) |
 
 ## Progress
 
