@@ -370,6 +370,67 @@ fn repeating_a_field_does_not_repeat_its_classification() {
 }
 
 #[test]
+fn a_subset_repeating_its_sets_classification_reports_only_a_duplicate_field() {
+    for (subset_values, subset_first, stages) in [
+        ("Draft or Final", false, 3),
+        ("Draft or Final", true, 3),
+        ("Final or Draft", true, 3),
+        ("Draft, Archived, or Draft", true, 4),
+    ] {
+        let subset_field = format!("  a Status is {subset_values}");
+        let mut state = [
+            "a set of Items with",
+            "  a Status is Draft or Final",
+            "a set of Flagged Items with",
+            &subset_field,
+        ];
+        if subset_first {
+            state.rotate_left(2);
+        }
+        let reading = read(&with_state(&state));
+        assert_eq!(kinds(&reading), [Kind::DuplicateField], "{state:?}");
+        assert_eq!(
+            reading.diagnostics[0].at.line,
+            FIRST_STATE_LINE + if subset_first { 1 } else { 3 }
+        );
+        let schema = reading.schema.unwrap();
+        assert_eq!(schema.classifications[0].values, ["Draft", "Final"]);
+        assert_eq!(schema.subsets.len(), stages);
+    }
+}
+
+#[test]
+fn a_duplicate_field_still_registers_its_classification_type_and_stages() {
+    for (first_field, values) in [
+        ("  a flag Status is Open or Closed", "Hidden or Visible"),
+        ("  a flag Status", "Hidden, Visible, or Hidden"),
+    ] {
+        let (schema, diagnostics) = check(&[
+            "a set of Notes with",
+            first_field,
+            &format!("  a flag Visibility is {values}"),
+            "a set of Notices with",
+            "  a Hidden Note",
+            "  a Visibility",
+        ]);
+        assert_eq!(diagnostics, [Kind::DuplicateField], "{first_field}");
+        assert_eq!(
+            field_types(&schema.sets[1].fields),
+            [
+                (
+                    "hiddenNote",
+                    Type::SubsetMember {
+                        set: "Notes".into(),
+                        qualifier: "Hidden".into(),
+                    },
+                ),
+                ("visibility", Type::Classification("Visibility".into())),
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_line_sharing_two_stage_values_reports_only_the_first_and_keeps_the_others() {
     for (phase, continuation, line, column, stages) in [
         (
@@ -419,8 +480,14 @@ fn sibling_subsets_can_have_classifications_with_the_same_field_name() {
         "  a High Item",
     ]);
     assert_eq!(diagnostics, []);
-    assert_eq!(schema.classifications[0].name, "Visibility");
-    assert_eq!(schema.classifications[1].name, "Priority");
+    assert_eq!(
+        field_types(&schema.subsets[0].fields),
+        [("status", Type::Classification("Visibility".into()))]
+    );
+    assert_eq!(
+        field_types(&schema.subsets[1].fields),
+        [("status", Type::Classification("Priority".into()))]
+    );
     assert_eq!(schema.subsets[5].qualifier, "High");
     assert_eq!(schema.subsets[5].set, "Items");
 }

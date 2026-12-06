@@ -97,11 +97,7 @@ impl Checker<'_> {
                 }
                 Member::Rule(_) => continue,
             };
-            let words = match &line.kind {
-                FieldKind::Value { words } | FieldKind::Collection { words, .. } => words,
-                FieldKind::Classification { type_name, .. } => std::slice::from_ref(type_name),
-            };
-            let name = field_name(line.name.as_ref(), words);
+            let name = field_name(line);
             if matches!(scope, FieldScope::Subset { names, .. } if names.contains(&name))
                 || !checked.names.insert(name.clone())
             {
@@ -109,7 +105,7 @@ impl Checker<'_> {
                     .push(errors::duplicate_field(line.at, &name));
                 continue;
             }
-            if let Some(written) = line.name.as_ref().or(words.first()) {
+            if let Some(written) = line.name.as_ref().or(field_words(line).first()) {
                 warnings::field(written.at, &name, self.diagnostics);
             }
             let ty = self.field_type(line);
@@ -246,12 +242,19 @@ impl Checker<'_> {
     }
 }
 
-pub(super) fn field_name(written: Option<&Name>, words: &[Name]) -> String {
-    if let Some(name) = written {
+fn field_words(field: &written::Field) -> &[Name] {
+    match &field.kind {
+        FieldKind::Value { words } | FieldKind::Collection { words, .. } => words,
+        FieldKind::Classification { type_name, .. } => std::slice::from_ref(type_name),
+    }
+}
+
+pub(super) fn field_name(field: &written::Field) -> String {
+    if let Some(name) = &field.name {
         return name.text.clone();
     }
     let mut name = String::new();
-    if let Some((first, rest)) = words.split_first() {
+    if let Some((first, rest)) = field_words(field).split_first() {
         let mut letters = first.text.chars();
         name.extend(letters.by_ref().take(1).flat_map(char::to_lowercase));
         name.push_str(letters.as_str());

@@ -32,7 +32,7 @@ impl Line {
     }
 }
 
-/// Reads indentation with each line so diagnostics can be skipped with an unknown section's body.
+/// Reads indentation with each line so diagnostics can be skipped with discarded lines.
 fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> {
     let mut first = true;
     let mut previous_depth = 0;
@@ -151,18 +151,18 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
     let mut lines = read_lines(source)
         .skip_while(|(line, _)| line.is_blank())
         .peekable();
+    let keywords = SectionName::ALL.map(SectionName::keyword);
     let header = lines
-        .next_if(|(line, _)| SectionName::named(&line.text).is_none())
+        .next_if(|(line, _)| hints::near_section(&line.text, &keywords).is_none())
         .map(|(line, diagnostic)| {
             diagnostics.extend(diagnostic);
             line
         });
     let mut sections: Vec<Section> = Vec::new();
-    let mut in_unknown_section = false;
-    let keywords = SectionName::ALL.map(SectionName::keyword);
+    let mut skipping = false;
     for (line, diagnostic) in lines {
         let body = line.is_blank() || line.depth > 0;
-        if body && in_unknown_section {
+        if body && skipping {
             continue;
         }
         diagnostics.extend(diagnostic);
@@ -171,6 +171,7 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
                 section.lines.push(line);
             } else if !line.is_blank() {
                 diagnostics.push(errors::line_outside_section(line.position(0)));
+                skipping = true;
             }
             continue;
         }
@@ -181,7 +182,7 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
             // Keep the body of a section whose keyword was misspelled.
             near.and_then(SectionName::named)
         });
-        in_unknown_section = name.is_none();
+        skipping = name.is_none();
         if let Some(name) = name {
             sections.push(Section {
                 name,

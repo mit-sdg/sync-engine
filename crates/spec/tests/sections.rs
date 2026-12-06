@@ -84,6 +84,33 @@ fn a_file_that_starts_with_a_section_has_no_header() {
 }
 
 #[test]
+fn a_run_of_lines_before_the_first_section_is_reported_once() {
+    let reading = spec::read(&COMPLETE.replace("\npurpose\n", "\n"));
+    assert_eq!(
+        kinds(&reading),
+        [Kind::MissingSection, Kind::LineOutsideSection]
+    );
+    assert_eq!(reading.diagnostics[1].at, Position { line: 3, column: 3 });
+    let concept = reading.concept.unwrap();
+    assert!(concept.purpose.text.is_empty());
+    assert_eq!(
+        concept.principle.text,
+        "Ari drafts a post.\n\nLater she publishes it."
+    );
+}
+
+#[test]
+fn a_file_that_starts_with_a_misspelled_section_has_no_header() {
+    let source = COMPLETE.replace("concept Publishing [Item]\n\npurpose", "purpse");
+    let reading = spec::read(&source);
+    assert_eq!(kinds(&reading), [Kind::UnknownSection, Kind::MissingHeader]);
+    assert_eq!(
+        reading.diagnostics[0].hint.as_deref(),
+        Some("Did you mean `purpose`?")
+    );
+}
+
+#[test]
 fn a_near_miss_section_suggests_the_keyword_and_reads_its_body() {
     let reading = spec::read(&COMPLETE.replace("\nstate\n", "\nState\n"));
     assert_eq!(kinds(&reading), [Kind::UnknownSection]);
