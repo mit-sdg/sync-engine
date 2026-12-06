@@ -40,3 +40,105 @@ Reviewed `b29b902`. All 104 `spec` tests passed. I confirmed the four bugs below
 **Verdict: NOT HAPPY.** In particular, items 1 and 2 show why checking a discarded block and exporting its names must be separate decisions.
 
 **Size estimate:** about **4,100 source lines** and **3,800 test lines** without sacrificing clarity or coverage.
+
+---
+
+## Opus 5.5
+
+I found one confirmed bug that needs fixing before I'd sign off, plus a few smaller items. All tests pass (`cargo test -p spec`, debug and release), and the repo is unchanged.
+
+I confirmed bugs through a scratch crate that runs files through `spec::read`. I also ran 400k random files (two seeds) with overflow checks on: no panics, and every diagnostic position was inside its line. The scratch build output is deleted.
+
+## Ranked list
+
+**1. Bug: text outside any section sets the file's indentation width, and that hides independent mistakes**
+- **Where:** `core/layout.rs`, `read` / `read_line`.
+- **Problem:** `read_line` works out indentation for every line, including stray lines before the first section and the skipped body of an unknown heading. So such a line can fix the width for the whole file.
+  - Every correctly indented 2-space line then gets `OddIndentation`.
+  - Because a line keeps only one error, that hides the line's real mistake.
+  - Lines are also read at the wrong depth, so a misplaced field can turn into a valid declaration with no message at all.
+- **Input (ran):**
+  ```
+  concept Publishing
+      Lets authors publish drafts.
+  purpose / principle (2-space prose)
+  state
+    a set of Items wiht
+      a Title
+    a set of Notes with
+      a Publshed Item
+  ```
+  - Without line 2: an unrecognized-line error for `wiht` and an unknown-subset error for `Publshed Item`.
+  - With line 2: only `LineOutsideSection` plus `OddIndentation` on lines 8, 11 and 14. The `wiht` typo is hidden, and `a Publshed Item` silently becomes a top-level singleton-subset declaration.
+  - Same result with a skipped body: `operational principle` followed by a 4-space paragraph.
+  - The `layout.concept` snapshot already pins this: 12:1, 16:1 and 20:1 are correct 2-space lines that only get errors because of the stray `    stray text`.
+- **Proposal:** lines whose section is `None` (before the first section, or while skipping) must not touch `indentation`. Treat them like prose but keep the `first` check, about 2 lines. Then refresh `layout.expected`; line 17 should become `IndentedTooFar`.
+- **Mistake kind to add:** a stray line, indented with a width other than the file's, inserted after the header (and a second variant: an unknown heading with such a body). Expect only `LineOutsideSection` / `UnknownSection`, and an unchanged schema.
+- **Risk:** low.
+
+**2. Simplify: record field facts when indexing, and drop the inheritance check order**
+- **Where:**
+  - `check/fields.rs`, `check_fields` (the `order` sort, the `checked` vector and the deferred value-type loop) and the `bind_field` call in `check_block`;
+  - `check/resolve.rs`, `bind_field` and `FieldSlot.checked`.
+- **Problem:**
+  - Blocks are sorted by ancestor count, and value types are put back into order afterwards. Both exist only so that `resolver.field` sees inherited fields after they are checked.
+  - But "is it a collection" and "is it optional" are already known from what was written.
+  - The current scheme also gives a cascade: a field whose type failed is never bound, so a `unique` line naming it gets `UnknownUniqueField`, worded as "outside this `unique` line's scope". Ran: `a Verifed User` / `unique verifedUser and title`.
+- **Proposal:**
+  - `index_fields` stores `FieldBinding { collection, optional: optional && !collection }`.
+  - `check_fields` walks the blocks in order and handles each block's value types right away.
+  - Drop the "blocks are checked after the blocks they inherit from" sentence in `02-checking.md`.
+- **Saves:** about 25 lines and the ordering idea; also removes the cascade above.
+- **Risk:** low. Duplicates still keep the first entry (`or_insert`).
+
+**3. Bug (behaviour differs from the notes): lines under a broken opener that doesn't end in ` with`**
+- **Where:** `wrap.rs` / `recover/line.rs` (`Unread { opens: text.ends_with(" with") }`) and `tree.rs` `Form::Unrecognized`.
+- **Problem:** `01-parsing.md` says lines under an unrecognized line get "no indentation message" and are "read for syntax only". `03-recovery.md` says such a line is a leaf. The code follows 03.
+  - So in `a set of Items:` / `a Title` / `a Body`, the fields are moved out with `IndentedTooFar` and become the top-level singletons `Title` and `Body`.
+  - An unrelated `a Title` in another set then gets a false `SingletonFieldType`. Ran.
+- **Proposal:** make the two notes agree. If 01 wins, an unread line may always take a block: drop `opens`, `Facts.ends_with` and the `opens` field in `Form::Unrecognized`. That is about 10 lines and fixes the phantom singletons.
+- **Mistake kind to add:** punctuation glued to the opener's last word (`a set of Items:`, `a set of Items.`).
+- **Risk:** medium. 03's reason ("never swallows the lines under it for free") is a real trade-off.
+
+**4. Test: merge and delete stage tests**
+- **Where:** `check_classifications.rs`.
+- **Proposal:**
+  - Merge `a_declared_stage_must_use_a_set` and `a_repeated_stage_declaration_must_also_use_a_set` into one table.
+  - Delete `a_classification_with_one_value_warns_but_keeps_the_stage`. The `warnings` snapshot already proves the stage exists: line 62, `a Open Post is Draft`, gets no `UnknownContainmentTarget`.
+- **Saves:** about 30 lines.
+- **Risk:** none.
+
+**5. Test: merge the two timing tests**
+- **Where:** `state_structure.rs`, `many_misplaced_lines_read_quickly` and `deep_misplaced_lines_read_quickly`.
+- **Problem:** both assert wall-clock times in debug builds (750 ms and 2 s), which can fail on a loaded CI machine.
+- **Proposal:** keep one input and one generous limit; the random deep input already contains many misplaced lines. The schema checks in the first test are covered by `kept_schema`.
+- **Saves:** about 30 lines.
+
+**6. Test: a test that checks less than its name says**
+- **Where:**
+  - `state_lines.rs::names_normalize_to_nfc_and_columns_follow_the_original_text`;
+  - `recover/line.rs::a_near_miss_heading_keeps_its_body`.
+- **Problem:**
+  - The first test's name promises columns, but it asserts none. Columns with combining marks are already pinned by the `state-lines` snapshot (lines 67–68). Rename it, or keep just the NFC field-name assert.
+  - The second calls `layout::read` directly instead of `spec::read` (guideline 9), and repeats `State`/`principel` from `sections.concept`. Move its unique cases (`purpse`, `purpose Lets…`) into `sections.rs` and check them through `concept.purpose`.
+- **Saves:** about 20 lines.
+
+**7. Test: where the time goes**
+- `mistakes.rs` is 2.3 s of about 3.1 s total in debug. `no_panic.rs` is already fast (0.11 s) and needs no change.
+- The 4-space pass runs the indentation mistakes on all 16 files. Running it on two or three files that cover set fields, wraps and singletons would probably halve this test's time. Measure first.
+
+**8. Small notes fixes**
+- `02-checking.md` says two bad names in one containment "give two messages". The output gives one (ran: `a Trustd User is Verifed`), because of the one-error-per-line rule.
+- The schema listing in `02-checking.md` doesn't match `schema.rs`: it omits `Stage.field` and shows `Set.member` as a `String`, but it is an `Option<String>`.
+
+## Verdict
+
+**Verdict: NOT HAPPY.** Item 1 must be fixed: one plausible stray line hides independent mistakes everywhere in the file. Item 3's notes conflict should be settled.
+
+**Size estimate:**
+- `src`: about 4,050 lines (from 4,190). Items 2 and 3 plus small cuts; the rest is already tight.
+- `tests`: about 3,750 lines (from 3,910), with the same rules covered and the one missing failing case from item 1 added.
+
+## Design notes
+- `unique` inside a singleton subset's block (`an optional Featured Item with` / `a unique Note`) is accepted. The singleton rule's own reason ("nothing to compare") applies here too.
+- An indented section keyword (`  state`) turns the whole next section into prose, so no mistake in it is reported. Reading it as the heading, with the `IndentedSection` message, would keep the state checked.

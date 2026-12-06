@@ -305,8 +305,8 @@ blocks of set fields.
     (`ContainmentRule.subject` is `None`);
   - when the subject's last word is a set's plural name
     (`a Trusted Users is Verified`), the error suggests the member type;
-  - the subject qualifier and the target are checked independently, so two
-    bad names give two messages;
+  - the subject qualifier and the target are checked independently (one
+    error per line is shown);
   - a warning when two sentences make two subsets equal;
   - error: the same sentence written twice (recorded once);
   - error: a subject that is its own target (`a Trusted User is Trusted`),

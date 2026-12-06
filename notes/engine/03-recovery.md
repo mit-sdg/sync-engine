@@ -107,9 +107,9 @@ reader knows facts about it:
 | `can_open` | A declaration or set field: it could take `with`. |
 | `leaf` | It can never have lines under it (value field, classification, `unique` line, `Rule:` line, containment sentence). |
 
-An unrecognized line keeps the facts its words make likely (ending in
-`with` → `opens`; otherwise `leaf`), so a broken line never swallows the
-lines under it for free.
+An unrecognized line may have lines under it, whatever its last word
+(decided after review round 9; this replaces the earlier guess from a final
+`with`): they are read for syntax only, with no indentation message.
 
 Wrapped classifications are recognized first, with the classification
 grammar and each word's own position: a line plus the deeper lines that
