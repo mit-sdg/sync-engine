@@ -345,6 +345,15 @@ blocks of set fields.
 - **A value type named like a set.** A value type equal to a declared set's
   plural name (`a pinned set of Notes`, where a named collection takes its
   words as the element type): suggest the member type (`Note`).
+- **Trivial or contradictory state (decided 2026-12-06: warnings, not
+  errors; SSF does not forbid a trivial model).** A classification with one
+  value (`a Status is Draft`): every member is in that one stage. A
+  containment between two stages of one classification (`an Open Note is
+  Closed`): a member is never in both, so the subject is always empty.
+- **A set name that looks singular (decided 2026-12-06).** A set name ending
+  in `ss` with no explicit singular (`a set of Address` gives the member type
+  `Addres`): suggest `a set of Addresses (Address)`. An exact ending, like the
+  irregular-plural rule below; no general inflection.
 - **Irregular plurals of a parameter.** With `[Category]`, a declaration
   `a set of Categories` (no singular) or a field `a set of Categories` would
   silently mean a second set or the value type `Categorie`: warn and suggest
