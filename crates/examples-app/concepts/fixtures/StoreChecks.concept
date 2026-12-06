@@ -35,6 +35,9 @@ state
 
   a Defaults with
     a set of Parts
+    a set of Codes with
+      a set of Steps with
+        a unique owner Code
 
   a set of Labels
   a set of Markers with

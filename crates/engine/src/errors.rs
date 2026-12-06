@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use crate::Subject;
+use crate::RowRef;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Promise {
@@ -28,11 +28,11 @@ pub enum FaultKind {
 pub struct Fault {
     pub kind: FaultKind,
     pub declaration: &'static str,
-    pub members: Vec<Subject>,
+    pub members: Vec<RowRef>,
 }
 
 impl Fault {
-    pub fn new(kind: FaultKind, declaration: &'static str, members: Vec<Subject>) -> Self {
+    pub fn new(kind: FaultKind, declaration: &'static str, members: Vec<RowRef>) -> Self {
         Self {
             kind,
             declaration,

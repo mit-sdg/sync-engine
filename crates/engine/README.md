@@ -32,7 +32,7 @@ Early, unpublished, and still changing.
 Install each concept's generated `State` in a `Store`, run `store.startup(now, seed, …)` for initial setup, and then run actions with `store.flow(now, seed, …)`. Inside either closure, `state.tx(flow)` gives typed access to that one concept:
 
 ```rust
-fn publish(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
+fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
     let published_at = publishing::values::Time(tx.now());
     tx.items()
         .set_status(item, publishing::ItemStatus::Published { published_at });

@@ -12,8 +12,11 @@ use crate::{
 
 pub(crate) fn items(schema: &Schema) -> String {
     let mut names = Names::default();
-    names.claim("State");
-    names.claim("Tx");
+    for name in [
+        "State", "Tx", "Result", "Some", "None", "Ok", "Err", "Iterator", "FnOnce", "Default",
+    ] {
+        names.claim(name);
+    }
     let parameters: Vec<_> = schema
         .parameters
         .iter()
@@ -64,7 +67,7 @@ pub(crate) fn items(schema: &Schema) -> String {
     ) {
         let _ = writeln!(
             source,
-            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(::engine::Ref);\n"
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(engine::Ref);\n"
         );
     }
 
@@ -130,8 +133,12 @@ pub(crate) fn items(schema: &Schema) -> String {
         source.push_str("        }\n    }\n}\n\n");
     }
     // The nested module hides accessor internals from hand-written actions.
-    source.push_str("mod state_access {\n    #[allow(unused_imports)]\n    use super::*;\n    #[allow(unused_imports)]\n    use ::std::option::Option::{None as __None, Some as __Some};\n    #[allow(unused_imports)]\n    use ::std::result::Result::{Err as __Err, Ok as __Ok};\n");
-    for line in access::render(&mut model, &kinds).lines() {
+    if (0..model.blocks.len()).any(|block| model.stored(block)) {
+        source.push_str("mod state_access {\n    use super::*;\n\n");
+    } else {
+        source.push_str("mod state_access {\n");
+    }
+    for line in access::render(&mut model, &kinds).trim_end().lines() {
         if !line.is_empty() {
             source.push_str("    ");
         }

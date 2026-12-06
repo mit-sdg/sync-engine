@@ -4,6 +4,20 @@ use std::{
     rc::Rc,
 };
 
+/// A named membership index or unique key within a concept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Key(&'static str);
+
+impl Key {
+    pub const fn new(declaration: &'static str) -> Self {
+        Self(declaration)
+    }
+
+    pub(crate) fn declaration(self) -> &'static str {
+        self.0
+    }
+}
+
 /// A typed component of a unique key.
 #[derive(Clone)]
 pub struct KeyPart {

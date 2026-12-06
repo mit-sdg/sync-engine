@@ -225,6 +225,63 @@ fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
 }
 
 #[test]
+fn nested_pair_keys_are_scoped_to_each_parent_pair() {
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store).unwrap();
+    store
+        .startup(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let root = tx.tasks().append(task(1, None));
+            tx.root_task().set(root);
+            for (code, step) in [(Code(1), Step(10)), (Code(2), Step(20))] {
+                tx.defaults_codes().set(
+                    code.clone(),
+                    DefaultsCode {
+                        steps: engine::Pairs::new(),
+                    },
+                );
+                tx.defaults_code_steps(code)
+                    .set(step, DefaultsCodeStep { owner: Code(3) });
+            }
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+    fault(
+        store.flow(1, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            tx.defaults_code_steps(Code(1))
+                .set(Step(11), DefaultsCodeStep { owner: Code(3) });
+            Ok(())
+        }),
+        FaultKind::Promise(Promise::Unique),
+        "Defaults.codes.steps: unique owner",
+    );
+    store
+        .flow(2, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            assert_eq!(
+                tx.defaults_code_steps(Code(1)).find_by_owner(&Code(3)),
+                Some(Step(10))
+            );
+            assert_eq!(
+                tx.defaults_code_steps(Code(2)).find_by_owner(&Code(3)),
+                Some(Step(20))
+            );
+            assert!(tx.defaults_codes().remove(&Code(1)));
+            assert_eq!(
+                tx.defaults_code_steps(Code(1)).find_by_owner(&Code(3)),
+                None
+            );
+            assert_eq!(
+                tx.defaults_code_steps(Code(2)).find_by_owner(&Code(3)),
+                Some(Step(20))
+            );
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn a_flow_rolls_back_more_than_one_concept() {
     let mut store = Store::new().unwrap();
     let mut first = State::new(&mut store).unwrap();

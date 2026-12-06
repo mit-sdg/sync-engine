@@ -1,7 +1,7 @@
 /// Highlight one item at a time.
 pub mod featuring {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(::engine::Ref);
+    pub struct Item(engine::Ref);
 
     #[derive(Clone)]
     pub struct FeaturedItem {
@@ -9,86 +9,54 @@ pub mod featuring {
     }
 
     mod state_access {
-        #[allow(unused_imports)]
         use super::*;
-        #[allow(unused_imports)]
-        use ::std::option::Option::{None as __None, Some as __Some};
-        #[allow(unused_imports)]
-        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+
+        const ITEMS: engine::Key = engine::Key::new("Items");
+        const FEATURED_ITEM: engine::Key = engine::Key::new("Featured Item");
+
+        fn collect_featured_item(_row: &FeaturedItem, _facts: &mut engine::Facts) {}
+
+        /// Featuring's state.
         #[derive(Clone)]
         pub struct State {
-            relations: ::engine::Relations,
-            data_1: ::engine::Cell<(::engine::Ref, FeaturedItem)>,
+            relations: engine::Relations,
+            featured_item: engine::SingleSubset<FeaturedItem>,
         }
 
         impl State {
-            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
-                let state = Self {
-                    relations: ::engine::Relations::new(store),
-                    data_1: ::engine::Cell::new(store),
-                };
-                let startup = state.clone();
-                store.on_startup(move |flow| startup.startup(flow));
-                __Ok(state)
+            pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+                let relations = engine::Relations::new(store, &[ITEMS, FEATURED_ITEM]);
+                let _members_of_items = engine::Members::new(store, relations, ITEMS);
+                let featured_item = engine::SingleSubset::new(store, _members_of_items, FEATURED_ITEM, engine::Count::Optional, |row, _, _, facts| collect_featured_item(row, facts));
+                Ok(Self { relations, featured_item })
             }
-            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
-                if !self.relations.belongs_to(flow) {
-                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Featuring", vec![])));
-                }
-                __Ok(Tx { state: self, flow })
-            }
-            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+                self.relations.check_store(flow, "Featuring")?;
+                Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
+        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
 
-        impl<'store> Tx<'_, 'store> {
+        impl Tx<'_> {
             pub fn now(&self) -> u64 { self.flow.now() }
             pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn featured_item(&mut self) -> FeaturedItemAccess<'_, 'store> { FeaturedItemAccess { state: self.state, flow: self.flow } }
+            pub fn featured_item(&mut self) -> FeaturedItemAccess<'_> { FeaturedItemAccess(self.state.featured_item.tx(self.flow)) }
         }
 
         #[derive(Clone, Copy)]
-        pub struct FeaturedItemView<'a> { _row: &'a FeaturedItem }
+        pub struct FeaturedItemView<'a> { row: &'a FeaturedItem }
         impl<'a> FeaturedItemView<'a> {
-            pub fn featured_at(&self) -> &'a values::Time { &self._row.featured_at }
+            pub fn featured_at(&self) -> &'a values::Time { &self.row.featured_at }
         }
 
-        pub struct FeaturedItemAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
+        pub struct FeaturedItemAccess<'a>(engine::SingleSubsetTx<'a, FeaturedItem>);
+        impl FeaturedItemAccess<'_> {
+            pub fn fields(&self) -> Option<FeaturedItemView<'_>> { self.0.fields().map(|row| FeaturedItemView { row }) }
+            pub fn get(&self) -> Option<Item> { self.0.optional().map(Item) }
+            pub fn clear(&mut self) { self.0.clear(); }
+            pub fn set(&mut self, id: Item, row: FeaturedItem) { self.0.set(id.0, row); }
         }
-        impl FeaturedItemAccess<'_, '_> {
-            pub fn fields(&self) -> ::std::option::Option<FeaturedItemView<'_>> { self.state.data_1.get(self.flow).map(|(_, row)| FeaturedItemView { _row: row }) }
-            pub fn get(&self) -> ::std::option::Option<Item> { self.state.data_1.get(self.flow).map(|(id, _)| Item(*id)) }
-            pub fn set(&mut self, id: Item, row: FeaturedItem) {
-                let previous = self.state.data_1.get(self.flow).map(|(id, _)| *id);
-                self.state.data_1.put(self.flow, __Some((id.0, row)));
-                if let __Some(previous) = previous.filter(|previous| *previous != id.0) { self.state.refresh_0(self.flow, previous); }
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn clear(&mut self) {
-                let previous = self.state.data_1.get(self.flow).map(|(id, _)| *id);
-                self.state.data_1.put(self.flow, __None);
-                if let __Some(previous) = previous { self.state.refresh_0(self.flow, previous); }
-            }
-        }
-
-        impl State {
-            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
-                let _subject = ::engine::Subject::row(0, id);
-                let mut facts = ::engine::Facts::default();
-                if let __Some(_row) = self.data_1.get(flow).filter(|(member, _)| *member == id).map(|(_, row)| row) {
-                    facts.present(1, id);
-                }
-                self.relations.replace(flow, _subject, facts);
-            }
-        }
-
     }
     pub use state_access::*;
 }

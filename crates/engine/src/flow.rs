@@ -6,8 +6,8 @@ use crate::{
     relations::{Relations, Touched},
 };
 
-type Undo = Box<dyn FnOnce(&mut Store)>;
-type Startup = Rc<dyn Fn(&mut Flow<'_>)>;
+type Undo = Box<dyn FnOnce(&mut Slots)>;
+type Startup = Rc<dyn Fn(&mut Flow)>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure<E> {
@@ -16,8 +16,7 @@ pub enum Failure<E> {
 }
 
 pub struct Store {
-    namespace: u64,
-    slots: Vec<Box<dyn Any>>,
+    slots: Slots,
     startup: Vec<Startup>,
     ready: bool,
 }
@@ -25,15 +24,17 @@ pub struct Store {
 impl Store {
     pub fn new() -> Result<Self, Fault> {
         Ok(Self {
-            namespace: namespace()?,
-            slots: vec![],
+            slots: Slots {
+                namespace: namespace()?,
+                values: vec![],
+            },
             startup: vec![],
             ready: false,
         })
     }
 
     /// Registers a callback for store startup.
-    pub fn on_startup(&mut self, start: impl Fn(&mut Flow<'_>) + 'static) {
+    pub fn on_startup(&mut self, start: impl Fn(&mut Flow) + 'static) {
         self.ready = false;
         self.startup.push(Rc::new(start));
     }
@@ -42,7 +43,7 @@ impl Store {
         &mut self,
         now: u64,
         seed: u64,
-        action: impl FnOnce(&mut Flow<'_>) -> Result<T, E>,
+        action: impl FnOnce(&mut Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
         self.run(Mode::Startup, now, seed, action)
     }
@@ -51,7 +52,7 @@ impl Store {
         &mut self,
         now: u64,
         seed: u64,
-        action: impl FnOnce(&mut Flow<'_>) -> Result<T, E>,
+        action: impl FnOnce(&mut Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
         if !self.ready {
             return Err(Failure::Fault(Fault::new(
@@ -68,53 +69,80 @@ impl Store {
         mode: Mode,
         now: u64,
         seed: u64,
-        action: impl FnOnce(&mut Flow<'_>) -> Result<T, E>,
+        action: impl FnOnce(&mut Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        let mut flow = Flow {
-            store: self,
-            undo: vec![],
-            touched: BTreeMap::new(),
-            fault: None,
-            now,
-            random: seed,
-            mode,
+        let slots = Slots {
+            namespace: self.slots.namespace,
+            values: std::mem::take(&mut self.slots.values),
         };
+        let mut running = Running {
+            store: self,
+            flow: Flow {
+                slots,
+                undo: vec![],
+                touched: BTreeMap::new(),
+                fault: None,
+                now,
+                random: seed,
+                mode,
+            },
+        };
+        let flow = &mut running.flow;
         if flow.is_startup() {
-            for start in flow.store.startup.clone() {
-                start(&mut flow);
+            for start in running.store.startup.clone() {
+                start(flow);
             }
         }
-        let result = action(&mut flow);
+        let result = action(flow);
         if let Some(fault) = flow.fault.take() {
             return Err(Failure::Fault(fault));
         }
         let value = result.map_err(Failure::Refused)?;
         for (relations, touched) in flow.touched.values() {
-            relations.check(&flow, touched).map_err(Failure::Fault)?;
+            relations.check(flow, touched).map_err(Failure::Fault)?;
         }
         flow.undo.clear();
-        flow.store.ready = true;
+        running.store.ready = true;
         Ok(value)
     }
 
     pub(crate) fn slot<T: 'static>(&mut self, value: T) -> Slot<T> {
+        self.slots.insert(value)
+    }
+
+    pub(crate) fn get_mut<T: 'static>(&mut self, slot: Slot<T>) -> Option<&mut T> {
+        self.slots.get_mut(slot)
+    }
+
+    pub(crate) fn require_startup(&mut self) {
+        self.ready = false;
+    }
+}
+
+pub(crate) struct Slots {
+    namespace: u64,
+    values: Vec<Box<dyn Any>>,
+}
+
+impl Slots {
+    fn insert<T: 'static>(&mut self, value: T) -> Slot<T> {
         let slot = Slot {
             namespace: self.namespace,
-            index: self.slots.len(),
+            index: self.values.len(),
             ty: PhantomData,
         };
-        self.slots.push(Box::new(value));
+        self.values.push(Box::new(value));
         slot
     }
 
-    pub(crate) fn get<T: 'static>(&self, slot: Slot<T>) -> Option<&T> {
+    fn get<T: 'static>(&self, slot: Slot<T>) -> Option<&T> {
         (slot.namespace == self.namespace).then_some(())?;
-        self.slots.get(slot.index)?.downcast_ref()
+        self.values.get(slot.index)?.downcast_ref()
     }
 
     pub(crate) fn get_mut<T: 'static>(&mut self, slot: Slot<T>) -> Option<&mut T> {
         (slot.namespace == self.namespace).then_some(())?;
-        self.slots.get_mut(slot.index)?.downcast_mut()
+        self.values.get_mut(slot.index)?.downcast_mut()
     }
 }
 
@@ -136,8 +164,8 @@ enum Mode {
     Action,
 }
 
-pub struct Flow<'a> {
-    store: &'a mut Store,
+pub struct Flow {
+    slots: Slots,
     undo: Vec<Undo>,
     touched: BTreeMap<usize, (Relations, Touched)>,
     fault: Option<Fault>,
@@ -146,7 +174,7 @@ pub struct Flow<'a> {
     mode: Mode,
 }
 
-impl Flow<'_> {
+impl Flow {
     pub fn now(&self) -> u64 {
         self.now
     }
@@ -165,21 +193,34 @@ impl Flow<'_> {
     }
 
     pub fn fault(&mut self, fault: Fault) -> Fault {
-        if self.fault.is_none() {
-            self.fault = Some(fault.clone());
-        }
-        fault
+        record_fault(&mut self.fault, fault)
     }
 
     pub(crate) fn slot<T: 'static>(&self, slot: Slot<T>) -> Option<&T> {
-        self.store.get(slot)
+        self.slots.get(slot)
     }
 
     pub(crate) fn slot_mut<T: 'static>(&mut self, slot: Slot<T>) -> Option<&mut T> {
-        self.store.get_mut(slot)
+        self.slots.get_mut(slot)
     }
 
-    pub(crate) fn undo(&mut self, undo: impl FnOnce(&mut Store) + 'static) {
+    pub(crate) fn require<T: 'static>(
+        &mut self,
+        slot: Slot<Option<T>>,
+        declaration: &'static str,
+    ) -> Result<&T, Fault> {
+        self.slots
+            .get(slot)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| {
+                record_fault(
+                    &mut self.fault,
+                    Fault::new(FaultKind::MissingSingleton, declaration, vec![]),
+                )
+            })
+    }
+
+    pub(crate) fn undo(&mut self, undo: impl FnOnce(&mut Slots) + 'static) {
         self.undo.push(Box::new(undo));
     }
 
@@ -192,10 +233,23 @@ impl Flow<'_> {
     }
 }
 
-impl Drop for Flow<'_> {
+fn record_fault(first: &mut Option<Fault>, fault: Fault) -> Fault {
+    if first.is_none() {
+        *first = Some(fault.clone());
+    }
+    fault
+}
+
+struct Running<'a> {
+    store: &'a mut Store,
+    flow: Flow,
+}
+
+impl Drop for Running<'_> {
     fn drop(&mut self) {
-        while let Some(undo) = self.undo.pop() {
-            undo(self.store);
+        while let Some(undo) = self.flow.undo.pop() {
+            undo(&mut self.flow.slots);
         }
+        std::mem::swap(&mut self.store.slots, &mut self.flow.slots);
     }
 }

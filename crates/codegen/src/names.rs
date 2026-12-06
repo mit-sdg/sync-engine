@@ -9,25 +9,26 @@ use unicode_normalization::UnicodeNormalization;
 pub(crate) struct Names(HashSet<String>);
 
 impl Names {
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.contains(&identifier(name))
+    }
+
     pub(crate) fn claim(&mut self, preferred: &str) -> String {
-        let name = identifier(preferred);
-        if self.0.insert(name.clone()) {
-            return name;
-        }
-        // Generated names can collide even when SSF names do not.
-        let separator = if preferred.starts_with(char::is_uppercase) {
-            ""
+        let mut name = identifier(preferred);
+        let suffix = if preferred.chars().all(|c| !c.is_lowercase()) {
+            "_KEY"
+        } else if preferred.starts_with(char::is_uppercase) {
+            "Type"
         } else {
-            "_"
+            "_field"
         };
-        let mut number = 2;
-        loop {
-            let name = identifier(&format!("{preferred}{separator}{number}"));
-            if self.0.insert(name.clone()) {
-                return name;
-            }
-            number += 1;
+        while !self.0.insert(name.clone()) {
+            name = identifier(&format!(
+                "{}{suffix}",
+                name.strip_prefix("r#").unwrap_or(&name)
+            ));
         }
+        name
     }
 }
 

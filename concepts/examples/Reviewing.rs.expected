@@ -1,204 +1,104 @@
 /// Let people rate and review things, one review each.
 pub mod reviewing {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Reviewer(::engine::Ref);
+    pub struct Reviewer(engine::Ref);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(::engine::Ref);
+    pub struct Item(engine::Ref);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct ReviewId(::engine::Ref);
+    pub struct ReviewId(engine::Ref);
 
     #[derive(Clone)]
     pub struct Review {
         pub item: Item,
         pub reviewer: Reviewer,
         pub rating: values::Rating,
-        pub note: ::std::option::Option<values::Note>,
+        pub note: Option<values::Note>,
     }
 
     mod state_access {
-        #[allow(unused_imports)]
         use super::*;
-        #[allow(unused_imports)]
-        use ::std::option::Option::{None as __None, Some as __Some};
-        #[allow(unused_imports)]
-        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+
+        const REVIEWS: engine::Key = engine::Key::new("Reviews");
+        const REVIEWS_UNIQUE_ITEM_AND_REVIEWER: engine::Key = engine::Key::new("Reviews: unique item and reviewer");
+        const PINNED_REVIEWS: engine::Key = engine::Key::new("Pinned Reviews");
+
+        impl engine::Row for Review {
+            fn facts(&self, facts: &mut engine::Facts) {
+                facts.unique_parts(REVIEWS_UNIQUE_ITEM_AND_REVIEWER, vec![engine::KeyPart::new(&self.item), engine::KeyPart::new(&self.reviewer)]);
+            }
+        }
+
+        fn collect_pinned_reviews(_row: &(), facts: &mut engine::Facts) {
+            facts.parent_member(REVIEWS, "Pinned Reviews");
+        }
+
+        /// Reviewing's state.
         #[derive(Clone)]
         pub struct State {
-            relations: ::engine::Relations,
-            origin_0: ::engine::Origin,
-            data_0: ::engine::Rows<::std::option::Option<Review>>,
-            order_0: ::engine::Order,
-            data_3: ::engine::Rows<()>,
-            order_3: ::engine::Order,
+            relations: engine::Relations,
+            reviews: engine::Table<Review>,
+            pinned_reviews: engine::Table<()>,
         }
 
         impl State {
-            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
-                let state = Self {
-                    relations: ::engine::Relations::new(store),
-                    origin_0: ::engine::Origin::new(store)?,
-                    data_0: ::engine::Rows::new(store),
-                    order_0: ::engine::Order::new(store),
-                    data_3: ::engine::Rows::new(store),
-                    order_3: ::engine::Order::new(store),
-                };
-                let startup = state.clone();
-                store.on_startup(move |flow| startup.startup(flow));
-                __Ok(state)
+            pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+                let relations = engine::Relations::new(store, &[REVIEWS, PINNED_REVIEWS]);
+                let reviews = engine::Table::owned(store, relations, REVIEWS, engine::TableOrder::Seq)?;
+                let _members_of_reviews = reviews.members();
+                let pinned_reviews = engine::Table::subset(store, _members_of_reviews, PINNED_REVIEWS, engine::TableOrder::Seq, |row, _, _, facts| collect_pinned_reviews(row, facts));
+                Ok(Self { relations, reviews, pinned_reviews })
             }
-            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
-                if !self.relations.belongs_to(flow) {
-                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Reviewing", vec![])));
-                }
-                __Ok(Tx { state: self, flow })
-            }
-            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+                self.relations.check_store(flow, "Reviewing")?;
+                Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
+        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
 
-        impl<'store> Tx<'_, 'store> {
+        impl Tx<'_> {
             pub fn now(&self) -> u64 { self.flow.now() }
             pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn reviews(&mut self) -> ReviewAccess<'_, 'store> { ReviewAccess { state: self.state, flow: self.flow } }
-            pub fn pinned_reviews(&mut self) -> PinnedReviewAccess<'_, 'store> { PinnedReviewAccess { state: self.state, flow: self.flow } }
+            pub fn reviews(&mut self) -> Reviews<'_> { Reviews(self.state.reviews.tx(self.flow)) }
+            pub fn pinned_reviews(&mut self) -> PinnedReviews<'_> { PinnedReviews(self.state.pinned_reviews.tx(self.flow)) }
         }
 
         #[derive(Clone, Copy)]
-        pub struct ReviewView<'a> { _row: &'a Review }
+        pub struct ReviewView<'a> { row: &'a Review }
         impl<'a> ReviewView<'a> {
-            pub fn item(&self) -> &'a Item { &self._row.item }
-            pub fn reviewer(&self) -> &'a Reviewer { &self._row.reviewer }
-            pub fn rating(&self) -> &'a values::Rating { &self._row.rating }
-            pub fn note(&self) -> &'a ::std::option::Option<values::Note> { &self._row.note }
+            pub fn item(&self) -> &'a Item { &self.row.item }
+            pub fn reviewer(&self) -> &'a Reviewer { &self.row.reviewer }
+            pub fn rating(&self) -> &'a values::Rating { &self.row.rating }
+            pub fn note(&self) -> &'a Option<values::Note> { &self.row.note }
         }
 
-        pub struct ReviewAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
-        impl ReviewAccess<'_, '_> {
-            pub fn append(&mut self, row: Review) -> ReviewId {
-                let id = self.reserve();
-                self.fill(id, row);
-                id
-            }
-            pub fn reserve(&mut self) -> ReviewId {
-                let id = self.state.origin_0.allocate(self.flow);
-                self.state.data_0.put(self.flow, id, __Some(__None));
-                self.state.refresh_0(self.flow, id);
-                ReviewId(id)
-            }
-            pub fn fill(&mut self, id: ReviewId, row: Review) {
-                if !matches!(self.state.data_0.get(self.flow, id.0), __Some(__None)) {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::NoReservation, "Reviews", vec![::engine::Subject::member(id.0)]));
-                    return;
-                }
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row))); self.state.order_0.append(self.flow, id.0);
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn get(&self, id: ReviewId) -> ::std::option::Option<ReviewView<'_>> {
-                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| ReviewView { _row: row })
-            }
-            pub fn contains(&self, id: ReviewId) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
-            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = ReviewId> + '_ { self.state.order_0.iter(self.flow).map(ReviewId) }
-            pub fn move_before(&mut self, id: ReviewId, before: ReviewId) -> bool { self.state.order_0.move_before(self.flow, id.0, before.0) }
-            pub fn remove(&mut self, id: ReviewId) -> bool {
-                if !self.contains(id) { return false; }
-                self.state.data_3.put(self.flow, id.0, __None);
-                self.state.order_3.remove(self.flow, id.0);
-                self.state.data_0.put(self.flow, id.0, __None);
-                self.state.order_0.remove(self.flow, id.0);
-                self.state.refresh_0(self.flow, id.0);
-                true
-            }
-            pub fn set_item(&mut self, id: ReviewId, value: Item) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Reviews", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.item = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_reviewer(&mut self, id: ReviewId, value: Reviewer) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Reviews", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.reviewer = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_rating(&mut self, id: ReviewId, value: values::Rating) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Reviews", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.rating = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_note(&mut self, id: ReviewId, value: ::std::option::Option<values::Note>) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Reviews", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.note = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            /// Looks up a unique key and faults on ambiguity.
-            pub fn find_by_item_and_reviewer(&mut self, item: &Item, reviewer: &Reviewer) -> ::std::option::Option<ReviewId> {
-                self.state.relations.find(self.flow, 4, __None, vec![::engine::KeyPart::new(item), ::engine::KeyPart::new(reviewer)], "Reviews: unique item and reviewer")?.id().map(ReviewId)
-            }
+        pub struct Reviews<'a>(engine::TableTx<'a, Review>);
+        impl Reviews<'_> {
+            pub fn append(&mut self, row: Review) -> ReviewId { ReviewId(self.0.add(row)) }
+            pub fn reserve(&mut self) -> ReviewId { ReviewId(self.0.reserve()) }
+            pub fn fill(&mut self, id: ReviewId, row: Review) { self.0.fill(id.0, row); }
+            pub fn get(&self, id: ReviewId) -> Option<ReviewView<'_>> { self.0.get(id.0).map(|row| ReviewView { row }) }
+            pub fn contains(&self, id: ReviewId) -> bool { self.0.contains(id.0) }
+            pub fn iter(&self) -> impl Iterator<Item = ReviewId> + '_ { self.0.iter().map(ReviewId) }
+            pub fn move_before(&mut self, id: ReviewId, before: ReviewId) -> bool { self.0.move_before(id.0, before.0) }
+            pub fn remove(&mut self, id: ReviewId) -> bool { self.0.remove(id.0) }
+            pub fn set_item(&mut self, id: ReviewId, value: Item) { self.0.update(id.0, |review| review.item = value); }
+            pub fn set_reviewer(&mut self, id: ReviewId, value: Reviewer) { self.0.update(id.0, |review| review.reviewer = value); }
+            pub fn set_rating(&mut self, id: ReviewId, value: values::Rating) { self.0.update(id.0, |review| review.rating = value); }
+            pub fn set_note(&mut self, id: ReviewId, value: Option<values::Note>) { self.0.update(id.0, |review| review.note = value); }
+            pub fn find_by_item_and_reviewer(&mut self, item: &Item, reviewer: &Reviewer) -> Option<ReviewId> { self.0.find_parts(REVIEWS_UNIQUE_ITEM_AND_REVIEWER, vec![engine::KeyPart::new(item), engine::KeyPart::new(reviewer)]).map(ReviewId) }
         }
 
-        pub struct PinnedReviewAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
+        pub struct PinnedReviews<'a>(engine::TableTx<'a, ()>);
+        impl PinnedReviews<'_> {
+            pub fn append(&mut self, id: ReviewId) { self.0.set(id.0, ()); }
+            pub fn contains(&self, id: ReviewId) -> bool { self.0.contains(id.0) }
+            pub fn iter(&self) -> impl Iterator<Item = ReviewId> + '_ { self.0.iter().map(ReviewId) }
+            pub fn move_before(&mut self, id: ReviewId, before: ReviewId) -> bool { self.0.move_before(id.0, before.0) }
+            pub fn remove(&mut self, id: ReviewId) -> bool { self.0.remove(id.0) }
         }
-        impl PinnedReviewAccess<'_, '_> {
-            pub fn append(&mut self, id: ReviewId) {
-                self.state.data_3.put(self.flow, id.0, __Some(())); self.state.order_3.append(self.flow, id.0);
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn contains(&self, id: ReviewId) -> bool { self.state.data_3.get(self.flow, id.0).is_some() }
-            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = ReviewId> + '_ { self.state.order_3.iter(self.flow).map(ReviewId) }
-            pub fn move_before(&mut self, id: ReviewId, before: ReviewId) -> bool { self.state.order_3.move_before(self.flow, id.0, before.0) }
-            pub fn remove(&mut self, id: ReviewId) -> bool {
-                if !self.contains(id) { return false; }
-                self.state.data_3.put(self.flow, id.0, __None);
-                self.state.order_3.remove(self.flow, id.0);
-                self.state.refresh_0(self.flow, id.0);
-                true
-            }
-        }
-
-        impl State {
-            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
-                let _subject = ::engine::Subject::row(0, id);
-                let mut facts = ::engine::Facts::default();
-                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
-                if matches!(self.data_0.get(flow, id), __Some(__None)) { facts.missing("Reviews", &_subject); }
-                if let __Some(_row) = base {
-                    facts.present(0, id);
-                    facts.unique(4, __None, vec![::engine::KeyPart::new(&_row.item), ::engine::KeyPart::new(&_row.reviewer)], "Reviews: unique item and reviewer", &_subject);
-                }
-                if let __Some(_row) = self.data_3.get(flow, id) {
-                    facts.present(3, id);
-                    facts.set_member(0, id, "Pinned Reviews", &_subject);
-                }
-                self.relations.replace(flow, _subject, facts);
-            }
-        }
-
     }
     pub use state_access::*;
 }

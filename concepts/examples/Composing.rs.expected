@@ -1,14 +1,14 @@
 /// Record how much of each part goes into a whole.
 pub mod composing {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Whole(::engine::Ref);
+    pub struct Whole(engine::Ref);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Part(::engine::Ref);
+    pub struct Part(engine::Ref);
 
     #[derive(Clone)]
     pub struct WholeFields {
-        pub parts: ::engine::Pairs<Part, WholePart>,
+        pub parts: engine::Pairs<Part, WholePart>,
     }
 
     #[derive(Clone)]
@@ -17,131 +17,82 @@ pub mod composing {
     }
 
     mod state_access {
-        #[allow(unused_imports)]
         use super::*;
-        #[allow(unused_imports)]
-        use ::std::option::Option::{None as __None, Some as __Some};
-        #[allow(unused_imports)]
-        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+
+        const WHOLES: engine::Key = engine::Key::new("Wholes");
+
+        impl engine::Row for WholeFields {}
+
+        /// Composing's state.
         #[derive(Clone)]
         pub struct State {
-            relations: ::engine::Relations,
-            data_0: ::engine::Rows<::std::option::Option<WholeFields>>,
+            relations: engine::Relations,
+            wholes: engine::Table<WholeFields>,
         }
 
         impl State {
-            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
-                let state = Self {
-                    relations: ::engine::Relations::new(store),
-                    data_0: ::engine::Rows::new(store),
-                };
-                let startup = state.clone();
-                store.on_startup(move |flow| startup.startup(flow));
-                __Ok(state)
+            pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+                let relations = engine::Relations::new(store, &[WHOLES]);
+                let wholes = engine::Table::keyed(store, relations, WHOLES, engine::TableOrder::Set);
+                Ok(Self { relations, wholes })
             }
-            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
-                if !self.relations.belongs_to(flow) {
-                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Composing", vec![])));
-                }
-                __Ok(Tx { state: self, flow })
-            }
-            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+                self.relations.check_store(flow, "Composing")?;
+                Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
+        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
 
-        impl<'store> Tx<'_, 'store> {
+        impl Tx<'_> {
             pub fn now(&self) -> u64 { self.flow.now() }
             pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn wholes(&mut self) -> WholeFieldsAccess<'_, 'store> { WholeFieldsAccess { state: self.state, flow: self.flow } }
-            pub fn whole_parts(&mut self, id: Whole) -> WholePartsCollection<'_, 'store> { WholePartsCollection { state: self.state, flow: self.flow, id } }
+            pub fn wholes(&mut self) -> Wholes<'_> { Wholes(self.state.wholes.tx(self.flow)) }
+            pub fn whole_parts(&mut self, id: Whole) -> WholePartsCollection<'_> { WholePartsCollection { state: self.state, flow: self.flow, id } }
         }
 
         #[derive(Clone, Copy)]
-        pub struct WholeFieldsView<'a> { _row: &'a WholeFields }
+        pub struct WholeFieldsView<'a> { row: &'a WholeFields }
         impl<'a> WholeFieldsView<'a> {
-            pub fn parts(&self) -> &'a ::engine::Pairs<Part, WholePart> { &self._row.parts }
+            pub fn parts(&self) -> &'a engine::Pairs<Part, WholePart> { &self.row.parts }
         }
 
-        pub struct WholeFieldsAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
-        impl WholeFieldsAccess<'_, '_> {
-            pub fn set(&mut self, id: Whole, row: WholeFields) {
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn get(&self, id: Whole) -> ::std::option::Option<WholeFieldsView<'_>> {
-                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| WholeFieldsView { _row: row })
-            }
-            pub fn contains(&self, id: Whole) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
-            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = Whole> + '_ { self.state.relations.members(self.flow, 0).map(Whole) }
-            pub fn remove(&mut self, id: Whole) -> bool {
-                if !self.contains(id) { return false; }
-                self.state.data_0.put(self.flow, id.0, __None);
-                self.state.refresh_0(self.flow, id.0);
-                true
-            }
-            pub fn set_parts(&mut self, id: Whole, value: ::engine::Pairs<Part, WholePart>) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Wholes", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.parts = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
+        pub struct Wholes<'a>(engine::TableTx<'a, WholeFields>);
+        impl Wholes<'_> {
+            pub fn set(&mut self, id: Whole, row: WholeFields) { self.0.set(id.0, row); }
+            pub fn get(&self, id: Whole) -> Option<WholeFieldsView<'_>> { self.0.get(id.0).map(|row| WholeFieldsView { row }) }
+            pub fn contains(&self, id: Whole) -> bool { self.0.contains(id.0) }
+            pub fn iter(&self) -> impl Iterator<Item = Whole> + '_ { self.0.iter().map(Whole) }
+            pub fn remove(&mut self, id: Whole) -> bool { self.0.remove(id.0) }
+            pub fn set_parts(&mut self, id: Whole, value: engine::Pairs<Part, WholePart>) { self.0.update(id.0, |whole| whole.parts = value); }
         }
 
         #[derive(Clone, Copy)]
-        pub struct WholePartView<'a> { _row: &'a WholePart }
+        pub struct WholePartView<'a> { row: &'a WholePart }
         impl<'a> WholePartView<'a> {
-            pub fn amount(&self) -> &'a values::Amount { &self._row.amount }
+            pub fn amount(&self) -> &'a values::Amount { &self.row.amount }
         }
 
-        pub struct WholePartsCollection<'a, 'store> {
+        pub struct WholePartsCollection<'a> {
             state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
+            flow: &'a mut engine::Flow,
             id: Whole,
         }
-        impl WholePartsCollection<'_, '_> {
-            fn collection(&self) -> ::std::option::Option<&::engine::Pairs<Part, WholePart>> {
-                let row = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?;
-                __Some(&row.parts)
+        impl WholePartsCollection<'_> {
+            fn collection(&self) -> Option<&engine::Pairs<Part, WholePart>> {
+                let row = self.state.wholes.get(self.flow, self.id.0)?;
+                Some(&row.parts)
             }
-            fn change<__Output>(&mut self, edit: impl ::std::ops::FnOnce(&mut ::engine::Pairs<Part, WholePart>) -> __Output) -> ::std::option::Option<__Output> {
-                let mut row: WholeFields = self.state.data_0.get(self.flow, self.id.0)?.as_ref()?.clone();
-                let result = edit(&mut row.parts);
-                self.state.data_0.put(self.flow, self.id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, self.id.0);
-                __Some(result)
+            fn change<Output>(&mut self, edit: impl FnOnce(&mut engine::Pairs<Part, WholePart>) -> Output) -> Option<Output> {
+                self.state.wholes.tx(self.flow).change(self.id.0, |row| {
+                    Some(edit(&mut row.parts))
+                })
             }
             pub fn set(&mut self, element: Part, row: WholePart) -> bool { self.change(|pairs| pairs.set(element, row)).is_some() }
             pub fn remove(&mut self, element: Part) -> bool { self.change(|pairs| pairs.remove(&element)).flatten().is_some() }
-            pub fn get(&self, element: Part) -> ::std::option::Option<WholePartView<'_>> { self.collection()?.get(&element).map(|row| WholePartView { _row: row }) }
-            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = (&Part, WholePartView<'_>)> { self.collection().into_iter().flat_map(|pairs| pairs.iter()).map(|(element, row)| (element, WholePartView { _row: row })) }
+            pub fn get(&self, element: Part) -> Option<WholePartView<'_>> { self.collection()?.get(&element).map(|row| WholePartView { row }) }
+            pub fn iter(&self) -> impl Iterator<Item = (&Part, WholePartView<'_>)> { self.collection().into_iter().flat_map(|pairs| pairs.iter()).map(|(element, row)| (element, WholePartView { row })) }
         }
-
-        impl State {
-            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
-                let _subject = ::engine::Subject::row(0, id);
-                let mut facts = ::engine::Facts::default();
-                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
-                if let __Some(_row) = base {
-                    facts.present(0, id);
-                    for (_position, _element, _pair) in _row.parts.indexed() {
-                        let _pair_subject_2 = _subject.pair(2, _position, _element);
-                    }
-                }
-                self.relations.replace(flow, _subject, facts);
-            }
-        }
-
     }
     pub use state_access::*;
 }

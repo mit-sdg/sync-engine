@@ -1,15 +1,15 @@
-//! Projects collection accessors through rows, stages, and pair fields.
+//! Generates access to a collection projected through a row, stage, or pair.
 
 use std::fmt::Write;
 
 use spec::{schema::Type, written::Collection};
 
 use crate::{
-    access::lookup_key,
+    access::{lookup_key, method, view_init},
     classifications::Kind,
+    facts::key_parts,
     model::{BlockId, Location, Model, bare},
     names::{Names, snake},
-    render::row_type,
 };
 
 pub(crate) struct Access<'a> {
@@ -17,15 +17,21 @@ pub(crate) struct Access<'a> {
     field: usize,
     name: String,
     method: String,
-    coordinates: Vec<(String, String)>,
+    coordinates: Vec<Coordinate>,
     root: BlockId,
     element: String,
     element_type: &'a Type,
-    collection: &'a Collection,
+    collection: Collection,
+}
+
+struct Coordinate {
+    pair: Option<BlockId>,
+    name: String,
+    ty: String,
 }
 
 pub(crate) fn names<'a>(model: &mut Model<'a>, kinds: &[Kind<'_>]) -> Vec<Access<'a>> {
-    let mut result = Vec::new();
+    let mut result = vec![];
     for (block, item) in model.blocks.iter().enumerate() {
         for (field, member) in item.fields.iter().enumerate() {
             let Type::Collection {
@@ -36,10 +42,16 @@ pub(crate) fn names<'a>(model: &mut Model<'a>, kinds: &[Kind<'_>]) -> Vec<Access
             else {
                 continue;
             };
+            let mut field_name = bare(&member.name).chars();
+            let first = field_name
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .collect::<String>();
             let name = model.names.claim(&format!(
-                "{}{}Collection",
+                "{}{first}{}Collection",
                 item.owner,
-                capitalize(bare(&member.name))
+                field_name.as_str()
             ));
             let method =
                 model
@@ -47,21 +59,33 @@ pub(crate) fn names<'a>(model: &mut Model<'a>, kinds: &[Kind<'_>]) -> Vec<Access
                     .claim(&format!("{}_{}", snake(&item.owner), bare(&member.name)));
             let mut root = block;
             let mut coordinates = vec![];
-            loop {
-                if model.stored(root) {
-                    break;
-                }
+            let mut names = Names::default();
+            while !model.stored(root) {
                 if let Some((parent, ..)) = model.variant(root) {
                     root = parent;
-                } else if let Location::Pair { block, element, .. } = model.blocks[root].at {
-                    coordinates.push((format!("element_{root}"), model.atom(element, kinds)));
+                } else if let Location::Pair {
+                    block,
+                    field,
+                    element,
+                } = model.blocks[root].at
+                {
+                    let field = bare(&model.blocks[block].fields[field].name);
+                    coordinates.push(Coordinate {
+                        pair: Some(root),
+                        name: names.claim(&format!("key_for_{field}")),
+                        ty: model.atom(element, kinds),
+                    });
                     root = block;
                 } else {
                     break;
                 }
             }
             if let Some(set) = model.base(root).filter(|_| !model.singleton_subset(root)) {
-                coordinates.push(("id".into(), model.identities[set].clone()));
+                coordinates.push(Coordinate {
+                    pair: None,
+                    name: "id".into(),
+                    ty: model.identities[set].clone(),
+                });
             }
             coordinates.reverse();
             result.push(Access {
@@ -73,47 +97,37 @@ pub(crate) fn names<'a>(model: &mut Model<'a>, kinds: &[Kind<'_>]) -> Vec<Access
                 root,
                 element: model.atom(element, kinds),
                 element_type: element,
-                collection,
+                collection: *collection,
             });
         }
     }
     result
 }
 
-fn capitalize(name: &str) -> String {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .into_iter()
-        .flat_map(char::to_uppercase)
-        .chain(chars)
-        .collect()
-}
-
 impl Access<'_> {
     pub fn factory(&self, out: &mut String) {
         let name = &self.name;
-        let method = &self.method;
         let params = self
             .coordinates
             .iter()
-            .map(|(name, ty)| format!(", {name}: {ty}"))
+            .map(|coord| format!(", {}: {}", coord.name, coord.ty))
             .collect::<String>();
         let values = self
             .coordinates
             .iter()
-            .map(|(name, _)| format!(", {name}"))
+            .map(|coord| format!(", {}", coord.name))
             .collect::<String>();
-        let _ = writeln!(
+        method(
             out,
-            "    pub fn {method}(&mut self{params}) -> {name}<'_, 'store> {{ {name} {{ state: self.state, flow: self.flow{values} }} }}"
+            &format!("{}(&mut self{params}) -> {name}<'_>", self.method),
+            &format!("{name} {{ state: self.state, flow: self.flow{values} }}"),
         );
     }
 
     pub fn render(&self, model: &Model<'_>, out: &mut String) {
         let name = &self.name;
         let field = &model.blocks[self.block].fields[self.field];
-        let ty = &field.ty;
+        let option = model.option;
         let element = &self.element;
         let (argument, borrowed) = if matches!(
             self.element_type,
@@ -125,249 +139,276 @@ impl Access<'_> {
         };
         let _ = writeln!(
             out,
-            "pub struct {name}<'a, 'store> {{\n    state: &'a State,\n    flow: &'a mut ::engine::Flow<'store>,"
+            "pub struct {name}<'a> {{\n    state: &'a State,\n    flow: &'a mut engine::Flow,"
         );
-        for (name, ty) in &self.coordinates {
-            let _ = writeln!(out, "    {name}: {ty},");
+        for coord in &self.coordinates {
+            let _ = writeln!(out, "    {}: {},", coord.name, coord.ty);
         }
-        let _ = writeln!(out, "}}\nimpl {name}<'_, '_> {{");
+        let _ = writeln!(out, "}}\nimpl {name}<'_> {{");
         let scoped = field
             .pair
             .is_some_and(|pair| !model.blocks[pair].uniques.is_empty());
-        self.read(model, out, ty, scoped);
-        self.change(model, out, ty);
+        self.read(model, out, &field.ty, scoped);
+        self.change(model, out, &field.ty);
         match (self.collection, field.pair) {
             (Collection::Seq, _) => {
-                let _ = writeln!(
+                method(
                     out,
-                    "    pub fn append(&mut self, element: {element}) -> bool {{ self.change(|seq| seq.append(element)).is_some() }}\n    pub fn move_before(&mut self, position: usize, before: usize) -> bool {{ self.change(|seq| seq.move_before(position, before)).unwrap_or(false) }}\n    pub fn remove(&mut self, position: usize) -> ::std::option::Option<{element}> {{ self.change(|seq| seq.remove(position)).flatten() }}\n    pub fn iter(&self) -> impl ::std::iter::Iterator<Item = &{element}> {{ self.collection().into_iter().flat_map(|seq| seq.iter()) }}"
+                    &format!("append(&mut self, element: {element}) -> bool"),
+                    "self.change(|seq| seq.append(element)).is_some()",
+                );
+                method(
+                    out,
+                    "move_before(&mut self, position: usize, before: usize) -> bool",
+                    "self.change(|seq| seq.move_before(position, before)).unwrap_or(false)",
+                );
+                method(
+                    out,
+                    &format!("remove(&mut self, position: usize) -> {option}<{element}>"),
+                    "self.change(|seq| seq.remove(position)).flatten()",
+                );
+                method(
+                    out,
+                    &format!("iter(&self) -> impl Iterator<Item = &{element}>"),
+                    "self.collection().into_iter().flat_map(|seq| seq.iter())",
                 );
             }
             (Collection::Set, None) => {
-                let _ = writeln!(
+                method(
                     out,
-                    "    pub fn add(&mut self, element: {element}) -> bool {{ self.change(|set| set.insert(element)).unwrap_or(false) }}\n    pub fn remove(&mut self, element: {argument}) -> bool {{ self.change(|set| set.remove({borrowed})).unwrap_or(false) }}\n    pub fn contains(&self, element: {argument}) -> bool {{ self.collection().is_some_and(|set| set.contains({borrowed})) }}\n    pub fn iter(&self) -> impl ::std::iter::Iterator<Item = &{element}> {{ self.collection().into_iter().flat_map(|set| set.iter()) }}"
+                    &format!("add(&mut self, element: {element}) -> bool"),
+                    "self.change(|set| set.insert(element)).unwrap_or(false)",
+                );
+                method(
+                    out,
+                    &format!("remove(&mut self, element: {argument}) -> bool"),
+                    &format!("self.change(|set| set.remove({borrowed})).unwrap_or(false)"),
+                );
+                method(
+                    out,
+                    &format!("contains(&self, element: {argument}) -> bool"),
+                    &format!("self.collection().is_some_and(|set| set.contains({borrowed}))"),
+                );
+                method(
+                    out,
+                    &format!("iter(&self) -> impl Iterator<Item = &{element}>"),
+                    "self.collection().into_iter().flat_map(|set| set.iter())",
                 );
             }
             (Collection::Set, Some(pair)) => {
                 let item = &model.blocks[pair];
                 let row = &item.row;
                 let view = &item.view;
-                let _ = writeln!(
+                let init = view_init(item);
+                method(
                     out,
-                    "    pub fn set(&mut self, element: {element}, row: {row}) -> bool {{ self.change(|pairs| pairs.set(element, row)).is_some() }}\n    pub fn remove(&mut self, element: {argument}) -> bool {{ self.change(|pairs| pairs.remove({borrowed})).flatten().is_some() }}\n    pub fn get(&self, element: {argument}) -> ::std::option::Option<{view}<'_>> {{ self.collection()?.get({borrowed}).map(|row| {view} {{ _row: row }}) }}\n    pub fn iter(&self) -> impl ::std::iter::Iterator<Item = (&{element}, {view}<'_>)> {{ self.collection().into_iter().flat_map(|pairs| pairs.iter()).map(|(element, row)| (element, {view} {{ _row: row }})) }}"
+                    &format!("set(&mut self, element: {element}, row: {row}) -> bool"),
+                    "self.change(|pairs| pairs.set(element, row)).is_some()",
                 );
-                let mut names = Names::default();
-                for (key, index) in item.uniques.iter().zip(&item.lookup_ids) {
-                    let Some(fields) = key
-                        .fields
-                        .iter()
-                        .map(|name| {
-                            model
-                                .key_field(pair, name)
-                                .map(|(owner, index)| &model.blocks[owner].fields[index])
-                        })
-                        .collect::<Option<Vec<_>>>()
-                    else {
-                        continue;
-                    };
-                    let (parameters, parts) = lookup_key(model, &fields);
-                    let name = names.claim(&format!(
-                        "find_by_{}",
-                        fields
-                            .iter()
-                            .map(|field| bare(&field.name))
-                            .collect::<Vec<_>>()
-                            .join("_and_")
-                    ));
-                    let description =
-                        format!("{}: unique {}", item.declaration, key.fields.join(" and "));
-                    let _ = writeln!(
-                        out,
-                        "    /// Looks up a unique key and faults on ambiguity.\n    pub fn {name}(&mut self, {parameters}) -> ::std::option::Option<{element}> {{\n        let (_collection, _owner) = self.project()?;\n        let position = self.state.relations.find(self.flow, {index}, __Some(_owner), vec![{parts}], {description:?})?.position()?;\n        self.collection()?.element(position).cloned()\n    }}"
-                    );
-                }
+                method(
+                    out,
+                    &format!("remove(&mut self, element: {argument}) -> bool"),
+                    &format!("self.change(|pairs| pairs.remove({borrowed})).flatten().is_some()"),
+                );
+                method(
+                    out,
+                    &format!("get(&self, element: {argument}) -> {option}<{view}<'_>>"),
+                    &format!("self.collection()?.get({borrowed}).map(|row| {view} {{ {init} }})"),
+                );
+                method(
+                    out,
+                    &format!("iter(&self) -> impl Iterator<Item = (&{element}, {view}<'_>)>"),
+                    &format!(
+                        "self.collection().into_iter().flat_map(|pairs| pairs.iter()).map(|(element, row)| (element, {view} {{ {init} }}))"
+                    ),
+                );
+                self.lookups(model, pair, out);
             }
         }
         out.push_str("}\n\n");
     }
 
-    fn read(&self, model: &Model<'_>, out: &mut String, ty: &str, scoped: bool) {
-        let root = self.root;
-        let data = if model.singleton_subset(root) {
-            format!("let (_id, row) = self.state.data_{root}.get(self.flow)?;")
-        } else if matches!(model.blocks[root].at, Location::Singleton(_)) {
-            format!("let row = self.state.data_{root}.get(self.flow)?;")
-        } else {
-            let fill = if matches!(model.blocks[root].at, Location::Set(_)) {
-                ".as_ref()?"
-            } else {
-                ""
+    fn lookups(&self, model: &Model<'_>, pair: BlockId, out: &mut String) {
+        let item = &model.blocks[pair];
+        let element = &self.element;
+        let option = model.option;
+        let mut names = Names::default();
+        for (unique, key) in item.uniques.iter().zip(&item.unique_keys) {
+            let Some(fields) = model.unique_fields(pair, unique) else {
+                continue;
             };
-            format!("let row = self.state.data_{root}.get(self.flow, self.id.0)?{fill};")
-        };
-        let method = if scoped { "project" } else { "collection" };
+            let (params, parts, suffix) = lookup_key(model, &fields);
+            let name = names.claim(&format!("find_by_{suffix}"));
+            let parts = key_parts(&parts);
+            let _ = writeln!(
+                out,
+                "    pub fn {name}(&mut self, {params}) -> {option}<{element}> {{"
+            );
+            let _ = writeln!(out, "        let parts = {parts};");
+            out.push_str("        let (_, owner) = self.project()?;\n");
+            let _ = writeln!(
+                out,
+                "        let position = self.state.relations.find_pair(self.flow, {key}, owner, parts)?;"
+            );
+            out.push_str("        self.collection()?.element(position).cloned()\n    }\n");
+        }
+    }
+
+    fn read(&self, model: &Model<'_>, out: &mut String, ty: &str, scoped: bool) {
+        let root = &model.blocks[self.root];
+        let option = model.option;
+        let name = if scoped { "project" } else { "collection" };
         let result = if scoped {
-            format!("(&{ty}, ::engine::Subject)")
+            format!("(&{ty}, engine::RowRef)")
         } else {
             format!("&{ty}")
         };
+        let _ = writeln!(out, "    fn {name}(&self) -> {option}<{result}> {{");
+        let id = self.id_arg();
+        let pattern = if model.singleton_subset(self.root) {
+            if scoped { "(member, row)" } else { "(_, row)" }
+        } else {
+            "row"
+        };
         let _ = writeln!(
             out,
-            "    fn {method}(&self) -> ::std::option::Option<{result}> {{\n        {data}"
+            "        let {pattern} = self.state.{}.get(self.flow{id})?;",
+            root.method
         );
         if scoped {
-            let subject = if model.singleton_subset(root) {
-                format!("row({}, *_id)", model.base(root).unwrap_or(root))
-            } else if model.base(root).is_some() {
-                format!("row({}, self.id.0)", model.base(root).unwrap_or(root))
+            let address = if let Some(base) = model.base(self.root) {
+                let member = if model.singleton_subset(self.root) {
+                    "*member"
+                } else {
+                    "self.id.0"
+                };
+                format!("row({}, {member})", model.blocks[base].key)
             } else {
-                format!("singleton({root})")
+                format!("singleton({})", root.key)
             };
-            let mutable = if self
-                .coordinates
-                .iter()
-                .any(|(name, _)| name.starts_with("element_"))
-            {
-                "mut "
-            } else {
-                ""
-            };
-            let _ = writeln!(
-                out,
-                "        let {mutable}subject = ::engine::Subject::{subject};"
-            );
+            let _ = writeln!(out, "        let owner = engine::RowRef::{address};");
         }
-        let value = Projection {
+        let value = self.project(
             model,
-            root,
+            self.block,
+            self.field,
+            Projection::Read { scoped },
             out,
-            write: false,
-            subject: scoped,
-        }
-        .field(self.block, self.field);
+        );
         if scoped {
+            let _ = writeln!(out, "        Some(({value}, owner))\n    }}");
             let _ = writeln!(
                 out,
-                "        __Some(({value}, subject))\n    }}\n    fn collection(&self) -> ::std::option::Option<&{ty}> {{ self.project().map(|(collection, _)| collection) }}"
+                "    fn collection(&self) -> {option}<&{ty}> {{ self.project().map(|(collection, _)| collection) }}"
             );
         } else {
-            let _ = writeln!(out, "        __Some({value})\n    }}");
+            let _ = writeln!(out, "        Some({value})\n    }}");
         }
     }
 
     fn change(&self, model: &Model<'_>, out: &mut String, ty: &str) {
-        let root = self.root;
-        let singleton_subset = model.singleton_subset(root);
-        let singleton = matches!(model.blocks[root].at, Location::Singleton(_));
-        let set = matches!(model.blocks[root].at, Location::Set(_));
-        let root_type = row_type(model, root);
-        let data = if singleton_subset {
-            format!("let (id, mut row) = self.state.data_{root}.get(self.flow).cloned()?;")
-        } else if singleton {
-            format!("let mut row = self.state.data_{root}.get(self.flow).cloned()?;")
+        let root = &model.blocks[self.root].method;
+        let option = model.option;
+        let id = if self.id_arg().is_empty() {
+            ""
         } else {
-            let fill = if set { ".as_ref()?" } else { "" };
-            format!(
-                "let mut row: {root_type} = self.state.data_{root}.get(self.flow, self.id.0)?{fill}.clone();"
-            )
+            "self.id.0, "
         };
         let _ = writeln!(
             out,
-            "    fn change<__Output>(&mut self, edit: impl ::std::ops::FnOnce(&mut {ty}) -> __Output) -> ::std::option::Option<__Output> {{\n        {data}"
+            "    fn change<Output>(&mut self, edit: impl FnOnce(&mut {ty}) -> Output) -> {option}<Output> {{"
         );
-        let value = Projection {
-            model,
-            root,
+        let _ = writeln!(
             out,
-            write: true,
-            subject: false,
-        }
-        .field(self.block, self.field);
-        let _ = writeln!(out, "        let result = edit({value});");
-        if let Some(base) = model.base(root) {
-            let (key, row, id) = if singleton_subset {
-                ("", "(id, row)", "id")
-            } else if set {
-                ("self.id.0, ", "__Some(row)", "self.id.0")
-            } else {
-                ("self.id.0, ", "row", "self.id.0")
-            };
-            let _ = writeln!(
-                out,
-                "        self.state.data_{root}.put(self.flow, {key}__Some({row}));\n        self.state.refresh_{base}(self.flow, {id});"
-            );
-        } else {
-            let _ = writeln!(
-                out,
-                "        self.state.data_{root}.put(self.flow, __Some(row));\n        self.state.refresh_{root}(self.flow);"
-            );
-        }
-        out.push_str("        __Some(result)\n    }\n");
+            "        self.state.{root}.tx(self.flow).change({id}|row| {{"
+        );
+        let value = self.project(model, self.block, self.field, Projection::Write, out);
+        let _ = writeln!(out, "            Some(edit({value}))\n        }})\n    }}");
     }
-}
 
-struct Projection<'a, 'b> {
-    model: &'a Model<'a>,
-    root: BlockId,
-    out: &'b mut String,
-    write: bool,
-    subject: bool,
-}
+    fn id_arg(&self) -> &str {
+        if self.coordinates.iter().any(|coord| coord.pair.is_none()) {
+            ", self.id.0"
+        } else {
+            ""
+        }
+    }
 
-impl Projection<'_, '_> {
-    fn field(&mut self, block: BlockId, index: usize) -> String {
-        let field = &self.model.blocks[block].fields[index].name;
-        let borrow = if self.write { "&mut " } else { "&" };
+    fn project(
+        &self,
+        model: &Model<'_>,
+        block: BlockId,
+        index: usize,
+        mode: Projection,
+        out: &mut String,
+    ) -> String {
+        let field = &model.blocks[block].fields[index].name;
+        let (indent, borrow, get, optional) = match mode {
+            Projection::Read { .. } => ("        ", "&", "get", "as_ref"),
+            Projection::Write => ("            ", "&mut ", "get_mut", "as_mut"),
+        };
         if block == self.root {
             return format!("{borrow}row.{field}");
         }
-        if let Some((parent, index, variant)) = self.model.variant(block) {
-            let value = self.field(parent, index);
-            let field_model = &self.model.blocks[parent].fields[index];
-            let ty = &field_model.value;
-            let value = if field_model.ssf.optional {
-                let method = if self.write { "as_mut" } else { "as_ref" };
-                let _ = writeln!(self.out, "        let optional_{block} = {value};");
-                format!("optional_{block}.{method}()?")
+        if let Some((parent, index, variant)) = model.variant(block) {
+            let value = self.project(model, parent, index, mode, out);
+            let owner = &model.blocks[parent].fields[index];
+            let ty = &owner.value;
+            let value = if owner.ssf.optional {
+                format!(
+                    "{}.{optional}()?",
+                    value.strip_prefix(borrow).unwrap_or(&value)
+                )
             } else {
                 value
             };
-            let failure = if field_model
+            let failure = if owner
                 .stage
-                .is_some_and(|stage| self.model.stages[stage].kind.variants.len() == 1)
+                .is_some_and(|stage| model.stages[stage].kind.variants.len() == 1)
             {
                 ""
             } else {
-                " else { return __None }"
+                " else { return None }"
             };
             let _ = writeln!(
-                self.out,
-                "        let {ty}::{variant} {{ {field}: field_{block}, .. }} = {value}{failure};"
+                out,
+                "{indent}let {ty}::{variant} {{ {field}: collection, .. }} = {value}{failure};"
             );
-            return format!("field_{block}");
+            return "collection".into();
         }
         if let Location::Pair {
             block: parent,
             field: index,
             ..
-        } = self.model.blocks[block].at
+        } = model.blocks[block].at
         {
-            let value = self.field(parent, index);
-            let get = if self.write { "get_mut" } else { "get" };
-            let _ = writeln!(self.out, "        let pairs_{block} = {value};");
-            if self.subject {
+            let value = self.project(model, parent, index, mode, out);
+            let Some(coord) = self
+                .coordinates
+                .iter()
+                .find(|coord| coord.pair == Some(block))
+            else {
+                return String::new();
+            };
+            let name = &coord.name;
+            let value = value.strip_prefix(borrow).unwrap_or(&value);
+            if let Projection::Read { scoped: true } = mode {
+                let key = &model.blocks[block].key;
                 let _ = writeln!(
-                    self.out,
-                    "        let position_{block} = pairs_{block}.position(&self.element_{block})?;\n        let element_{block} = pairs_{block}.element(position_{block})?;\n        subject = subject.pair({block}, position_{block}, element_{block});"
+                    out,
+                    "{indent}let (pair, owner) = {value}.locate(&self.{name}, owner, {key})?;"
                 );
+            } else {
+                let _ = writeln!(out, "{indent}let pair = {value}.{get}(&self.{name})?;");
             }
-            let _ = writeln!(
-                self.out,
-                "        let pair_{block} = pairs_{block}.{get}(&self.element_{block})?;"
-            );
-            return format!("{borrow}pair_{block}.{field}");
+            return format!("{borrow}pair.{field}");
         }
-        String::from("()")
+        String::new()
     }
+}
+
+#[derive(Clone, Copy)]
+enum Projection {
+    Read { scoped: bool },
+    Write,
 }

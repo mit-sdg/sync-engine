@@ -1,106 +1,144 @@
-//! Generates state installation, startup, and row updates.
+//! Generates state installation and access to the flow.
 
 use std::fmt::Write;
 
 use spec::schema::{Owner, Type};
 
 use crate::{
-    model::{Location, Model},
+    facts,
+    model::{BlockId, Location, Model, bare},
     render::row_type,
 };
 
 pub(crate) fn render(model: &Model<'_>, out: &mut String) {
-    out.push_str("#[derive(Clone)]\npub struct State {\n    relations: ::engine::Relations,\n");
-    for (i, block) in model
-        .blocks
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| model.stored(*i))
-    {
-        let row = row_type(model, i);
-        let ty = match block.at {
-            Location::Set(set) => {
-                if model.schema.sets[set].owner == Owner::Concept {
-                    let _ = writeln!(out, "    origin_{i}: ::engine::Origin,");
-                }
-                format!("::engine::Rows<::std::option::Option<{row}>>")
-            }
-            Location::Singleton(_) => format!("::engine::Cell<{row}>"),
-            Location::Subset(_) if model.singleton_subset(i) => {
-                format!("::engine::Cell<(::engine::Ref, {row})>")
-            }
-            _ => format!("::engine::Rows<{row}>"),
-        };
-        let _ = writeln!(out, "    data_{i}: {ty},");
-        if model.seq(i) {
-            let _ = writeln!(out, "    order_{i}: ::engine::Order,");
-        }
-    }
-    out.push_str("}\n\nimpl State {\n    pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {\n        let state = Self {\n            relations: ::engine::Relations::new(store),\n");
-    for (i, block) in model
-        .blocks
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| model.stored(*i))
-    {
-        if matches!(block.at, Location::Set(set) if model.schema.sets[set].owner == Owner::Concept)
-        {
-            let _ = writeln!(
-                out,
-                "            origin_{i}: ::engine::Origin::new(store)?,"
-            );
-        }
-        let storage = if matches!(block.at, Location::Singleton(_)) || model.singleton_subset(i) {
-            "Cell"
-        } else {
-            "Rows"
-        };
-        let _ = writeln!(
-            out,
-            "            data_{i}: ::engine::{storage}::new(store),"
-        );
-        if model.seq(i) {
-            let _ = writeln!(out, "            order_{i}: ::engine::Order::new(store),");
-        }
-    }
-    out.push_str("        };\n        let startup = state.clone();\n        store.on_startup(move |flow| startup.startup(flow));\n        __Ok(state)\n    }\n");
+    let stored: Vec<_> = (0..model.blocks.len())
+        .filter(|&id| model.stored(id))
+        .collect();
     let concept = &model.schema.concept;
-    let state_field = model.tx_state_field();
     let _ = writeln!(
         out,
-        "    pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {{\n        if !self.relations.belongs_to(flow) {{\n            return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, {concept:?}, vec![])));\n        }}\n        __Ok(Tx {{ {state_field}: self, flow }})\n    }}"
+        "/// {concept}'s state.\n#[derive(Clone)]\npub struct State {{\n    relations: engine::Relations,"
     );
-    out.push_str("    fn startup(&self, _flow: &mut ::engine::Flow<'_>) {\n");
-    for (i, block) in model
+    for &id in &stored {
+        let block = &model.blocks[id];
+        let storage = storage(model, id);
+        let row = row_type(model, id);
+        let _ = writeln!(out, "    {}: engine::{storage}<{row}>,", block.method);
+    }
+    out.push_str("}\n\nimpl State {\n    pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {\n");
+    let declarations = model
         .blocks
         .iter()
         .enumerate()
-        .filter(|(i, _)| model.exactly(*i))
-    {
-        if matches!(block.at, Location::Singleton(_))
-            && block
-                .fields
-                .iter()
-                .all(|field| field.ssf.optional || matches!(field.ssf.ty, Type::Collection { .. }))
-        {
-            let values = block
-                .fields
-                .iter()
-                .map(|field| format!("{}: ::std::default::Default::default()", field.name))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let row = &block.row;
-            let _ = writeln!(
-                out,
-                "        if self.data_{i}.get(_flow).is_none() {{ self.data_{i}.put(_flow, __Some({row} {{ {values} }})); }}"
-            );
+        .filter(|(id, block)| {
+            !matches!(block.at, Location::Pair { .. })
+                && (!matches!(block.at, Location::Set(_)) || has_members(model, *id))
+        })
+        .map(|(_, block)| block.key.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = writeln!(
+        out,
+        "        let relations = engine::Relations::new(store, &[{declarations}]);"
+    );
+    for id in 0..model.blocks.len() {
+        let block = &model.blocks[id];
+        let method = &block.method;
+        if model.stored(id) {
+            let init = install(model, id);
+            let _ = writeln!(out, "        let {method} = {init};");
         }
-        let previous = if model.singleton_subset(i) {
-            ", __None"
-        } else {
-            ""
-        };
-        let _ = writeln!(out, "        self.refresh_{i}(_flow{previous});");
+        if let Location::Set(set) = block.at
+            && model.sub_blocks(set).any(|subset| model.stored(subset))
+        {
+            let members = members(model, set);
+            if model.implicit(set) {
+                let key = &block.key;
+                let _ = writeln!(
+                    out,
+                    "        let {members} = engine::Members::new(store, relations, {key});"
+                );
+            } else {
+                let _ = writeln!(out, "        let {members} = {method}.members();");
+            }
+        }
     }
-    out.push_str("    }\n}\n\n");
+    let fields = stored
+        .iter()
+        .map(|&id| format!(", {}", model.blocks[id].method))
+        .collect::<String>();
+    let state = model.tx_state_field();
+    let _ = writeln!(out, "        Ok(Self {{ relations{fields} }})\n    }}");
+    let _ = writeln!(
+        out,
+        "    pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {{\n        self.relations.check_store(flow, {concept:?})?;\n        Ok(Tx {{ {state}: self, flow }})\n    }}\n}}\n"
+    );
+}
+
+pub(crate) fn storage(model: &Model<'_>, block: BlockId) -> &'static str {
+    match model.blocks[block].at {
+        Location::Singleton(_) => "Single",
+        _ if model.singleton_subset(block) => "SingleSubset",
+        _ => "Table",
+    }
+}
+
+pub(crate) fn has_members(model: &Model<'_>, set: BlockId) -> bool {
+    !model.implicit(set) || model.sub_blocks(set).any(|id| model.stored(id))
+}
+
+fn members(model: &Model<'_>, set: BlockId) -> String {
+    format!("_members_of_{}", bare(&model.blocks[set].method))
+}
+
+fn install(model: &Model<'_>, id: BlockId) -> String {
+    let block = &model.blocks[id];
+    let key = &block.key;
+    let count = if model.exactly(id) {
+        "Required"
+    } else {
+        "Optional"
+    };
+    let order = if model.seq(id) { "Seq" } else { "Set" };
+    let order = format!("engine::TableOrder::{order}");
+    match block.at {
+        Location::Set(set) => match model.schema.sets[set].owner {
+            Owner::Concept => format!("engine::Table::owned(store, relations, {key}, {order})?"),
+            Owner::Parameter => format!("engine::Table::keyed(store, relations, {key}, {order})"),
+        },
+        Location::Singleton(_) => {
+            let mut init =
+                format!("engine::Single::new(store, relations, {key}, engine::Count::{count})");
+            if model.exactly(id)
+                && block.fields.iter().all(|field| {
+                    field.ssf.optional || matches!(field.ssf.ty, Type::Collection { .. })
+                })
+            {
+                let row = &block.row;
+                let fields = block
+                    .fields
+                    .iter()
+                    .map(|field| format!("{}: Default::default()", field.name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let _ = write!(init, ".initially(store, || {row} {{ {fields} }})");
+            }
+            init
+        }
+        Location::Subset(_) => {
+            let Some(base) = model.base(id) else {
+                return String::new();
+            };
+            let members = members(model, base);
+            let collect = facts::subset_collector(model, id, base);
+            if model.singleton_subset(id) {
+                format!(
+                    "engine::SingleSubset::new(store, {members}, {key}, engine::Count::{count}, {collect})"
+                )
+            } else {
+                format!("engine::Table::subset(store, {members}, {key}, {order}, {collect})")
+            }
+        }
+        Location::Pair { .. } => String::new(),
+    }
 }

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::{Fault, FaultKind, Flow, Ref, Store, flow::Slot};
 
 /// Transactional rows keyed by identity.
-pub struct Rows<T>(Slot<BTreeMap<Ref, T>>);
+pub(crate) struct Rows<T>(Slot<BTreeMap<Ref, T>>);
 impl<T> Copy for Rows<T> {}
 impl<T> Clone for Rows<T> {
     fn clone(&self) -> Self {
@@ -16,11 +16,11 @@ impl<T: 'static> Rows<T> {
         Self(store.slot(BTreeMap::new()))
     }
 
-    pub fn get<'a>(self, flow: &'a Flow<'_>, id: Ref) -> Option<&'a T> {
+    pub fn get(self, flow: &Flow, id: Ref) -> Option<&T> {
         flow.slot(self.0)?.get(&id)
     }
 
-    pub fn put(self, flow: &mut Flow<'_>, id: Ref, row: Option<T>) {
+    pub fn put(self, flow: &mut Flow, id: Ref, row: Option<T>) {
         let Some(rows) = flow.slot_mut(self.0) else {
             flow.fault(Fault::new(FaultKind::WrongStore, "rows", vec![]));
             return;
@@ -41,7 +41,7 @@ fn replace<T>(rows: &mut BTreeMap<Ref, T>, id: Ref, row: Option<T>) -> Option<T>
     }
 }
 
-pub struct Cell<T>(Slot<Option<T>>);
+pub(crate) struct Cell<T>(Slot<Option<T>>);
 impl<T> Copy for Cell<T> {}
 impl<T> Clone for Cell<T> {
     fn clone(&self) -> Self {
@@ -54,11 +54,19 @@ impl<T: 'static> Cell<T> {
         Self(store.slot(None))
     }
 
-    pub fn get<'a>(self, flow: &'a Flow<'_>) -> Option<&'a T> {
+    pub fn get(self, flow: &Flow) -> Option<&T> {
         flow.slot(self.0)?.as_ref()
     }
 
-    pub fn put(self, flow: &mut Flow<'_>, value: Option<T>) {
+    pub(crate) fn required<'a>(
+        self,
+        flow: &'a mut Flow,
+        declaration: &'static str,
+    ) -> Result<&'a T, Fault> {
+        flow.require(self.0, declaration)
+    }
+
+    pub fn put(self, flow: &mut Flow, value: Option<T>) {
         let Some(cell) = flow.slot_mut(self.0) else {
             flow.fault(Fault::new(FaultKind::WrongStore, "singleton", vec![]));
             return;

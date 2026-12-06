@@ -1,10 +1,10 @@
 /// Keep people signed in for a while, without them proving who they are on every request.
 pub mod sessioning {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Subject(::engine::Ref);
+    pub struct Subject(engine::Ref);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct SessionId(::engine::Ref);
+    pub struct SessionId(engine::Ref);
 
     #[derive(Clone)]
     pub struct Session {
@@ -20,192 +20,87 @@ pub mod sessioning {
     }
 
     mod state_access {
-        #[allow(unused_imports)]
         use super::*;
-        #[allow(unused_imports)]
-        use ::std::option::Option::{None as __None, Some as __Some};
-        #[allow(unused_imports)]
-        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+
+        const SESSIONS: engine::Key = engine::Key::new("Sessions");
+        const SESSIONS_UNIQUE_TOKEN: engine::Key = engine::Key::new("Sessions: unique token");
+        const LIMITS: engine::Key = engine::Key::new("Limits");
+
+        impl engine::Row for Session {
+            fn facts(&self, facts: &mut engine::Facts) {
+                facts.unique(SESSIONS_UNIQUE_TOKEN, &self.token);
+            }
+        }
+
+        impl engine::Row for Limits {}
+
+        /// Sessioning's state.
         #[derive(Clone)]
         pub struct State {
-            relations: ::engine::Relations,
-            origin_0: ::engine::Origin,
-            data_0: ::engine::Rows<::std::option::Option<Session>>,
-            data_2: ::engine::Cell<Limits>,
+            relations: engine::Relations,
+            sessions: engine::Table<Session>,
+            limits: engine::Single<Limits>,
         }
 
         impl State {
-            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
-                let state = Self {
-                    relations: ::engine::Relations::new(store),
-                    origin_0: ::engine::Origin::new(store)?,
-                    data_0: ::engine::Rows::new(store),
-                    data_2: ::engine::Cell::new(store),
-                };
-                let startup = state.clone();
-                store.on_startup(move |flow| startup.startup(flow));
-                __Ok(state)
+            pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+                let relations = engine::Relations::new(store, &[SESSIONS, LIMITS]);
+                let sessions = engine::Table::owned(store, relations, SESSIONS, engine::TableOrder::Set)?;
+                let limits = engine::Single::new(store, relations, LIMITS, engine::Count::Required);
+                Ok(Self { relations, sessions, limits })
             }
-            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
-                if !self.relations.belongs_to(flow) {
-                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Sessioning", vec![])));
-                }
-                __Ok(Tx { state: self, flow })
-            }
-            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
-                self.refresh_2(_flow);
+            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+                self.relations.check_store(flow, "Sessioning")?;
+                Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
+        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
 
-        impl<'store> Tx<'_, 'store> {
+        impl Tx<'_> {
             pub fn now(&self) -> u64 { self.flow.now() }
             pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn sessions(&mut self) -> SessionAccess<'_, 'store> { SessionAccess { state: self.state, flow: self.flow } }
-            pub fn limits(&mut self) -> LimitsAccess<'_, 'store> { LimitsAccess { state: self.state, flow: self.flow } }
+            pub fn sessions(&mut self) -> Sessions<'_> { Sessions(self.state.sessions.tx(self.flow)) }
+            pub fn limits(&mut self) -> LimitsAccess<'_> { LimitsAccess(self.state.limits.tx(self.flow)) }
         }
 
         #[derive(Clone, Copy)]
-        pub struct SessionView<'a> { _row: &'a Session }
+        pub struct SessionView<'a> { row: &'a Session }
         impl<'a> SessionView<'a> {
-            pub fn subject(&self) -> &'a Subject { &self._row.subject }
-            pub fn token(&self) -> &'a values::Token { &self._row.token }
-            pub fn started_at(&self) -> &'a values::Time { &self._row.started_at }
-            pub fn expires_at(&self) -> &'a values::Time { &self._row.expires_at }
+            pub fn subject(&self) -> &'a Subject { &self.row.subject }
+            pub fn token(&self) -> &'a values::Token { &self.row.token }
+            pub fn started_at(&self) -> &'a values::Time { &self.row.started_at }
+            pub fn expires_at(&self) -> &'a values::Time { &self.row.expires_at }
         }
 
-        pub struct SessionAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
-        impl SessionAccess<'_, '_> {
-            pub fn add(&mut self, row: Session) -> SessionId {
-                let id = self.reserve();
-                self.fill(id, row);
-                id
-            }
-            pub fn reserve(&mut self) -> SessionId {
-                let id = self.state.origin_0.allocate(self.flow);
-                self.state.data_0.put(self.flow, id, __Some(__None));
-                self.state.refresh_0(self.flow, id);
-                SessionId(id)
-            }
-            pub fn fill(&mut self, id: SessionId, row: Session) {
-                if !matches!(self.state.data_0.get(self.flow, id.0), __Some(__None)) {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::NoReservation, "Sessions", vec![::engine::Subject::member(id.0)]));
-                    return;
-                }
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn get(&self, id: SessionId) -> ::std::option::Option<SessionView<'_>> {
-                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| SessionView { _row: row })
-            }
-            pub fn contains(&self, id: SessionId) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
-            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = SessionId> + '_ { self.state.relations.members(self.flow, 0).map(SessionId) }
-            pub fn remove(&mut self, id: SessionId) -> bool {
-                if !self.contains(id) { return false; }
-                self.state.data_0.put(self.flow, id.0, __None);
-                self.state.refresh_0(self.flow, id.0);
-                true
-            }
-            pub fn set_subject(&mut self, id: SessionId, value: Subject) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Sessions", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.subject = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_token(&mut self, id: SessionId, value: values::Token) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Sessions", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.token = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_started_at(&mut self, id: SessionId, value: values::Time) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Sessions", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.started_at = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_expires_at(&mut self, id: SessionId, value: values::Time) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Sessions", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.expires_at = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            /// Looks up a unique key and faults on ambiguity.
-            pub fn find_by_token(&mut self, token: &values::Token) -> ::std::option::Option<SessionId> {
-                self.state.relations.find(self.flow, 3, __None, vec![::engine::KeyPart::new(token)], "Sessions: unique token")?.id().map(SessionId)
-            }
+        pub struct Sessions<'a>(engine::TableTx<'a, Session>);
+        impl Sessions<'_> {
+            pub fn add(&mut self, row: Session) -> SessionId { SessionId(self.0.add(row)) }
+            pub fn reserve(&mut self) -> SessionId { SessionId(self.0.reserve()) }
+            pub fn fill(&mut self, id: SessionId, row: Session) { self.0.fill(id.0, row); }
+            pub fn get(&self, id: SessionId) -> Option<SessionView<'_>> { self.0.get(id.0).map(|row| SessionView { row }) }
+            pub fn contains(&self, id: SessionId) -> bool { self.0.contains(id.0) }
+            pub fn iter(&self) -> impl Iterator<Item = SessionId> + '_ { self.0.iter().map(SessionId) }
+            pub fn remove(&mut self, id: SessionId) -> bool { self.0.remove(id.0) }
+            pub fn set_subject(&mut self, id: SessionId, value: Subject) { self.0.update(id.0, |session| session.subject = value); }
+            pub fn set_token(&mut self, id: SessionId, value: values::Token) { self.0.update(id.0, |session| session.token = value); }
+            pub fn set_started_at(&mut self, id: SessionId, value: values::Time) { self.0.update(id.0, |session| session.started_at = value); }
+            pub fn set_expires_at(&mut self, id: SessionId, value: values::Time) { self.0.update(id.0, |session| session.expires_at = value); }
+            pub fn find_by_token(&mut self, token: &values::Token) -> Option<SessionId> { self.0.find(SESSIONS_UNIQUE_TOKEN, token).map(SessionId) }
         }
 
         #[derive(Clone, Copy)]
-        pub struct LimitsView<'a> { _row: &'a Limits }
+        pub struct LimitsView<'a> { row: &'a Limits }
         impl<'a> LimitsView<'a> {
-            pub fn session_lifetime(&self) -> &'a values::Duration { &self._row.session_lifetime }
+            pub fn session_lifetime(&self) -> &'a values::Duration { &self.row.session_lifetime }
         }
 
-        pub struct LimitsAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
+        pub struct LimitsAccess<'a>(engine::SingleTx<'a, Limits>);
+        impl LimitsAccess<'_> {
+            pub fn get(&mut self) -> Result<LimitsView<'_>, engine::Fault> { self.0.get().map(|row| LimitsView { row }) }
+            pub fn try_get(&mut self) -> Option<LimitsView<'_>> { self.0.try_get().map(|row| LimitsView { row }) }
+            pub fn set(&mut self, row: Limits) { self.0.set(row); }
         }
-        impl LimitsAccess<'_, '_> {
-            pub fn get(&mut self) -> ::std::result::Result<LimitsView<'_>, ::engine::Fault> {
-                if self.state.data_2.get(self.flow).is_none() {
-                    return __Err(self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingSingleton, "Limits", vec![])));
-                }
-                self.state.data_2.get(self.flow).map(|row| LimitsView { _row: row }).ok_or_else(|| ::engine::Fault::new(::engine::FaultKind::MissingSingleton, "Limits", vec![]))
-            }
-            pub fn try_get(&mut self) -> ::std::option::Option<LimitsView<'_>> {
-                if !self.flow.is_startup() {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::StartupOnly, "Limits", vec![]));
-                    return __None;
-                }
-                self.state.data_2.get(self.flow).map(|row| LimitsView { _row: row })
-            }
-            pub fn set(&mut self, row: Limits) {
-                self.state.data_2.put(self.flow, __Some(row));
-                self.state.refresh_2(self.flow);
-            }
-        }
-
-        impl State {
-            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
-                let _subject = ::engine::Subject::row(0, id);
-                let mut facts = ::engine::Facts::default();
-                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
-                if matches!(self.data_0.get(flow, id), __Some(__None)) { facts.missing("Sessions", &_subject); }
-                if let __Some(_row) = base {
-                    facts.present(0, id);
-                    facts.unique(3, __None, vec![::engine::KeyPart::new(&_row.token)], "Sessions: unique token", &_subject);
-                }
-                self.relations.replace(flow, _subject, facts);
-            }
-            fn refresh_2(&self, flow: &mut ::engine::Flow<'_>) {
-                let _subject = ::engine::Subject::singleton(2);
-                let mut facts = ::engine::Facts::default();
-                if let __Some(_row) = self.data_2.get(flow) {
-                } else { facts.missing("Limits", &_subject); }
-                self.relations.replace(flow, _subject, facts);
-            }
-        }
-
     }
     pub use state_access::*;
 }

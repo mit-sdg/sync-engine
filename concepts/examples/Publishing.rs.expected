@@ -1,7 +1,7 @@
 /// Let an item be prepared in private, made public, and later withdrawn.
 pub mod publishing {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(::engine::Ref);
+    pub struct Item(engine::Ref);
 
     #[derive(Clone)]
     pub struct ItemFields {
@@ -35,112 +35,74 @@ pub mod publishing {
     }
 
     mod state_access {
-        #[allow(unused_imports)]
         use super::*;
-        #[allow(unused_imports)]
-        use ::std::option::Option::{None as __None, Some as __Some};
-        #[allow(unused_imports)]
-        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+
+        const ITEMS: engine::Key = engine::Key::new("Items");
+        const PUBLISHED_ITEMS: engine::Key = engine::Key::new("Published Items");
+        const DRAFT_ITEMS: engine::Key = engine::Key::new("Draft Items");
+        const ARCHIVED_ITEMS: engine::Key = engine::Key::new("Archived Items");
+
+        impl engine::Row for ItemFields {
+            fn facts(&self, facts: &mut engine::Facts) {
+                match &self.status {
+                    ItemStatus::Draft => {
+                        facts.member_of(DRAFT_ITEMS);
+                    }
+                    ItemStatus::Published { .. } => {
+                        facts.member_of(PUBLISHED_ITEMS);
+                    }
+                    ItemStatus::Archived => {
+                        facts.member_of(ARCHIVED_ITEMS);
+                    }
+                }
+            }
+        }
+
+        /// Publishing's state.
         #[derive(Clone)]
         pub struct State {
-            relations: ::engine::Relations,
-            data_0: ::engine::Rows<::std::option::Option<ItemFields>>,
+            relations: engine::Relations,
+            items: engine::Table<ItemFields>,
         }
 
         impl State {
-            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
-                let state = Self {
-                    relations: ::engine::Relations::new(store),
-                    data_0: ::engine::Rows::new(store),
-                };
-                let startup = state.clone();
-                store.on_startup(move |flow| startup.startup(flow));
-                __Ok(state)
+            pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+                let relations = engine::Relations::new(store, &[ITEMS, PUBLISHED_ITEMS, DRAFT_ITEMS, ARCHIVED_ITEMS]);
+                let items = engine::Table::keyed(store, relations, ITEMS, engine::TableOrder::Set);
+                Ok(Self { relations, items })
             }
-            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
-                if !self.relations.belongs_to(flow) {
-                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Publishing", vec![])));
-                }
-                __Ok(Tx { state: self, flow })
-            }
-            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+                self.relations.check_store(flow, "Publishing")?;
+                Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
+        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
 
-        impl<'store> Tx<'_, 'store> {
+        impl Tx<'_> {
             pub fn now(&self) -> u64 { self.flow.now() }
             pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn items(&mut self) -> ItemFieldsAccess<'_, 'store> { ItemFieldsAccess { state: self.state, flow: self.flow } }
+            pub fn items(&mut self) -> Items<'_> { Items(self.state.items.tx(self.flow)) }
         }
 
         #[derive(Clone, Copy)]
-        pub struct ItemFieldsView<'a> { _row: &'a ItemFields }
+        pub struct ItemFieldsView<'a> { row: &'a ItemFields }
         impl<'a> ItemFieldsView<'a> {
-            pub fn status(&self) -> &'a ItemStatus { &self._row.status }
+            pub fn status(&self) -> &'a ItemStatus { &self.row.status }
         }
 
-        pub struct ItemFieldsAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
+        pub struct Items<'a>(engine::TableTx<'a, ItemFields>);
+        impl Items<'_> {
+            pub fn set(&mut self, id: Item, row: ItemFields) { self.0.set(id.0, row); }
+            pub fn get(&self, id: Item) -> Option<ItemFieldsView<'_>> { self.0.get(id.0).map(|row| ItemFieldsView { row }) }
+            pub fn contains(&self, id: Item) -> bool { self.0.contains(id.0) }
+            pub fn iter(&self) -> impl Iterator<Item = Item> + '_ { self.0.iter().map(Item) }
+            pub fn remove(&mut self, id: Item) -> bool { self.0.remove(id.0) }
+            pub fn set_status(&mut self, id: Item, value: ItemStatus) { self.0.update(id.0, |item| item.status = value); }
+            pub fn published(&self) -> impl Iterator<Item = Item> + '_ { self.0.members(PUBLISHED_ITEMS).map(Item) }
+            pub fn draft(&self) -> impl Iterator<Item = Item> + '_ { self.0.members(DRAFT_ITEMS).map(Item) }
+            pub fn archived(&self) -> impl Iterator<Item = Item> + '_ { self.0.members(ARCHIVED_ITEMS).map(Item) }
         }
-        impl ItemFieldsAccess<'_, '_> {
-            pub fn set(&mut self, id: Item, row: ItemFields) {
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn get(&self, id: Item) -> ::std::option::Option<ItemFieldsView<'_>> {
-                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| ItemFieldsView { _row: row })
-            }
-            pub fn contains(&self, id: Item) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
-            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = Item> + '_ { self.state.relations.members(self.flow, 0).map(Item) }
-            pub fn remove(&mut self, id: Item) -> bool {
-                if !self.contains(id) { return false; }
-                self.state.data_0.put(self.flow, id.0, __None);
-                self.state.refresh_0(self.flow, id.0);
-                true
-            }
-            pub fn set_status(&mut self, id: Item, value: ItemStatus) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Items", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.status = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn published(&self) -> impl ::std::iter::Iterator<Item = Item> + '_ { self.state.relations.members(self.flow, 1).map(Item) }
-            pub fn draft(&self) -> impl ::std::iter::Iterator<Item = Item> + '_ { self.state.relations.members(self.flow, 2).map(Item) }
-            pub fn archived(&self) -> impl ::std::iter::Iterator<Item = Item> + '_ { self.state.relations.members(self.flow, 3).map(Item) }
-        }
-
-        impl State {
-            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
-                let _subject = ::engine::Subject::row(0, id);
-                let mut facts = ::engine::Facts::default();
-                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
-                if let __Some(_row) = base {
-                    facts.present(0, id);
-                    match &_row.status {
-                        ItemStatus::Draft => {
-                            facts.present(2, id);
-                        },
-                        ItemStatus::Published { published_at: _field_1_0 } => {
-                            facts.present(1, id);
-                        },
-                        ItemStatus::Archived => {
-                            facts.present(3, id);
-                        },
-                    }
-                }
-                self.relations.replace(flow, _subject, facts);
-            }
-        }
-
     }
     pub use state_access::*;
 }

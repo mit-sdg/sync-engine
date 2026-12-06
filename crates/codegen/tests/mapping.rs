@@ -67,14 +67,14 @@ actions
     );
     for line in [
         "pub mod r#type {",
-        "pub struct _Self(::engine::Ref);",
+        "pub struct _Self(engine::Ref);",
         "pub _self: _Self,",
         "pub r#type: values::Time,",
         "pub r#abstract: values::Time,",
         "pub r#final: values::Time,",
         "pub r#override: values::Time,",
         "pub nəşr_vaxtı: values::Time,",
-        "pub nəşr_vaxtı_2: values::Time,",
+        "pub nəşr_vaxtı_field: values::Time,",
         "_37a_",
     ] {
         assert!(rust.contains(line), "missing {line:?} in {rust}");

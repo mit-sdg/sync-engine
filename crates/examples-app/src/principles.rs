@@ -2,7 +2,7 @@ use engine::{Failure, Fault, FaultKind, Origin, Promise, Store};
 
 use crate::{flagging, publishing, sessioning};
 
-fn draft(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
+fn draft(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
     tx.items().set(
         item,
         publishing::ItemFields {
@@ -11,13 +11,13 @@ fn draft(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
     );
 }
 
-fn publish(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
+fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
     let published_at = publishing::values::Time(tx.now());
     tx.items()
         .set_status(item, publishing::ItemStatus::Published { published_at });
 }
 
-fn archive(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
+fn archive(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
     tx.items()
         .set_status(item, publishing::ItemStatus::Archived);
 }
@@ -66,7 +66,7 @@ fn publishing_keeps_the_time_only_while_published() {
 }
 
 fn flag(
-    tx: &mut flagging::Tx<'_, '_>,
+    tx: &mut flagging::Tx<'_>,
     reporter: flagging::Reporter,
     target: flagging::Target,
 ) -> flagging::FlagId {
@@ -78,7 +78,7 @@ fn flag(
     })
 }
 
-fn dismiss(tx: &mut flagging::Tx<'_, '_>, id: flagging::FlagId) {
+fn dismiss(tx: &mut flagging::Tx<'_>, id: flagging::FlagId) {
     tx.flags().set_stage(
         id,
         flagging::FlagStage::Dismissed {
@@ -144,7 +144,7 @@ fn only_one_open_flag_per_reporter_and_target() {
         .unwrap();
 }
 
-fn set_limits(tx: &mut sessioning::Tx<'_, '_>) {
+fn set_limits(tx: &mut sessioning::Tx<'_>) {
     if tx.limits().try_get().is_none() {
         tx.limits().set(sessioning::Limits {
             session_lifetime: sessioning::values::Duration(30),
@@ -153,7 +153,7 @@ fn set_limits(tx: &mut sessioning::Tx<'_, '_>) {
 }
 
 fn start(
-    tx: &mut sessioning::Tx<'_, '_>,
+    tx: &mut sessioning::Tx<'_>,
     subject: sessioning::Subject,
     token: sessioning::values::Token,
 ) -> Result<sessioning::SessionId, Fault> {
@@ -167,7 +167,7 @@ fn start(
     }))
 }
 
-fn end(tx: &mut sessioning::Tx<'_, '_>, token: &sessioning::values::Token) {
+fn end(tx: &mut sessioning::Tx<'_>, token: &sessioning::values::Token) {
     if let Some(id) = tx.sessions().find_by_token(token) {
         tx.sessions().remove(id);
     }

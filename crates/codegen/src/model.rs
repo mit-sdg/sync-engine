@@ -40,7 +40,8 @@ pub(crate) struct Block<'a> {
     pub declaration: String,
     pub fields: Vec<MemberField<'a>>,
     pub uniques: &'a [Unique],
-    pub lookup_ids: Vec<usize>,
+    pub key: String,
+    pub unique_keys: Vec<String>,
     pub view: String,
     pub access: String,
     pub method: String,
@@ -53,7 +54,7 @@ pub(crate) struct Model<'a> {
     pub blocks: Vec<Block<'a>>,
     pub names: Names,
     pub tx_names: Names,
-    next: usize,
+    pub option: &'static str,
 }
 
 pub(crate) fn member(set: &spec::schema::Set) -> &str {
@@ -75,8 +76,14 @@ impl<'a> Model<'a> {
         singleton_rows: Vec<String>,
     ) -> Self {
         let mut tx_names = Names::default();
-        tx_names.claim("now");
-        tx_names.claim("random");
+        for name in ["now", "random", "relations", "store"] {
+            tx_names.claim(name);
+        }
+        let option = if names.contains("Option") {
+            "std::option::Option"
+        } else {
+            "Option"
+        };
         let mut model = Self {
             schema,
             stages,
@@ -84,7 +91,7 @@ impl<'a> Model<'a> {
             blocks: vec![],
             names,
             tx_names,
-            next: schema.sets.len() + schema.singletons.len() + schema.subsets.len(),
+            option,
         };
         for (index, set) in schema.sets.iter().enumerate() {
             let preferred = &rows[index];
@@ -160,9 +167,9 @@ impl<'a> Model<'a> {
                         } => {
                             let element_ty = model.atom(element, kinds);
                             match collection {
-                                Collection::Seq => format!("::engine::Sequence<{element_ty}>"),
+                                Collection::Seq => format!("engine::Sequence<{element_ty}>"),
                                 Collection::Set if fields.is_empty() && uniques.is_empty() => {
-                                    format!("::engine::Set<{element_ty}>")
+                                    format!("engine::Set<{element_ty}>")
                                 }
                                 Collection::Set => {
                                     let element_name = match &**element {
@@ -191,7 +198,7 @@ impl<'a> Model<'a> {
                                         "",
                                     );
                                     model.blocks[block].fields[field].pair = Some(pair);
-                                    format!("::engine::Pairs<{element_ty}, {row}>")
+                                    format!("engine::Pairs<{element_ty}, {row}>")
                                 }
                             }
                         }
@@ -199,7 +206,7 @@ impl<'a> Model<'a> {
                     }
                 };
                 let ty = if ssf.optional {
-                    format!("::std::option::Option<{value}>")
+                    format!("{}<{value}>", model.option)
                 } else {
                     value.clone()
                 };
@@ -229,18 +236,24 @@ impl<'a> Model<'a> {
         method_name: &str,
     ) {
         let view = self.names.claim(&format!("{}View", bare(&row)));
-        let access = self.names.claim(&format!("{}Access", bare(&row)));
+        let access = if !method_name.is_empty() && !self.names.contains(method_name) {
+            self.names.claim(method_name)
+        } else {
+            self.names.claim(&format!("{}Access", bare(&row)))
+        };
         let method = if method_name.is_empty() {
             String::new()
         } else {
             self.tx_names.claim(&snake(method_name))
         };
-        let lookup_ids = uniques
+        let key = self.names.claim(&key_name(&declaration));
+        let unique_keys = uniques
             .iter()
-            .map(|_| {
-                let id = self.next;
-                self.next += 1;
-                id
+            .map(|unique| {
+                self.names.claim(&format!(
+                    "{key}_UNIQUE_{}",
+                    key_name(&unique.fields.join(" and "))
+                ))
             })
             .collect();
         self.blocks.push(Block {
@@ -260,7 +273,8 @@ impl<'a> Model<'a> {
                 })
                 .collect(),
             uniques,
-            lookup_ids,
+            key,
+            unique_keys,
             view,
             access,
             method,
@@ -412,6 +426,17 @@ impl<'a> Model<'a> {
             })
     }
 
+    pub fn unique_fields(&self, block: BlockId, unique: &Unique) -> Option<Vec<&MemberField<'a>>> {
+        unique
+            .fields
+            .iter()
+            .map(|name| {
+                let (owner, index) = self.key_field(block, name)?;
+                Some(&self.blocks[owner].fields[index])
+            })
+            .collect()
+    }
+
     pub fn key_field(&self, block: BlockId, name: &str) -> Option<(BlockId, usize)> {
         let mut candidate = Some(block);
         while let Some(block) = candidate {
@@ -433,4 +458,16 @@ impl<'a> Model<'a> {
 
 pub(crate) fn field_setter(field: &MemberField<'_>) -> String {
     names::identifier(&format!("set_{}", bare(&field.name)))
+}
+
+fn key_name(declaration: &str) -> String {
+    declaration
+        .split([' ', '.'])
+        .map(|word| snake(word).to_uppercase())
+        .collect::<Vec<_>>()
+        .join("_")
+}
+
+pub(crate) fn unique_description(block: &Block<'_>, key: &Unique) -> String {
+    format!("{}: unique {}", block.declaration, key.fields.join(" and "))
 }

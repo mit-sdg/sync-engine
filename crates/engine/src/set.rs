@@ -3,6 +3,8 @@ use std::{
     hash::Hash,
 };
 
+use crate::{Key, RowRef};
+
 /// A set field's elements and pair fields.
 #[derive(Clone, Debug)]
 pub struct Pairs<K, V> {
@@ -68,8 +70,13 @@ impl<K: Clone + Eq + Hash, V> Pairs<K, V> {
             .map(|(_, value)| value)
     }
 
-    pub fn position(&self, key: &K) -> Option<usize> {
-        self.keys.get(key).copied()
+    pub fn locate(&self, key: &K, owner: RowRef, field: Key) -> Option<(&V, RowRef)>
+    where
+        K: std::fmt::Debug,
+    {
+        let &position = self.keys.get(key)?;
+        let (element, row) = self.entries.get(&position)?;
+        Some((row, owner.pair(field, position, element)))
     }
 
     pub fn element(&self, position: usize) -> Option<&K> {

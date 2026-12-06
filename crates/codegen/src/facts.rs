@@ -1,417 +1,429 @@
-//! Generates index facts for stored members.
+//! Generates the facts declared by fields, stages, and keys.
 
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
-use spec::schema::{Owner, Type};
+use spec::schema::Type;
 
-use crate::model::{BlockId, Location, Model};
+use crate::{
+    model::{BlockId, Location, Model, bare, unique_description},
+    names::{Names, identifier, snake},
+    render::row_type,
+    state,
+};
 
 pub(crate) fn render(model: &Model<'_>, out: &mut String) {
-    let _ = writeln!(out, "impl State {{");
-    for set in 0..model.schema.sets.len() {
-        if model.implicit(set) && !model.sub_blocks(set).any(|i| model.stored(i)) {
-            continue;
+    let mut writer = Writer {
+        model,
+        pairs: BTreeSet::new(),
+    };
+    let mut rows = String::new();
+    for id in 0..model.blocks.len() {
+        if model.stored(id) {
+            writer.row(id, &mut rows);
         }
-        let _ = writeln!(
-            out,
-            "    fn refresh_{set}(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {{\n        let _subject = ::engine::Subject::row({set}, id);\n        let mut facts = ::engine::Facts::default();"
-        );
-        let mut code = Facts { model, out };
-        let mut inherited = Vec::new();
-        if !model.implicit(set) {
-            let _ = writeln!(
-                code.out,
-                "        let base = self.data_{set}.get(flow, id).and_then(|row| row.as_ref());"
-            );
-            if model.schema.sets[set].owner == Owner::Concept {
-                let declaration = &model.blocks[set].declaration;
+    }
+    for (id, block) in model.blocks.iter().enumerate() {
+        if match block.at {
+            Location::Set(set) => state::has_members(model, set),
+            Location::Pair { .. } => writer.pairs.contains(&id),
+            _ => true,
+        } {
+            key(out, &block.key, &block.declaration);
+        }
+        for (unique, name) in block.uniques.iter().zip(&block.unique_keys) {
+            key(out, name, &unique_description(block, unique));
+        }
+    }
+    if !out.ends_with("\n\n") {
+        out.push('\n');
+    }
+    out.push_str(&rows);
+}
+
+fn key(out: &mut String, name: &str, description: &str) {
+    let _ = writeln!(
+        out,
+        "const {name}: engine::Key = engine::Key::new({description:?});"
+    );
+}
+
+pub(crate) fn subset_collector(model: &Model<'_>, id: BlockId, base: BlockId) -> String {
+    let function = collector_name(model, id);
+    if inherits_key(model, id, base) {
+        let base = &model.blocks[base].method;
+        format!("move |row, flow, id, facts| {function}(row, {base}.get(flow, id), facts)")
+    } else {
+        format!("|row, _, _, facts| {function}(row, facts)")
+    }
+}
+
+fn collector_name(model: &Model<'_>, id: BlockId) -> String {
+    format!("collect_{}", bare(&model.blocks[id].method))
+}
+
+fn inherits_key(model: &Model<'_>, id: BlockId, base: BlockId) -> bool {
+    if model.implicit(base) {
+        return false;
+    }
+    model.sub_blocks(base).any(|block| {
+        let mut root = block;
+        while let Some((parent, ..)) = model.variant(root) {
+            root = parent;
+        }
+        root == id
+            && model.blocks[block].uniques.iter().any(|unique| {
+                unique.fields.iter().any(|field| {
+                    model
+                        .key_field(block, field)
+                        .is_some_and(|(owner, _)| owner == base)
+                })
+            })
+    })
+}
+
+#[derive(Default)]
+struct Bindings {
+    base: Option<BlockId>,
+    fields: Vec<(BlockId, Vec<String>)>,
+}
+
+struct Writer<'a> {
+    model: &'a Model<'a>,
+    pairs: BTreeSet<BlockId>,
+}
+
+impl Writer<'_> {
+    fn row(&mut self, id: BlockId, out: &mut String) {
+        let item = &self.model.blocks[id];
+        let mut body = String::new();
+        let mut bindings = Bindings::default();
+        if let Location::Subset(_) = item.at {
+            let Some(base) = self.model.base(id) else {
+                return;
+            };
+            self.containment(id, None, &mut body);
+            let base_key = &self.model.blocks[base].key;
+            if self.model.implicit(base) {
+                self.containment(base, None, &mut body);
+            } else {
                 let _ = writeln!(
-                    code.out,
-                    "        if matches!(self.data_{set}.get(flow, id), __Some(__None)) {{ facts.missing({declaration:?}, &_subject); }}"
+                    body,
+                    "facts.parent_member({base_key}, {:?});",
+                    item.declaration
                 );
             }
-            let _ = writeln!(code.out, "        if let __Some(_row) = base {{");
-            code.present(set, "id", "_subject", "            ");
-            let row = row_fields(model, set, "_row");
-            code.block(set, &row, &[], None, "_subject", "            ");
-            let _ = writeln!(code.out, "        }}");
-            inherited.push((set, row_fields(model, set, "base?")));
-        }
-        for block in model.sub_blocks(set).filter(|&block| model.stored(block)) {
-            let data = if model.singleton_subset(block) {
+            let base_param = if inherits_key(self.model, id, base) {
+                bindings.base = Some(base);
+                bindings.fields.push((base, self.fields(base, "base")));
                 format!(
-                    "self.data_{block}.get(flow).filter(|(member, _)| *member == id).map(|(_, row)| row)"
+                    ", base: {}<&{}>",
+                    self.model.option,
+                    row_type(self.model, base)
                 )
             } else {
-                format!("self.data_{block}.get(flow, id)")
+                String::new()
             };
-            let _ = writeln!(code.out, "        if let __Some(_row) = {data} {{");
-            code.present(block, "id", "_subject", "            ");
-            code.reference(
-                set,
-                None,
-                "id",
-                &model.blocks[block].declaration,
-                "_subject",
-                "            ",
-            );
-            code.block(
-                block,
-                &row_fields(model, block, "_row"),
-                &inherited,
-                None,
-                "_subject",
-                "            ",
-            );
-            let _ = writeln!(code.out, "        }}");
-        }
-        let _ = writeln!(
-            code.out,
-            "        self.relations.replace(flow, _subject, facts);\n    }}"
-        );
-    }
-    for (block, item) in model.blocks.iter().enumerate() {
-        if !matches!(item.at, Location::Singleton(_))
-            && !(model.singleton_subset(block) && model.exactly(block))
-        {
-            continue;
-        }
-        let previous = if model.singleton_subset(block) {
-            ", previous: ::std::option::Option<::engine::Ref>"
-        } else {
-            ""
-        };
-        let _ = writeln!(
-            out,
-            "    fn refresh_{block}(&self, flow: &mut ::engine::Flow<'_>{previous}) {{\n        let _subject = ::engine::Subject::singleton({block});\n        let mut facts = ::engine::Facts::default();"
-        );
-        let mut code = Facts { model, out };
-        if model.singleton_subset(block) {
-            let declaration = &item.declaration;
-            let _ = writeln!(
-                code.out,
-                "        if self.data_{block}.get(flow).is_none() {{\n            let member = previous.map_or_else(|| _subject.clone(), ::engine::Subject::member);\n            facts.missing({declaration:?}, &member);\n        }}"
+            self.block(id, self.fields(id, "row"), &mut bindings, &mut body);
+            let row = if body.contains("row.") { "row" } else { "_row" };
+            let facts = if body.is_empty() { "_facts" } else { "facts" };
+            let ty = row_type(self.model, id);
+            let function = collector_name(self.model, id);
+            nested(
+                out,
+                &format!("fn {function}({row}: &{ty}{base_param}, {facts}: &mut engine::Facts)"),
+                &body,
             );
         } else {
-            let _ = writeln!(
-                code.out,
-                "        if let __Some(_row) = self.data_{block}.get(flow) {{"
-            );
-            code.block(
-                block,
-                &row_fields(model, block, "_row"),
-                &[],
-                None,
-                "_subject",
-                "            ",
-            );
-            if model.exactly(block) {
-                let declaration = &item.declaration;
-                let _ = writeln!(
-                    code.out,
-                    "        }} else {{ facts.missing({declaration:?}, &_subject); }}"
-                );
+            self.containment(id, None, &mut body);
+            self.block(id, self.fields(id, "self"), &mut bindings, &mut body);
+            let ty = &item.row;
+            if body.is_empty() {
+                let _ = writeln!(out, "impl engine::Row for {ty} {{}}");
             } else {
-                let _ = writeln!(code.out, "        }}");
-            }
-        }
-        let _ = writeln!(
-            code.out,
-            "        self.relations.replace(flow, _subject, facts);\n    }}"
-        );
-    }
-    let _ = writeln!(out, "}}\n");
-}
-
-fn row_fields(model: &Model<'_>, block: BlockId, row: &str) -> Vec<String> {
-    model.blocks[block]
-        .fields
-        .iter()
-        .map(|field| format!("&{row}.{}", field.name))
-        .collect()
-}
-
-fn auto_borrow(expression: &str) -> &str {
-    expression.strip_prefix('&').unwrap_or(expression)
-}
-
-type Bindings = [(BlockId, Vec<String>)];
-
-struct Facts<'a, 'b> {
-    model: &'a Model<'a>,
-    out: &'b mut String,
-}
-
-impl Facts<'_, '_> {
-    fn present(&mut self, block: BlockId, id: &str, subject: &str, indent: &str) {
-        let _ = writeln!(self.out, "{indent}facts.present({block}, {id});");
-        if let Some(scope) = self.model.scope(block) {
-            self.containment(scope.set, scope.within, id, subject, indent);
-        }
-    }
-
-    fn containment(
-        &mut self,
-        set: &str,
-        qualifier: Option<&str>,
-        id: &str,
-        subject: &str,
-        indent: &str,
-    ) {
-        for rule in &self.model.schema.containments {
-            if rule.set == set
-                && rule.subject.as_deref() == qualifier
-                && let Some(target) = self.model.subset(set, &rule.target)
-            {
-                let member = self.model.member_name(set);
-                let description = match qualifier {
-                    Some(qualifier) => format!("a {qualifier} {member} is {}", rule.target),
-                    None => format!("a {member} is {}", rule.target),
-                };
-                let _ = writeln!(
-                    self.out,
-                    "{indent}facts.containment({target}, {id}, {description:?}, &{subject});"
+                let mut implementation = String::new();
+                nested(
+                    &mut implementation,
+                    "fn facts(&self, facts: &mut engine::Facts)",
+                    &body,
                 );
+                nested(out, &format!("impl engine::Row for {ty}"), &implementation);
             }
         }
+        out.push('\n');
     }
 
-    fn reference(
-        &mut self,
-        set: BlockId,
-        subset: Option<&str>,
-        id: &str,
-        declaration: &str,
-        subject: &str,
-        indent: &str,
-    ) {
-        let name = &self.model.schema.sets[set].name;
-        if self.model.implicit(set) {
-            self.containment(name, None, id, subject, indent);
-        } else {
-            let _ = writeln!(
-                self.out,
-                "{indent}facts.set_member({set}, {id}, {declaration:?}, &{subject});"
-            );
-        }
-        if let Some(subset) = subset.and_then(|qualifier| self.model.subset(name, qualifier)) {
-            let _ = writeln!(
-                self.out,
-                "{indent}facts.subset_member({subset}, {id}, {declaration:?}, &{subject});"
-            );
-        }
+    fn fields(&self, id: BlockId, row: &str) -> Vec<String> {
+        self.model.blocks[id]
+            .fields
+            .iter()
+            .map(|field| format!("&{row}.{}", field.name))
+            .collect()
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "a nested block has both storage and unique-key owners"
-    )]
     fn block(
         &mut self,
-        block: BlockId,
-        fields: &[String],
-        inherited: &Bindings,
-        owner: Option<&str>,
-        subject: &str,
-        indent: &str,
+        id: BlockId,
+        fields: Vec<String>,
+        bindings: &mut Bindings,
+        out: &mut String,
     ) {
-        let item = &self.model.blocks[block];
-        let mut bindings = inherited.to_vec();
-        bindings.push((block, fields.to_vec()));
-        for (field, expression) in item.fields.iter().zip(fields) {
+        let item = &self.model.blocks[id];
+        bindings.fields.push((id, fields.clone()));
+        for (field, expression) in item.fields.iter().zip(&fields) {
             let declaration = format!("{}.{}", item.declaration, field.ssf.name);
-            let (guard, value, inner) = if field.ssf.optional {
-                (true, String::from("_value"), format!("{indent}    "))
+            let value = if field.ssf.optional {
+                "value"
             } else {
-                (false, expression.clone(), indent.into())
+                unborrow(expression)
             };
-            let references = matches!(
-                &field.ssf.ty,
-                Type::Member { .. } | Type::SubsetMember { .. }
-            );
-            if !references
-                && field.stage.is_none()
-                && !matches!(field.ssf.ty, Type::Collection { .. })
-            {
-                continue;
-            }
-            if guard {
-                let _ = writeln!(
-                    self.out,
-                    "{indent}if let __Some(_value) = {}.as_ref() {{",
-                    auto_borrow(expression)
-                );
-            }
+            let mut body = String::new();
             if let Some(stage) = field.stage {
-                self.stages(stage, &value, &bindings, subject, &inner);
+                self.stages(
+                    stage,
+                    if field.ssf.optional {
+                        value
+                    } else {
+                        expression
+                    },
+                    bindings,
+                    &mut body,
+                );
             } else if let Type::Collection { element, .. } = &field.ssf.ty {
+                let mut each = String::new();
+                self.reference(element, "element", &declaration, &mut each);
                 if let Some(pair) = field.pair {
-                    let _ = writeln!(
-                        self.out,
-                        "{inner}for (_position, _element, _pair) in {}.indexed() {{\n{inner}    let _pair_subject_{pair} = {subject}.pair({pair}, _position, _element);",
-                        auto_borrow(&value)
-                    );
-                    let pair_subject = format!("_pair_subject_{pair}");
-                    let nested = format!("{inner}    ");
-                    self.field_reference(element, "_element", &declaration, &pair_subject, &nested);
-                    self.block(
-                        pair,
-                        &row_fields(self.model, pair, "_pair"),
-                        &[],
-                        Some(subject),
-                        &pair_subject,
-                        &nested,
-                    );
-                    let _ = writeln!(self.out, "{inner}}}");
-                } else if matches!(&**element, Type::Member { .. } | Type::SubsetMember { .. }) {
-                    let _ = writeln!(
-                        self.out,
-                        "{inner}for _element in {}.iter() {{",
-                        auto_borrow(&value)
-                    );
-                    self.field_reference(
-                        element,
-                        "_element",
-                        &declaration,
-                        subject,
-                        &format!("{inner}    "),
-                    );
-                    let _ = writeln!(self.out, "{inner}}}");
+                    let has_element = !each.is_empty();
+                    self.block(pair, self.fields(pair, "pair"), bindings, &mut each);
+                    if !each.is_empty() {
+                        self.pairs.insert(pair);
+                        let key = &self.model.blocks[pair].key;
+                        let element = if has_element { "element" } else { "_element" };
+                        let pair = if each.contains("pair.") {
+                            "pair"
+                        } else {
+                            "_pair"
+                        };
+                        let value = if field.ssf.optional {
+                            value
+                        } else {
+                            expression
+                        };
+                        let _ = writeln!(
+                            body,
+                            "facts.pairs({key}, {value}, |facts, {element}, {pair}| {{"
+                        );
+                        indent(&mut body, &each);
+                        body.push_str("});\n");
+                    }
+                } else if !each.is_empty() {
+                    nested(&mut body, &format!("for element in {value}.iter()"), &each);
                 }
             } else {
-                self.field_reference(
-                    &field.ssf.ty,
-                    auto_borrow(&value),
-                    &declaration,
-                    subject,
-                    &inner,
-                );
+                self.reference(&field.ssf.ty, value, &declaration, &mut body);
             }
-            if guard {
-                let _ = writeln!(self.out, "{indent}}}");
+            if field.ssf.optional && !body.is_empty() {
+                nested(
+                    out,
+                    &format!("if let Some(value) = {}.as_ref()", unborrow(expression)),
+                    &body,
+                );
+            } else {
+                out.push_str(&body);
             }
         }
+        self.uniques(id, bindings, out);
+        bindings.fields.pop();
+    }
 
-        for (unique, index) in item.uniques.iter().zip(&item.lookup_ids) {
-            let Some(parts) = unique
+    fn uniques(&self, id: BlockId, bindings: &Bindings, out: &mut String) {
+        let item = &self.model.blocks[id];
+        for (unique, key) in item.uniques.iter().zip(&item.unique_keys) {
+            let mut names = Names::default();
+            for (_, fields) in &bindings.fields {
+                for field in fields.iter().filter(|field| !field.starts_with('&')) {
+                    names.claim(field);
+                }
+            }
+            let mut guards = vec![];
+            let mut uses_base = false;
+            let parts = unique
                 .fields
                 .iter()
                 .map(|name| {
-                    let (block, index) = self.model.key_field(block, name)?;
-                    let expression =
-                        &bindings.iter().rev().find(|(owner, _)| *owner == block)?.1[index];
-                    let field = &self.model.blocks[block].fields[index];
-                    let value = if field.ssf.optional {
-                        format!("{}.as_ref()?", auto_borrow(expression))
+                    let (owner, index) = self.model.key_field(id, name)?;
+                    uses_base |= bindings.base == Some(owner);
+                    let value = &bindings
+                        .fields
+                        .iter()
+                        .rev()
+                        .find(|(block, _)| *block == owner)?
+                        .1[index];
+                    let field = &self.model.blocks[owner].fields[index];
+                    let part = if field.ssf.optional {
+                        let local = names.claim(&format!("key_{}", bare(&field.name)));
+                        guards.push(format!("let Some({local}) = {}.as_ref()", unborrow(value)));
+                        local
                     } else {
-                        expression.clone()
+                        value.clone()
                     };
                     Some(if field.stage.is_some() {
-                        format!("::engine::KeyPart::new(&{}.kind())", auto_borrow(&value))
+                        format!("&{}.kind()", unborrow(&part))
                     } else {
-                        format!("::engine::KeyPart::new({value})")
+                        part
                     })
                 })
-                .collect::<Option<Vec<_>>>()
-            else {
-                continue;
+                .collect::<Option<Vec<_>>>();
+            let Some(parts) = parts else { continue };
+            let (method, value) = match parts.as_slice() {
+                [value] => ("unique", value.clone()),
+                _ => ("unique_parts", key_parts(&parts)),
             };
-            let description = format!(
-                "{}: unique {}",
-                item.declaration,
-                unique.fields.join(" and ")
-            );
-            let owner = owner.map_or_else(
-                || "__None".into(),
-                |owner| format!("__Some({owner}.clone())"),
-            );
-            let key = format!("vec![{}]", parts.join(", "));
-            if key.contains('?') {
-                let _ = writeln!(
-                    self.out,
-                    "{indent}if let __Some(key) = (|| __Some({key}))() {{\n{indent}    facts.unique({index}, {owner}, key, {description:?}, &{subject});\n{indent}}}"
-                );
+            if uses_base {
+                guards.insert(0, "let Some(base) = base".into());
+            }
+            let fact = format!("facts.{method}({key}, {value});\n");
+            if guards.is_empty() {
+                out.push_str(&fact);
             } else {
-                let _ = writeln!(
-                    self.out,
-                    "{indent}facts.unique({index}, {owner}, {key}, {description:?}, &{subject});"
-                );
+                nested(out, &format!("if {}", guards.join(" && ")), &fact);
             }
         }
     }
 
-    fn field_reference(
-        &mut self,
-        ty: &Type,
-        value: &str,
-        declaration: &str,
-        subject: &str,
-        indent: &str,
-    ) {
-        let (set, qualifier) = match ty {
+    fn reference(&self, ty: &Type, value: &str, declaration: &str, out: &mut String) {
+        let (set, subset) = match ty {
             Type::Member { set } => (set, None),
-            Type::SubsetMember { set, qualifier } => (set, Some(qualifier.as_str())),
+            Type::SubsetMember { set, qualifier } => (set, self.model.subset(set, qualifier)),
             _ => return,
         };
         if let Some(set) = self.model.set(set) {
-            self.reference(
-                set,
-                qualifier,
-                &format!("{value}.0"),
-                declaration,
-                subject,
-                indent,
+            if self.model.implicit(set) {
+                self.containment(set, Some(&format!("{value}.0")), out);
+            } else {
+                let key = &self.model.blocks[set].key;
+                let _ = writeln!(out, "facts.set_member({key}, {value}.0, {declaration:?});");
+            }
+        }
+        if let Some(subset) = subset {
+            let key = &self.model.blocks[subset].key;
+            let _ = writeln!(
+                out,
+                "facts.subset_member({key}, {value}.0, {declaration:?});"
             );
         }
     }
 
-    fn stages(
-        &mut self,
-        stage: usize,
-        value: &str,
-        bindings: &Bindings,
-        subject: &str,
-        indent: &str,
-    ) {
-        let stage = &self.model.stages[stage];
-        let _ = writeln!(self.out, "{indent}match {value} {{");
-        for (qualifier, variant) in &stage.kind.variants {
-            let ty = &stage.name;
-            let Some(block) = self
+    fn containment(&self, id: BlockId, member: Option<&str>, out: &mut String) {
+        let Some(scope) = self.model.scope(id) else {
+            return;
+        };
+        for rule in &self.model.schema.containments {
+            if rule.set == scope.set
+                && rule.subject.as_deref() == scope.within
+                && let Some(target) = self.model.subset(scope.set, &rule.target)
+            {
+                let name = self.model.member_name(scope.set);
+                let qualifier = scope
+                    .within
+                    .map_or(String::new(), |within| format!("{within} "));
+                let description = format!("a {qualifier}{name} is {}", rule.target);
+                let key = &self.model.blocks[target].key;
+                if let Some(member) = member {
+                    let _ = writeln!(
+                        out,
+                        "facts.containment_of({key}, {member}, {description:?});"
+                    );
+                } else {
+                    let _ = writeln!(out, "facts.containment({key}, {description:?});");
+                }
+            }
+        }
+    }
+
+    fn stages(&mut self, stage: usize, value: &str, bindings: &mut Bindings, out: &mut String) {
+        let definition = &self.model.stages[stage];
+        let ty = &definition.name;
+        let mut arms = String::new();
+        let mut unmatched = false;
+        for (qualifier, variant) in &definition.kind.variants {
+            let Some(id) = self
                 .model
-                .subset(stage.scope.set, qualifier)
-                .filter(|&block| {
-                    self.model.variant(block).is_some_and(|(parent, field, _)| {
-                        self.model.blocks[parent].fields[field]
-                            .stage
-                            .is_some_and(|i| self.model.stages[i].name == *ty)
+                .subset(definition.scope.set, qualifier)
+                .filter(|&id| {
+                    self.model.variant(id).is_some_and(|(parent, field, _)| {
+                        self.model.blocks[parent].fields[field].stage == Some(stage)
                     })
                 })
             else {
-                let _ = writeln!(self.out, "{indent}    {ty}::{variant} => {{}},");
+                unmatched = true;
                 continue;
             };
-            let fields = &self.model.blocks[block].fields;
-            let variables: Vec<_> = (0..fields.len())
-                .map(|i| format!("_field_{block}_{i}"))
+            let item = &self.model.blocks[id];
+            let variables: Vec<_> = item
+                .fields
+                .iter()
+                .map(|field| identifier(&format!("{}_{}", snake(qualifier), bare(&field.name))))
                 .collect();
-            let pattern = fields
+            let mut arm = String::new();
+            let _ = writeln!(arm, "facts.member_of({});", item.key);
+            self.containment(id, None, &mut arm);
+            self.block(id, variables.clone(), bindings, &mut arm);
+            let mut fields: Vec<_> = item
+                .fields
                 .iter()
                 .zip(&variables)
-                .map(|(field, value)| format!("{}: {value}", field.name))
-                .collect::<Vec<_>>()
-                .join(", ");
+                .filter(|(_, variable)| {
+                    arm.split(|c| !unicode_ident::is_xid_continue(c))
+                        .any(|word| word == bare(variable))
+                })
+                .map(|(field, variable)| format!("{}: {variable}", field.name))
+                .collect();
+            if fields.len() < variables.len() {
+                fields.push("..".into());
+            }
             let pattern = if fields.is_empty() {
                 String::new()
             } else {
-                format!(" {{ {pattern} }}")
+                format!(" {{ {} }}", fields.join(", "))
             };
-            let _ = writeln!(self.out, "{indent}    {ty}::{variant}{pattern} => {{");
-            let inner = format!("{indent}        ");
-            self.present(block, "id", subject, &inner);
-            self.block(block, &variables, bindings, None, subject, &inner);
-            let _ = writeln!(self.out, "{indent}    }},");
+            nested(&mut arms, &format!("{ty}::{variant}{pattern} =>"), &arm);
         }
-        let _ = writeln!(self.out, "{indent}}}");
+        if !arms.is_empty() {
+            if unmatched {
+                arms.push_str("_ => {}\n");
+            }
+            nested(out, &format!("match {value}"), &arms);
+        }
+    }
+}
+
+pub(crate) fn key_parts(parts: &[String]) -> String {
+    format!(
+        "vec![{}]",
+        parts
+            .iter()
+            .map(|value| format!("engine::KeyPart::new({value})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+fn unborrow(value: &str) -> &str {
+    value.strip_prefix('&').unwrap_or(value)
+}
+
+fn nested(out: &mut String, head: &str, body: &str) {
+    if body.is_empty() {
+        let _ = writeln!(out, "{head} {{}}");
+    } else {
+        let _ = writeln!(out, "{head} {{");
+        indent(out, body);
+        out.push_str("}\n");
+    }
+}
+
+fn indent(out: &mut String, body: &str) {
+    for line in body.lines() {
+        let _ = writeln!(out, "    {line}");
     }
 }

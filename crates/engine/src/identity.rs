@@ -36,7 +36,7 @@ impl Origin {
         })
     }
 
-    pub fn allocate(self, flow: &mut Flow<'_>) -> Ref {
+    pub fn allocate(self, flow: &mut Flow) -> Ref {
         let Some(counter) = flow.slot_mut(self.counter) else {
             flow.fault(Fault::new(FaultKind::WrongStore, "identity origin", vec![]));
             return Ref::INVALID;
@@ -55,7 +55,7 @@ impl Origin {
 }
 
 impl Ref {
-    const INVALID: Self = Self {
+    pub(crate) const INVALID: Self = Self {
         origin: 0,
         number: 0,
     };

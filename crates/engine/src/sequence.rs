@@ -122,13 +122,13 @@ impl Order {
         Self(store.slot(Tags::default()))
     }
 
-    pub fn iter<'a>(self, flow: &'a Flow<'_>) -> impl Iterator<Item = Ref> + use<'a> {
+    pub fn iter<'a>(self, flow: &'a Flow) -> impl Iterator<Item = Ref> + use<'a> {
         flow.slot(self.0)
             .into_iter()
             .flat_map(|tags| tags.ordered.values().copied())
     }
 
-    pub fn append(self, flow: &mut Flow<'_>, id: Ref) {
+    pub fn append(self, flow: &mut Flow, id: Ref) {
         let Some(tags) = flow.slot(self.0) else {
             flow.fault(Fault::new(FaultKind::WrongStore, "seq", vec![]));
             return;
@@ -143,11 +143,11 @@ impl Order {
         }
     }
 
-    pub fn remove(self, flow: &mut Flow<'_>, id: Ref) {
+    pub fn remove(self, flow: &mut Flow, id: Ref) {
         self.put(flow, id, None);
     }
 
-    pub fn move_before(self, flow: &mut Flow<'_>, id: Ref, before: Ref) -> bool {
+    pub fn move_before(self, flow: &mut Flow, id: Ref, before: Ref) -> bool {
         let Some(tags) = flow.slot(self.0) else {
             return false;
         };
@@ -165,7 +165,7 @@ impl Order {
         self.retag(flow) && self.move_before(flow, id, before)
     }
 
-    fn retag(self, flow: &mut Flow<'_>) -> bool {
+    fn retag(self, flow: &mut Flow) -> bool {
         let Some(tags) = flow.slot_mut(self.0) else {
             return false;
         };
@@ -181,7 +181,7 @@ impl Order {
         true
     }
 
-    fn put(self, flow: &mut Flow<'_>, id: Ref, next: Option<i128>) {
+    fn put(self, flow: &mut Flow, id: Ref, next: Option<i128>) {
         let Some(tags) = flow.slot_mut(self.0) else {
             flow.fault(Fault::new(FaultKind::WrongStore, "seq", vec![]));
             return;

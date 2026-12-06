@@ -1,13 +1,13 @@
 /// Let people flag content, and let moderators decide each flag.
 pub mod flagging {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Reporter(::engine::Ref);
+    pub struct Reporter(engine::Ref);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Target(::engine::Ref);
+    pub struct Target(engine::Ref);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct FlagId(::engine::Ref);
+    pub struct FlagId(engine::Ref);
 
     #[derive(Clone)]
     pub struct Flag {
@@ -44,165 +44,85 @@ pub mod flagging {
     }
 
     mod state_access {
-        #[allow(unused_imports)]
         use super::*;
-        #[allow(unused_imports)]
-        use ::std::option::Option::{None as __None, Some as __Some};
-        #[allow(unused_imports)]
-        use ::std::result::Result::{Err as __Err, Ok as __Ok};
+
+        const FLAGS: engine::Key = engine::Key::new("Flags");
+        const OPEN_FLAGS: engine::Key = engine::Key::new("Open Flags");
+        const OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET: engine::Key = engine::Key::new("Open Flags: unique reporter and target");
+        const DISMISSED_FLAGS: engine::Key = engine::Key::new("Dismissed Flags");
+        const UPHELD_FLAGS: engine::Key = engine::Key::new("Upheld Flags");
+
+        impl engine::Row for Flag {
+            fn facts(&self, facts: &mut engine::Facts) {
+                match &self.stage {
+                    FlagStage::Open => {
+                        facts.member_of(OPEN_FLAGS);
+                        facts.unique_parts(OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET, vec![engine::KeyPart::new(&self.reporter), engine::KeyPart::new(&self.target)]);
+                    }
+                    FlagStage::Upheld => {
+                        facts.member_of(UPHELD_FLAGS);
+                    }
+                    FlagStage::Dismissed { .. } => {
+                        facts.member_of(DISMISSED_FLAGS);
+                    }
+                }
+            }
+        }
+
+        /// Flagging's state.
         #[derive(Clone)]
         pub struct State {
-            relations: ::engine::Relations,
-            origin_0: ::engine::Origin,
-            data_0: ::engine::Rows<::std::option::Option<Flag>>,
+            relations: engine::Relations,
+            flags: engine::Table<Flag>,
         }
 
         impl State {
-            pub fn new(store: &mut ::engine::Store) -> ::std::result::Result<Self, ::engine::Fault> {
-                let state = Self {
-                    relations: ::engine::Relations::new(store),
-                    origin_0: ::engine::Origin::new(store)?,
-                    data_0: ::engine::Rows::new(store),
-                };
-                let startup = state.clone();
-                store.on_startup(move |flow| startup.startup(flow));
-                __Ok(state)
+            pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+                let relations = engine::Relations::new(store, &[FLAGS, OPEN_FLAGS, DISMISSED_FLAGS, UPHELD_FLAGS]);
+                let flags = engine::Table::owned(store, relations, FLAGS, engine::TableOrder::Set)?;
+                Ok(Self { relations, flags })
             }
-            pub fn tx<'a, 'store>(&'a mut self, flow: &'a mut ::engine::Flow<'store>) -> ::std::result::Result<Tx<'a, 'store>, ::engine::Fault> {
-                if !self.relations.belongs_to(flow) {
-                    return __Err(flow.fault(::engine::Fault::new(::engine::FaultKind::WrongStore, "Flagging", vec![])));
-                }
-                __Ok(Tx { state: self, flow })
-            }
-            fn startup(&self, _flow: &mut ::engine::Flow<'_>) {
+            pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+                self.relations.check_store(flow, "Flagging")?;
+                Ok(Tx { state: self, flow })
             }
         }
 
-        pub struct Tx<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
-        }
+        pub struct Tx<'a> { state: &'a State, flow: &'a mut engine::Flow }
 
-        impl<'store> Tx<'_, 'store> {
+        impl Tx<'_> {
             pub fn now(&self) -> u64 { self.flow.now() }
             pub fn random(&mut self) -> u64 { self.flow.random() }
-            pub fn flags(&mut self) -> FlagAccess<'_, 'store> { FlagAccess { state: self.state, flow: self.flow } }
+            pub fn flags(&mut self) -> Flags<'_> { Flags(self.state.flags.tx(self.flow)) }
         }
 
         #[derive(Clone, Copy)]
-        pub struct FlagView<'a> { _row: &'a Flag }
+        pub struct FlagView<'a> { row: &'a Flag }
         impl<'a> FlagView<'a> {
-            pub fn reporter(&self) -> &'a Reporter { &self._row.reporter }
-            pub fn target(&self) -> &'a Target { &self._row.target }
-            pub fn reason(&self) -> &'a values::Reason { &self._row.reason }
-            pub fn stage(&self) -> &'a FlagStage { &self._row.stage }
+            pub fn reporter(&self) -> &'a Reporter { &self.row.reporter }
+            pub fn target(&self) -> &'a Target { &self.row.target }
+            pub fn reason(&self) -> &'a values::Reason { &self.row.reason }
+            pub fn stage(&self) -> &'a FlagStage { &self.row.stage }
         }
 
-        pub struct FlagAccess<'a, 'store> {
-            state: &'a State,
-            flow: &'a mut ::engine::Flow<'store>,
+        pub struct Flags<'a>(engine::TableTx<'a, Flag>);
+        impl Flags<'_> {
+            pub fn add(&mut self, row: Flag) -> FlagId { FlagId(self.0.add(row)) }
+            pub fn reserve(&mut self) -> FlagId { FlagId(self.0.reserve()) }
+            pub fn fill(&mut self, id: FlagId, row: Flag) { self.0.fill(id.0, row); }
+            pub fn get(&self, id: FlagId) -> Option<FlagView<'_>> { self.0.get(id.0).map(|row| FlagView { row }) }
+            pub fn contains(&self, id: FlagId) -> bool { self.0.contains(id.0) }
+            pub fn iter(&self) -> impl Iterator<Item = FlagId> + '_ { self.0.iter().map(FlagId) }
+            pub fn remove(&mut self, id: FlagId) -> bool { self.0.remove(id.0) }
+            pub fn set_reporter(&mut self, id: FlagId, value: Reporter) { self.0.update(id.0, |flag| flag.reporter = value); }
+            pub fn set_target(&mut self, id: FlagId, value: Target) { self.0.update(id.0, |flag| flag.target = value); }
+            pub fn set_reason(&mut self, id: FlagId, value: values::Reason) { self.0.update(id.0, |flag| flag.reason = value); }
+            pub fn set_stage(&mut self, id: FlagId, value: FlagStage) { self.0.update(id.0, |flag| flag.stage = value); }
+            pub fn open(&self) -> impl Iterator<Item = FlagId> + '_ { self.0.members(OPEN_FLAGS).map(FlagId) }
+            pub fn dismissed(&self) -> impl Iterator<Item = FlagId> + '_ { self.0.members(DISMISSED_FLAGS).map(FlagId) }
+            pub fn upheld(&self) -> impl Iterator<Item = FlagId> + '_ { self.0.members(UPHELD_FLAGS).map(FlagId) }
+            pub fn find_open_by_reporter_and_target(&mut self, reporter: &Reporter, target: &Target) -> Option<FlagId> { self.0.find_parts(OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET, vec![engine::KeyPart::new(reporter), engine::KeyPart::new(target)]).map(FlagId) }
         }
-        impl FlagAccess<'_, '_> {
-            pub fn add(&mut self, row: Flag) -> FlagId {
-                let id = self.reserve();
-                self.fill(id, row);
-                id
-            }
-            pub fn reserve(&mut self) -> FlagId {
-                let id = self.state.origin_0.allocate(self.flow);
-                self.state.data_0.put(self.flow, id, __Some(__None));
-                self.state.refresh_0(self.flow, id);
-                FlagId(id)
-            }
-            pub fn fill(&mut self, id: FlagId, row: Flag) {
-                if !matches!(self.state.data_0.get(self.flow, id.0), __Some(__None)) {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::NoReservation, "Flags", vec![::engine::Subject::member(id.0)]));
-                    return;
-                }
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn get(&self, id: FlagId) -> ::std::option::Option<FlagView<'_>> {
-                self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).map(|row| FlagView { _row: row })
-            }
-            pub fn contains(&self, id: FlagId) -> bool { self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).is_some() }
-            pub fn iter(&self) -> impl ::std::iter::Iterator<Item = FlagId> + '_ { self.state.relations.members(self.flow, 0).map(FlagId) }
-            pub fn remove(&mut self, id: FlagId) -> bool {
-                if !self.contains(id) { return false; }
-                self.state.data_0.put(self.flow, id.0, __None);
-                self.state.refresh_0(self.flow, id.0);
-                true
-            }
-            pub fn set_reporter(&mut self, id: FlagId, value: Reporter) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Flags", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.reporter = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_target(&mut self, id: FlagId, value: Target) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Flags", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.target = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_reason(&mut self, id: FlagId, value: values::Reason) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Flags", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.reason = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn set_stage(&mut self, id: FlagId, value: FlagStage) {
-                let __Some(mut row) = self.state.data_0.get(self.flow, id.0).and_then(|row| row.as_ref()).cloned() else {
-                    self.flow.fault(::engine::Fault::new(::engine::FaultKind::MissingMember, "Flags", vec![::engine::Subject::member(id.0)]));
-                    return;
-                };
-                row.stage = value;
-                self.state.data_0.put(self.flow, id.0, __Some(__Some(row)));
-                self.state.refresh_0(self.flow, id.0);
-            }
-            pub fn open(&self) -> impl ::std::iter::Iterator<Item = FlagId> + '_ { self.state.relations.members(self.flow, 3).map(FlagId) }
-            pub fn dismissed(&self) -> impl ::std::iter::Iterator<Item = FlagId> + '_ { self.state.relations.members(self.flow, 4).map(FlagId) }
-            pub fn upheld(&self) -> impl ::std::iter::Iterator<Item = FlagId> + '_ { self.state.relations.members(self.flow, 5).map(FlagId) }
-            /// Looks up a unique key and faults on ambiguity.
-            pub fn find_open_by_reporter_and_target(&mut self, reporter: &Reporter, target: &Target) -> ::std::option::Option<FlagId> {
-                self.state.relations.find(self.flow, 6, __None, vec![::engine::KeyPart::new(reporter), ::engine::KeyPart::new(target)], "Open Flags: unique reporter and target")?.id().map(FlagId)
-            }
-        }
-
-        impl State {
-            fn refresh_0(&self, flow: &mut ::engine::Flow<'_>, id: ::engine::Ref) {
-                let _subject = ::engine::Subject::row(0, id);
-                let mut facts = ::engine::Facts::default();
-                let base = self.data_0.get(flow, id).and_then(|row| row.as_ref());
-                if matches!(self.data_0.get(flow, id), __Some(__None)) { facts.missing("Flags", &_subject); }
-                if let __Some(_row) = base {
-                    facts.present(0, id);
-                    match &_row.stage {
-                        FlagStage::Open => {
-                            facts.present(3, id);
-                            facts.unique(6, __None, vec![::engine::KeyPart::new(&_row.reporter), ::engine::KeyPart::new(&_row.target)], "Open Flags: unique reporter and target", &_subject);
-                        },
-                        FlagStage::Upheld => {
-                            facts.present(5, id);
-                        },
-                        FlagStage::Dismissed { explanation: _field_4_0 } => {
-                            facts.present(4, id);
-                        },
-                    }
-                }
-                self.relations.replace(flow, _subject, facts);
-            }
-        }
-
     }
     pub use state_access::*;
 }

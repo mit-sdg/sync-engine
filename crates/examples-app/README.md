@@ -26,7 +26,7 @@ include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 Tests write actions against the generated `Tx` facade and run them inside a flow on `engine::Store`:
 
 ```rust
-fn publish(tx: &mut publishing::Tx<'_, '_>, item: publishing::Item) {
+fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
     let published_at = publishing::values::Time(tx.now());
     tx.items()
         .set_status(item, publishing::ItemStatus::Published { published_at });

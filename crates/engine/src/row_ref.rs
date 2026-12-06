@@ -1,24 +1,22 @@
 use std::fmt;
 
-use crate::Ref;
+use crate::{Key, Ref};
 
-/// A declaration's index within one generated concept.
-pub type Scope = usize;
-
+/// A row or pair named in a fault.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Root {
     Member(Ref),
-    Row(Scope, Ref),
-    Singleton(Scope),
+    Row(Key, Ref),
+    Singleton(Key),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Subject {
+pub struct RowRef {
     root: Root,
-    pairs: Vec<(Scope, usize, String)>,
+    pairs: Vec<(Key, usize, String)>,
 }
 
-impl Subject {
+impl RowRef {
     pub fn member(id: Ref) -> Self {
         Self {
             root: Root::Member(id),
@@ -26,26 +24,31 @@ impl Subject {
         }
     }
 
-    pub fn row(scope: Scope, id: Ref) -> Self {
+    pub fn row(scope: Key, id: Ref) -> Self {
         Self {
             root: Root::Row(scope, id),
             pairs: vec![],
         }
     }
 
-    pub fn singleton(scope: Scope) -> Self {
+    pub fn singleton(scope: Key) -> Self {
         Self {
             root: Root::Singleton(scope),
             pairs: vec![],
         }
     }
 
-    pub fn pair(&self, scope: Scope, position: usize, element: impl fmt::Debug) -> Self {
-        let mut subject = self.clone();
-        subject
-            .pairs
-            .push((scope, position, format!("{element:?}")));
-        subject
+    pub fn pair(&self, scope: Key, position: usize, element: impl fmt::Debug) -> Self {
+        let mut row = self.clone();
+        row.pairs.push((scope, position, format!("{element:?}")));
+        row
+    }
+
+    pub(crate) fn key(&self) -> Option<Key> {
+        match self.root {
+            Root::Row(key, _) | Root::Singleton(key) => Some(key),
+            Root::Member(_) => None,
+        }
     }
 
     pub fn id(&self) -> Option<Ref> {
@@ -60,7 +63,7 @@ impl Subject {
     }
 }
 
-impl fmt::Display for Subject {
+impl fmt::Display for RowRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(id) = self.id() {
             write!(f, "{id:?}")?;

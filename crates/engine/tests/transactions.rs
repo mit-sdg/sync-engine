@@ -1,32 +1,42 @@
 use engine::{
-    Cell, Facts, Failure, Fault, FaultKind, KeyPart, Order, Origin, Promise, Relations, Rows,
-    Store, Subject,
+    Count, Facts, Failure, Fault, FaultKind, Key, Promise, Ref, Relations, Row, RowRef, Single,
+    Store, Table, TableOrder,
 };
 
-fn key(value: &str) -> Vec<KeyPart> {
-    vec![KeyPart::new(&value.to_owned())]
+const THINGS: Key = Key::new("Things");
+const NAME: Key = Key::new("Things: unique name");
+const FIRST: Key = Key::new("First");
+
+#[derive(Clone)]
+struct Thing(&'static str);
+
+impl Row for Thing {
+    fn facts(&self, facts: &mut Facts) {
+        facts.unique(NAME, &self.0);
+    }
+}
+
+#[derive(Clone)]
+struct First(Ref);
+impl Row for First {}
+
+fn things(store: &mut Store, order: TableOrder) -> (Relations, Table<Thing>) {
+    let index = Relations::new(store, &[THINGS, FIRST]);
+    (index, Table::owned(store, index, THINGS, order).unwrap())
 }
 
 #[test]
 fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
     let mut store = Store::new().unwrap();
-    let ids = Origin::new(&mut store).unwrap();
-    let rows = Rows::new(&mut store);
-    let cell = Cell::new(&mut store);
-    let order = Order::new(&mut store);
-    let index = Relations::new(&mut store);
-    let first = store
+    let (index, things) = things(&mut store, TableOrder::Seq);
+    let cell = Single::new(&mut store, index, FIRST, Count::Required);
+    let (first, last) = store
         .startup(0, 0, |flow| {
-            let first = ids.allocate(flow);
-            rows.put(flow, first, Some("one"));
-            cell.put(flow, Some(first));
-            order.append(flow, first);
-            let member = Subject::member(first);
-            let mut facts = Facts::default();
-            facts.present(0, first);
-            facts.unique(1, None, key("one"), "Things: unique name", &member);
-            index.replace(flow, member, facts);
-            Ok::<_, Fault>(first)
+            let mut things = things.tx(flow);
+            let first = things.add(Thing("one"));
+            let last = things.add(Thing("last"));
+            cell.tx(flow).set(First(first));
+            Ok::<_, Fault>((first, last))
         })
         .unwrap();
     let mut failed = first;
@@ -34,40 +44,28 @@ fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
     let result = store.flow(7, 42, |flow| -> Result<(), &str> {
         assert_eq!(flow.now(), 7);
         draw = flow.random();
-        failed = ids.allocate(flow);
-        rows.put(flow, first, None);
-        rows.put(flow, failed, Some("two"));
-        cell.put(flow, Some(failed));
-        order.append(flow, failed);
-        assert!(order.move_before(flow, failed, first));
-        order.remove(flow, first);
-        index.replace(flow, Subject::member(first), Facts::default());
-        let member = Subject::member(failed);
-        let mut facts = Facts::default();
-        facts.present(0, failed);
-        facts.unique(1, None, key("two"), "Things: unique name", &member);
-        index.replace(flow, member, facts);
+        let mut things = things.tx(flow);
+        failed = things.add(Thing("two"));
+        assert!(things.move_before(failed, first));
+        assert!(things.remove(first));
+        cell.tx(flow).set(First(failed));
         Err("refused")
     });
     assert_eq!(result, Err(Failure::Refused("refused")));
     store
         .flow(8, 42, |flow| {
             assert_eq!(flow.random(), draw);
-            assert_eq!(rows.get(flow, first), Some(&"one"));
-            assert!(rows.get(flow, failed).is_none());
-            assert_eq!(cell.get(flow), Some(&first));
-            assert_eq!(order.iter(flow).collect::<Vec<_>>(), [first]);
-            assert_eq!(index.members(flow, 0).collect::<Vec<_>>(), [first]);
-            assert_eq!(
-                index.find(flow, 1, None, key("one"), "Things: unique name"),
-                Some(Subject::member(first))
-            );
-            assert!(
-                index
-                    .find(flow, 1, None, key("two"), "Things: unique name")
-                    .is_none()
-            );
-            assert_ne!(ids.allocate(flow), failed);
+            assert_eq!(cell.tx(flow).get()?.0, first);
+            let mut things = things.tx(flow);
+            assert_eq!(things.get(first).map(|row| row.0), Some("one"));
+            assert!(things.get(failed).is_none());
+            assert_eq!(things.iter().collect::<Vec<_>>(), [first, last]);
+            assert_eq!(things.members(THINGS).collect::<Vec<_>>(), [first, last]);
+            assert_eq!(things.find(NAME, &"one"), Some(first));
+            assert_eq!(things.find(NAME, &"two"), None);
+            let next = things.reserve();
+            assert_ne!(next, failed);
+            things.fill(next, Thing("next"));
             Ok::<_, Fault>(())
         })
         .unwrap();
@@ -76,28 +74,21 @@ fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
 #[test]
 fn an_unfilled_reservation_breaks_promise_two() {
     let mut store = Store::new().unwrap();
-    let ids = Origin::new(&mut store).unwrap();
-    let rows = Rows::<Option<()>>::new(&mut store);
-    let index = Relations::new(&mut store);
+    let (_, things) = things(&mut store, TableOrder::Set);
     let mut reserved = None;
     let result = store.startup(0, 0, |flow| {
-        let id = ids.allocate(flow);
-        reserved = Some(id);
-        rows.put(flow, id, Some(None));
-        let member = Subject::member(id);
-        let mut facts = Facts::default();
-        facts.missing("Posts", &member);
-        index.replace(flow, member, facts);
+        reserved = Some(things.tx(flow).reserve());
         Ok::<_, Fault>(())
     });
     let Err(Failure::Fault(fault)) = result else {
         panic!("unfilled reservation committed")
     };
     assert_eq!(fault.kind, FaultKind::Promise(Promise::Required));
-    assert_eq!(fault.members, vec![Subject::member(reserved.unwrap())]);
+    assert_eq!(fault.declaration, "Things");
+    assert_eq!(fault.members, vec![RowRef::row(THINGS, reserved.unwrap())]);
     store
         .startup(0, 0, |flow| {
-            assert!(rows.get(flow, reserved.unwrap()).is_none());
+            assert!(things.tx(flow).get(reserved.unwrap()).is_none());
             Ok::<_, Fault>(())
         })
         .unwrap();
@@ -106,79 +97,83 @@ fn an_unfilled_reservation_breaks_promise_two() {
 #[test]
 fn observing_a_mid_swap_duplicate_faults_but_an_unobserved_swap_commits() {
     let mut store = Store::new().unwrap();
-    let ids = Origin::new(&mut store).unwrap();
-    let index = Relations::new(&mut store);
-    let declaration = "Accounts: unique email";
-    let put = |flow: &mut engine::Flow<'_>, id, value: &str| {
-        let member = Subject::member(id);
-        let mut facts = Facts::default();
-        facts.unique(0, None, key(value), declaration, &member);
-        index.replace(flow, member, facts);
-    };
+    let (_, things) = things(&mut store, TableOrder::Set);
     let (a, b) = store
         .startup(0, 0, |flow| {
-            let a = ids.allocate(flow);
-            let b = ids.allocate(flow);
-            put(flow, a, "a");
-            put(flow, b, "b");
-            Ok::<_, Fault>((a, b))
+            let mut things = things.tx(flow);
+            Ok::<_, Fault>((things.add(Thing("a")), things.add(Thing("b"))))
         })
         .unwrap();
     let result = store.flow(1, 0, |flow| {
-        put(flow, a, "b");
-        assert_eq!(
-            index.find(flow, 0, None, key("b"), declaration),
-            Some(Subject::member(a))
-        );
-        put(flow, b, "a");
+        let mut things = things.tx(flow);
+        things.update(a, |row| row.0 = "b");
+        assert_eq!(things.find(NAME, &"b"), Some(a));
+        things.update(b, |row| row.0 = "a");
         Ok::<_, Fault>(())
     });
     let Err(Failure::Fault(fault)) = result else {
         panic!("ambiguous lookup committed")
     };
     assert_eq!(fault.kind, FaultKind::AmbiguousLookup);
-    assert_eq!(fault.declaration, declaration);
-    assert_eq!(fault.members, [Subject::member(a), Subject::member(b)]);
+    assert_eq!(fault.declaration, "Things: unique name");
+    assert_eq!(
+        fault.members,
+        [RowRef::row(THINGS, a), RowRef::row(THINGS, b)]
+    );
     store
         .flow(2, 0, |flow| {
-            assert_eq!(
-                index.find(flow, 0, None, key("b"), declaration),
-                Some(Subject::member(b))
-            );
-            put(flow, a, "b");
-            put(flow, b, "a");
+            let mut things = things.tx(flow);
+            assert_eq!(things.find(NAME, &"b"), Some(b));
+            things.update(a, |row| row.0 = "b");
+            things.update(b, |row| row.0 = "a");
             Ok::<_, Fault>(())
         })
         .unwrap();
 }
 
+const TASKS: Key = Key::new("Tasks");
+const DONE: Key = Key::new("Done Tasks");
+const REVIEWS: Key = Key::new("Reviews");
+
+#[derive(Clone)]
+struct Task(bool);
+impl Row for Task {
+    fn facts(&self, facts: &mut Facts) {
+        if self.0 {
+            facts.member_of(DONE);
+        }
+    }
+}
+
+struct Review(Ref);
+impl Row for Review {
+    fn facts(&self, facts: &mut Facts) {
+        facts.set_member(TASKS, self.0, "Reviews.doneTask");
+        facts.subset_member(DONE, self.0, "Reviews.doneTask");
+    }
+}
+
 #[test]
 fn promises_one_and_three_report_the_source_and_the_removed_member() {
     let mut store = Store::new().unwrap();
-    let ids = Origin::new(&mut store).unwrap();
-    let index = Relations::new(&mut store);
+    let index = Relations::new(&mut store, &[TASKS, DONE, REVIEWS]);
+    let tasks = Table::owned(&mut store, index, TASKS, TableOrder::Set).unwrap();
+    let reviews = Table::owned(&mut store, index, REVIEWS, TableOrder::Set).unwrap();
     let (task, review) = store
         .startup(0, 0, |flow| {
-            let task = ids.allocate(flow);
-            let review = ids.allocate(flow);
-            let mut facts = Facts::default();
-            facts.present(0, task);
-            facts.present(1, task);
-            index.replace(flow, Subject::member(task), facts);
-            let mut facts = Facts::default();
-            facts.set_member(0, task, "Reviews.doneTask", &Subject::member(review));
-            facts.subset_member(1, task, "Reviews.doneTask", &Subject::member(review));
-            index.replace(flow, Subject::member(review), facts);
+            let task = tasks.tx(flow).add(Task(true));
+            let review = reviews.tx(flow).add(Review(task));
             Ok::<_, Fault>((task, review))
         })
         .unwrap();
     for promise in [Promise::SetMember, Promise::SubsetMember] {
         let result = store.flow(1, 0, |flow| {
-            let mut facts = Facts::default();
+            let mut tasks = tasks.tx(flow);
             if promise == Promise::SubsetMember {
-                facts.present(0, task);
+                tasks.update(task, |row| row.0 = false);
+            } else {
+                assert!(tasks.remove(task));
             }
-            index.replace(flow, Subject::member(task), facts);
             Ok::<_, Fault>(())
         });
         let Err(Failure::Fault(fault)) = result else {
@@ -188,7 +183,50 @@ fn promises_one_and_three_report_the_source_and_the_removed_member() {
         assert_eq!(fault.declaration, "Reviews.doneTask");
         assert_eq!(
             fault.members,
-            [Subject::member(review), Subject::member(task)]
+            [RowRef::row(REVIEWS, review), RowRef::member(task)]
         );
     }
+}
+
+#[test]
+fn filling_a_filled_slot_and_updating_a_removed_row_fault() {
+    let mut store = Store::new().unwrap();
+    let (_, table) = things(&mut store, TableOrder::Set);
+    let id = store
+        .startup(0, 0, |flow| {
+            Ok::<_, Fault>(table.tx(flow).add(Thing("one")))
+        })
+        .unwrap();
+    let result = store.flow(0, 0, |flow| {
+        table.tx(flow).fill(id, Thing("two"));
+        Ok::<_, Fault>(())
+    });
+    assert_eq!(
+        result,
+        Err(Failure::Fault(Fault::new(
+            FaultKind::NoReservation,
+            "Things",
+            vec![RowRef::member(id)]
+        )))
+    );
+    let result = store.flow(0, 0, |flow| {
+        let mut table = table.tx(flow);
+        assert!(table.remove(id));
+        table.update(id, |row| row.0 = "two");
+        Ok::<_, Fault>(())
+    });
+    assert_eq!(
+        result,
+        Err(Failure::Fault(Fault::new(
+            FaultKind::MissingMember,
+            "Things",
+            vec![RowRef::member(id)]
+        )))
+    );
+    store
+        .flow(0, 0, |flow| {
+            assert_eq!(table.tx(flow).get(id).map(|row| row.0), Some("one"));
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
 }
