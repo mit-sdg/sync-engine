@@ -1,26 +1,26 @@
-# Error recovery: design (proposal)
+# Error recovery: design (proposal, revision 2)
 
-**Status:** proposal, 2026-12-06, after three review rounds kept finding
-"one mistake, two messages" cases. Replaces the recovery rules that grew one
-case at a time in `layout.rs`, `state.rs`, and `check/`.
+**Status:** proposal, 2026-12-06. Revised after design advice from GPT-6.2
+Astra and GPT-6.2 Sol (`../advisors/11-recovery-design/`). Replaces the
+recovery rules that grew one case at a time in `layout.rs`, `state.rs`, and
+`check/`.
 
 ## The goal
 
 When a `.concept` file has mistakes:
 
-1. **One mistake, one message.** A single mistake gives one error, on the line
-   that has the mistake (or, for a missing piece, on the line that needs it).
-2. **No hidden mistakes.** A second, unrelated mistake still gets its own
-   message in the same run.
-3. **The best reading.** What was written is recovered as the author most
-   likely meant it, so the schema of a file with errors is still useful to an
-   editor.
+1. **One mistake, one message,** on the line that has the mistake (or, for a
+   missing piece, on the line that needs it).
+2. **No hidden mistakes.** An unrelated mistake still gets its own message in
+   the same run, even when it uses the same words.
+3. **The best reading.** The file is recovered as the author most likely
+   meant it, so an editor still gets a useful schema.
 
 ## Why the current recovery keeps failing
 
 A probe applied one ordinary mistake to one state line of each example
-concept: 425 files. 40 of them (9%) gave extra messages; keyword typos gave
-none, because earlier rounds fixed them one by one.
+concept (425 files). 40 gave extra messages, and fixing the cases reviewers
+reported, one by one, did not change that number.
 
 | Mistake | Files | Extra messages |
 | --- | ---: | ---: |
@@ -31,137 +31,181 @@ none, because earlier rounds fixed them one by one.
 | a type name in lowercase (`a set of flags with`) | 57 | 5 |
 | a line indented one or two spaces too far | 122 | 10 |
 
-The failures come from two kinds of damage, each handled today by scattered
-patches:
+Two kinds of damage, each handled by scattered patches:
 
-- **Structure.** A line at the wrong depth changes which block every later
-  line belongs to. Recovery is a set of local guesses (jump shifts, stray
-  lines promoted, empty `with`, missing `with`), each added for one reported
-  case, so new combinations keep appearing.
-- **Names.** A line that cannot be read leaves names undeclared that later
-  lines use. Suppression is a word list consulted at about eight lookup
-  sites, each with its own matching (exact, minus a final `s`, first letter
-  lowercased), so `flags` versus `Flags` slips through one site and not
-  another.
+- **Structure:** a line at the wrong depth changes which block later lines
+  belong to. Recovery is a set of local guesses, one per reported case.
+- **Names:** a line that cannot be read leaves names undeclared. Suppression is
+  a word list consulted at about eight sites, each matching differently, and
+  it is both too narrow (`flags` vs `Flags`) and too broad (with
+  `a label Text !` broken, an unrelated `unique text` is silenced).
 
-And the rule itself is only checked by hand-picked tests, so each review
-round finds a few more cases by thinking up inputs.
+## The principle: the fewest corrections, at two levels
 
-## Mechanism 1: the block structure with the fewest corrections
+Recovery chooses the reading that needs the **fewest corrections**, first
+within a line, then across lines. Each correction is one message. Everything
+downstream then works on a normal, valid-looking reading, so most cascades
+cannot happen at all.
 
-The state reader decides the block structure **after** each line has been
-parsed on its own, by choosing the reading that needs the fewest
-corrections. This replaces every structural guess with one rule.
+### Level 1: repairing a line
 
-### Facts about each line
+A state line that does not parse is tried with **one small edit** to its
+words, in the position it was written:
 
-Each state line is parsed alone, in both positions, which is cheap:
+- a word replaced by a keyword it is one letter from, or in the wrong case
+  (`wiht` → `with`, `Set` → `set`);
+- the first letter of a name changed in case (`flags` → `Flags`,
+  `Title` → `title` in a field-name slot);
+- one word removed (`a Reporter !` → `a Reporter`);
+- `or` / `and` inserted before the last item of a list.
+
+If the edits that parse all mean the same thing (they declare the same
+names), that reading is used **provisionally**: the line keeps its one error
+message, whose hint names the edit ("did you mean `with`?"), and everything
+else treats it as written correctly. The hints that today only suggest a fix
+become the fix the reader uses.
+
+If no edit parses, or the edits disagree, the line stays unrecognized. The
+names that the parsing edits would declare become **failed bindings** (see
+Names below); if none parse, it declares nothing.
+
+### Level 2: choosing the block structure
+
+Each line now has a form (from its own parse or its repair), so the state
+reader knows facts about it:
 
 | Fact | Meaning |
 | --- | --- |
-| `top` | It is a valid line directly under `state`. |
-| `member` | It is a valid line inside a block. |
-| `opens` | It ends in `with`, so lines must be indented under it. |
-| `can_open` | It is a declaration or a set field, so it could take `with`. |
-| `failed` | It parses in neither position (already reported). |
+| `top` / `member` | The form is valid directly under `state` / inside a block. |
+| `opens` | It ends in `with`: lines must be indented under it. |
+| `can_open` | A declaration or set field: it could take `with`. |
+| `leaf` | It can never have lines under it (value field, classification, `unique` line, `Rule:` line, containment sentence). |
 
-A failed line that ends in ` is` or `,`, or whose deeper lines complete it,
-is first joined with those lines into one wrapped line, as today.
+An unrecognized line keeps the facts its words make likely (ending in
+`with` → `opens`; otherwise `leaf`), so a broken line never swallows the
+lines under it for free.
 
-### The rule
+Wrapped classifications are recognized first, with the classification
+grammar and each word's own position: a line plus the deeper lines that
+complete it become one line. A wrap never absorbs a line that is a field or
+`unique` line on its own.
 
-Give every line a depth so that the result is a valid tree, choosing the
-depths that need the fewest **corrections**:
+The state reader then gives every line a depth so the result is a valid tree,
+ranking readings by, in order:
 
-| Correction | Cost | Message (at) |
+1. **Fewest corrections.** A correction is: a run of consecutive lines moved
+   by the same number of levels (one message at the run's first line, "indented
+   N level(s) too far/too little"); an opener with nothing under it
+   (`EmptyWith`); a `can_open` line with lines under it but no `with`
+   (`MissingWith`); a line whose form does not fit where it stands (its
+   unrecognized-line message). A line whose indentation the layout reader
+   already reported (a tab, an odd number of spaces) is moved without a new
+   message.
+2. **Fewest lines whose form is lost.** Keep every parsed line in a position
+   where its form is valid.
+3. **Openers keep their promise.** Prefer readings where each `with` gets
+   lines under it.
+4. **Fewest moved lines, then the smallest moves.**
+5. **The structure as written.**
+
+Documented conventions where text cannot tell two histories apart:
+
+- `a set of Items` followed by deeper lines: `MissingWith`.
+- `a set of Tags with` followed, at the same depth, by a declaration that has
+  its own block: it stays where it is; `EmptyWith`.
+- `a set of Tags with` followed, at the same depth, by a line that can only be
+  a member (`a unique Name`, `a title Text`): the line is moved into the
+  block; one "indented too little" message.
+
+The choice is exact: a small dynamic program over the lines, state = current
+depth. Valid files take the zero-cost reading directly. A test compares it
+with exhaustive search on short random inputs.
+
+**The section boundary.** A state line pulled to column one is not a section
+heading (it starts with `a`, `an`, `unique`, or `Rule:`), so the layout
+reader keeps it in the current section, at depth 0, for the state reader to
+place.
+
+**Seq fields.** A `seq` field written with `with` keeps its block for checking
+independent mistakes inside it; the only message is `SeqFieldBlock`.
+
+### What it does with today's failures
+
+| Written | Reading | Messages |
 | --- | --- | --- |
-| A run of consecutive lines moved by the same number of levels | 1 | "indented N level(s) too far/too little" (first line of the run) |
-| An opener with no deeper line after it | 1 | `EmptyWith` (the opener) |
-| A `can_open` line with deeper lines but no `with` | 1 | `MissingWith` (the line) |
-| A line at the top level that is not `top`, or inside a block that is not `member` | 1 | its unrecognized-line message (the line) |
+| `a set of flags with` | `Flags` repaired; the set, its fields, and `Open Flags` all resolve | 1 |
+| `a Reporter !` | repaired to `a Reporter`; `unique reporter and target` resolves | 1 |
+| first field pulled out of its block | moved back in | 1 |
+| a middle field pulled out | moved back in; later fields stay | 1 |
+| `a set of Sessions with` pushed under a singleton block | moved back out; its fields stay its own | 1 |
+| a whole block pushed in | moved back together | 1 |
+| `unique a and b` pushed under the field before it | moved back | 1 |
 
-- A line whose indentation was already reported by the layout reader (a tab,
-  an odd number of spaces) can be moved for free: it already has its message.
-- A failed line fits anywhere and may have lines under it, at no cost.
-- A line that cannot open a block (a value field, a classification, a
-  `unique` line, a `Rule:` line, a containment sentence) never has lines
-  under it: the lines must be moved.
-- **Ties:** prefer the structure as written; then prefer fewer changes of
-  shift between consecutive lines (keep lines' indentation relative to each
-  other).
+## Names: one resolver, typed keys, failed bindings
 
-The choice is exact, not greedy: a small dynamic program over the lines,
-whose state is the current depth (a few levels), so it costs nothing.
+Every name the checker resolves goes through one resolver in
+`check/resolve.rs`, which answers `Found`, `Failed`, or `Missing`. Only
+`Missing` gives an "unknown name" message.
 
-### What it does with the cases that fail today
-
-| Written | Chosen reading | Messages |
-| --- | --- | --- |
-| first field pulled out of its block (`a set of Flags with` / `a Reporter` at the same depth / more fields below) | `a Reporter` is the block's first field | 1: indented too little |
-| a middle field pulled out | it stays in the block; later fields stay with it | 1 |
-| a declaration pushed one level in under a singleton block (`a set of Sessions with`) | it is top-level again; its fields stay its own | 1: indented too far |
-| only a declaration pushed in, its fields correct | the declaration moves back; fields stay | 1 |
-| a whole block pushed in | the block moves back together | 1 (one run) |
-| `unique a and b` pushed under the field before it | it stays in the block | 1 |
-| `a set of Notes` with fields under it | fields belong to `Notes` | 1: `MissingWith` |
-| `a set of Tags with` followed by another declaration at the same depth | as written (the tie rule) | 1: `EmptyWith` |
-
-## Mechanism 2: one name table, with failed entries
-
-Every name the checker resolves goes through **one resolver**, which answers
-`Found`, `Failed`, or `Missing`. Only `Missing` gives an "unknown name"
-message. No other code decides whether to report an unknown name.
-
-- **Failed entries.** Every name that a construct which failed *might* have
-  declared is entered as failed:
-  - the words of an unrecognized line, and of every line in its discarded
-    block, as type names, set names, and qualifiers;
-  - the candidate field names of an unrecognized line inside a block (each
-    word, and each run of words joined as a derived name), in that block's
-    field scope;
-  - the words of a rejected declaration (a missing singular, a reserved
+- **Typed keys.** Set names, member types, classification types, and
+  singletons are concept-wide; qualifiers are keyed by their set; field names
+  by their block. A name in one namespace never silences another.
+- **Failed bindings** come only from declarations that could not be kept, and
+  carry where they came from:
+  - an unrecognized line's possible declarations (from its parsing edits),
+    derived with the same naming rules as valid declarations;
+  - a declaration the checker rejected (a missing singular, a reserved
     parameter name, a second set with the same member type, a subset of an
     unknown set);
-  - a field whose type failed, in its block's field scope.
-- **Matching.** Valid names match exactly, always first. Failed entries match
-  loosely (letter case ignored, a final `s` ignored), since they only decide
-  whether to stay silent, and only after a valid lookup has failed. So a
-  valid file's meaning can never change.
-- **Scopes.** Type names are concept-wide. Field names belong to a block,
-  which also sees its set's fields and the fields of every subset it lies
-  inside, computed once and used by every pass (classifications, fields,
-  `unique` lines, warnings).
+  - anything declared inside a dropped block, and relationships it would
+    have created (a broken classification on `Active Items` still links its
+    stages to `Active Items`, so `unique tag` in `Ready Items` resolves);
+  - a field whose type failed.
+- **Matching is exact** (after NFC normalization). Case and plural repairs
+  happen only at the damaged line (level 1), never at lookups.
+- **Failures propagate.** A failed `Flags` makes `a set of Open Flags` a
+  failed declaration, which makes `an Open Flag` a failed reference: one
+  message in total.
+- **Rejected blocks are still checked** for mistakes that do not depend on the
+  rejected declaration (a field's own type, a `unique` line naming a field of
+  the same block), so independent mistakes inside them are not hidden.
 
-## Mechanism 3: the rule is a test
+## The rule as a test
 
-- **One mistake.** For every kind of mistake in a list, applied to every state
-  line of the eleven examples: at most one error; for kinds that are always
-  errors (typos, junk), exactly one, on the mistaken line. Today's list: the
-  eight keyword typos, missing `or`/`and`, junk at the end, a lowercase type,
-  a capitalized field name, one or two spaces too far, two too little, a tab.
-- **Two mistakes.** Two always-error mistakes in two different declarations
-  with no shared names: both lines get their error, and nothing else.
-- Reviewers then add kinds of mistake (one line each) rather than single
-  cases; the test finds every instance.
+- **Mutations on tokens,** classified by what they produce in context (a typo
+  that yields another valid name is not an error; junk after `Rule:` is
+  prose). Kinds: the keyword typos, missing and extra `with`, missing
+  `or`/`and`, junk at the end, a lowercase type, a capitalized field name,
+  one or two spaces too far, two too little, a tab, a whole block shifted, a
+  line pulled to column one, a broken classification continuation, a damaged
+  explicit singular.
+- **Oracle:** count every error, including two on one line. For a mistake with
+  one clear location: exactly one error, there, of the expected kind. For an
+  ambiguous mistake: at most one error, at a plausible repair site. For a
+  repair with one clear meaning: the schema equals the original's.
+- **Two mistakes:** the errors equal the union of each mistake's errors alone
+  (kinds and positions), including pairs that share words in different
+  scopes and pairs in the same block (`a label Text !` with an unrelated
+  `unique text`).
+- Small fixtures for relationships (stage inheritance, inherited `unique`
+  lines) alongside the eleven examples.
 
 ## What moves where
 
-- **`layout.rs`** keeps the characters of indentation only: tabs, odd spaces,
-  non-space whitespace, the first line. Levels and jumps leave it (no shift
-  tracking).
-- **`state.rs`** owns block structure: line facts, wraps, the chosen depths,
-  the tree. `no_block`, stray promotion, and the jump rules go.
-- **`check/`** gets the name table and the resolver; the rejected-word list
-  and its matching rules go.
+- **`layout.rs`:** the characters of indentation (tabs, odd spaces, non-space
+  whitespace) and sections. No level or jump logic.
+- **`grammar.rs` / `hints.rs`:** line forms in both positions, and the one-edit
+  repairs (the hints become the repairs).
+- **`state.rs` + `state/structure.rs`:** line facts, wraps, the ranked choice
+  of depths, the tree, and one message per correction.
+- **`check/resolve.rs`:** typed keys, `Found` / `Failed(origin)` / `Missing`,
+  propagation. The rejected-word list and its matching rules go.
 - **Guideline 12** becomes: the layout reader owns the characters of
-  indentation, the state reader owns blocks (using each line's form), the
-  grammar owns line forms, the checker owns names.
+  indentation and sections, the grammar owns line forms and their repairs,
+  the state reader owns blocks, the checker owns names.
 - **Messages:** `IndentationJump` and `UnexpectedIndent` become
-  `IndentedTooFar`, plus a new `IndentedTooLittle`.
+  `IndentedTooFar`, plus `IndentedTooLittle`; unrecognized-line hints name the
+  edit used.
 
-## Open points
-
-- The exact tie-breaking, checked against every probe case.
-- Whether loose matching of failed entries is too broad (it can only silence
-  a message about the same word after another error).
-- Message wording for a run of moved lines.
+**Size:** both advisors estimate about 100–400 more lines of source than
+today's 3,440, for two small modules that replace the scattered recovery.
