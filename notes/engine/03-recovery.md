@@ -223,6 +223,40 @@ Every name the checker resolves goes through one resolver in
 - Small fixtures for relationships (stage inheritance, inherited `unique`
   lines) alongside the eleven examples.
 
+## Code organization: core, recover, report (step 5)
+
+Asked for by the lead designer (2026-12-06): handling mistakes must not make
+the code for reading valid SSF harder to read, and what to do with errors and
+warnings should be a separate, replaceable choice. After steps 3 and 4 land,
+the crate is reorganized, with no change in behavior:
+
+```text
+core/      reads valid SSF: layout → line forms → blocks → checking → schema.
+           Emits raw problems as plain facts ("`Flags` is not a known set
+           name"), with no suppression, no guessing, no wording.
+
+recover/   runs only when the core meets a problem:
+           line.rs       one-word repairs of a broken line
+           structure.rs  the block structure with the fewest corrections
+           names.rs      names that failed because of an earlier mistake
+
+report/    turns raw problems into diagnostics: which to show (one per
+           mistake, one per line, none that an earlier failure explains),
+           severity, and wording and hints (today's errors/).
+```
+
+- The core never sees a broken line or an inconsistent tree: a line that does
+  not parse goes to `recover::line` and comes back repaired (plus a repair
+  fact); inconsistent indentation goes to `recover::structure` and comes back
+  as a corrected tree.
+- The checker reports every unknown name it meets; `report` drops those whose
+  cause `recover` recorded as failed. Suppression leaves the checker.
+- Different users of the crate can choose the report policy (an editor shows
+  everything with hints; an engine build stops at the first error; tests can
+  look at raw problems).
+- Done means: the mistakes test, the snapshots, and the examples pass
+  unchanged, and `core/` reads on its own as the description of valid SSF.
+
 ## What moves where
 
 - **`layout.rs`:** the characters of indentation (tabs, odd spaces, non-space
