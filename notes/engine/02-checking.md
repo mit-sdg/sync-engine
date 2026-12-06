@@ -135,7 +135,7 @@ pub struct ClassificationType {
 /// `a Trusted User is Verified`: every member of the subject subset is in the target.
 pub struct ContainmentRule {
     pub set: String,           // "Users"
-    pub subject: String,       // "Trusted"
+    pub subject: Option<String>, // Some("Trusted"); None for the whole set
     pub target: String,        // "Verified"
 }
 ```
@@ -245,23 +245,34 @@ blocks of set fields.
 
 - **`unique` lines.** Every name must be a field in the block's scope: the
   block's own fields, plus the set's fields for a subset. Error otherwise.
+  Error when a name is a collection field, since uniqueness over a whole
+  collection is dropped.
   Error inside a singleton's own block. A warning when a named field is
   optional: members without it never collide.
 - **Containment.** `a Q M is T`:
   - `Q M` must be a subset of the set whose member is `M`; error otherwise;
   - `T` must be the qualifier of a subset of the same set; error otherwise;
   - a warning when the subject is a top-level set (`a Grade is Released`): it
-    forces every member into `T`;
+    forces every member into `T`. It is still recorded, with no subject
+    (`ContainmentRule.subject` is `None`);
+  - when the subject's last word is a set's plural name
+    (`a Trusted Users is Verified`), the error suggests the member type;
   - a warning when two sentences make two subsets equal.
 
 ### Step 5: near misses (warnings)
 
 - **Accidental subsets.** A subset qualifier that is another set's member type
   or a parameter (`a set of Recipe Ingredients` beside `Recipes`).
-- **Keyword-like field names.** A field name one letter from `optional`,
-  `unique`, `with`, `set`, or `seq` (`an optinal Note`).
+- **Keyword-like field names.** A field name one letter from `optional` or
+  `unique` (`an optinal Note`), the modifiers that come before a field name.
+  Typos of `set`, `seq`, or `with` break the line instead, and the grammar's
+  hint already covers them; checking them here would flag ordinary names such
+  as `seat`.
 - **Value types close to known names.** A value type one letter from a set's
-  member type, a parameter, or a classification type. If a set's name starts
+  member type, a parameter, or a classification type, when both names are at
+  least five letters long. Shorter names differ by one letter all the time
+  (`Code` and `Mode`, `Note` and `Node`), so warning on them would mostly be
+  wrong. If a set's name starts
   with the value type minus its last letter and has no explicit singular
   (`a Category` beside `a set of Categories`), suggest
   `a set of Categories (Category)`.
