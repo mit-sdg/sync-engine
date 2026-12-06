@@ -37,4 +37,4 @@ The full list, with reasons, is in `notes/engine/code-guidelines.md`. In short:
 15. Enums over flags.
 16. Deterministic output: declaration order, no hash-map order in output.
 17. Only decided syntax: no code for undesigned features, no `utils` module.
-18. All message wording lives in `errors.rs`.
+18. All message wording lives in `report/messages` (in `spec`).
