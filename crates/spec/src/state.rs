@@ -65,8 +65,22 @@ enum Parsed {
 }
 
 impl Parsed {
-    fn repair(text: &str, at: &dyn Fn(usize) -> Position) -> Self {
-        match hints::repair(text, at, Forms::parse) {
+    fn repair(text: &str, at: &dyn Fn(usize) -> Position, depth: usize) -> Self {
+        // An edit must parse in the written position. A top-level reading
+        // cannot outrank a repair to a field inside a block.
+        match hints::repair(text, at, |text, at| {
+            if depth <= 1 {
+                grammar::top_line(text, at).map(|top| Forms {
+                    top: Some(top),
+                    member: None,
+                })
+            } else {
+                grammar::member_line(text, at).map(|member| Forms {
+                    top: None,
+                    member: Some(member),
+                })
+            }
+        }) {
             Ok(repair) => Self::Recognized(Box::new(repair.reading), Some((at(0), repair.hint))),
             Err(readings) => Self::Unrecognized(readings),
         }
@@ -98,7 +112,6 @@ impl StateLine<'_> {
 
 pub fn read<'a>(
     sections: impl Iterator<Item = &'a Section>,
-    unrecognized: &mut Vec<String>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<TopLevel> {
     let mut state = Vec::new();
@@ -113,14 +126,13 @@ pub fn read<'a>(
         let depths = structure::choose(&facts);
         let placements = lines.into_iter().zip(&depths).enumerate();
         let mut reader = Reader {
-            unrecognized,
             diagnostics,
             facts: &facts,
             depths: &depths,
         };
         let mut lines = placements.peekable();
         while let Some((index, (line, _))) = lines.next() {
-            state.push(reader.read_line(index, line, None, false, &mut lines));
+            state.push(reader.read_line(index, line, None, &mut lines));
         }
     }
     state
@@ -171,7 +183,6 @@ impl ReadForm for Member {
 }
 
 struct Reader<'a> {
-    unrecognized: &'a mut Vec<String>,
     diagnostics: &'a mut Vec<Diagnostic>,
     facts: &'a [Facts],
     depths: &'a [usize],
@@ -183,7 +194,6 @@ impl Reader<'_> {
         index: usize,
         line: StateLine<'_>,
         parent: Option<Block>,
-        rejected_parent: bool,
         lines: &mut Placements<'_>,
     ) -> T {
         let depth = self.depths[index];
@@ -236,18 +246,9 @@ impl Reader<'_> {
                 BlockCorrection::SeqFieldBlock => errors::seq_field_block(at),
             });
         }
-        if rejected_parent || reading.is_none() {
-            self.unrecognized.push(line.text.clone());
-        }
         let mut members = Vec::new();
         while let Some((child, (line, _))) = lines.next_if(|(_, (_, next))| **next > depth) {
-            members.push(self.read_line(
-                child,
-                line,
-                form.block(),
-                rejected_parent || reading.is_none(),
-                lines,
-            ));
+            members.push(self.read_line(child, line, form.block(), lines));
         }
         if let Some(mut reading) = reading {
             reading.attach(members);

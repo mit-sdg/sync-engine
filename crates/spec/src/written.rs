@@ -24,7 +24,7 @@ pub struct Unrecognized<T> {
     pub text: Text,
     /// Possible readings from one small edit, or a reading that did not fit.
     pub readings: Vec<T>,
-    /// The lines under a rejected opener still have their own syntax and names.
+    /// The lines under a rejected opener, kept even when they have no owner.
     pub members: Vec<Member>,
 }
 

@@ -23,7 +23,7 @@ pub(super) fn read<'a>(lines: &[&'a Line]) -> Vec<StateLine<'a>> {
             state.push(StateLine { line, text, parsed });
         } else {
             let parsed = single.map_or_else(
-                || Parsed::repair(text, &at),
+                || Parsed::repair(text, &at, line.depth),
                 |forms| Parsed::Recognized(Box::new(forms), None),
             );
             state.push(StateLine {

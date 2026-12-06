@@ -13,11 +13,7 @@ use crate::errors::Diagnostic;
 use crate::schema::Schema;
 use crate::written::{Concept, Member, TopLevel};
 
-pub fn check(
-    concept: &Concept,
-    _unrecognized: &[String],
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Schema {
+pub fn check(concept: &Concept, diagnostics: &mut Vec<Diagnostic>) -> Schema {
     let mut schema = Schema {
         concept: concept.name.text.clone(),
         ..Schema::default()

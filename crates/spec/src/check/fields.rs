@@ -21,14 +21,15 @@ pub(super) fn check(
     let mut pair_fields = Vec::new();
     let mut checked = Vec::new();
     let mut unread = HashSet::new();
-    let mut order: Vec<_> = names
-        .blocks
-        .iter()
-        .chain(names.unread.iter().filter(|block| {
-            !block.declaration.members.is_empty() && unread.insert(block.declaration.at.line)
-        }))
-        .enumerate()
-        .collect();
+    let mut order: Vec<_> =
+        names
+            .blocks
+            .iter()
+            .chain(names.unread.iter().filter(|block| {
+                !block.members.is_empty() && unread.insert(block.declaration.at.line)
+            }))
+            .enumerate()
+            .collect();
     order.sort_by_key(|(_, block)| resolver.ancestors(&block.id()).len());
     for (index, block) in order {
         let mut values = Vec::new();
@@ -44,7 +45,7 @@ pub(super) fn check(
             pair_fields: &mut pair_fields,
             diagnostics,
         }
-        .check_block(&declaration.members, &block.id(), singleton, None);
+        .check_block(block.members, &block.id(), singleton, None);
         if let Some(scope) = block.scope {
             checked.push((scope, index, fields, values));
         } else {
@@ -104,18 +105,11 @@ impl Checker<'_> {
             match member {
                 Member::Field(field) => self.resolver.write_field(id, field_name(field), field.at),
                 Member::Unrecognized(line) => {
-                    for reading in &line.readings {
-                        if let Member::Field(field) = reading {
-                            self.resolver
-                                .fail_field(id, field_name(field), line.text.at);
-                        }
+                    for field in written_fields(&line.readings) {
+                        self.resolver
+                            .fail_field(id, field_name(field), line.text.at);
                     }
-                    if let Some(field) = line.readings.iter().find_map(|reading| match reading {
-                        Member::Field(field) if !field.members.is_empty() => Some(field),
-                        _ => None,
-                    }) {
-                        self.discard_block(field);
-                    }
+                    self.discard_block(unread_field_members(line), line.text.at);
                 }
                 Member::Unique(_) | Member::Rule(_) => {}
             }
@@ -128,7 +122,7 @@ impl Checker<'_> {
             {
                 self.diagnostics
                     .push(errors::duplicate_field(line.at, &name));
-                self.discard_block(line);
+                self.discard_block(&line.members, line.at);
                 continue;
             }
             if let Some(written) = &line.name {
@@ -184,11 +178,11 @@ impl Checker<'_> {
         checked
     }
 
-    fn discard_block(&mut self, field: &written::Field) {
-        if !field.members.is_empty() {
+    fn discard_block(&mut self, members: &[Member], at: Position) {
+        if !members.is_empty() {
             let first_value = self.values.len();
             let first_pair = self.pair_fields.len();
-            self.check_block(&field.members, &BlockId::Local(field.at.line), false, None);
+            self.check_block(members, &BlockId::Local(at.line), false, None);
             self.values.truncate(first_value);
             self.pair_fields.truncate(first_pair);
         }
@@ -218,7 +212,7 @@ impl Checker<'_> {
                     self.diagnostics.push(errors::unique_collection(line.at));
                 }
                 let Some(element) = self.types().element(line, words, singular.as_ref()) else {
-                    self.discard_block(line);
+                    self.discard_block(&line.members, line.at);
                     return None;
                 };
                 self.warn_value_type(line, &element);
@@ -231,7 +225,7 @@ impl Checker<'_> {
                     _ => None,
                 };
                 let nested = if *collection == Collection::Seq {
-                    self.discard_block(line);
+                    self.discard_block(&line.members, line.at);
                     CheckedBlock::default()
                 } else {
                     self.check_block(
@@ -318,6 +312,18 @@ impl Checker<'_> {
             self.diagnostics
                 .push(errors::optional_unique_field(name.at, &name.text));
         }
+    }
+}
+
+pub(super) fn unread_field_members(line: &written::Unrecognized<Member>) -> &[Member] {
+    // Without a reading that can own the block, its members are syntax only.
+    if written_fields(&line.readings).any(|field| {
+        matches!(field.kind, FieldKind::Collection { collection, .. }
+            if collection == Collection::Set || field.with)
+    }) {
+        &line.members
+    } else {
+        &[]
     }
 }
 

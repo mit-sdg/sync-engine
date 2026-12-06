@@ -26,6 +26,7 @@ impl Scope {
 
 pub(super) struct Block<'a> {
     pub declaration: &'a Declaration,
+    pub members: &'a [Member],
     pub domain: Option<BlockId>,
     pub scope: Option<Scope>,
     pub origin: Position,
@@ -118,9 +119,12 @@ pub(super) fn collect<'a>(
                 TopLevel::Declaration(declaration) => {
                     let form = Form::of(declaration);
                     if sets == matches!(form, Form::Set(..)) {
-                        names
-                            .blocks
-                            .push(binder.declaration(declaration, form, None));
+                        names.blocks.push(binder.declaration(
+                            declaration,
+                            &declaration.members,
+                            form,
+                            None,
+                        ));
                     }
                 }
                 TopLevel::Unrecognized(line) => {
@@ -128,8 +132,10 @@ pub(super) fn collect<'a>(
                         if let TopLevel::Declaration(declaration) = reading {
                             let form = Form::of(declaration);
                             if sets == matches!(form, Form::Set(..)) {
+                                // The alternatives share the one written block.
                                 names.unread.push(binder.declaration(
                                     declaration,
+                                    &line.members,
                                     form,
                                     Some(line.text.at),
                                 ));
@@ -157,6 +163,7 @@ impl Binder<'_> {
     fn declaration<'a>(
         &mut self,
         declaration: &'a Declaration,
+        members: &'a [Member],
         form: Form<'a>,
         unread: Option<Position>,
     ) -> Block<'a> {
@@ -251,6 +258,7 @@ impl Binder<'_> {
         };
         Block {
             declaration,
+            members,
             domain,
             scope,
             origin,

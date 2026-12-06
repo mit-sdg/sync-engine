@@ -310,6 +310,7 @@ fn lines_under_rules_are_moved_to_the_rules_depth() {
 #[test]
 fn recovery_suppresses_only_follow_on_diagnostics() {
     for (state, expected) in [
+        // Rule 1: each agreed repair keeps the field.
         (
             &[
                 "a set of Items with",
@@ -319,10 +320,12 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             ][..],
             &["11:5 UnrecognizedLine", "13:5 UnrecognizedLine"][..],
         ),
+        // Layout recovery places the field without losing its name.
         (
             &["a set of Notes with", "  a Title", "   a Body"],
             &["12:1 OddIndentation"],
         ),
+        // Block recovery places Slug where unique can find it.
         (
             &[
                 "a set of Notes with",
@@ -333,6 +336,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             ],
             &["13:1 IndentedTooFar"],
         ),
+        // The resolver records Slug as failed under a rejected declaration.
         (
             &[
                 "a set of Notes with",
@@ -344,6 +348,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             ],
             &["12:12 DuplicateDeclaration"],
         ),
+        // Rule 1: adding `or` keeps the stages of a single-line classification.
         (
             &[
                 "a set of Items with",
@@ -354,6 +359,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             ],
             &["11:5 UnrecognizedLine"],
         ),
+        // Rule 1 applies to the joined text of a wrapped classification too.
         (
             &[
                 "a set of Items with",
@@ -365,6 +371,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             ],
             &["12:14 UnrecognizedLine"],
         ),
+        // Rule 1 keeps Title but cannot hide an unrelated missing field.
         (
             &[
                 "a set of Notes with",
@@ -373,6 +380,46 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             ],
             &["11:5 UnrecognizedLine", "12:22 UnknownUniqueField"],
         ),
+        // Rule 2: dropping either modifier would declare email, but the
+        // repairs disagree, so only email has a failed binding.
+        (
+            &[
+                "a set of Notes with",
+                "  a unique optional Email",
+                "  unique email",
+                "  unique missing",
+            ],
+            &["11:5 UnrecognizedLine", "13:12 UnknownUniqueField"],
+        ),
+        // Rule 2: the possible set and seq readings share the broken subset's
+        // block. Published is failed, but an unrelated qualifier is missing.
+        (
+            &[
+                "a set of Notes",
+                "a set seq of Flagged Notes with",
+                "  a Status is Draft or Published",
+                "a set of Known Notes",
+                "a Known Note is Published",
+                "a Known Note is Unknown",
+            ],
+            &["11:3 UnrecognizedLine", "15:19 UnknownContainmentTarget"],
+        ),
+        // Rule 2: the nested block has a possible collection owner, so its
+        // classification type fails but its independent type error is checked.
+        (
+            &[
+                "a set of Notes with",
+                "  a set seq of Tags with",
+                "    a Status is Draft or Published",
+                "    a missing Unknown Note",
+                "    unique missing",
+                "  a Status",
+                "  unique status",
+            ],
+            &["11:5 UnrecognizedLine", "13:7 UnknownSubsetMember"],
+        ),
+        // Rule 3: the unreadable lines bind nothing. Use a known qualifier on
+        // the other side to test missing subjects and targets independently.
         (
             &[
                 "a set of Notes with",
@@ -382,8 +429,11 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
                 "  a Absent",
                 "a set of Ready Absent",
                 "a Absent is Published",
-                "a Unknown Note is Published",
-                "a Draft Note is Unknown",
+                "a Unknown Note is Known",
+                "a Known Note is Published",
+                "a Draft Note is Known",
+                "a Known Note is Unknown",
+                "a set of Known Notes",
             ],
             &[
                 "12:7 UnrecognizedLine",
@@ -391,9 +441,9 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
                 "15:18 UnknownSubsetSet",
                 "16:5 UnknownContainmentMember",
                 "17:5 UnknownContainmentSubject",
-                "17:21 UnknownContainmentTarget",
-                "18:5 UnknownContainmentSubject",
                 "18:19 UnknownContainmentTarget",
+                "19:5 UnknownContainmentSubject",
+                "20:19 UnknownContainmentTarget",
             ],
         ),
     ] {
@@ -408,6 +458,8 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
 
 #[test]
 fn discarded_text_does_not_bind_names_in_the_checker() {
+    // Rule 3: Flagged Notes has no repair, so neither its stages nor the
+    // declarations in its nested block bind anything.
     let (schema, diagnostics) = common::check(&[
         "a set of Notes",
         "a set of Flagged Notes ! ? with",
@@ -419,6 +471,9 @@ fn discarded_text_does_not_bind_names_in_the_checker() {
         "  a Hidden Note",
         "  a Missing Note",
         "a Draft Note is Published",
+        // The previous sentence keeps its first error (the missing subject).
+        "a Known Note is Published",
+        "a set of Known Notes",
     ]);
     assert_eq!(
         diagnostics,
@@ -428,7 +483,7 @@ fn discarded_text_does_not_bind_names_in_the_checker() {
             "17:5 UnknownSubsetMember",
             "18:5 UnknownSubsetMember",
             "19:5 UnknownContainmentSubject",
-            "19:19 UnknownContainmentTarget"
+            "20:19 UnknownContainmentTarget",
         ]
     );
     assert!(schema.sets[1].fields.is_empty());
@@ -482,6 +537,8 @@ fn names_normalize_to_nfc_and_columns_follow_the_original_text() {
 
 #[test]
 fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
+    // Rule 3: both openers have no repairs. Keep their blocks and syntax
+    // errors, but bind no names from the openers or their children.
     let reading = spec::read(&with_state(&[
         "a set of Flags ! ? with",
         "  a Title !",
@@ -502,10 +559,13 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         [
             "10:3 UnrecognizedLine",
             "11:5 UnrecognizedLine",
+            "12:17 UnknownSubsetSet",
             "14:5 UnrecognizedLine",
             "15:7 UnrecognizedLine",
             "17:12 UnknownUniqueField",
             "19:12 UnknownUniqueField",
+            "21:5 UnknownSubsetMember",
+            "22:11 UnknownContainmentMember",
         ]
     );
     let concept = reading.concept.unwrap();
@@ -523,6 +583,7 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         panic!("expected the unrecognized field and the unique line");
     };
     assert_eq!(flags.text.text, "a set of Flags ! ? with");
+    assert!(flags.readings.is_empty());
     assert_eq!(flags.members.len(), 1);
     assert_eq!(
         flags.text.at,
@@ -532,6 +593,7 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         }
     );
     assert_eq!(field.text.text, "a title set of text ! ? with");
+    assert!(field.readings.is_empty());
     assert_eq!(field.members.len(), 2);
     assert_eq!(
         field.text.at,
@@ -658,6 +720,23 @@ fn removing_a_word_keeps_the_field_available_to_unique() {
         );
         assert_eq!(reading.schema.unwrap().sets[0].uniques.len(), 1);
     }
+}
+
+#[test]
+fn removing_an_extra_with_keeps_the_value_field_available_to_unique() {
+    // Rule 1: capitalizing `label` only parses as a top-level declaration.
+    let reading = read_repair(
+        &[
+            "a set of Baskets with",
+            "  a label Text with",
+            "  unique label",
+        ],
+        "11:5 UnrecognizedLine",
+        "Remove `with`.",
+    );
+    let schema = reading.schema.unwrap();
+    assert_eq!(schema.sets[0].fields[0].name, "label");
+    assert_eq!(schema.sets[0].uniques[0].fields, ["label"]);
 }
 
 #[test]

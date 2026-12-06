@@ -4,7 +4,7 @@ use crate::errors::{self, Diagnostic, Position};
 use crate::schema::{ClassificationType, Schema};
 use crate::written::{Collection, Field, FieldKind, Member, Name};
 
-use super::fields::field_name;
+use super::fields::{field_name, unread_field_members};
 use super::names::{Names, written_fields};
 use super::resolve::{BlockId, ClassificationBinding, Resolver};
 use super::stages::{self, RecoveryLinks};
@@ -24,12 +24,7 @@ pub(super) fn collect(
     let mut candidates = Vec::new();
     for block in &names.blocks {
         if block.scope.is_some() {
-            collector.members(
-                &block.declaration.members,
-                &block.id(),
-                &mut Vec::new(),
-                &mut candidates,
-            );
+            collector.members(block.members, &block.id(), &mut Vec::new(), &mut candidates);
         }
     }
     for block in names
@@ -38,11 +33,7 @@ pub(super) fn collect(
         .filter(|block| block.scope.is_none())
         .chain(&names.unread)
     {
-        collector.rejected(
-            &block.declaration.members,
-            block.domain.as_ref(),
-            Some(block.origin),
-        );
+        collector.rejected(block.members, block.domain.as_ref(), Some(block.origin));
     }
     std::mem::take(&mut collector.recovery_links).finish(
         names,
@@ -145,11 +136,10 @@ impl Collector<'_> {
                     }
                 }
                 Member::Unrecognized(line) => {
-                    for reading in &line.readings {
-                        if let Member::Field(field) = reading {
-                            self.fail_field(field, owner, line.text.at);
-                        }
+                    for field in written_fields(&line.readings) {
+                        self.fail_field(field, owner, line.text.at);
                     }
+                    self.rejected(unread_field_members(line), None, Some(line.text.at));
                 }
                 Member::Rule(_) | Member::Unique(_) => {}
             }

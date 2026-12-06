@@ -42,11 +42,10 @@ pub struct Reading {
 pub fn read(source: &str) -> Reading {
     let mut diagnostics = Vec::new();
     let layout = layout::read(source, &mut diagnostics);
-    let mut unrecognized = Vec::new();
-    let concept = concept(&layout, &mut unrecognized, &mut diagnostics);
+    let concept = concept(&layout, &mut diagnostics);
     let schema = concept
         .as_ref()
-        .map(|concept| check::check(concept, &unrecognized, &mut diagnostics));
+        .map(|concept| check::check(concept, &mut diagnostics));
     // Retain the first error in pipeline order before sorting by location.
     let mut errors = HashSet::new();
     diagnostics.retain(|diagnostic| {
@@ -63,11 +62,7 @@ pub fn read(source: &str) -> Reading {
     }
 }
 
-fn concept(
-    layout: &Layout,
-    unrecognized: &mut Vec<String>,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Option<Concept> {
+fn concept(layout: &Layout, diagnostics: &mut Vec<Diagnostic>) -> Option<Concept> {
     let header = layout
         .header
         .as_ref()
@@ -78,11 +73,7 @@ fn concept(
                 None
             }
         });
-    let state = state::read(
-        layout.sections(SectionName::State),
-        unrecognized,
-        diagnostics,
-    );
+    let state = state::read(layout.sections(SectionName::State), diagnostics);
     let (name, parameters) = header?;
     let empty = Text {
         text: String::new(),
