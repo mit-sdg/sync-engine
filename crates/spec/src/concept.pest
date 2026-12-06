@@ -1,7 +1,7 @@
 // The line forms of a `.concept` file.
 //
-// Each rule reads one line whose indentation and comment the layout reader
-// has already removed.
+// The grammar reads the line's parsed text. The reader takes Rule: prose
+// from the full line using the grammar's offset.
 
 // The header ------------------------------------------------------------------
 
