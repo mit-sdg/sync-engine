@@ -43,7 +43,7 @@ queries
 | Order | Fixed, in the order above, so every concept reads the same way. |
 | Required | All sections except `queries`, which may be left out. |
 | Indentation | Spaces only, two per level. A tab is an error. Indentation carries meaning in SSF, so there is exactly one way to write it. |
-| Comments | `--` to the end of the line, anywhere. |
+| Comments | `--` to the end of the line, in everything that is parsed: the header, section keywords, state lines, actions, and queries. Prose is kept exactly as written, so in purpose, principle, and the text after `Rule:`, `--` is ordinary text (`drafts -- privately`). |
 | Prose | Purpose and principle are plain text. Blank lines separate paragraphs; nothing in them is interpreted. |
 | Files | One concept per file; the file name matches the concept. |
 | Names | Letters, digits, and `_`, in any cased script. Types and sets start uppercase; fields start lowercase. |

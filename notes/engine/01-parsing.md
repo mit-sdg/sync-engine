@@ -28,8 +28,11 @@ The reader owns everything that grammar tools handle badly:
   indentation, with one message if it is indented, so an indented header is
   still parsed and the concept still checked;
 - skipping one leading byte-order mark;
-- stripping `--` comments, and keeping blank and comment-only lines from
-  changing the indentation;
+- keeping blank lines from changing the indentation. `--` comments are
+  removed only where text is parsed (the header, section keywords, state
+  lines, actions, queries); purpose, principle, and the text after `Rule:`
+  are prose and keep `--` as written. A comment-only line in state counts as
+  blank;
 - splitting the file into the header and the five sections. Every
   left-margin line ends the current section; the body of an unknown heading
   is skipped, unless the heading is one edit from a section name (`State`),

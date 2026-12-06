@@ -1,0 +1,109 @@
+# Independent review of the `spec` crate
+
+You are one of three independent reviewers. You have not seen any earlier
+review, and that is on purpose: we want your own reading of the code, not a
+check of someone else's list.
+
+## Ground rules
+
+- **The repository is read-only for you.** Do not edit, create, or delete any
+  file in it, and do not commit.
+- **You may run things.** Read-only commands (`cat`, `rg`, `wc`, `git log`,
+  `git show`) and the tests (`~/.cargo/bin/cargo test`; cargo is not on the
+  PATH) are fine.
+- **Scratch work goes under `/tmp/review-<your model name>/` only.** For
+  example, a tiny cargo project that depends on the crate by path
+  (`spec = { path = "/home/agent/.paseo/worktrees/1n7s1ror/horrible-baboon/crates/spec" }`)
+  so you can run an input through `spec::read` and see the real diagnostics.
+  Please confirm bugs this way when you can, and say which ones you ran.
+
+Repository: `/home/agent/.paseo/worktrees/1n7s1ror/horrible-baboon`, branch
+`rust-engine`. The commit to review is given in the message that sent you
+here.
+
+## What the code is
+
+The `spec` crate is the first part of a new Rust engine for concept design. It
+reads a `.concept` file (purpose, principle, state, actions, queries) and turns
+its state section, written in SSF (Simple State Form), into a checked schema:
+
+```text
+layout.rs → grammar.rs (+ concept.pest) → state.rs     "what was written" (written.rs)
+check/ (names, classifications, fields, types, containment, warnings)  → schema.rs
+errors/ (every message), hints.rs (near-miss suggestions), lib.rs (`spec::read`)
+```
+
+Today: `crates/spec/src` is about 2,990 lines (including the grammar and about
+640 lines of message wording). `crates/spec/tests` is about 3,070 lines: 143
+tests in 13 test files, each its own test binary. A test run takes about
+2.2 seconds after building, almost all of it in `no_panic.rs`.
+
+## What the lead designer wants
+
+1. **Code:** human-readable, very simple, minimal. The shortest code that
+   stays clear. Not clever, not dense. Fewer moving parts, fewer types, less
+   bookkeeping.
+2. **Tests:** **fewer but stronger, and fast.** Every rule tested once, by a
+   test that would fail if the rule broke; no two tests checking the same
+   thing; table-driven where many cases share a shape; quick to build and run.
+
+## Read first
+
+1. `AGENTS.md`: the code guidelines.
+2. `notes/engine/01-parsing.md` and `notes/engine/02-checking.md`: what the
+   reader and the checker must do. `notes/ssf/` defines what each SSF form
+   means, if you need it.
+3. The code in `crates/spec/src/`, the tests in `crates/spec/tests/`, and the
+   test files in `concepts/` (`examples/` must read cleanly; `bad/` files have
+   `.expected` message snapshots).
+
+## What to look for
+
+1. **Bugs.** Behavior that differs from the design notes or `notes/ssf/`;
+   possible panics; nondeterministic output; one mistake giving two messages;
+   an independent mistake hidden by another; input wrongly accepted or
+   rejected; wrong positions. Give a concrete input for each.
+2. **Less code.** Concrete changes that keep behavior and remove code or
+   moving parts: needless types, indirection, bookkeeping, duplicated logic,
+   helpers used once, modules that should merge or split.
+3. **Tests.** Which tests are redundant, weak (would still pass if the rule
+   broke), or slow; which could be merged into tables; whether the 13 test
+   binaries should be one; how to make `no_panic.rs` faster without losing
+   what it finds; and which important rule has **no** failing-case test.
+4. **Deletions.** Anything that can simply go.
+
+**The bar.** Report a bug of any size. Report a simplification only if it
+saves about 10 lines or more, or removes a type, module, or concept. Report a
+test change only if it cuts test code or run time without losing a rule's
+coverage, or adds a missing rule.
+
+**Out of scope.** The design itself (what SSF means, the format, the message
+wording, the recovery policy in `02-checking.md`, the order of lists in the
+schema) is decided. If you think part of the design is wrong, say so in one
+short "Design note" at the end; it does not count against your verdict. These
+two questions are open and waiting for the lead designer, so leave them alone:
+how `--` comments interact with prose and `Rule:` text, and whether a stage of
+a classification declared on a subset inherits that subset's fields.
+
+**Considered and declined** (raise again only with a new argument):
+`Count::Many(Collection)` in `written.rs`; suppressing the second error when a
+subset declaration with an unknown set (`a set of Verified Usrs`) is later
+referenced as `a Verified User`; merging `errors/` into fewer files (the
+wording is kept in one place on purpose).
+
+## What to send back
+
+A ranked list, most valuable first. For each item: **kind** (bug, simplify,
+test, delete), **where** (file and lines), **problem** (one or two sentences),
+**input** (for bugs; say if you ran it), **proposal** (a short sketch where it
+helps), **saves** (lines or test time), **risk**.
+
+End with:
+
+- **Verdict: HAPPY** (nothing above the bar remains) or **NOT HAPPY** (the
+  items above must be done first).
+- Your estimate of how small `src` and `tests` could be while staying just as
+  clear and just as well tested.
+
+Keep it under about 1,200 words. Reply in your response; do not write files
+outside your scratch directory.
