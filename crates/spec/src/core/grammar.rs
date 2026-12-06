@@ -5,15 +5,16 @@ use pest::iterators::Pair;
 use pest_derive::Parser;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::errors::{self, Diagnostic, Position};
-use crate::layout::Line;
+use super::layout::Line;
+use crate::Position;
+use crate::problem::{HeaderPart, Problem, ProblemKind::*};
 use crate::written::{
     Collection, Containment, Count, Declaration, Field, FieldKind, Member, Name, Text, TopLevel,
     UniqueLine,
 };
 
 #[derive(Parser)]
-#[grammar = "concept.pest"]
+#[grammar = "core/concept.pest"]
 struct Grammar;
 
 // The SSF keywords in concept.pest. Rule: is a prose marker.
@@ -21,18 +22,22 @@ pub const KEYWORDS: [&str; 11] = [
     "a", "an", "and", "is", "of", "optional", "or", "seq", "set", "unique", "with",
 ];
 
-pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Diagnostic> {
+pub(super) fn starts_header(text: &str) -> bool {
+    text.starts_with("concept ")
+}
+
+pub fn header(line: &Line) -> Result<(Name, Vec<Name>), Problem> {
     let mut pairs = Grammar::parse(Rule::header, line.parsed_text())
-        .map_err(|_| errors::malformed_header(line.position(0)))?;
+        .map_err(|_| MalformedHeader.at(line.position(0)))?;
     let header = pairs
         .next()
-        .ok_or_else(|| errors::internal(line.position(0), "empty header"))?;
+        .ok_or_else(|| Internal(HeaderPart::Header).at(line.position(0)))?;
     let at = |offset| line.position(offset);
     let name = child(&header, Rule::type_name)
-        .ok_or_else(|| errors::internal(at(0), "missing concept name"))?;
+        .ok_or_else(|| Internal(HeaderPart::ConceptName).at(at(0)))?;
     let parameters = match child(&header, Rule::parameters) {
         Some(pair) => {
-            names(pair, &at).ok_or_else(|| errors::internal(at(0), "missing parameter names"))?
+            names(pair, &at).ok_or_else(|| Internal(HeaderPart::ParameterNames).at(at(0)))?
         }
         None => Vec::new(),
     };

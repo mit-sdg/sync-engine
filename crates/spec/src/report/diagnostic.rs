@@ -1,25 +1,6 @@
-//! Every error and warning, with its wording, in one place so the messages can
-//! be reviewed together.
-
 use std::fmt;
 
-mod checking;
-mod reading;
-mod uniqueness_and_containment;
-mod warnings;
-
-pub use checking::*;
-pub use reading::*;
-pub use uniqueness_and_containment::*;
-pub use warnings::*;
-
-/// Where something is in a `.concept` file. Lines and columns start at 1, and
-/// columns count characters, not bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Position {
-    pub line: usize,
-    pub column: usize,
-}
+use crate::Position;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
@@ -124,51 +105,5 @@ impl fmt::Display for Diagnostic {
             write!(f, "\n  {hint}")?;
         }
         Ok(())
-    }
-}
-
-/// A suggestion for a line that matches no form.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Hint {
-    /// A word that is one letter away from a keyword, or a keyword in the wrong case.
-    Keyword {
-        written: String,
-        keyword: &'static str,
-    },
-    Capitalize(String),
-    Lowercase(String),
-    RemoveWord(String),
-    AddOr,
-    AddAnd,
-    /// Prose that starts with something close to `Rule:`.
-    RuleMarker,
-    EmptyRule,
-    ModifierOrder,
-    /// A classification written at the top level instead of inside a set.
-    ClassificationOutsideSet,
-}
-
-fn error(
-    kind: Kind,
-    at: Position,
-    message: impl Into<String>,
-    hint: impl Into<String>,
-) -> Diagnostic {
-    Diagnostic {
-        kind,
-        severity: Severity::Error,
-        at,
-        message: message.into(),
-        hint: Some(hint.into()),
-    }
-}
-
-fn warning(kind: Kind, at: Position, message: String, hint: Option<String>) -> Diagnostic {
-    Diagnostic {
-        kind,
-        severity: Severity::Warning,
-        at,
-        message,
-        hint,
     }
 }

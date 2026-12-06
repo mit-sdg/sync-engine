@@ -127,6 +127,28 @@ fn a_reserved_set_name_fails_only_the_bindings_that_were_rejected() {
 }
 
 #[test]
+fn a_rejected_set_explains_a_subset_field_and_its_uniqueness_line() {
+    let source = with_state(&[
+        "a set of Signs (Flag)",
+        "a set of Flags (Badge)",
+        "a set of Open Flags",
+        "a set of Notes with",
+        "  an elected Open Badge",
+        "  unique elected",
+        "  unique other",
+    ])
+    .replace("[Item]", "[Flag]");
+    let reading = spec::read(&source);
+    assert_eq!(
+        located(&reading),
+        ["11:12 ParameterSetName", "16:12 UnknownUniqueField"]
+    );
+    let schema = reading.schema.unwrap();
+    assert!(schema.subsets.is_empty());
+    assert!(schema.sets[1].fields.is_empty());
+}
+
+#[test]
 fn a_broken_classification_still_links_ready_items_to_active_items() {
     let (schema, diagnostics) = check(&[
         "a set of Items",

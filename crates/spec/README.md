@@ -94,15 +94,29 @@ file with several independent mistakes reports all of them in one run.
 ## How it reads a file
 
 ```text
-layout.rs         lines, indentation, comments, the header line, and the sections
-grammar.rs        each state line, using concept.pest (the only module that uses pest)
-state.rs          the blocks of indented lines, and wrapped classifications
-hints.rs          near-miss suggestions, and the one-word repairs of a broken line
-written.rs        "what was written"
-check/            names, classifications, fields and their types, uniqueness, containment, warnings
-schema.rs         the checked result
-errors/           the wording of every message
+src/
+  lib.rs             connects the reader, recovery, and diagnostic policy
+  core/
+    layout.rs        lines, indentation characters, comments, and sections
+    grammar.rs       header and state line forms, using concept.pest
+    wrap.rs          classifications that span multiple lines
+    tree.rs          blocks of indented lines
+    check/           names, stages, fields and types, uniqueness, and containment
+  recover/
+    line.rs          one-edit repairs and near-miss headings
+    structure.rs     the block structure requiring the fewest corrections
+    names.rs         names and stage relationships from unread or rejected blocks
+  problem.rs         raw problems and typed name keys
+  report/
+    mod.rs           decides which problems to show
+    messages/        public kinds, severity, wording, and hints
+  written.rs         what was written, with positions
+  schema.rs          the checked result
 ```
+
+The core records problems without deciding which to show. The report drops a
+problem when earlier failures explain all of its missing names, keeps the
+first error on each line, drops warnings on those lines, and sorts by position.
 
 ## Developing
 

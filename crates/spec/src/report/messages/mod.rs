@@ -1,0 +1,423 @@
+//! Public kinds, severity, wording and hints for raw problems.
+
+use crate::problem::{ContainmentSpelling, Edit, HeaderPart, ProblemKind, SubsetSpelling};
+use crate::schema::Owner;
+use crate::written::Collection;
+use crate::{Diagnostic, Kind, Position, Severity};
+
+// Most raw variants share their public kind's name; the few exceptions are
+// explicit here. Each row owns both the message and the hint.
+macro_rules! messages {
+    ($at:expr, $what:expr; $( $name:ident $(($($arg:ident),*))? $(as $kind:ident)? => $text:expr, )*) => {
+        match $what {
+            $(ProblemKind::$name $(($($arg),*))? => {
+                let (severity, message, hint) = $text;
+                Diagnostic { kind: messages!(@kind $name $($kind)?), at: $at, severity, message, hint }
+            })*
+        }
+    };
+    (@kind $name:ident $kind:ident) => { Kind::$kind };
+    (@kind $name:ident) => { Kind::$name };
+}
+
+pub(super) fn diagnostic(at: Position, what: ProblemKind) -> Diagnostic {
+    messages! { at, what;
+        DuplicateParameter(name) => error(
+            format!("The parameter `{name}` appears more than once."),
+            "List the parameter once in the concept header.",
+        ),
+        ParameterSetName(name) => error(
+            format!("The name `{name}` is reserved for a parameter's set."),
+            "Use the parameter as the member type, or give this set a different name.",
+        ),
+        DuplicateDeclaration(name) => error(
+            format!("`{name}` is already declared."),
+            "Merge the declarations or give this one a different name.",
+        ),
+        DuplicateMemberType(member) => error(
+            format!("Another set already has member type `{member}`."),
+            "Use one set for this member type, or give this set a different singular.",
+        ),
+        MissingSetSingular(name, collection) => {
+            let collection = collection_keyword(collection);
+            error(
+                format!("The name `{name}` has no final `s` to remove."),
+                format!("Write the member type in parentheses, as in `a {collection} of People (Person)`."),
+            )
+        },
+        SingletonSingular(name) => error(
+            format!("The singleton `{name}` cannot declare a singular."),
+            "Remove the name in parentheses.",
+        ),
+        SingletonNameCollision(name) => error(
+            format!("The singleton name `{name}` is already used by a set, member type, or parameter."),
+            "Give the singleton a different name.",
+        ),
+        SubsetWordCount => error(
+            "A subset name takes one qualifier and one set or member name.",
+            "Use one qualifier and write the relationship separately, as in `a Trusted User is Verified`.",
+        ),
+        UnknownSubsetSet(name, collection) => {
+            let (form, example) = if collection {
+                ("set name", "a set of Verified Users")
+            } else {
+                ("member type", "an optional Featured User")
+            };
+            error(
+                format!("`{name}` is not a known {form} for this subset."),
+                format!("Use the {form} of a declared set or a parameter's set, as in `{example}`."),
+            )
+        },
+        DuplicateSubset(qualifier, set) => error(
+            format!("The subset `{qualifier} {set}` is already declared."),
+            "Merge the declarations or choose a different qualifier.",
+        ),
+        StageDeclaration(qualifier, set) => error(
+            format!("`{qualifier}` is a classification value, so its stage must be declared as a set."),
+            format!("Write `a set of {qualifier} {set}` to add fields to the stage, or choose a different qualifier."),
+        ),
+        DuplicateField(name) => error(
+            format!("The field name `{name}` is already used in this block's scope."),
+            "Give this field a different name, or remove the repeated field.",
+        ),
+        FieldTypeWordCount => error(
+            "A field type can have at most two words.",
+            "Use one type name or a qualifier followed by a member type, as in `a Verified User`.",
+        ),
+        SingletonFieldType(name) => error(
+            format!("A field cannot hold the singleton `{name}`."),
+            "Use a value type or the member type of a set.",
+        ),
+        UnknownSubsetMember(qualifier, member) => error(
+            format!("`{qualifier} {member}` does not name a member of a known subset."),
+            format!("Declare that subset, or use `{member}` if the field need not require membership in it."),
+        ),
+        MissingCollectionSingular(plural) => error(
+            format!("The collection field type `{plural}` has no final `s` to remove."),
+            "Write the element type in parentheses, as in `a set of People (Person)`.",
+        ),
+        CollectionSingularMismatch(set, member) => error(
+            format!("The member type of `{set}` is `{member}`."),
+            format!("Use `({member})` or omit the name in parentheses."),
+        ),
+        OptionalCollection => error(
+            "A collection field cannot be optional.",
+            "Remove `optional`. An empty collection already means there are no elements.",
+        ),
+        UniqueCollection => error(
+            "A collection field cannot be unique.",
+            "Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.",
+        ),
+        UniqueSingletonField(name) => error(
+            format!("The singleton's field `{name}` cannot be unique."),
+            "Remove `unique` from the field.",
+        ),
+        ClassificationTypeCollision(name) => error(
+            format!("The classification type `{name}` is already used by a member type, parameter, or singleton."),
+            "Give the classification type a different name.",
+        ),
+        ClassificationValuesDiffer(name) => error(
+            format!("The classification type `{name}` already has different values."),
+            "Use the same values or give this classification type another name.",
+        ),
+        RepeatedClassificationValue(name, value) => error(
+            format!("The classification `{name}` lists `{value}` more than once."),
+            "List each value once.",
+        ),
+        SharedStageValue(value, set) => error(
+            format!("Another classification already defines the stage `{value} {set}`."),
+            "Give the shared value a different name in one of the classifications.",
+        ),
+        OwnSubsetAsStage(value, set) => error(
+            format!("A classification inside `{value} {set}` cannot define that same subset as a stage."),
+            "Give the stage a different name, or move the classification to the parent set.",
+        ),
+        StageInheritanceCycle(value, set) as OwnSubsetAsStage => error(
+            format!("Defining the stage `{value} {set}` here would create a cycle in stage inheritance."),
+            "Give the stage a different name, or move the classification to the parent set.",
+        ),
+        SubsetSingular => error(
+            "A subset declaration cannot specify a singular.",
+            "Remove the name in parentheses. The parent set already defines the member type.",
+        ),
+        NamedCollectionSingular => error(
+            "A collection field with a written name cannot specify a singular in parentheses.",
+            "Remove the name in parentheses and write the element type after `of`.",
+        ),
+        IndentedFirstLine(text) => {
+            let hint = if text.split_whitespace().next() == Some("concept") {
+                format!("Move `{text}` to the left margin.")
+            } else {
+                "Move this line to the left margin.".into()
+            };
+            error(
+                "The first line starts at the left margin.",
+                hint,
+            )
+        },
+        TabInIndentation => error(
+            "This line is indented with a tab or a non-standard space.",
+            "Indent with two spaces per level.",
+        ),
+        OddIndentation(spaces) => error(
+            format!("This line is indented by {spaces} spaces, which is not a whole number of levels."),
+            "Indent with two spaces per level.",
+        ),
+        IndentedTooFar(levels) => indentation(levels, "too far", "left"),
+        IndentedTooLittle(levels) => indentation(levels, "too little", "right"),
+        MissingHeader => error(
+            "The file does not start with a concept header.",
+            "Start with `concept Name [Parameter, ...]`, for example `concept Publishing [Item]`.",
+        ),
+        MalformedHeader => error(
+            "This is not a concept header.",
+            "Write `concept Name` or `concept Name [Parameter, ...]`; names start with an uppercase letter.",
+        ),
+        LineOutsideSection => error(
+            "This indented line comes before any section.",
+            "Put it under `purpose`, `principle`, `state`, `actions`, or `queries`.",
+        ),
+        UnknownSection(written, suggestion) => error(
+            format!("`{written}` is not a section."),
+            suggestion.map_or_else(
+                || "The sections are `purpose`, `principle`, `state`, `actions`, and `queries`; their content is indented.".into(),
+                |section| format!("Did you mean `{section}`?"),
+            ),
+        ),
+        DuplicateSection(section) => error(
+            format!("The `{section}` section appears more than once."),
+            "Merge the two into one section.",
+        ),
+        SectionOutOfOrder(section) => error(
+            format!("The `{section}` section is out of order."),
+            "The sections go in this order: `purpose`, `principle`, `state`, `actions`, `queries`.",
+        ),
+        MissingSection(section) => error(
+            format!("The concept has no `{section}` section."),
+            "Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.",
+        ),
+        UnrecognizedLine(top_level, line) => unrecognized(top_level, line),
+        MissingWith => error(
+            "This line has lines indented under it, but does not end in `with`.",
+            "Add `with` at the end of the line, or unindent the lines under it.",
+        ),
+        EmptyWith => error(
+            "This line ends in `with`, but nothing is indented under it.",
+            "Indent at least one field under it, or remove `with`.",
+        ),
+        Internal(part) => internal_header(part),
+        SeqFieldBlock => error(
+            "Only set fields can have a `with` block.",
+            "Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.",
+        ),
+        UnknownUniqueField(name) => error(
+            format!("The field `{name}` is outside this `unique` line's scope."),
+            "Use a field of this block or, for a subset, a field of its set.",
+        ),
+        UniqueSingletonLine => error(
+            "A singleton cannot have a `unique` line in its own block.",
+            "Remove the line. A singleton has at most one member.",
+        ),
+        RepeatedUniqueField(name) => error(
+            format!("The field `{name}` appears more than once in this `unique` line."),
+            "List each field once.",
+        ),
+        RepeatedUnique => error(
+            "These fields are already made unique in this block.",
+            "Keep one `unique` line or modifier for these fields.",
+        ),
+        OptionalUniqueField(name) => warning(
+            format!("The field `{name}` is optional. Members without it never collide under this `unique` line."),
+            None,
+        ),
+        ContainmentSubjectWordCount => error(
+            "A containment subject takes a member type and at most one qualifier.",
+            "Write a subject such as `Trusted User`.",
+        ),
+        UnknownContainmentMember(member) => error(
+            format!("No set has member type `{member}`."),
+            "Use the member type of a declared set or a parameter.",
+        ),
+        ContainmentSetName(names) => {
+            let ContainmentSpelling { set, member, qualifier, target } = *names;
+            let subject = match qualifier {
+                Some(qualifier) => format!("{qualifier} {member}"),
+                None => member.clone(),
+            };
+            error(
+                format!("`{set}` is a set name. A containment subject uses its member type `{member}`."),
+                format!("Write the member type: `a {subject} is {target}`."),
+            )
+        },
+        UnknownContainmentSubject(qualifier, member) => error(
+            format!("`{qualifier} {member}` does not name a known subset."),
+            "Use a subset qualifier of the set whose member type follows it.",
+        ),
+        UnknownContainmentTarget(target, set) => error(
+            format!("`{target}` does not name a subset of `{set}`."),
+            "Use the qualifier of a subset of the subject's set.",
+        ),
+        SelfContainment(qualifier) => error(
+            format!("This sentence contains the `{qualifier}` subset within itself."),
+            "Remove this sentence or use a different target subset.",
+        ),
+        RepeatedContainment => error(
+            "This containment sentence is already written.",
+            "Remove the repeated sentence.",
+        ),
+        WholeSetContainment(set, target) => warning(
+            format!("This sentence forces every member of `{set}` into its `{target}` subset."),
+            None,
+        ),
+        EqualContainmentSubsets(names) => {
+            let (subject, target, set) = *names;
+            warning(
+                format!("These containment sentences make `{subject}` and `{target}` equal subsets of `{set}`."),
+                None,
+            )
+        },
+        AccidentalSubset(names) => {
+            let SubsetSpelling { qualifier, base, parent, owner_set, owner, collection } = *names;
+            let collection = collection_keyword(collection);
+            let role = match owner {
+                Owner::Concept => format!("the member type of `{owner_set}`"),
+                Owner::Parameter => "a parameter".into(),
+            };
+            warning(
+                format!("`{qualifier} {base}` declares a subset of `{parent}`. The qualifier `{qualifier}` is also {role}."),
+                Some(format!("To record an amount for each pair, use a set field with a `with` block.\n    a {collection} of {owner_set} with\n      a set of {parent} with\n        an Amount\n  For a new type, write its name as one word, such as `{qualifier}{base}`.")),
+            )
+        },
+        KeywordLikeField(name, keyword) => warning(
+            format!("`{name}` is read as a field name."),
+            Some(format!("Did you mean the keyword `{keyword}`?")),
+        ),
+        NearValueType(name, known) => warning(
+            format!("`{name}` is read as a value type."),
+            Some(format!("Did you mean `{known}`?")),
+        ),
+        ImplicitSetSingular(name, set) => {
+            let (plural, member, collection) = *set;
+            let collection = collection_keyword(collection);
+            warning(
+                format!("`{name}` is read as a value type. The member type of `{plural}` is `{member}`."),
+                Some(format!("If you meant a member of `{plural}`, write `a {collection} of {plural} ({name})`.")),
+            )
+        },
+        ImplicitParameterSingular(plural, parameter) => warning(
+            format!("`{plural}` does not use the parameter `{parameter}` as its member type."),
+            Some(format!("To use `{parameter}`, write `{plural} ({parameter})`.")),
+        ),
+        PairFieldShadowsElementField(name, owner) => {
+            let (set, qualifier) = *owner;
+            let owner = match qualifier {
+                Some(qualifier) => format!("{qualifier} {set}"),
+                None => set,
+            };
+            warning(
+                format!("The pair field `{name}` has the same name as a field on `{owner}`."),
+                Some("Give the pair field a different name to distinguish the two fields.".into()),
+            )
+        },
+        ValueTypeIsSetName(set, member) => warning(
+            format!("`{set}` is read as a value type and is also the name of a set."),
+            Some(format!("Write `{member}` for a member of `{set}`.")),
+        ),
+        UnavailableType(name) as Internal => (Severity::Error,
+            format!("The declared type `{name}` could not be resolved."), None),
+    }
+}
+
+fn internal_header(part: HeaderPart) -> Message {
+    let what = match part {
+        HeaderPart::Header => "empty header",
+        HeaderPart::ConceptName => "missing concept name",
+        HeaderPart::ParameterNames => "missing parameter names",
+    };
+    (
+        Severity::Error,
+        format!(
+            "Internal error while reading this line ({what}). This is a bug in the reader, not in the file."
+        ),
+        None,
+    )
+}
+
+fn collection_keyword(collection: Collection) -> &'static str {
+    match collection {
+        Collection::Set => "set",
+        Collection::Seq => "seq",
+    }
+}
+
+fn unrecognized(top_level: bool, line: Result<String, Box<Edit>>) -> Message {
+    let (hint, text) = match line {
+        Ok(text) => (None, text),
+        Err(edit) => (Some(*edit), String::new()),
+    };
+    let message = if top_level {
+        "This line is not a declaration, a containment sentence, or a `Rule:` line."
+    } else {
+        "This line is not a field, a classification, a `unique` line, or a `Rule:` line."
+    };
+    let hint = match hint {
+        Some(Edit::Keyword { written, keyword }) => {
+            format!("Did you mean `{keyword}` instead of `{written}`?")
+        }
+        Some(Edit::Capitalize(word)) => format!("Write `{word}` with a capital letter."),
+        Some(Edit::Lowercase(word)) => format!("Write `{word}` with a lowercase letter."),
+        Some(Edit::RemoveWord(word)) => format!("Remove `{word}`."),
+        Some(Edit::AddOr) => "Add `or` before the last value.".into(),
+        Some(Edit::AddAnd) => "Add `and` before the last field.".into(),
+        None if text == "Rule:" => "Write the rule after `Rule:`.".into(),
+        None if rule_marker(&text) => "Prose goes on a line that starts with `Rule:`.".into(),
+        None if !top_level && misplaced_modifiers(&text) => {
+            "Write `optional` before `unique`, each at most once.".into()
+        }
+        None if top_level
+            && text.contains(" is ")
+            && (text.contains(',') || text.contains(" or ")) =>
+        {
+            "A classification is a field: put it inside a set, under `a set of ... with`.".into()
+        }
+        None if top_level => {
+            "Start with a declaration such as `a set of Items` or put prose after `Rule:`.".into()
+        }
+        None => "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.".into(),
+    };
+    error(message, hint)
+}
+
+fn rule_marker(text: &str) -> bool {
+    let first = text.split_whitespace().next().unwrap_or("");
+    first != "Rule:" && ["rule:", "invariant:", "note:"].contains(&first.to_lowercase().as_str())
+}
+
+fn misplaced_modifiers(text: &str) -> bool {
+    let mut words = text.split(' ').filter(|word| !word.is_empty()).peekable();
+    if !matches!(words.next(), Some("a" | "an")) {
+        return false;
+    }
+    for modifier in ["optional", "unique"] {
+        words.next_if_eq(&modifier);
+    }
+    matches!(words.next(), Some("optional" | "unique"))
+}
+
+type Message = (Severity, String, Option<String>);
+
+fn error(message: impl Into<String>, hint: impl Into<String>) -> Message {
+    (Severity::Error, message.into(), Some(hint.into()))
+}
+
+fn warning(message: String, hint: Option<String>) -> Message {
+    (Severity::Warning, message, hint)
+}
+
+fn indentation(levels: usize, extent: &str, direction: &str) -> Message {
+    let unit = if levels == 1 { "level" } else { "levels" };
+    error(
+        format!("This line is indented {levels} {unit} {extent}."),
+        format!("Move the indentation {levels} {unit} to the {direction}."),
+    )
+}

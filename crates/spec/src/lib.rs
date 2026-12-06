@@ -1,30 +1,29 @@
-//! Reads `.concept` files: the layout, the header, the sections, and the
-//! state lines.
-//!
-//! [`read`] is the only entry point. It takes text and returns what was
-//! written and its checked schema, with every problem found. It does no input or output.
+//! Reads `.concept` text into what was written, a checked schema, and diagnostics.
 
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
-mod check;
-mod errors;
-mod grammar;
-mod hints;
-mod layout;
+mod core;
+mod problem;
+mod recover;
+mod report;
 pub mod schema;
-mod state;
 pub mod written;
 
-pub use errors::{Diagnostic, Kind, Position, Severity};
+pub use report::{Diagnostic, Kind, Severity};
 
-use std::collections::HashSet;
-
-use layout::{Layout, Section, SectionName};
 use schema::Schema;
-use written::{Concept, Text};
+use written::Concept;
+
+/// Where something is in a `.concept` file. Lines and columns start at 1, and
+/// columns count characters, not bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
+}
 
 /// What reading a `.concept` file produced.
 #[derive(Clone, Debug)]
@@ -40,61 +39,32 @@ pub struct Reading {
 
 /// Reads the text of a `.concept` file.
 pub fn read(source: &str) -> Reading {
-    let mut diagnostics = Vec::new();
-    let layout = layout::read(source, &mut diagnostics);
-    let concept = concept(&layout, &mut diagnostics);
-    let schema = concept
-        .as_ref()
-        .map(|concept| check::check(concept, &mut diagnostics));
-    // Retain the first error in pipeline order before sorting by location.
-    let mut errors = HashSet::new();
-    diagnostics.retain(|diagnostic| {
-        diagnostic.severity != Severity::Error || errors.insert(diagnostic.at.line)
+    let mut problems = Vec::new();
+    let layout = core::layout::read(
+        source,
+        &mut problems,
+        recover::line::heading,
+        recover::structure::indentation,
+    );
+    let concept = core::concept(&layout, &mut problems, |layout, problems| {
+        core::tree::read(
+            layout,
+            problems,
+            recover::line::state,
+            recover::structure::place,
+        )
     });
-    diagnostics.retain(|diagnostic| {
-        diagnostic.severity == Severity::Error || !errors.contains(&diagnostic.at.line)
+    let schema = concept.as_ref().map(|concept| {
+        core::check::check(
+            concept,
+            &mut problems,
+            recover::names::supply,
+            recover::names::reserves,
+        )
     });
-    diagnostics.sort_by_key(|diagnostic| diagnostic.at);
     Reading {
         concept,
         schema,
-        diagnostics,
+        diagnostics: report::diagnostics(problems),
     }
-}
-
-fn concept(layout: &Layout, diagnostics: &mut Vec<Diagnostic>) -> Option<Concept> {
-    let header = layout
-        .header
-        .as_ref()
-        .and_then(|line| match grammar::header(line) {
-            Ok(header) => Some(header),
-            Err(error) => {
-                diagnostics.push(error);
-                None
-            }
-        });
-    let state = state::read(layout.sections(SectionName::State), diagnostics);
-    let (name, parameters) = header?;
-    let empty = Text {
-        text: String::new(),
-        at: Position {
-            line: name.at.line,
-            column: 1,
-        },
-    };
-    Some(Concept {
-        name,
-        parameters,
-        purpose: layout
-            .section(SectionName::Purpose)
-            .map_or_else(|| empty.clone(), Section::prose),
-        principle: layout
-            .section(SectionName::Principle)
-            .map_or_else(|| empty.clone(), Section::prose),
-        state,
-        actions: layout
-            .section(SectionName::Actions)
-            .map_or(empty, Section::raw),
-        queries: layout.section(SectionName::Queries).map(Section::raw),
-    })
 }

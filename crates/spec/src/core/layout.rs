@@ -1,7 +1,7 @@
 //! Reads lines, indentation, comments, the header line, and sections.
 
-use crate::errors::{self, Diagnostic, Position};
-use crate::hints::one_edit_apart;
+use crate::Position;
+use crate::problem::{Problem, ProblemKind::*};
 use crate::written::Text;
 
 /// One line of a `.concept` file, with its indentation and trailing spaces removed.
@@ -38,8 +38,11 @@ impl Line {
     }
 }
 
-/// Reads indentation with each line so diagnostics can be skipped with discarded lines.
-fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> {
+/// Reads indentation with each line so problems can be skipped with discarded lines.
+fn read_lines(
+    source: &str,
+    estimate: fn(&str, usize) -> usize,
+) -> impl Iterator<Item = (Line, Option<Problem>)> {
     let mut first = true;
     source.lines().enumerate().map(move |(index, raw)| {
         let number = index + 1;
@@ -52,37 +55,35 @@ fn read_lines(source: &str) -> impl Iterator<Item = (Line, Option<Diagnostic>)> 
             column: 1,
         };
         let indent = leading.chars().count();
-        let (depth, diagnostic) = if parsed.is_empty() {
+        let (depth, problem) = if parsed.is_empty() {
             (0, None)
         } else if std::mem::take(&mut first) {
             (
                 0,
-                (indent > 0).then(|| errors::indented_first_line(at, parsed)),
+                (indent > 0).then(|| IndentedFirstLine(parsed.to_owned()).at(at)),
             )
         } else {
-            // Recover tabs as two spaces and other whitespace as one.
-            let width = indent + leading.chars().filter(|&c| c == '\t').count();
-            let nonstandard = leading.chars().any(|c| c != ' ');
-            // For odd widths, guess one stray space rather than an extra level.
-            let written = if indent == 0 { 0 } else { (width / 2).max(1) };
-            let diagnostic = if nonstandard {
-                Some(errors::tab_in_indentation(at))
+            let what = if leading.chars().any(|c| c != ' ') {
+                Some(TabInIndentation)
             } else if !indent.is_multiple_of(2) {
-                Some(errors::odd_indentation(at, indent))
+                Some(OddIndentation(indent))
             } else {
                 None
             };
-            (written, diagnostic)
+            match what {
+                Some(what) => (estimate(leading, indent), Some(what.at(at))),
+                None => (indent / 2, None),
+            }
         };
         (
             Line {
                 number,
                 depth,
                 indent,
-                bad_indent: diagnostic.is_some(),
+                bad_indent: problem.is_some(),
                 text: text.into(),
             },
-            diagnostic,
+            problem,
         )
     })
 }
@@ -105,35 +106,24 @@ pub enum SectionName {
 }
 
 impl SectionName {
-    const ALL: [Self; 5] = [
-        Self::Purpose,
-        Self::Principle,
-        Self::State,
-        Self::Actions,
-        Self::Queries,
+    const HEADINGS: [(Self, &'static str); 5] = [
+        (Self::Purpose, "purpose"),
+        (Self::Principle, "principle"),
+        (Self::State, "state"),
+        (Self::Actions, "actions"),
+        (Self::Queries, "queries"),
     ];
 
-    fn keyword(self) -> &'static str {
-        match self {
-            Self::Purpose => "purpose",
-            Self::Principle => "principle",
-            Self::State => "state",
-            Self::Actions => "actions",
-            Self::Queries => "queries",
-        }
+    pub fn all() -> impl Iterator<Item = Self> {
+        Self::HEADINGS.into_iter().map(|(name, _)| name)
+    }
+
+    pub fn keyword(self) -> &'static str {
+        Self::HEADINGS[self as usize].1
     }
 
     fn heading(text: &str) -> Option<Self> {
-        let first = text.split_whitespace().next()?;
-        Self::ALL
-            .into_iter()
-            .find(|name| name.keyword() == first)
-            .or_else(|| {
-                let lower = text.to_lowercase();
-                Self::ALL
-                    .into_iter()
-                    .find(|name| lower == name.keyword() || one_edit_apart(&lower, name.keyword()))
-            })
+        Self::all().find(|name| name.keyword() == text)
     }
 }
 
@@ -163,60 +153,67 @@ impl Layout {
 }
 
 /// Reads the header and the sections. Indented lines belong to the section above them.
-pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
+pub fn read(
+    source: &str,
+    problems: &mut Vec<Problem>,
+    recover_heading: fn(&str) -> Option<SectionName>,
+    estimate_indent: fn(&str, usize) -> usize,
+) -> Layout {
+    let heading = |text: &str| SectionName::heading(text).or_else(|| recover_heading(text));
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut lines = read_lines(source)
+    let mut lines = read_lines(source, estimate_indent)
         .skip_while(|(line, _)| line.is_blank())
         .peekable();
     let header = lines
-        .next_if(|(line, _)| SectionName::heading(line.parsed_text()).is_none())
-        .map(|(line, diagnostic)| {
-            diagnostics.extend(diagnostic);
+        .next_if(|(line, _)| {
+            let text = line.parsed_text();
+            super::grammar::starts_header(text) || heading(text).is_none()
+        })
+        .map(|(line, problem)| {
+            problems.extend(problem);
             line
         });
     let mut sections: Vec<Section> = Vec::new();
     let mut current: Option<usize> = None;
     let mut previous = None;
     let mut skipping = false;
-    for (line, diagnostic) in lines {
+    for (line, problem) in lines {
         let text = line.parsed_text();
         let state_line = !skipping
             && current.is_some_and(|index| sections[index].name == SectionName::State)
             && (matches!(text.split_whitespace().next(), Some("a" | "an" | "unique"))
                 || text.starts_with("Rule:"));
         let body = line.is_blank() || line.depth > 0 || state_line;
-        if body && skipping {
-            continue;
-        }
         if body {
+            if skipping {
+                continue;
+            }
             if let Some(index) = current {
                 if sections[index].name >= SectionName::State {
-                    diagnostics.extend(diagnostic);
+                    problems.extend(problem);
                 }
                 sections[index].lines.push(line);
             } else if !line.is_blank() {
-                diagnostics.push(errors::line_outside_section(line.position(0)));
+                problems.push(LineOutsideSection.at(line.position(0)));
                 skipping = true;
             }
             continue;
         }
-        diagnostics.extend(diagnostic);
+        problems.extend(problem);
         let at = line.position(0);
-        let name = SectionName::heading(text);
+        let name = heading(text);
         let keyword = name.map(SectionName::keyword);
         let exact = keyword == Some(text);
         if !exact {
-            diagnostics.push(errors::unknown_section(at, text, keyword));
+            problems.push(UnknownSection(text.to_owned(), keyword).at(at));
         }
         skipping = name.is_none();
         if let Some(name) = name {
             let existing = sections.iter().position(|section| section.name == name);
-            if existing.is_some() {
-                if exact {
-                    diagnostics.push(errors::duplicate_section(at, name.keyword()));
-                }
-            } else if previous.is_some_and(|previous| previous > name) {
-                diagnostics.push(errors::section_out_of_order(at, name.keyword()));
+            if existing.is_some() && exact {
+                problems.push(DuplicateSection(name.keyword()).at(at));
+            } else if existing.is_none() && previous.is_some_and(|previous| previous > name) {
+                problems.push(SectionOutOfOrder(name.keyword()).at(at));
             }
             current = Some(match existing {
                 Some(index) if name != SectionName::State => index,
@@ -237,11 +234,11 @@ pub fn read(source: &str, diagnostics: &mut Vec<Diagnostic>) -> Layout {
         .as_ref()
         .map_or(Position { line: 1, column: 1 }, |line| line.position(0));
     if header.is_none() {
-        diagnostics.push(errors::missing_header(header_at));
+        problems.push(MissingHeader.at(header_at));
     }
-    for name in SectionName::ALL {
+    for name in SectionName::all() {
         if name != SectionName::Queries && !sections.iter().any(|section| section.name == name) {
-            diagnostics.push(errors::missing_section(header_at, name.keyword()));
+            problems.push(MissingSection(name.keyword()).at(header_at));
         }
     }
     Layout { header, sections }
@@ -297,26 +294,4 @@ fn raw(lines: &[Line]) -> String {
         })
         .collect();
     kept.join("\n").trim_matches('\n').to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{SectionName, read};
-    use crate::Kind;
-
-    #[test]
-    fn a_misspelled_first_heading_keeps_its_body_when_the_header_is_missing() {
-        let source = "purpse\n  Let authors publish drafts.\nprinciple\nstate\nactions\n";
-        let reading = crate::read(source);
-        let located: Vec<_> = reading
-            .diagnostics
-            .iter()
-            .map(|diagnostic| (diagnostic.at.line, diagnostic.at.column, diagnostic.kind))
-            .collect();
-        assert_eq!(located, [(1, 1, Kind::UnknownSection)]);
-
-        let layout = read(source, &mut Vec::new());
-        let purpose = layout.section(SectionName::Purpose).unwrap().prose();
-        assert_eq!(purpose.text, "Let authors publish drafts.");
-    }
 }

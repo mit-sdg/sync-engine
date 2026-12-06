@@ -3,99 +3,15 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) enum Block {
-    Collection,
-    Other,
-}
+use crate::{
+    core::tree::{Block, Facts, Form, Placement},
+    problem::ProblemKind,
+};
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Form {
-    Leaf,
-    Block { scope: Block, with: bool },
-    SeqFieldBlock,
-    Unrecognized { opens: bool },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum BlockCorrection {
-    EmptyWith,
-    MissingWith,
-    SeqFieldBlock,
-}
-
-impl Form {
-    pub(super) fn block(self) -> Option<Block> {
-        match self {
-            Self::Block { scope, .. } => Some(scope),
-            // A rejected opener must not make its children misfit just
-            // because the owner's collection status is wrong or unknown.
-            Self::SeqFieldBlock | Self::Unrecognized { opens: true } => Some(Block::Collection),
-            Self::Leaf | Self::Unrecognized { opens: false } => None,
-        }
-    }
-
-    fn opens(self) -> bool {
-        matches!(
-            self,
-            Self::Block { with: true, .. }
-                | Self::SeqFieldBlock
-                | Self::Unrecognized { opens: true }
-        )
-    }
-
-    pub(super) fn correction(self, has_children: bool) -> Option<BlockCorrection> {
-        match self {
-            Self::Block { with: true, .. } if !has_children => Some(BlockCorrection::EmptyWith),
-            Self::Block { with: false, .. } if has_children => Some(BlockCorrection::MissingWith),
-            Self::SeqFieldBlock => Some(BlockCorrection::SeqFieldBlock),
-            _ => None,
-        }
-    }
-
-    fn cost(self, has_children: bool) -> usize {
-        usize::from(matches!(
-            self.correction(has_children),
-            Some(BlockCorrection::EmptyWith | BlockCorrection::MissingWith)
-        ))
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Facts {
-    pub written: usize,
-    pub reported: bool,
-    pub top: Option<Form>,
-    pub member: Option<Form>,
-    pub needs_collection: bool,
-    pub ends_with: bool,
-}
-
-impl Facts {
-    pub(super) fn form(self, depth: usize) -> Form {
-        let (here, elsewhere) = if depth == 1 {
-            (self.top, self.member)
-        } else {
-            (self.member, self.top)
-        };
-        here.or(elsewhere).unwrap_or(Form::Unrecognized {
-            opens: self.ends_with,
-        })
-    }
-
-    pub(super) fn misplaced(self, parent: Option<Block>) -> bool {
-        match parent {
-            None => self.top.is_none() && self.member.is_some(),
-            Some(scope) => {
-                self.member.is_none() && self.top.is_some()
-                    || self.needs_collection && scope != Block::Collection
-            }
-        }
-    }
-
-    fn movement(self, depth: usize) -> isize {
-        depth as isize - self.written as isize
-    }
+pub(crate) fn indentation(leading: &str, characters: usize) -> usize {
+    // Count tabs as two spaces and round down a stray space, without
+    // dropping an indented line all the way to the margin.
+    ((characters + leading.chars().filter(|&c| c == '\t').count()) / 2).max(1)
 }
 
 // Move runs count only significant lines, including repaired lines but not wraps' continuations.
@@ -103,9 +19,31 @@ fn starts_run(movement: isize, previous: Option<isize>) -> bool {
     movement != 0 && Some(movement) != previous
 }
 
-pub(super) fn starts_move(lines: &[Facts], index: usize, depths: &[usize]) -> bool {
-    let previous = index.checked_sub(1).map(|i| lines[i].movement(depths[i]));
-    starts_run(lines[index].movement(depths[index]), previous)
+fn movement(line: Facts, depth: usize) -> isize {
+    depth as isize - line.written as isize
+}
+
+pub(crate) fn place(lines: &[Facts]) -> Vec<Placement> {
+    let mut previous = None;
+    lines
+        .iter()
+        .zip(choose(lines))
+        .map(|(&line, depth)| {
+            let delta = movement(line, depth);
+            let correction = if !line.reported && starts_run(delta, previous) {
+                let levels = delta.unsigned_abs();
+                Some(if delta < 0 {
+                    ProblemKind::IndentedTooFar(levels)
+                } else {
+                    ProblemKind::IndentedTooLittle(levels)
+                })
+            } else {
+                None
+            };
+            previous = Some(delta);
+            Placement { depth, correction }
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -159,7 +97,7 @@ impl Step {
         let child_of = if let Some(previous) = previous {
             let form = previous.form(previous_depth);
             let deeper = depth > previous_depth;
-            rank.cost += form.cost(deeper);
+            rank.cost += usize::from(form.with_mismatch(deeper));
             if deeper { Some(form.block()?) } else { None }
         } else {
             None
@@ -167,22 +105,26 @@ impl Step {
         let parent =
             child_of.or_else(|| depth.checked_sub(2).and_then(|i| parents.get(i).copied()));
         rank.cost += 2 * usize::from(line.misplaced(parent));
-        let movement = line.movement(depth);
-        if movement != 0 {
+        let delta = movement(line, depth);
+        if delta != 0 {
             rank.moved += 1;
-            rank.distance += movement.unsigned_abs();
+            rank.distance += delta.unsigned_abs();
             if !line.reported
-                && starts_run(movement, previous.map(|line| line.movement(previous_depth)))
+                && starts_run(delta, previous.map(|line| movement(line, previous_depth)))
             {
-                let intact = line.form(depth).opens()
-                    && lines
-                        .get(index + 1)
-                        .is_some_and(|next| next.written > line.written);
+                let intact = matches!(
+                    line.form(depth),
+                    Form::Block { with: true, .. }
+                        | Form::SeqFieldBlock
+                        | Form::Unrecognized { opens: true }
+                ) && lines
+                    .get(index + 1)
+                    .is_some_and(|next| next.written > line.written);
                 rank.cost += 1 + usize::from(intact);
             }
         }
         if index + 1 == lines.len() {
-            rank.cost += line.form(depth).cost(false);
+            rank.cost += usize::from(line.form(depth).with_mismatch(false));
         }
         Some(Self { rank, child_of })
     }
@@ -193,11 +135,7 @@ impl Step {
     }
 }
 
-pub(super) fn choose(lines: &[Facts]) -> Vec<usize> {
-    if as_written(lines) {
-        return lines.iter().map(|line| line.written).collect();
-    }
-
+fn choose(lines: &[Facts]) -> Vec<usize> {
     // A flat tree is always possible and costs at most five per line. Try
     // small budgets first so a local correction need not explore trees that
     // disturb much of the section. No candidate within the budget is pruned.
@@ -208,21 +146,6 @@ pub(super) fn choose(lines: &[Facts]) -> Vec<usize> {
         }
         budget = budget.saturating_mul(2);
     }
-}
-
-fn as_written(lines: &[Facts]) -> bool {
-    let mut parents = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        let Some(step) = Step::advance(lines, index, &parents, line.written, Rank::default())
-        else {
-            return false;
-        };
-        if step.rank.cost != 0 {
-            return false;
-        }
-        step.place(&mut parents, line.written);
-    }
-    true
 }
 
 fn within_budget(lines: &[Facts], budget: usize) -> Option<Vec<usize>> {

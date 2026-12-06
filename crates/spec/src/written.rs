@@ -2,7 +2,7 @@
 //! any checking. The checked schema is a separate type and is never made by
 //! changing this one.
 
-use crate::errors::Position;
+use crate::Position;
 
 /// A name normalized to NFC, and its position in the source.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +26,28 @@ pub struct Unrecognized<T> {
     pub readings: Vec<T>,
     /// The lines under a rejected opener, kept even when they have no owner.
     pub members: Vec<Member>,
+}
+
+impl Unrecognized<Member> {
+    pub(crate) fn block(&self) -> &[Member] {
+        // An opener that has no possible owner leaves its members as syntax only.
+        if self.readings.iter().any(|member| {
+            matches!(
+                member,
+                Member::Field(Field {
+                    kind: FieldKind::Collection {
+                        collection: Collection::Set,
+                        ..
+                    },
+                    ..
+                }) | Member::Field(Field { with: true, .. })
+            )
+        }) {
+            &self.members
+        } else {
+            &[]
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +96,12 @@ pub struct Declaration {
     pub with: bool,
     pub members: Vec<Member>,
     pub at: Position,
+}
+
+impl Declaration {
+    pub(crate) fn is_singleton(&self) -> bool {
+        matches!(self.count, Count::One | Count::Optional) && self.words.len() == 1
+    }
 }
 
 /// `a Trusted User is Verified`

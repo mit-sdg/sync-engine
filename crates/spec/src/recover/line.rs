@@ -1,18 +1,64 @@
-//! One-word repairs for state lines and hints for lines that remain unrecognized.
+//! One-edit repairs for state lines and near-miss section headings.
 
 use std::ops::Range;
 
-use crate::errors::{Hint, Position};
-use crate::grammar::KEYWORDS;
+use crate::core::{
+    grammar::{self, KEYWORDS},
+    layout::SectionName,
+    one_edit_apart,
+    tree::Forms,
+    wrap::{Site, StateForm, classification},
+};
+use crate::{Position, problem::Edit};
 
-pub struct Repair<T> {
+pub(crate) fn state(
+    text: &str,
+    at: &dyn Fn(usize) -> Position,
+    site: Site<'_>,
+) -> Option<StateForm> {
+    let repaired = repair(text, at, |text, at| match site {
+        // An edit must parse in the written position.
+        Site::Line(depth) if depth <= 1 => grammar::top_line(text, at).map(|top| Forms {
+            top: Some(top),
+            member: None,
+        }),
+        Site::Line(_) => grammar::member_line(text, at).map(|member| Forms {
+            top: None,
+            member: Some(member),
+        }),
+        Site::Wrap(_) => grammar::wrapped_classification(text, at).map(classification),
+    });
+    match repaired {
+        Ok(repair) => {
+            let at = if matches!(site, Site::Line(_)) {
+                at(0)
+            } else {
+                repair.edited_at
+            };
+            Some(StateForm::Edited(repair.reading, at, repair.edit))
+        }
+        Err(readings) => {
+            if readings.is_empty()
+                && matches!(site, Site::Wrap(head) if !head.ends_with(" is") && !head.ends_with(','))
+            {
+                return None;
+            }
+            Some(StateForm::Unread {
+                readings,
+                opens: text.ends_with(" with"),
+            })
+        }
+    }
+}
+
+struct Repair<T> {
     pub reading: T,
-    pub hint: Hint,
+    pub edit: Edit,
     pub edited_at: Position,
 }
 
 /// Use a repair only when every edit that parses has the same reading.
-pub fn repair<T: Eq>(
+fn repair<T: Eq>(
     text: &str,
     at: &dyn Fn(usize) -> Position,
     parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
@@ -40,7 +86,7 @@ fn repair_at_rank<T: Eq>(
     rank: Rank,
 ) -> Result<Repair<T>, Vec<T>> {
     let mut readings = Vec::new();
-    let mut first: Option<(T, Hint, Position)> = None;
+    let mut first: Option<(T, Edit, Position)> = None;
     let mut disagree = false;
     let mut try_edit = |range: Range<usize>, replacement: &str, hint| {
         let mut edited = String::from(&text[..range.start]);
@@ -98,7 +144,7 @@ fn repair_at_rank<T: Eq>(
                         is_keyword |= try_edit(
                             range.clone(),
                             keyword,
-                            Hint::Keyword {
+                            Edit::Keyword {
                                 written: word.to_owned(),
                                 keyword,
                             },
@@ -115,7 +161,7 @@ fn repair_at_rank<T: Eq>(
                 }
             }
             Rank::Removal => {
-                try_edit(removal(text, range), "", Hint::RemoveWord(word.to_owned()));
+                try_edit(removal(text, range), "", Edit::RemoveWord(word.to_owned()));
             }
             Rank::Conjunction => {}
         }
@@ -126,8 +172,8 @@ fn repair_at_rank<T: Eq>(
         let after_comma = text[..last].ends_with(',');
         let or = if after_comma { " or " } else { "or " };
         let and = if after_comma { " and " } else { "and " };
-        try_edit(last..last, or, Hint::AddOr);
-        try_edit(last..last, and, Hint::AddAnd);
+        try_edit(last..last, or, Edit::AddOr);
+        try_edit(last..last, and, Edit::AddAnd);
     }
 
     match first {
@@ -136,7 +182,7 @@ fn repair_at_rank<T: Eq>(
             .next()
             .map(|reading| Repair {
                 reading,
-                hint,
+                edit: hint,
                 edited_at,
             })
             .ok_or_else(Vec::new),
@@ -144,7 +190,7 @@ fn repair_at_rank<T: Eq>(
     }
 }
 
-fn change_first_case(word: &str) -> Option<(String, Hint)> {
+fn change_first_case(word: &str) -> Option<(String, Edit)> {
     // A near miss on the prose marker has its own hint.
     if word.eq_ignore_ascii_case("Rule:") {
         return None;
@@ -160,9 +206,9 @@ fn change_first_case(word: &str) -> Option<(String, Hint)> {
     };
     changed.push_str(chars.as_str());
     let hint = if first.is_lowercase() {
-        Hint::Capitalize(changed.clone())
+        Edit::Capitalize(changed.clone())
     } else {
-        Hint::Lowercase(changed.clone())
+        Edit::Lowercase(changed.clone())
     };
     Some((changed, hint))
 }
@@ -176,67 +222,39 @@ fn removal(text: &str, word: Range<usize>) -> Range<usize> {
     }
 }
 
-/// Hints that do not apply a repair to the reading.
-pub fn for_line(text: &str, top_level: bool) -> Option<Hint> {
-    if text == "Rule:" {
-        return Some(Hint::EmptyRule);
-    }
-    let first = text.split_whitespace().next().unwrap_or("");
-    if first != "Rule:" && ["rule:", "invariant:", "note:"].contains(&first.to_lowercase().as_str())
-    {
-        return Some(Hint::RuleMarker);
-    }
-    if !top_level && misplaced_modifiers(text) {
-        return Some(Hint::ModifierOrder);
-    }
-    if top_level && text.contains(" is ") && (text.contains(',') || text.contains(" or ")) {
-        return Some(Hint::ClassificationOutsideSet);
-    }
-    None
+pub(crate) fn heading(text: &str) -> Option<SectionName> {
+    let first = text.split_whitespace().next()?;
+    let lower = text.to_lowercase();
+    SectionName::all()
+        .find(|name| name.keyword() == first)
+        .or_else(|| {
+            SectionName::all()
+                .find(|name| lower == name.keyword() || one_edit_apart(&lower, name.keyword()))
+        })
 }
 
-fn misplaced_modifiers(text: &str) -> bool {
-    let mut words = text.split(' ').filter(|word| !word.is_empty());
-    if !matches!(words.next(), Some("a" | "an")) {
-        return false;
-    }
-    if words.clone().next() == Some("optional") {
-        words.next();
-    }
-    if words.clone().next() == Some("unique") {
-        words.next();
-    }
-    matches!(words.next(), Some("optional" | "unique"))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Kind, core::layout};
 
-/// Whether two words differ by one letter changed, added, or removed, or by
-/// two neighbouring letters swapped.
-pub(crate) fn one_edit_apart(a: &str, b: &str) -> bool {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if a == b {
-        return false;
+    #[test]
+    fn a_misspelled_first_heading_keeps_its_body_when_the_header_is_missing() {
+        let source = "purpse\n  Let authors publish drafts.\nprinciple\nstate\nactions\n";
+        let diagnostic = &crate::read(source).diagnostics;
+        assert!(
+            matches!(&diagnostic[..], [d] if d.kind == Kind::UnknownSection
+            && d.at == Position { line: 1, column: 1 })
+        );
+        let layout = layout::read(
+            source,
+            &mut Vec::new(),
+            heading,
+            crate::recover::structure::indentation,
+        );
+        assert_eq!(
+            layout.section(SectionName::Purpose).unwrap().prose().text,
+            "Let authors publish drafts."
+        );
     }
-    let (short, long) = if a.len() <= b.len() {
-        (&a, &b)
-    } else {
-        (&b, &a)
-    };
-    if long.len() - short.len() > 1 {
-        return false;
-    }
-    let same = short
-        .iter()
-        .zip(long.iter())
-        .take_while(|(x, y)| x == y)
-        .count();
-    if short.len() < long.len() {
-        return short[same..] == long[same + 1..];
-    }
-    let changed = short[same + 1..] == long[same + 1..];
-    let swapped = same + 1 < short.len()
-        && short[same] == long[same + 1]
-        && short[same + 1] == long[same]
-        && short[same + 2..] == long[same + 2..];
-    changed || swapped
 }
