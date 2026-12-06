@@ -14,7 +14,7 @@ use report::{Relation, Report};
 use spec::{Diagnostic, Kind, Position, Severity};
 
 // Lower these as recovery improves.
-const SINGLE_FAILURE_BASELINE: usize = 121;
+const SINGLE_FAILURE_BASELINE: usize = 116;
 const PAIR_FAILURE_BASELINE: usize = 2;
 const SCHEMA_FAILURE_BASELINE: usize = 69;
 

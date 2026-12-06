@@ -362,7 +362,11 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
             &[
                 "12:7 UnrecognizedLine",
                 "13:7 UnrecognizedLine",
+                "15:18 UnknownSubsetSet",
+                "16:5 UnknownContainmentMember",
                 "17:5 UnknownContainmentSubject",
+                "17:21 UnknownContainmentTarget",
+                "18:5 UnknownContainmentSubject",
                 "18:19 UnknownContainmentTarget",
             ],
         ),
@@ -377,7 +381,7 @@ fn recovery_suppresses_only_follow_on_diagnostics() {
 }
 
 #[test]
-fn names_in_an_unrecognized_block_do_not_cause_lookup_errors() {
+fn discarded_text_does_not_bind_names_in_the_checker() {
     let (schema, diagnostics) = common::check(&[
         "a set of Notes",
         "a set of Flagged Notes wiht",
@@ -392,7 +396,14 @@ fn names_in_an_unrecognized_block_do_not_cause_lookup_errors() {
     ]);
     assert_eq!(
         diagnostics,
-        ["11:3 UnrecognizedLine", "18:5 UnknownSubsetMember"]
+        [
+            "11:3 UnrecognizedLine",
+            "16:5 UnknownSubsetMember",
+            "17:5 UnknownSubsetMember",
+            "18:5 UnknownSubsetMember",
+            "19:5 UnknownContainmentSubject",
+            "19:19 UnknownContainmentTarget"
+        ]
     );
     assert!(schema.sets[1].fields.is_empty());
 }
@@ -467,6 +478,8 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
             "11:5 UnrecognizedLine",
             "14:5 UnrecognizedLine",
             "15:7 UnrecognizedLine",
+            "17:12 UnknownUniqueField",
+            "19:12 UnknownUniqueField",
         ]
     );
     let concept = reading.concept.unwrap();
@@ -502,7 +515,8 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     let schema = reading.schema.unwrap();
     assert_eq!(schema.subsets.len(), 1);
     assert!(schema.subsets[0].uniques.is_empty());
-    assert!(schema.subsets[0].fields.is_empty());
+    assert_eq!(schema.subsets[0].fields.len(), 1);
+    assert_eq!(schema.subsets[0].fields[0].name, "hidden");
     assert!(schema.sets[0].fields.is_empty());
     assert!(schema.containments.is_empty());
 }

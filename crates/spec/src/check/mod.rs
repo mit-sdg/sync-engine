@@ -4,6 +4,8 @@ mod classifications;
 mod containment;
 mod fields;
 mod names;
+mod resolve;
+mod stages;
 mod types;
 mod warnings;
 
@@ -13,17 +15,18 @@ use crate::written::{Concept, Member, TopLevel};
 
 pub fn check(
     concept: &Concept,
-    unrecognized: &[String],
+    _unrecognized: &[String],
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Schema {
     let mut schema = Schema {
         concept: concept.name.text.clone(),
         ..Schema::default()
     };
-    let names = names::collect(concept, unrecognized, &mut schema, diagnostics);
-    classifications::collect(&names, &mut schema, diagnostics);
-    fields::check(&names, &mut schema, diagnostics);
-    containment::check(concept, &names.rejected, &mut schema, diagnostics);
+    let mut resolver = resolve::Resolver::default();
+    let names = names::collect(concept, &mut resolver, &mut schema, diagnostics);
+    classifications::collect(&names, &mut resolver, &mut schema, diagnostics);
+    fields::check(&names, &mut resolver, &mut schema, diagnostics);
+    containment::check(concept, &resolver, &mut schema, diagnostics);
 
     for line in &concept.state {
         match line {

@@ -343,67 +343,70 @@ fn stage_inheritance_cannot_form_a_cycle() {
 }
 
 #[test]
-fn repeated_declarations_keep_the_first_fields_and_collect_later_classifications() {
-    for (first, repeated, diagnostics) in [
+fn repeated_declarations_keep_the_first_block_and_fail_names_from_later_blocks() {
+    for (first, repeated, duplicate) in [
         (
             "a set of Items with",
             "a seq of Items (Product) with",
-            ["12:12 DuplicateDeclaration"],
+            "12:12 DuplicateDeclaration",
         ),
         (
             "a Settings with",
             "an optional Settings with",
-            ["12:15 DuplicateDeclaration"],
+            "12:15 DuplicateDeclaration",
         ),
         (
             "a set of Ready Items with",
             "a set of Ready Items with",
-            ["12:12 DuplicateSubset"],
+            "12:12 DuplicateSubset",
         ),
     ] {
-        let (schema, found) = check(&[
+        let mut lines = vec![
             first,
             "  a Title",
             repeated,
             "  a Status is Draft or Final",
             "  a Unknown Person",
-            "  an optinal Label",
-            "  unique missing",
-        ]);
-        assert_eq!(found, diagnostics, "{first}");
-        assert_eq!(schema.classifications[0].name, "Status");
-        let (fields, stages) = match first {
+        ];
+        if first != "a Settings with" {
+            lines.push("  unique unknownPerson and status");
+        }
+        lines.extend(["a set of Notices with", "  a Status"]);
+        if first != "a Settings with" {
+            lines.push("  a Draft Item");
+        }
+        let (schema, found) = check(&lines);
+        assert_eq!(found, [duplicate, "14:5 UnknownSubsetMember"], "{first}");
+        assert!(schema.classifications.is_empty());
+        assert_eq!(
+            schema.subsets.len(),
+            usize::from(first == "a set of Ready Items with")
+        );
+        assert!(
+            schema
+                .sets
+                .iter()
+                .find(|set| set.name == "Notices")
+                .unwrap()
+                .fields
+                .is_empty()
+        );
+        let fields = match first {
             "a set of Items with" => {
                 assert_eq!(schema.sets[0].member, "Item");
                 assert_eq!(schema.sets[0].collection, Collection::Set);
-                (&schema.sets[0].fields, schema.subsets.as_slice())
+                &schema.sets[0].fields
             }
             "a Settings with" => {
                 assert_eq!(schema.singletons[0].count, SingletonCount::Exactly);
-                (&schema.singletons[0].fields, schema.subsets.as_slice())
+                &schema.singletons[0].fields
             }
-            _ => (&schema.subsets[0].fields, &schema.subsets[1..]),
+            _ => &schema.subsets[0].fields,
         };
         assert_eq!(
             field_types(fields),
             [("title", Type::Value("Title".into()))]
         );
-        if first == "a Settings with" {
-            assert!(stages.is_empty());
-        } else {
-            assert_eq!(stages.len(), 2);
-            for (stage, qualifier) in stages.iter().zip(["Draft", "Final"]) {
-                assert_eq!(stage.qualifier, qualifier);
-                assert_eq!(stage.set, "Items");
-                assert_eq!(
-                    stage.kind,
-                    SubsetKind::Stage {
-                        classification: "Status".into(),
-                        within: (first == "a set of Ready Items with").then(|| "Ready".into()),
-                    }
-                );
-            }
-        }
     }
 }
 
@@ -547,7 +550,7 @@ fn a_subset_cannot_define_itself_as_a_stage() {
 }
 
 #[test]
-fn a_duplicate_set_fields_block_contributes_classifications_quietly() {
+fn a_duplicate_set_fields_block_does_not_contribute_classifications() {
     let (schema, diagnostics) = check(&[
         "a set of Notes with",
         "  a set of Parts with",
@@ -559,5 +562,6 @@ fn a_duplicate_set_fields_block_contributes_classifications_quietly() {
     ]);
     assert_eq!(diagnostics, ["13:5 DuplicateField"]);
     assert_eq!(schema.classifications[0].values, ["Whole", "Broken"]);
-    assert_eq!(schema.sets[0].fields[1].ty, stage("Shape"));
+    assert_eq!(schema.classifications.len(), 1);
+    assert_eq!(schema.sets[0].fields.len(), 1);
 }

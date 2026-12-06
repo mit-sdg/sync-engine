@@ -5,19 +5,20 @@ use crate::hints::one_edit_apart;
 use crate::schema::{Declared, Owner, Schema, Set};
 use crate::written::Name;
 
-use super::names::Scope;
+use super::resolve::{BlockId, Resolver, SetName};
 
 pub(super) fn subset(
     qualifier: &Name,
     base: &Name,
     parent: &Set,
-    sets: &[Set],
+    resolver: &Resolver,
+    schema: &Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if let Some(owner) = sets.iter().find(|owner| {
-        owner.member == qualifier.text
-            && (owner.name != parent.name || owner.owner == Owner::Parameter)
-    }) {
+    if let Some(index) = resolver.members.get(&qualifier.text).found()
+        && let owner = &schema.sets[*index]
+        && (owner.name != parent.name || owner.owner == Owner::Parameter)
+    {
         diagnostics.push(errors::accidental_subset(
             qualifier, &base.text, parent, owner,
         ));
@@ -36,11 +37,12 @@ pub(super) fn field(at: Position, name: &str, diagnostics: &mut Vec<Diagnostic>)
 pub(super) fn value_type(
     at: Position,
     name: &str,
+    resolver: &Resolver,
     schema: &Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if let Some(set) = schema.sets.iter().find(|set| set.name == name) {
-        diagnostics.push(errors::value_type_is_set_name(at, set));
+    if let Some(index) = resolver.sets.get(name).found() {
+        diagnostics.push(errors::value_type_is_set_name(at, &schema.sets[*index]));
         return;
     }
     if let Some(set) = schema.sets.iter().find(|set| {
@@ -93,42 +95,31 @@ pub(super) fn parameter_plural(
 }
 
 pub(super) struct PairField {
-    pub element: Scope,
+    pub element: BlockId,
     pub name: String,
     pub at: Position,
 }
 
 pub(super) fn pair_fields(
     fields: Vec<PairField>,
-    schema: &Schema,
+    resolver: &Resolver,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     // Check against the resolved element fields, including sets declared later.
     for field in fields {
-        let mut scopes = std::iter::once(field.element).chain(field.element.ancestors(schema));
-        if let Some((set, qualifier)) = scopes.find_map(|scope| {
-            let (set, qualifier, fields) = match scope {
-                Scope::Set(set) => {
-                    let set = &schema.sets[set];
-                    (&set.name, None, &set.fields)
-                }
-                Scope::Subset { subset, .. } => {
-                    let subset = &schema.subsets[subset];
-                    (&subset.set, Some(subset.qualifier.as_str()), &subset.fields)
-                }
-                Scope::Singleton(_) => return None,
-            };
-            fields
-                .iter()
-                .any(|element| element.name == field.name)
-                .then_some((set, qualifier))
-        }) {
-            diagnostics.push(errors::pair_field_shadows_element_field(
-                field.at,
-                &field.name,
-                set,
-                qualifier,
-            ));
-        }
+        let Some((owner, _)) = resolver.field(&field.element, &field.name).found() else {
+            continue;
+        };
+        let (set, qualifier) = match owner {
+            BlockId::Set(SetName::Written(set)) => (set, None),
+            BlockId::Subset(SetName::Written(set), qualifier) => (set, Some(qualifier.as_str())),
+            _ => continue,
+        };
+        diagnostics.push(errors::pair_field_shadows_element_field(
+            field.at,
+            &field.name,
+            set,
+            qualifier,
+        ));
     }
 }

@@ -1,160 +1,427 @@
 //! Binds parameters, sets, singletons, and declared subsets.
 
-use crate::errors::{self, Diagnostic};
-use crate::schema::{
-    Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind, Type,
-};
+use crate::errors::{self, Diagnostic, Position};
+use crate::schema::{Declared, Owner, Schema, Set, Singleton, SingletonCount, Subset, SubsetKind};
 use crate::written::{Collection, Concept, Count, Declaration, Field, Member, Name, TopLevel};
-use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+use super::resolve::{BlockId, Lookup, Resolver, SetName};
 use super::warnings;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(super) enum Scope {
     Set(usize),
     Singleton(usize),
-    Subset { set: usize, subset: usize },
+    Subset(usize),
 }
 
 impl Scope {
-    pub(super) fn for_member(element: &Type, schema: &Schema) -> Option<Self> {
-        let (name, qualifier) = match element {
-            Type::Member { set } => (set, None),
-            Type::SubsetMember { set, qualifier } => (set, Some(qualifier)),
-            _ => return None,
-        };
-        let set = schema.sets.iter().position(|set| set.name == *name)?;
-        match qualifier {
-            Some(qualifier) => schema
-                .subsets
-                .iter()
-                .position(|subset| subset.set == *name && subset.qualifier == *qualifier)
-                .map(|subset| Self::Subset { set, subset }),
-            None => Some(Self::Set(set)),
-        }
-    }
-
-    pub(super) fn ancestors(self, schema: &Schema) -> impl Iterator<Item = Self> + '_ {
-        std::iter::successors(self.parent(schema), |scope| scope.parent(schema))
-    }
-
-    fn parent(self, schema: &Schema) -> Option<Self> {
-        let Self::Subset { set, subset } = self else {
-            return None;
-        };
-        let current = &schema.subsets[subset];
-        if let SubsetKind::Stage {
-            within: Some(within),
-            ..
-        } = &current.kind
-            && let Some(subset) = schema.subsets.iter().position(|candidate| {
-                candidate.set == current.set && candidate.qualifier == *within
-            })
-        {
-            return Some(Self::Subset { set, subset });
-        }
-        Some(Self::Set(set))
-    }
-
-    pub(super) fn order(self) -> u8 {
+    pub fn order(self) -> u8 {
         match self {
             Self::Set(_) => 0,
             Self::Singleton(_) => 1,
-            Self::Subset { .. } => 2,
+            Self::Subset(_) => 2,
         }
     }
 }
 
 pub(super) struct Block<'a> {
-    pub declarations: Vec<&'a Declaration>,
-    pub scope: Scope,
+    pub declaration: &'a Declaration,
+    pub domain: Option<BlockId>,
+    pub scope: Option<Scope>,
+    pub origin: Position,
 }
 
+impl Block<'_> {
+    pub fn id(&self) -> BlockId {
+        if self.scope.is_some()
+            && let Some(domain) = &self.domain
+        {
+            return domain.clone();
+        }
+        BlockId::Local(self.declaration.at.line)
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Names<'a> {
     pub blocks: Vec<Block<'a>>,
-    // A failed lookup of a rejected name should not produce a second error.
-    pub rejected: Vec<String>,
+    pub unread: Vec<Block<'a>>,
+}
+
+enum Form<'a> {
+    Set(&'a Name, Collection),
+    Singleton(&'a Name, SingletonCount),
+    Subset(&'a Name, &'a Name, SubsetKind),
+    Invalid,
+}
+
+impl<'a> Form<'a> {
+    fn of(declaration: &'a Declaration) -> Self {
+        let kind = match declaration.count {
+            Count::Set => SubsetKind::Plain {
+                collection: Collection::Set,
+            },
+            Count::Seq => SubsetKind::Plain {
+                collection: Collection::Seq,
+            },
+            Count::One => SubsetKind::Singleton {
+                count: SingletonCount::Exactly,
+            },
+            Count::Optional => SubsetKind::Singleton {
+                count: SingletonCount::AtMost,
+            },
+        };
+        match declaration.words.as_slice() {
+            [name] => match kind {
+                SubsetKind::Plain { collection } => Self::Set(name, collection),
+                SubsetKind::Singleton { count } => Self::Singleton(name, count),
+                SubsetKind::Stage { .. } => Self::Invalid,
+            },
+            [qualifier, base] => Self::Subset(qualifier, base, kind),
+            _ => Self::Invalid,
+        }
+    }
 }
 
 pub(super) fn collect<'a>(
     concept: &'a Concept,
-    unrecognized: &[String],
+    resolver: &mut Resolver,
     schema: &mut Schema,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Names<'a> {
+    let mut binder = Binder {
+        resolver,
+        schema,
+        diagnostics,
+    };
     for parameter in &concept.parameters {
-        if schema.parameters.contains(&parameter.text) {
-            diagnostics.push(errors::duplicate_parameter(parameter.at, &parameter.text));
+        if binder
+            .resolver
+            .parameters
+            .get(&parameter.text)
+            .found()
+            .is_some()
+        {
+            binder
+                .diagnostics
+                .push(errors::duplicate_parameter(parameter.at, &parameter.text));
         } else {
-            schema.parameters.push(parameter.text.clone());
+            binder.resolver.parameters.bind(parameter.text.clone(), ());
+            binder.schema.parameters.push(parameter.text.clone());
+        }
+    }
+    let mut names = Names::default();
+    // A subset can reference a set or parameter declared anywhere in the concept.
+    for sets in [true, false] {
+        for line in &concept.state {
+            match line {
+                TopLevel::Declaration(declaration) => {
+                    let form = Form::of(declaration);
+                    if sets == matches!(form, Form::Set(..)) {
+                        names
+                            .blocks
+                            .push(binder.declaration(declaration, form, None));
+                    }
+                }
+                TopLevel::Unrecognized(line) => {
+                    for reading in &line.readings {
+                        if let TopLevel::Declaration(declaration) = reading {
+                            let form = Form::of(declaration);
+                            if sets == matches!(form, Form::Set(..)) {
+                                names.unread.push(binder.declaration(
+                                    declaration,
+                                    form,
+                                    Some(line.text.at),
+                                ));
+                            }
+                        }
+                    }
+                }
+                TopLevel::Containment(_) | TopLevel::Rule(_) => {}
+            }
+        }
+        if sets {
+            binder.implicit_sets();
+        }
+    }
+    names
+}
+
+struct Binder<'a> {
+    resolver: &'a mut Resolver,
+    schema: &'a mut Schema,
+    diagnostics: &'a mut Vec<Diagnostic>,
+}
+
+impl Binder<'_> {
+    fn declaration<'a>(
+        &mut self,
+        declaration: &'a Declaration,
+        form: Form<'a>,
+        unread: Option<Position>,
+    ) -> Block<'a> {
+        let (scope, domain, origin) = match form {
+            Form::Set(name, collection) => {
+                let member = declaration
+                    .singular
+                    .as_ref()
+                    .map(|name| name.text.as_str())
+                    .or_else(|| name.text.strip_suffix('s'));
+                let scope = if unread.is_none() {
+                    self.bind_set(name, member, collection, declaration.singular.is_some())
+                } else {
+                    None
+                };
+                let origin = unread.unwrap_or(name.at);
+                if scope.is_none() {
+                    self.resolver.sets.fail(name.text.clone(), origin);
+                    if let Some(member) = member {
+                        self.resolver.members.fail(member.into(), origin);
+                    }
+                }
+                (
+                    scope,
+                    Some(BlockId::Set(SetName::Written(name.text.clone()))),
+                    origin,
+                )
+            }
+            Form::Singleton(name, count) => {
+                let scope = if unread.is_none() {
+                    self.bind_singleton(declaration, name, count)
+                } else {
+                    None
+                };
+                let origin = unread.unwrap_or(name.at);
+                if scope.is_none() {
+                    self.resolver.singletons.fail(name.text.clone(), origin);
+                }
+                let domain = self
+                    .resolver
+                    .singletons
+                    .get(&name.text)
+                    .copied()
+                    .found()
+                    .map(BlockId::Singleton);
+                (scope, domain, origin)
+            }
+            Form::Subset(qualifier, base, kind) => {
+                let collection = matches!(kind, SubsetKind::Plain { .. });
+                let (binding, set) = if collection {
+                    (
+                        self.resolver.sets.get(&base.text).copied(),
+                        SetName::Written(base.text.clone()),
+                    )
+                } else {
+                    self.resolver.member_set(&base.text, self.schema)
+                };
+                let scope = if unread.is_none() {
+                    if let Some(singular) = &declaration.singular {
+                        self.diagnostics.push(errors::subset_singular(singular.at));
+                    }
+                    binding
+                        .require(self.diagnostics, || {
+                            errors::unknown_subset_set(base.at, &base.text, collection)
+                        })
+                        .and_then(|index| self.bind_subset(qualifier, base, index, &set, kind))
+                } else {
+                    None
+                };
+                let origin = unread.unwrap_or(match binding {
+                    Lookup::Found(_) => qualifier.at,
+                    Lookup::Failed(origin) => origin,
+                    Lookup::Missing => base.at,
+                });
+                if scope.is_none() {
+                    self.resolver
+                        .fail_qualifier(set.clone(), qualifier.text.clone(), origin);
+                }
+                (
+                    scope,
+                    Some(BlockId::Subset(set, qualifier.text.clone())),
+                    origin,
+                )
+            }
+            Form::Invalid => {
+                if unread.is_none() {
+                    self.diagnostics
+                        .push(errors::subset_word_count(declaration.at));
+                }
+                (None, None, unread.unwrap_or(declaration.at))
+            }
+        };
+        Block {
+            declaration,
+            domain,
+            scope,
+            origin,
         }
     }
 
-    let mut rejected: Vec<_> = unrecognized
-        .iter()
-        .flat_map(|text| rejected_words(text))
-        .collect();
-    let mut blocks = Vec::new();
-    for line in &concept.state {
-        if let TopLevel::Declaration(declaration) = line
-            && let [name] = declaration.words.as_slice()
-            && let Some(collection) = collection(declaration.count)
+    fn bind_set(
+        &mut self,
+        name: &Name,
+        member: Option<&str>,
+        collection: Collection,
+        explicit: bool,
+    ) -> Option<Scope> {
+        if self.resolver.sets.get(&name.text).found().is_some() {
+            self.diagnostics
+                .push(errors::duplicate_declaration(name.at, &name.text));
+            return None;
+        }
+        let Some(member) = member else {
+            self.diagnostics.push(errors::missing_set_singular(
+                name.at, &name.text, collection,
+            ));
+            return None;
+        };
+        let is_parameter = |word: &str| self.resolver.parameters.get(word).found().is_some();
+        if let Some(singular) = name.text.strip_suffix('s')
+            && singular != member
+            && is_parameter(singular)
         {
-            let singular = declaration.singular.as_ref();
-            if let Some(scope) = bind_set(name, singular, collection, schema, diagnostics) {
-                add_block(&mut blocks, declaration, scope);
-            } else {
-                rejected.push(name.text.clone());
-                rejected.extend(singular.map(|name| name.text.clone()));
+            self.diagnostics
+                .push(errors::parameter_set_name(name.at, &name.text));
+            return None;
+        }
+        if self.resolver.members.get(member).found().is_some() {
+            self.diagnostics
+                .push(errors::duplicate_member_type(name.at, member));
+            return None;
+        }
+        let owner = if is_parameter(member) {
+            Owner::Parameter
+        } else {
+            if !explicit {
+                warnings::parameter_plural(name.at, &name.text, self.schema, self.diagnostics);
+            }
+            Owner::Concept
+        };
+        Some(Scope::Set(self.add_set(
+            &name.text,
+            member,
+            collection,
+            owner,
+            Declared::Written,
+        )))
+    }
+
+    fn implicit_sets(&mut self) {
+        // An explicitly named set of the member type supplies that parameter's set.
+        for parameter in self.schema.parameters.clone() {
+            if self.resolver.members.get(&parameter).found().is_none() {
+                self.add_set(
+                    &format!("{parameter}s"),
+                    &parameter,
+                    Collection::Set,
+                    Owner::Parameter,
+                    Declared::Implicit,
+                );
             }
         }
     }
 
-    // An explicitly named set of the member type supplies that parameter's set.
-    for parameter in &schema.parameters {
-        if !schema.sets.iter().any(|set| set.member == *parameter) {
-            schema.sets.push(Set {
-                name: format!("{parameter}s"),
-                member: parameter.clone(),
-                collection: Collection::Set,
-                owner: Owner::Parameter,
-                declared: Declared::Implicit,
-                fields: Vec::new(),
-                uniques: Vec::new(),
-            });
-        }
-    }
-    rejected.retain(|name| {
-        !schema
-            .sets
-            .iter()
-            .any(|set| set.member == *name || set.name == *name)
-    });
-
-    for line in &concept.state {
-        let TopLevel::Declaration(declaration) = line else {
-            continue;
-        };
-        let scope = match declaration.words.as_slice() {
-            [name] => singleton(declaration.count)
-                .and_then(|count| bind_singleton(declaration, name, count, schema, diagnostics)),
-            _ => bind_subset(declaration, &rejected, schema, diagnostics),
-        };
-        if let Some(scope) = scope {
-            add_block(&mut blocks, declaration, scope);
-        }
-    }
-    Names { blocks, rejected }
-}
-
-fn add_block<'a>(blocks: &mut Vec<Block<'a>>, declaration: &'a Declaration, scope: Scope) {
-    if let Some(block) = blocks.iter_mut().find(|block| block.scope == scope) {
-        block.declarations.push(declaration);
-    } else {
-        blocks.push(Block {
-            declarations: vec![declaration],
-            scope,
+    fn add_set(
+        &mut self,
+        name: &str,
+        member: &str,
+        collection: Collection,
+        owner: Owner,
+        declared: Declared,
+    ) -> usize {
+        let index = self.schema.sets.len();
+        self.resolver.sets.bind(name.into(), index);
+        self.resolver.members.bind(member.into(), index);
+        self.schema.sets.push(Set {
+            name: name.into(),
+            member: member.into(),
+            collection,
+            owner,
+            declared,
+            fields: Vec::new(),
+            uniques: Vec::new(),
         });
+        index
+    }
+
+    fn bind_singleton(
+        &mut self,
+        declaration: &Declaration,
+        name: &Name,
+        count: SingletonCount,
+    ) -> Option<Scope> {
+        if let Some(singular) = &declaration.singular {
+            self.diagnostics
+                .push(errors::singleton_singular(singular.at, &name.text));
+        }
+        if self.resolver.singletons.get(&name.text).found().is_some() {
+            self.diagnostics
+                .push(errors::duplicate_declaration(name.at, &name.text));
+            return None;
+        }
+        if self
+            .resolver
+            .sets
+            .get(&name.text)
+            .or(|| self.resolver.members.get(&name.text))
+            .found()
+            .is_some()
+        {
+            self.diagnostics
+                .push(errors::singleton_name_collision(name.at, &name.text));
+            return None;
+        }
+        let index = self.schema.singletons.len();
+        self.resolver.singletons.bind(name.text.clone(), index);
+        self.schema.singletons.push(Singleton {
+            name: name.text.clone(),
+            count,
+            fields: Vec::new(),
+        });
+        Some(Scope::Singleton(index))
+    }
+
+    fn bind_subset(
+        &mut self,
+        qualifier: &Name,
+        base: &Name,
+        set: usize,
+        domain: &SetName,
+        kind: SubsetKind,
+    ) -> Option<Scope> {
+        let parent = &self.schema.sets[set];
+        if self
+            .resolver
+            .qualifier(domain, &qualifier.text)
+            .found()
+            .is_some()
+        {
+            self.diagnostics.push(errors::duplicate_subset(
+                qualifier.at,
+                &qualifier.text,
+                &parent.name,
+            ));
+            return None;
+        }
+        warnings::subset(
+            qualifier,
+            base,
+            parent,
+            self.resolver,
+            self.schema,
+            self.diagnostics,
+        );
+        let index = self.schema.subsets.len();
+        self.resolver
+            .bind_qualifier(domain.clone(), qualifier.text.clone(), index);
+        self.schema.subsets.push(Subset {
+            qualifier: qualifier.text.clone(),
+            set: parent.name.clone(),
+            kind,
+            fields: Vec::new(),
+            uniques: Vec::new(),
+        });
+        Some(Scope::Subset(index))
     }
 }
 
@@ -163,170 +430,4 @@ pub(super) fn written_fields(members: &[Member]) -> impl Iterator<Item = &Field>
         Member::Field(field) => Some(field),
         _ => None,
     })
-}
-
-fn rejected_words(text: &str) -> impl Iterator<Item = String> {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || is_combining_mark(c)))
-        .flat_map(|word| [Some(word), word.strip_suffix('s')].into_iter().flatten())
-        .filter(|word| !word.is_empty())
-        .map(|word| word.nfc().collect())
-}
-
-fn bind_set(
-    name: &Name,
-    singular: Option<&Name>,
-    collection: Collection,
-    schema: &mut Schema,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Option<Scope> {
-    if let Some(index) = schema.sets.iter().position(|set| set.name == name.text) {
-        diagnostics.push(errors::duplicate_declaration(name.at, &name.text));
-        return Some(Scope::Set(index));
-    }
-    let stem = name.text.strip_suffix('s');
-    let Some(member) = singular.map(|name| name.text.as_str()).or(stem) else {
-        diagnostics.push(errors::missing_set_singular(
-            name.at, &name.text, collection,
-        ));
-        return None;
-    };
-    let is_parameter = |word| schema.parameters.iter().any(|parameter| parameter == word);
-    if stem.is_some_and(is_parameter) && stem != Some(member) {
-        diagnostics.push(errors::parameter_set_name(name.at, &name.text));
-        return None;
-    }
-    if schema.sets.iter().any(|set| set.member == member) {
-        diagnostics.push(errors::duplicate_member_type(name.at, member));
-        return None;
-    }
-    if singular.is_none() && !is_parameter(member) {
-        warnings::parameter_plural(name.at, &name.text, schema, diagnostics);
-    }
-    let scope = Scope::Set(schema.sets.len());
-    schema.sets.push(Set {
-        name: name.text.clone(),
-        member: member.into(),
-        collection,
-        owner: if is_parameter(member) {
-            Owner::Parameter
-        } else {
-            Owner::Concept
-        },
-        declared: Declared::Written,
-        fields: Vec::new(),
-        uniques: Vec::new(),
-    });
-    Some(scope)
-}
-
-fn bind_singleton(
-    declaration: &Declaration,
-    name: &Name,
-    count: SingletonCount,
-    schema: &mut Schema,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Option<Scope> {
-    if let Some(singular) = &declaration.singular {
-        diagnostics.push(errors::singleton_singular(singular.at, &name.text));
-    }
-    if let Some(index) = schema
-        .singletons
-        .iter()
-        .position(|item| item.name == name.text)
-    {
-        diagnostics.push(errors::duplicate_declaration(name.at, &name.text));
-        return Some(Scope::Singleton(index));
-    }
-    if schema
-        .sets
-        .iter()
-        .any(|set| set.name == name.text || set.member == name.text)
-    {
-        diagnostics.push(errors::singleton_name_collision(name.at, &name.text));
-        return None;
-    }
-    let scope = Scope::Singleton(schema.singletons.len());
-    schema.singletons.push(Singleton {
-        name: name.text.clone(),
-        count,
-        fields: Vec::new(),
-    });
-    Some(scope)
-}
-
-fn bind_subset(
-    declaration: &Declaration,
-    rejected: &[String],
-    schema: &mut Schema,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Option<Scope> {
-    let [qualifier, base] = declaration.words.as_slice() else {
-        diagnostics.push(errors::subset_word_count(declaration.at));
-        return None;
-    };
-    let kind = match collection(declaration.count) {
-        Some(collection) => SubsetKind::Plain { collection },
-        None => SubsetKind::Singleton {
-            count: singleton(declaration.count)?,
-        },
-    };
-    let is_collection = matches!(kind, SubsetKind::Plain { .. });
-    if let Some(singular) = &declaration.singular {
-        diagnostics.push(errors::subset_singular(singular.at));
-    }
-    let Some(set) = schema.sets.iter().position(|set| {
-        if is_collection {
-            set.name == base.text
-        } else {
-            set.member == base.text
-        }
-    }) else {
-        if !rejected.contains(&base.text) {
-            diagnostics.push(errors::unknown_subset_set(
-                base.at,
-                &base.text,
-                is_collection,
-            ));
-        }
-        return None;
-    };
-    let parent = &schema.sets[set];
-    if let Some(subset) = schema
-        .subsets
-        .iter()
-        .position(|subset| subset.set == parent.name && subset.qualifier == qualifier.text)
-    {
-        diagnostics.push(errors::duplicate_subset(
-            qualifier.at,
-            &qualifier.text,
-            &parent.name,
-        ));
-        return Some(Scope::Subset { set, subset });
-    }
-    warnings::subset(qualifier, base, parent, &schema.sets, diagnostics);
-    let subset = schema.subsets.len();
-    schema.subsets.push(Subset {
-        qualifier: qualifier.text.clone(),
-        set: parent.name.clone(),
-        kind,
-        fields: Vec::new(),
-        uniques: Vec::new(),
-    });
-    Some(Scope::Subset { set, subset })
-}
-
-fn collection(count: Count) -> Option<Collection> {
-    match count {
-        Count::Set => Some(Collection::Set),
-        Count::Seq => Some(Collection::Seq),
-        Count::One | Count::Optional => None,
-    }
-}
-
-fn singleton(count: Count) -> Option<SingletonCount> {
-    match count {
-        Count::One => Some(SingletonCount::Exactly),
-        Count::Optional => Some(SingletonCount::AtMost),
-        Count::Set | Count::Seq => None,
-    }
 }
