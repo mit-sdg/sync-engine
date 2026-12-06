@@ -21,6 +21,31 @@ cannot drift apart.
 | Where concepts live | **One app crate, one module per concept.** Each concept's code gets a transaction on its own state only (`Tx<publishing::State>`), so the type system keeps concepts independent. |
 | Actions | Milestone 1: plain Rust functions written against the generated state interface. Once the action syntax is designed, the `actions` section also generates a trait; the implementation's `impl publishing::Actions for Publishing` must then match it exactly (missing, extra, or mistyped actions are compile errors). |
 
+## Decided after advisor review (Astra, `../advisors/12-codegen/`)
+
+- **Value types are per concept**, as SSF already says (one name is one type
+  within a concept; values crossing concepts are matched by representation).
+  The build script writes one file per concept; the app's module for a
+  concept holds `pub mod values;` (its value types, written by hand) and
+  includes its generated file, which refers to `values::Title`.
+- **One identity representation.** Owned identities and parameters both wrap
+  `engine::Ref`, because an action may receive an identity from another
+  instance of the same concept: `PostId(engine::Ref)`, `Author(engine::Ref)`.
+  `Ref` is private to the engine (planned: an origin namespace and a number,
+  16 bytes). Compositions convert identities at a binding, never through a
+  blanket conversion, since two instances of one concept share Rust types.
+- **Classifications: a value enum and a stage enum.** One fieldless enum per
+  classification type (`Status { Draft, Published, Archived }`) for values,
+  signatures, and keys; for the block that defines the stages, an
+  owner-specific enum with stage fields
+  (`PostStatus { Draft, Published { published_at }, Archived }`) with
+  `kind() -> Status`. Two sets sharing `Status` do not share stage fields, and
+  a client choosing `"published"` has not supplied a time. The schema must
+  record which field defines a set's stages (two fields can share a type);
+  added to the spec crate's next task.
+- **Parameter data is named apart from the identity:** `User` is the
+  identity, `UserFields` its data.
+
 ## Proposed: parameters
 
 `concept Publishing [Author]`: `Author` is an identity that comes from outside

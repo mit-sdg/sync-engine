@@ -33,3 +33,9 @@ baselines unchanged or lower.
 Follow `AGENTS.md`. Wording in the report's messages. Use
 `~/.cargo/bin/cargo`. Do not commit, push, or edit `notes/`. Done means
 `cargo test`, `clippy --all-targets`, and `fmt --check` pass.
+
+5. **Record which field defines a set's stages** (from the code generation
+   review). Two fields in one block can share a classification type
+   (`a workflow Status is Draft or Published` and `a previous Status`); only
+   the `is` line defines stages. Add it to the schema (for example the field
+   name in `SubsetKind::Stage`), and test it.
