@@ -1,2 +1,2 @@
-5:1: error: The first indented line has 5 spaces.
+IndentationUnit 5:1: error: The first indented line has 5 spaces.
   Indent the first indented line with two or four spaces.

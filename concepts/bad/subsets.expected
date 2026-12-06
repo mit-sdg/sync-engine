@@ -1,12 +1,12 @@
-10:3: error: A subset name takes one qualifier and one set or member name.
+SubsetWordCount 10:3: error: A subset name takes one qualifier and one set or member name.
   Use one qualifier and write the relationship separately, as in `a Trusted User is Verified`.
-11:19: error: `Item` is not a known set name for this subset.
+UnknownSubsetSet 11:19: error: `Item` is not a known set name for this subset.
   Use the set name of a declared set or a parameter's set, as in `a set of Verified Users`.
-12:14: error: `Items` is not a known member type for this subset.
+UnknownSubsetSet 12:14: error: `Items` is not a known member type for this subset.
   Use the member type of a declared set or a parameter's set, as in `an optional Featured User`.
-13:18: error: `Reports` is not a known set name for this subset.
+UnknownSubsetSet 13:18: error: `Reports` is not a known set name for this subset.
   Use the set name of a declared set or a parameter's set, as in `a set of Verified Users`.
-15:12: error: The subset `Pinned Items` is already declared.
+DuplicateSubset 15:12: error: The subset `Pinned Items` is already declared.
   Merge the declarations or choose a different qualifier.
-16:29: error: A subset declaration cannot specify a singular.
+SubsetSingular 16:29: error: A subset declaration cannot specify a singular.
   Remove the name in parentheses. The parent set already defines the member type.

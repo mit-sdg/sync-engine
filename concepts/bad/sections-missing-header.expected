@@ -1,2 +1,2 @@
-1:1: error: The file does not start with a concept header.
+MissingHeader 1:1: error: The file does not start with a concept header.
   Start with `concept Name [Parameter, ...]`, for example `concept Publishing [Item]`.

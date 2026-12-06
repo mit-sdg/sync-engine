@@ -38,11 +38,17 @@ impl Line {
     }
 }
 
+#[derive(Default)]
+struct Indentation {
+    unit: Option<usize>,
+    seen: bool,
+}
+
 /// Reads indentation with each line so problems can be skipped with discarded lines.
 fn read_line(
     number: usize,
     raw: &str,
-    unit: &mut Option<usize>,
+    indentation: &mut Indentation,
     first: bool,
     prose: bool,
     next_unit: impl FnOnce(&str) -> Option<usize>,
@@ -59,15 +65,16 @@ fn read_line(
         (0, Some(IndentedFirstLine(parsed.to_owned())))
     } else {
         let non_space = leading.chars().any(|c| c != ' ');
-        let first_indent = unit.is_none();
+        let first_indent =
+            !std::mem::replace(&mut indentation.seen, true) && indentation.unit.is_none();
         if first_indent {
-            *unit = if !non_space && matches!(indent, 2 | 4) {
+            indentation.unit = if !non_space && matches!(indent, 2 | 4) {
                 Some(indent)
             } else {
                 next_unit(parsed)
             };
         }
-        let width = unit.unwrap_or(2);
+        let width = indentation.unit.unwrap_or(2);
         let what = if non_space {
             Some(TabInIndentation(width))
         } else if first_indent && !matches!(indent, 2 | 4) {
@@ -198,14 +205,15 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         .enumerate()
         .skip_while(|(_, raw)| without_comment(raw.trim()).is_empty())
         .peekable();
-    let mut unit = None;
+    let mut indentation = Indentation::default();
     let header = lines
         .next_if(|(_, raw)| {
             let text = without_comment(raw.trim());
             super::grammar::starts_header(text) || heading(text).is_none()
         })
         .map(|(index, raw)| {
-            let (line, problem) = read_line(index + 1, raw, &mut unit, true, false, |_| None);
+            let (line, problem) =
+                read_line(index + 1, raw, &mut indentation, true, false, |_| None);
             problems.extend(problem);
             line
         });
@@ -215,6 +223,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
     let mut skipping = false;
     let mut first = header.is_none();
     let mut raw_depth = 0;
+    let mut continues_classification = false;
     while let Some((index, raw)) = lines.next() {
         if raw.starts_with("--") {
             continue;
@@ -227,7 +236,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         let (line, problem) = read_line(
             index + 1,
             raw,
-            &mut unit,
+            &mut indentation,
             std::mem::take(&mut first),
             prose,
             infer_unit,
@@ -238,15 +247,20 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         } else {
             None
         };
-        let state_line = section == Some(SectionName::State)
+        let in_state = section == Some(SectionName::State);
+        let first_word = text.split_whitespace().next();
+        let capitalized = text.starts_with(char::is_uppercase);
+        let rule = text.starts_with("Rule:");
+        let state_line = in_state
             && line.leading.is_empty()
             && name.is_none()
             && (matches!(
-                text.split_whitespace().next(),
+                first_word,
                 Some("a" | "an" | "unique" | "is" | "or" | "and")
-            ) || text.starts_with(char::is_uppercase));
-        if state_line && unit.is_none() {
-            unit = infer_unit(text);
+            ) || rule
+                || (capitalized && continues_classification));
+        if state_line && !indentation.seen && indentation.unit.is_none() {
+            indentation.unit = infer_unit(text);
         }
         let body =
             line.is_blank() || line.depth > 0 || (prose && !line.leading.is_empty()) || state_line;
@@ -256,6 +270,18 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             }
             if let Some(index) = current {
                 problems.extend(problem);
+                if prose
+                    && !line.leading.is_empty()
+                    && let Some(name) = SectionName::heading(&line.text)
+                {
+                    problems.push(IndentedSection(name.keyword()).at(line.position(0)));
+                }
+                if in_state && !line.is_blank() {
+                    continues_classification = (text.ends_with(" is") || text.ends_with(','))
+                        && (super::grammar::starts_classification(text)
+                            || (capitalized && continues_classification && !rule)
+                            || first_word == Some("is"));
+                }
                 if matches!(section, Some(SectionName::Actions | SectionName::Queries))
                     && !line.is_blank()
                 {
@@ -275,6 +301,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             continue;
         }
         raw_depth = 0;
+        continues_classification = false;
         problems.extend(problem);
         let at = line.position(0);
         let keyword = name.map(SectionName::keyword);
@@ -319,7 +346,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
     Layout {
         header,
         sections,
-        unit: unit.unwrap_or(2),
+        unit: indentation.unit.unwrap_or(2),
     }
 }
 

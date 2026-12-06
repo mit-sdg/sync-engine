@@ -4,7 +4,6 @@ mod common;
 
 use common::{check, field_types, stage, subset_member, with_state};
 use spec::read;
-use spec::schema::SingletonCount;
 use spec::schema::{SubsetKind, Type};
 use spec::written::Collection;
 
@@ -358,112 +357,6 @@ fn stage_inheritance_cannot_form_a_cycle() {
 }
 
 #[test]
-fn repeated_declarations_keep_the_first_block_and_check_the_rejected_block() {
-    for (first, repeated) in [
-        ("a set of Items with", "a seq of Items (Product) with"),
-        ("a Settings with", "an optional Settings with"),
-        ("a set of Ready Items with", "a set of Ready Items with"),
-    ] {
-        let mut lines = vec![
-            first,
-            "  a Title",
-            repeated,
-            "  a Status is Draft or Final",
-            "  a Unknown Person",
-        ];
-        if first != "a Settings with" {
-            lines.push("  unique unknownPerson and status");
-        }
-        lines.extend(["a set of Notices with", "  a Status"]);
-        if first != "a Settings with" {
-            lines.push("  a Draft Item");
-        }
-        let (schema, _) = check(&lines);
-        assert!(schema.classifications.is_empty());
-        assert_eq!(
-            schema.subsets.len(),
-            usize::from(first == "a set of Ready Items with")
-        );
-        let notices = schema
-            .sets
-            .iter()
-            .find(|set| set.name == "Notices")
-            .unwrap();
-        assert_eq!(
-            field_types(&notices.fields),
-            [("status", Type::Value("Status".into()))]
-        );
-        let fields = match first {
-            "a set of Items with" => {
-                assert_eq!(schema.sets[0].member.as_deref(), Some("Item"));
-                assert_eq!(schema.sets[0].collection, Collection::Set);
-                &schema.sets[0].fields
-            }
-            "a Settings with" => {
-                assert_eq!(schema.singletons[0].count, SingletonCount::Exactly);
-                &schema.singletons[0].fields
-            }
-            _ => &schema.subsets[0].fields,
-        };
-        assert_eq!(
-            field_types(fields),
-            [("title", Type::Value("Title".into()))]
-        );
-    }
-}
-
-#[test]
-fn a_duplicate_subset_field_does_not_replace_the_classification_type() {
-    for (subset_values, subset_first, stages) in [
-        ("Draft or Final", false, 3),
-        ("Draft or Final", true, 3),
-        ("Final or Draft", true, 3),
-        ("Draft, Archived, or Draft", true, 4),
-    ] {
-        let subset_field = format!("  a Status is {subset_values}");
-        let mut state = [
-            "a set of Items with",
-            "  a Status is Draft or Final",
-            "a set of Flagged Items with",
-            &subset_field,
-        ];
-        if subset_first {
-            state.rotate_left(2);
-        }
-        let reading = read(&with_state(&state));
-        let schema = reading.schema.unwrap();
-        assert_eq!(schema.classifications[0].values, ["Draft", "Final"]);
-        assert_eq!(schema.subsets.len(), stages);
-        assert!(schema.subsets[0].fields.is_empty());
-        assert_eq!(schema.sets[0].fields[0].name, "status");
-    }
-}
-
-#[test]
-fn a_duplicate_field_still_registers_its_classification_type_and_stages() {
-    for (first_field, values) in [
-        ("  a flag Status is Open or Closed", "Hidden or Visible"),
-        ("  a flag Status", "Hidden, Visible, or Hidden"),
-    ] {
-        let (schema, _) = check(&[
-            "a set of Notes with",
-            first_field,
-            &format!("  a flag Visibility is {values}"),
-            "a set of Notices with",
-            "  a Hidden Note",
-            "  a Visibility",
-        ]);
-        assert_eq!(
-            field_types(&schema.sets[1].fields),
-            [
-                ("hiddenNote", subset_member("Notes", "Hidden"),),
-                ("visibility", stage("Visibility")),
-            ]
-        );
-    }
-}
-
-#[test]
 fn a_classification_with_shared_stage_values_keeps_its_new_stages() {
     for (phase, continuation, stages) in [
         ("  a Phase is Open or Closed", "", 2),
@@ -537,18 +430,31 @@ fn a_subset_cannot_define_itself_as_a_stage() {
 }
 
 #[test]
-fn a_duplicate_set_fields_block_does_not_contribute_classifications() {
-    let (schema, _) = check(&[
+fn a_duplicate_classification_can_name_a_type_and_stages_without_adding_a_field() {
+    // There is no clean way to declare these stages without adding a field.
+    let reading = read(&with_state(&[
         "a set of Notes with",
-        "  a set of Parts with",
-        "    a Kind is Whole or Broken",
-        "  a set of Parts with",
-        "    a Kind is Whole or Damaged",
-        "    a Shape is Round or Square",
-        "  a Shape",
-    ]);
-    assert_eq!(schema.classifications[0].values, ["Whole", "Broken"]);
-    assert_eq!(schema.classifications.len(), 1);
-    assert_eq!(schema.sets[0].fields.len(), 2);
-    assert_eq!(schema.sets[0].fields[1].ty, Type::Value("Shape".into()));
+        "  a flag Status",
+        "  a flag Visibility is",
+        "    Hidden, Visible, or Hidden",
+        "a set of Notices with",
+        "  a Hidden Note",
+        "  a Visibility",
+    ]));
+    assert_eq!(
+        common::located(&reading),
+        ["12:5 DuplicateField", "13:27 RepeatedClassificationValue"]
+    );
+    let schema = reading.schema.unwrap();
+    assert_eq!(
+        field_types(&schema.sets[0].fields),
+        [("flag", Type::Value("Status".into()))]
+    );
+    assert_eq!(
+        field_types(&schema.sets[1].fields),
+        [
+            ("hiddenNote", subset_member("Notes", "Hidden")),
+            ("visibility", stage("Visibility"))
+        ]
+    );
 }

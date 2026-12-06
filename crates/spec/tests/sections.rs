@@ -158,21 +158,25 @@ fn a_run_of_lines_before_the_first_section_is_reported_once() {
 }
 
 #[test]
-fn an_unknown_section_ends_the_previous_section_and_its_body_is_skipped() {
-    let source = COMPLETE.replace(
-        "\nactions\n",
-        "\nappendix\n  a set of Ghosts\n\t???\n\nactions\n",
-    );
-    let reading = spec::read(&source);
-    let concept = reading.concept.unwrap();
-    assert_eq!(concept.state.len(), 1);
-    assert_eq!(
-        concept.actions.text,
-        "publish (item: Item)\n  requires a draft"
-    );
-    let schema = reading.schema.unwrap();
-    assert_eq!(schema.sets.len(), 1);
-    assert_eq!(schema.sets[0].name, "Items");
+fn an_indented_section_keyword_is_reported_and_kept_as_prose() {
+    for (section, keyword) in [("purpose", "actions"), ("principle", "state")] {
+        let start = format!("\n{section}\n");
+        let source = COMPLETE.replace(&start, &format!("{start}  {keyword}\n"));
+        let line = source
+            .lines()
+            .position(|line| line.trim() == section)
+            .unwrap()
+            + 2;
+        let reading = spec::read(&source);
+        assert_eq!(located(&reading), [format!("{line}:3 IndentedSection")]);
+        let concept = reading.concept.unwrap();
+        let prose = if section == "purpose" {
+            concept.purpose
+        } else {
+            concept.principle
+        };
+        assert!(prose.text.starts_with(&format!("{keyword} ")));
+    }
 }
 
 #[test]

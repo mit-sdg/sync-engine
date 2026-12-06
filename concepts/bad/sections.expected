@@ -1,24 +1,24 @@
-3:1: error: `State` is not a section.
+UnknownSection 3:1: error: `State` is not a section.
   Did you mean `state`?
-6:1: error: The `purpose` section is out of order.
+SectionOutOfOrder 6:1: error: The `purpose` section is out of order.
   The sections go in this order: `purpose`, `principle`, `state`, `actions`, `queries`.
-12:1: error: `appendix` is not a section.
+UnknownSection 12:1: error: `appendix` is not a section.
   The sections are `purpose`, `principle`, `state`, `actions`, and `queries`; their content is indented.
-15:1: error: The `state` section appears more than once.
+DuplicateSection 15:1: error: The `state` section appears more than once.
   Merge the two into one section.
-17:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 17:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
   Start with a declaration such as `a set of Items` or put prose after `Rule:`.
-19:1: error: `principel` is not a section.
+UnknownSection 19:1: error: `principel` is not a section.
   Did you mean `principle`?
-22:1: error: `actions Explained` is not a section.
+UnknownSection 22:1: error: `actions Explained` is not a section.
   Did you mean `actions`?
-25:1: error: The `actions` section appears more than once.
+DuplicateSection 25:1: error: The `actions` section appears more than once.
   Merge the two into one section.
-29:1: error: This line is indented 1 level too far.
+IndentedTooFar 29:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
-31:1: error: This line is indented 1 level too far.
+IndentedTooFar 31:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
-33:1: error: This line is indented by 3 spaces, which is not a whole number of levels.
+OddIndentation 33:1: error: This line is indented by 3 spaces, which is not a whole number of levels.
   Indent with two spaces per level.
-34:1: error: This line is indented with a tab or a non-standard space.
+TabInIndentation 34:1: error: This line is indented with a tab or a non-standard space.
   Indent with two spaces per level.

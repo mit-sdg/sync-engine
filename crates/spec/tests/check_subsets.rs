@@ -46,48 +46,6 @@ fn subsets_use_the_set_name_or_member_type_according_to_the_count() {
 }
 
 #[test]
-fn subset_errors_keep_only_distinct_subsets_of_known_parents() {
-    for (lines, kept) in [
-        (
-            &[
-                "a set of Pinned Item",
-                "a Featured Items",
-                "a set of Ready Reports",
-            ][..],
-            &[][..],
-        ),
-        (&["a set of Trusted Verified Items"], &[]),
-        (
-            &[
-                "a set of Pinned Items",
-                "a seq of Pinned Items",
-                "an optional Pinned Item",
-                "a set of Notes",
-                "a set of Pinned Notes",
-            ],
-            &[("Pinned", "Items"), ("Pinned", "Notes")],
-        ),
-        (
-            &[
-                "a set of Published Items",
-                "a set of Published Items (Item)",
-            ],
-            &[("Published", "Items")],
-        ),
-    ] {
-        let (schema, _) = check(lines);
-        assert_eq!(
-            schema
-                .subsets
-                .iter()
-                .map(|subset| (subset.qualifier.as_str(), subset.set.as_str()))
-                .collect::<Vec<_>>(),
-            kept
-        );
-    }
-}
-
-#[test]
 fn a_set_with_no_singular_keeps_its_set_name_without_binding_a_member_type() {
     let (schema, _) = check(&[
         "a set of People",

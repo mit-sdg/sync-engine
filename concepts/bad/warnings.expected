@@ -1,40 +1,40 @@
-12:7: warning: The pair field `amount` has the same name as a field on `Ingredients`.
+PairFieldShadowsElementField 12:7: warning: The pair field `amount` has the same name as a field on `Ingredients`.
   Give the pair field a different name to distinguish the two fields.
-19:12: warning: `Recipe Ingredients` declares a subset of `Ingredients`. The qualifier `Recipe` is also the member type of `Recipes`.
+AccidentalSubset 19:12: warning: `Recipe Ingredients` declares a subset of `Ingredients`. The qualifier `Recipe` is also the member type of `Recipes`.
   To record an amount for each pair, use a set field with a `with` block.
     a set of Recipes with
       a set of Ingredients with
         an Amount
   For a new type, write its name as one word, such as `RecipeIngredients`.
-20:12: warning: `Item Ingredients` declares a subset of `Ingredients`. The qualifier `Item` is also a parameter.
+AccidentalSubset 20:12: warning: `Item Ingredients` declares a subset of `Ingredients`. The qualifier `Item` is also a parameter.
   To record an amount for each pair, use a set field with a `with` block.
     a set of Items with
       a set of Ingredients with
         an Amount
   For a new type, write its name as one word, such as `ItemIngredients`.
-26:8: warning: `optinal` is read as a field name.
+KeywordLikeField 26:8: warning: `optinal` is read as a field name.
   Did you mean the keyword `optional`?
-29:5: warning: `Catgory` is read as a value type.
+NearValueType 29:5: warning: `Catgory` is read as a value type.
   Did you mean `Category`?
-30:5: warning: `Company` is read as a value type. The member type of `Companies` is `Companie`.
+ImplicitSetSingular 30:5: warning: `Company` is read as a value type. The member type of `Companies` is `Companie`.
   If you meant a member of `Companies`, write `a set of Companies (Company)`.
-31:5: warning: `Class` is read as a value type. The member type of `Classes` is `Classe`.
+ImplicitSetSingular 31:5: warning: `Class` is read as a value type. The member type of `Classes` is `Classe`.
   If you meant a member of `Classes`, write `a set of Classes (Class)`.
-32:5: warning: `Box` is read as a value type. The member type of `Boxes` is `Boxe`.
+ImplicitSetSingular 32:5: warning: `Box` is read as a value type. The member type of `Boxes` is `Boxe`.
   If you meant a member of `Boxes`, write `a set of Boxes (Box)`.
-33:5: warning: `Notes` is read as a value type and is also the name of a set.
+ValueTypeIsSetName 33:5: warning: `Notes` is read as a value type and is also the name of a set.
   Write `Note` for a member of `Notes`.
-37:5: warning: `Pesron` is read as a value type.
+NearValueType 37:5: warning: `Pesron` is read as a value type.
   Did you mean `Person`?
-57:12: warning: `Address` looks singular. Its inferred member type is `Addres`.
+SingularLookingSetName 57:12: warning: `Address` looks singular. Its inferred member type is `Addres`.
   If you meant `Address` as the member type, write `a set of Addresses (Address)`.
-59:7: warning: The classification `Status` has only one value, `Draft`. Every member classified by it is in that stage.
-61:3: warning: `Open` and `Closed` are stages of the same classification. This sentence makes the `Open` stage always empty.
-77:7: warning: The pair field `amount` has the same name as a field on `Active Components`.
+SingleClassificationValue 59:7: warning: The classification `Status` has only one value, `Draft`. Every member classified by it is in that stage.
+DisjointStageContainment 61:3: warning: `Open` and `Closed` are stages of the same classification. This sentence makes the `Open` stage always empty.
+PairFieldShadowsElementField 78:7: warning: The pair field `amount` has the same name as a field on `Active Components`.
   Give the pair field a different name to distinguish the two fields.
-78:7: warning: The pair field `weight` has the same name as a field on `Featured Components`.
+PairFieldShadowsElementField 79:7: warning: The pair field `weight` has the same name as a field on `Featured Components`.
   Give the pair field a different name to distinguish the two fields.
-79:7: warning: The pair field `label` has the same name as a field on `Chosen Components`.
+PairFieldShadowsElementField 80:7: warning: The pair field `label` has the same name as a field on `Chosen Components`.
   Give the pair field a different name to distinguish the two fields.
-80:7: warning: The pair field `cost` has the same name as a field on `Components`.
+PairFieldShadowsElementField 81:7: warning: The pair field `cost` has the same name as a field on `Components`.
   Give the pair field a different name to distinguish the two fields.

@@ -1,2 +1,2 @@
-1:1: error: `purpse` is not a section.
+UnknownSection 1:1: error: `purpse` is not a section.
   Did you mean `purpose`?

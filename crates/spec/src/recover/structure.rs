@@ -1,6 +1,6 @@
 //! Chooses the depths of significant state lines.
 
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::BTreeMap;
 
 use crate::{
     core::tree::{Block, Facts, Form, Placement},
@@ -55,8 +55,6 @@ struct Rank {
 #[derive(Default)]
 struct Prefix {
     rank: Rank,
-    distances: usize,
-    depths: usize,
     path: Option<usize>,
 }
 
@@ -64,31 +62,6 @@ struct Prefix {
 struct Link {
     previous: Option<usize>,
     depth: usize,
-}
-
-struct Candidate {
-    rank: Rank,
-    distances: (usize, usize),
-    depths: (usize, usize),
-    link: Link,
-}
-
-impl Candidate {
-    fn new(prefix: &Prefix, rank: Rank, written: usize, depth: usize) -> Self {
-        Self {
-            rank,
-            distances: (prefix.distances, written.abs_diff(depth)),
-            depths: (prefix.depths, depth),
-            link: Link {
-                previous: prefix.path,
-                depth,
-            },
-        }
-    }
-
-    fn order(&self) -> (Rank, (usize, usize), (usize, usize)) {
-        (self.rank, self.distances, self.depths)
-    }
 }
 
 struct Step {
@@ -160,78 +133,50 @@ fn max_depth(lines: &[Facts], index: usize, parents: &[Block]) -> usize {
 }
 
 fn choose(lines: &[Facts]) -> Vec<usize> {
-    let mut prefixes = HashMap::from([(Vec::new(), Prefix::default())]);
-    let mut next = HashMap::<Vec<Block>, Candidate>::new();
+    let mut prefixes = BTreeMap::from([(Vec::new(), Prefix::default())]);
     let mut history: Vec<Link> = Vec::new();
-    let mut frontier = Vec::new();
     for (index, line) in lines.iter().enumerate() {
+        let mut next = BTreeMap::<Vec<Block>, Prefix>::new();
+        let mut place =
+            |next: &mut BTreeMap<Vec<Block>, Prefix>, parents: &[Block], prefix: &Prefix, depth| {
+                let step = Step::advance(lines, index, parents, depth, prefix.rank);
+                // Only the current depth and ancestor scopes affect later costs.
+                // Keep the first candidate at the same rank.
+                let parents = step.place(parents, depth);
+                if next.get(&parents).is_none_or(|best| step.rank < best.rank) {
+                    let path = Some(history.len());
+                    history.push(Link {
+                        previous: prefix.path,
+                        depth,
+                    });
+                    next.insert(
+                        parents,
+                        Prefix {
+                            rank: step.rank,
+                            path,
+                        },
+                    );
+                }
+            };
         let shallowest = line.written.saturating_sub(2).max(1);
         let deepest = line.written + 2;
         for (parents, prefix) in &prefixes {
             for depth in shallowest..=deepest.min(max_depth(lines, index, parents)) {
-                let step = Step::advance(lines, index, parents, depth, prefix.rank);
-                let candidate = Candidate::new(prefix, step.rank, line.written, depth);
-                // Only the current depth and ancestor scopes affect later costs.
-                match next.entry(step.place(parents, depth)) {
-                    Entry::Vacant(entry) => {
-                        entry.insert(candidate);
-                    }
-                    Entry::Occupied(mut entry) if candidate.order() < entry.get().order() => {
-                        entry.insert(candidate);
-                    }
-                    _ => {}
-                }
+                place(&mut next, parents, prefix, depth);
             }
         }
         if next.is_empty() {
             // An impossible jump leaves no depth in the window. Keep the best
             // prefix, place this line as deep as it can go, then resume the search.
-            if let Some((parents, prefix)) = prefixes
-                .iter()
-                .min_by_key(|(_, p)| (p.rank, p.distances, p.depths))
-            {
-                let depth = max_depth(lines, index, parents);
-                let step = Step::advance(lines, index, parents, depth, prefix.rank);
-                next.insert(
-                    step.place(parents, depth),
-                    Candidate::new(prefix, step.rank, line.written, depth),
-                );
+            if let Some((parents, prefix)) = prefixes.iter().min_by_key(|(_, p)| p.rank) {
+                place(&mut next, parents, prefix, max_depth(lines, index, parents));
             }
         }
-        prefixes.clear();
-        frontier.extend(next.drain());
-        // Lexicographic order of the full distance sequence comes before
-        // lexicographic order of depths. Rank them separately so a depth tie
-        // at an earlier line cannot take precedence over a later distance.
-        frontier.sort_unstable_by_key(|(_, candidate)| (candidate.distances, candidate.depths));
-        let mut previous = None;
-        let (mut distances, mut depths) = (0, 0);
-        for (parents, candidate) in frontier.drain(..) {
-            if let Some((last_distances, last_depths)) = previous {
-                if last_distances != candidate.distances {
-                    distances += 1;
-                    depths = 0;
-                } else if last_depths != candidate.depths {
-                    depths += 1;
-                }
-            }
-            previous = Some((candidate.distances, candidate.depths));
-            let path = Some(history.len());
-            history.push(candidate.link);
-            prefixes.insert(
-                parents,
-                Prefix {
-                    rank: candidate.rank,
-                    distances,
-                    depths,
-                    path,
-                },
-            );
-        }
+        prefixes = next;
     }
     let mut path = prefixes
         .into_values()
-        .min_by_key(|prefix| (prefix.rank, prefix.distances, prefix.depths))
+        .min_by_key(|prefix| prefix.rank)
         .and_then(|best| best.path);
     let mut depths = Vec::with_capacity(lines.len());
     while let Some(index) = path {

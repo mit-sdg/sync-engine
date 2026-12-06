@@ -1,66 +1,68 @@
-10:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 10:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
   Did you mean `with` instead of `wiht`?
-11:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 11:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `!`.
-12:1: error: This line is indented 1 level too little.
+IndentedTooLittle 12:1: error: This line is indented 1 level too little.
   Move the indentation 1 level to the right.
-13:3: error: `Dismissed Flag` does not name a member of a known subset.
+UnknownSubsetMember 13:3: error: `Dismissed Flag` does not name a member of a known subset.
   Declare that subset, or use `Flag` if the field need not require membership in it.
-15:3: error: The field name `status` is already used in this block's scope.
+DuplicateField 15:3: error: The field name `status` is already used in this block's scope.
   Give this field a different name, or remove the repeated field.
-20:3: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+SharedStageValue 16:5: error: Another classification already defines the stage `Draft Flags`.
+  Give the shared value a different name in one of the classifications.
+UnrecognizedLine 20:3: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Prose goes on a line that starts with `Rule:`.
-21:3: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 21:3: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write the rule after `Rule:`.
-23:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 23:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write `Text` with a capital letter.
-25:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 25:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write the rule after `Rule:`.
-26:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 26:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Did you mean `set` instead of `sett`?
-27:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 27:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Did you mean `set` instead of `sxt`?
-28:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 28:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
-29:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 29:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
-30:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 30:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `or` before the last value.
-31:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 31:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `or` before the last value.
-32:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 32:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `and` before the last field.
-33:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 33:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `and` before the last field.
-34:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 34:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Did you mean `an` instead of `and`?
-35:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 35:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write `optional` before `unique`, each at most once.
-36:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 36:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `optional`.
-37:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 37:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `unique`.
-38:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 38:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `optional`.
-39:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 39:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write `optional` before `unique`, each at most once.
-40:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 40:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write `optional` before `unique`, each at most once.
-41:5: error: The field name `title` is already used in this block's scope.
+DuplicateField 41:5: error: The field name `title` is already used in this block's scope.
   Give this field a different name, or remove the repeated field.
-44:1: error: This line is indented 1 level too far.
+IndentedTooFar 44:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
-46:1: error: This line is indented 1 level too far.
+IndentedTooFar 46:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
-48:1: error: This line is indented 1 level too far.
+IndentedTooFar 48:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
-51:1: error: This line is indented 1 level too far.
+IndentedTooFar 51:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
-58:1: error: This line is indented 1 level too far.
+IndentedTooFar 58:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
-63:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 63:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
-64:12: error: The field `title` is outside this `unique` line's scope.
+UnknownUniqueField 64:12: error: The field `title` is outside this `unique` line's scope.
   Use a field of this block or, for a subset, a field of its set.
-68:22: error: The field `missing` is outside this `unique` line's scope.
+UnknownUniqueField 68:22: error: The field `missing` is outside this `unique` line's scope.
   Use a field of this block or, for a subset, a field of its set.

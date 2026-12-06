@@ -13,6 +13,7 @@ pub enum Severity {
 pub enum Kind {
     IndentedFirstLine,
     TabInIndentation,
+    IndentationUnit,
     OddIndentation,
     IndentedTooFar,
     IndentedTooLittle,
@@ -20,6 +21,7 @@ pub enum Kind {
     MalformedHeader,
     LineOutsideSection,
     UnknownSection,
+    IndentedSection,
     DuplicateSection,
     SectionOutOfOrder,
     MissingSection,
@@ -55,7 +57,6 @@ pub enum Kind {
     SharedStageValue,
     OwnSubsetAsStage,
     SingleClassificationValue,
-    /// A bug in this crate, never a mistake in the file.
     // Checking: uniqueness and containment
     UnknownUniqueField,
     UniqueSingletonLine,

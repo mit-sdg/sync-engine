@@ -1,4 +1,4 @@
-5:12: error: The name `People` has no final `s` to remove.
+MissingSetSingular 5:12: error: The name `People` has no final `s` to remove.
   Write the member type in parentheses, as in `a set of People (Person)`.
-8:5: error: `Verified User` does not name a member of a known subset.
+UnknownSubsetMember 8:5: error: `Verified User` does not name a member of a known subset.
   Declare that subset, or use `User` if the field need not require membership in it.

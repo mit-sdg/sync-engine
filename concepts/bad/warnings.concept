@@ -59,6 +59,7 @@ state
     a Status is Draft
     a Visibility is Open or Closed
   a Open Post is Closed
+  a Open Post is Draft
 
   a set of Components with
     a Cost

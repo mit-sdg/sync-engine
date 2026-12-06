@@ -1,31 +1,31 @@
-12:24: error: Another classification already defines the stage `Published Items`.
+SharedStageValue 12:24: error: Another classification already defines the stage `Published Items`.
   Give the shared value a different name in one of the classifications.
-13:15: error: Another classification already defines the stage `Draft Items`.
+SharedStageValue 13:15: error: Another classification already defines the stage `Draft Items`.
   Give the shared value a different name in one of the classifications.
-16:17: error: The classification `Mood` lists `Calm` more than once.
+RepeatedClassificationValue 16:17: error: The classification `Mood` lists `Calm` more than once.
   List each value once.
-17:7: error: The classification type `Item` is already used by a member type, parameter, or singleton.
+ClassificationTypeCollision 17:7: error: The classification type `Item` is already used by a member type, parameter, or singleton.
   Give the classification type a different name.
-18:12: error: `Draft` is a classification value, so its stage must be declared as a set.
+StageDeclaration 18:12: error: `Draft` is a classification value, so its stage must be declared as a set.
   Write `a set of Draft Items` to add fields to the stage, or choose a different qualifier.
-20:7: error: The classification type `Status` already has different values.
+ClassificationValuesDiffer 20:7: error: The classification type `Status` already has different values.
   Use the same values or give this classification type another name.
-22:21: error: A classification inside `Hidden Notes` cannot define that same subset as a stage.
+OwnSubsetAsStage 22:21: error: A classification inside `Hidden Notes` cannot define that same subset as a stage.
   Give the stage a different name, or move the classification to the parent set.
-24:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 24:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `or` before the last value.
-27:3: warning: `Draft` and `Published` are stages of the same classification. This sentence makes the `Draft` stage always empty.
-30:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+DisjointStageContainment 27:3: warning: `Draft` and `Published` are stages of the same classification. This sentence makes the `Draft` stage always empty.
+UnrecognizedLine 30:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `is`.
-31:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 31:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
-33:5: error: `Pending Report` does not name a member of a known subset.
+UnknownSubsetMember 33:5: error: `Pending Report` does not name a member of a known subset.
   Declare that subset, or use `Report` if the field need not require membership in it.
-34:5: error: `Pending Report` does not name a known subset.
+UnknownContainmentSubject 34:5: error: `Pending Report` does not name a known subset.
   Use a subset qualifier of the set whose member type follows it.
-39:19: error: Defining the stage `First Items` here would create a cycle in stage inheritance.
+OwnSubsetAsStage 39:19: error: Defining the stage `First Items` here would create a cycle in stage inheritance.
   Give the stage a different name, or move the classification to the parent set.
-42:5: error: The field name `dispatch` is already used in this block's scope.
+DuplicateField 42:5: error: The field name `dispatch` is already used in this block's scope.
   Give this field a different name, or remove the repeated field.
-44:19: error: Another classification already defines the stage `Pending Logs`.
+SharedStageValue 44:19: error: Another classification already defines the stage `Pending Logs`.
   Give the shared value a different name in one of the classifications.

@@ -1,8 +1,8 @@
-5:12: error: The name `People` has no final `s` to remove.
+MissingSetSingular 5:12: error: The name `People` has no final `s` to remove.
   `Person` is used below as a member type: write `a set of People (Person)`.
-6:24: error: `Person` is not a known member type for this subset.
+UnknownSubsetSet 6:24: error: `Person` is not a known member type for this subset.
   Use the member type of a declared set or a parameter's set, as in `an optional Featured User`.
-7:14: error: No set has member type `Person`.
+UnknownContainmentMember 7:14: error: No set has member type `Person`.
   Use the member type of a declared set or a parameter.
-9:5: error: `Verified Person` does not name a member of a known subset.
+UnknownSubsetMember 9:5: error: `Verified Person` does not name a member of a known subset.
   Declare that subset, or use `Person` if the field need not require membership in it.

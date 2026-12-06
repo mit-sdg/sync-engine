@@ -68,20 +68,10 @@ struct CheckedBlock {
     pairs: Vec<PairField>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum FieldBlock {
     Singleton,
     Collection,
-    RejectedSeq,
-}
-
-impl FieldBlock {
-    fn nested(self) -> Self {
-        match self {
-            Self::RejectedSeq => self,
-            _ => Self::Collection,
-        }
-    }
 }
 
 impl Check<'_> {
@@ -96,39 +86,26 @@ impl Check<'_> {
         let singleton = kind == FieldBlock::Singleton;
         for member in members {
             if let Member::Unrecognized(line) = member {
-                self.discard_block(&line.members, line.text.at, kind.nested());
+                self.discard_block(&line.members, line.text.at);
             }
         }
         for line in written_fields(members) {
             let name = field_name(line);
-            let nested = if matches!(
-                line.kind,
-                FieldKind::Collection {
-                    collection: Collection::Seq,
-                    ..
-                }
-            ) {
-                FieldBlock::RejectedSeq
-            } else {
-                kind.nested()
-            };
             let duplicate = self.resolver.duplicate_field(id, line.at, &name);
             if duplicate {
                 self.problems.push(DuplicateField(name.clone()).at(line.at));
             }
-            if kind == FieldBlock::RejectedSeq
-                && let FieldKind::Classification { type_name, values } = &line.kind
-            {
-                self.check_rejected_classification(type_name, values);
+            if let FieldKind::Classification { type_name, values } = &line.kind {
+                self.check_classification_list(type_name, values);
             }
             if duplicate {
-                self.discard_block(&line.members, line.at, nested);
+                self.discard_block(&line.members, line.at);
                 continue;
             }
             if let Some(written) = &line.name {
                 self.warn_field(written.at, &name);
             }
-            let ty = match self.field_type(line, &mut checked, nested) {
+            let ty = match self.field_type(line, &mut checked) {
                 Ok(ty) => ty,
                 Err(problem) => {
                     self.problems.push(problem);
@@ -136,7 +113,7 @@ impl Check<'_> {
                 }
             };
             if ty.is_none() {
-                self.discard_block(&line.members, line.at, nested);
+                self.discard_block(&line.members, line.at);
             }
             let collection = matches!(line.kind, FieldKind::Collection { .. });
             if line.unique && !collection && singleton {
@@ -184,9 +161,14 @@ impl Check<'_> {
         checked
     }
 
-    fn discard_block(&mut self, members: &[Member], at: Position, kind: FieldBlock) {
+    fn discard_block(&mut self, members: &[Member], at: Position) {
         if !members.is_empty() {
-            self.check_block(members, &BlockId::Local(at.line), kind, None);
+            self.check_block(
+                members,
+                &BlockId::Local(at.line),
+                FieldBlock::Collection,
+                None,
+            );
         }
     }
 
@@ -194,7 +176,6 @@ impl Check<'_> {
         &mut self,
         line: &written::Field,
         checked: &mut CheckedBlock,
-        nested_kind: FieldBlock,
     ) -> Result<Option<Type>, Problem> {
         match &line.kind {
             FieldKind::Classification { type_name, .. } => {
@@ -217,13 +198,13 @@ impl Check<'_> {
                 self.note_value(line, &element, checked);
                 let mut nested = CheckedBlock::default();
                 if *collection == Collection::Seq {
-                    self.discard_block(&line.members, line.at, nested_kind);
+                    self.discard_block(&line.members, line.at);
                 } else {
                     let pair = self.resolver.element_block(&element);
                     nested = self.check_block(
                         &line.members,
                         &BlockId::Local(line.at.line),
-                        nested_kind,
+                        FieldBlock::Collection,
                         pair.as_ref(),
                     );
                     checked.values.append(&mut nested.values);

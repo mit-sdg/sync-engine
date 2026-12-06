@@ -19,7 +19,7 @@ fn messages_for_bad_concepts_match_the_expected_files() {
         let messages: Vec<String> = spec::read(&source)
             .diagnostics
             .iter()
-            .map(ToString::to_string)
+            .map(|diagnostic| format!("{:?} {diagnostic}", diagnostic.kind))
             .collect();
         let actual = messages.join("\n") + "\n";
         let expected_path = path.with_extension("expected");

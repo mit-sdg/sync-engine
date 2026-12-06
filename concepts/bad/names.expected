@@ -1,22 +1,22 @@
-1:24: error: The parameter `Item` appears more than once.
+DuplicateParameter 1:24: error: The parameter `Item` appears more than once.
   List the parameter once in the concept header.
-10:12: error: The name `Items` is reserved for a parameter's set.
+ParameterSetName 10:12: error: The name `Items` is reserved for a parameter's set.
   Use the parameter as the member type, or give this set a different name.
-11:12: error: The name `People` has no final `s` to remove.
+MissingSetSingular 11:12: error: The name `People` has no final `s` to remove.
   Write the member type in parentheses, as in `a set of People (Person)`.
-12:12: error: The name `Children` has no final `s` to remove.
+MissingSetSingular 12:12: error: The name `Children` has no final `s` to remove.
   Write the member type in parentheses, as in `a seq of People (Person)`.
-13:13: error: The singleton `Policy` cannot declare a singular.
+SingletonSingular 13:13: error: The singleton `Policy` cannot declare a singular.
   Remove the name in parentheses.
-15:15: error: `Settings` is already declared.
+DuplicateDeclaration 15:15: error: `Settings` is already declared.
   Merge the declarations or give this one a different name.
-17:12: error: `Reviews` is already declared.
+DuplicateDeclaration 17:12: error: `Reviews` is already declared.
   Merge the declarations or give this one a different name.
-18:12: error: Another set already has member type `Review`.
+DuplicateMemberType 18:12: error: Another set already has member type `Review`.
   Use one set for this member type, or give this set a different singular.
-19:5: error: The singleton name `Reviews` is already used by a set, member type, or parameter.
+SingletonNameCollision 19:5: error: The singleton name `Reviews` is already used by a set, member type, or parameter.
   Give the singleton a different name.
-20:5: error: The singleton name `Review` is already used by a set, member type, or parameter.
+SingletonNameCollision 20:5: error: The singleton name `Review` is already used by a set, member type, or parameter.
   Give the singleton a different name.
-21:5: error: The singleton name `Item` is already used by a set, member type, or parameter.
+SingletonNameCollision 21:5: error: The singleton name `Item` is already used by a set, member type, or parameter.
   Give the singleton a different name.

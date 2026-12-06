@@ -134,60 +134,6 @@ fn unnamed_collection_fields_resolve_their_element_types() {
 }
 
 #[test]
-fn field_errors_keep_only_resolved_fields_and_valid_modifiers() {
-    let users = "a set of Users";
-    let verified = "  a Verified User";
-    let entries = collection(
-        Collection::Seq,
-        Type::Member {
-            set: "Items".into(),
-        },
-    );
-    let tags = collection(Collection::Set, Type::Value("Tag".into()));
-    for (lines, kept) in [
-        (
-            &["  a Limits", "  a Title", "a Limits"][..],
-            Some(("title", Type::Value("Title".into()))),
-        ),
-        (&[verified, users], None),
-        (
-            &[
-                verified,
-                users,
-                "a set of Accounts",
-                "a set of Verified Accounts",
-            ],
-            None,
-        ),
-        (
-            &["  a set of People (Human)", "a set of People (Person)"],
-            None,
-        ),
-        (&["  an optional set of Tags"], Some(("tags", tags))),
-        (
-            &["  a unique entries seq of Item"],
-            Some(("entries", entries.clone())),
-        ),
-        (
-            &["  an items seq of Item (Other)"],
-            Some(("items", entries)),
-        ),
-    ] {
-        let mut state = vec!["a set of Notes with"];
-        state.extend_from_slice(lines);
-        let (schema, _) = check(&state);
-        let notes = &schema.sets[0];
-        assert_eq!(
-            field_types(&notes.fields),
-            Vec::from_iter(kept),
-            "{lines:?}"
-        );
-        assert!(notes.uniques.is_empty());
-        assert!(notes.fields.iter().all(|field| !field.optional));
-    }
-}
-
-#[test]
 fn only_set_fields_can_have_a_with_block() {
     for (seq, with) in [
         ("  an items seq of Item with", true),

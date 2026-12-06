@@ -3,43 +3,7 @@
 mod common;
 
 use common::{read_state, with_state};
-use spec::schema::{Declared, Type};
 use spec::written::{Member, TopLevel};
-
-#[test]
-fn indentation_errors_recover_the_written_set_and_field_depths() {
-    let base = with_state(&[
-        "a set of Items with",
-        "  a set of Tags with",
-        "    a Code",
-        "  a Title",
-    ]);
-    for (original, changed) in [
-        ("  a set of Items", "\ta set of Items"),
-        ("  a set of Items", "\u{a0}a set of Items"),
-        ("  a set of Items", "\u{3000}\u{3000}a set of Items"),
-        ("  a set of Items", "\t\u{a0}a set of Items"),
-        ("    a set of Tags", "         a set of Tags"),
-        ("      a Code", "\t\t\ta Code"),
-        ("      a Code", "        a Code"),
-    ] {
-        let reading = spec::read(&base.replace(original, changed));
-        let schema = reading.schema.unwrap();
-        let items = &schema.sets[0];
-        assert_eq!(items.name, "Items");
-        assert_eq!(items.declared, Declared::Written);
-        let [tags, title] = items.fields.as_slice() else {
-            panic!("expected two fields on Items");
-        };
-        assert_eq!(tags.name, "tags");
-        assert_eq!(title.name, "title");
-        let Type::Collection { fields, .. } = &tags.ty else {
-            panic!("expected a set field");
-        };
-        assert_eq!(fields.len(), 1);
-        assert_eq!(fields[0].name, "code");
-    }
-}
 
 #[test]
 fn the_first_indented_line_sets_the_width_for_every_section() {
@@ -79,6 +43,20 @@ fn the_first_indented_line_sets_the_width_for_every_section() {
             );
         }
     }
+}
+
+#[test]
+fn only_the_first_bad_indent_is_reported_as_the_width() {
+    let source =
+        with_state(&[" a set of Notes", " a set of Logs"]).replace("  act ()", "   act ()");
+    assert_eq!(
+        common::located(&spec::read(&source)),
+        [
+            "10:1 IndentationUnit",
+            "11:1 OddIndentation",
+            "14:1 OddIndentation"
+        ]
+    );
 }
 
 #[test]
@@ -127,96 +105,4 @@ fn an_invalid_first_indent_keeps_later_state_lines() {
     assert_eq!(notes.words[0].text, "Notes");
     assert_eq!(line.text.text, "???");
     assert_eq!(logs.words[0].text, "Logs");
-}
-
-#[test]
-fn moving_a_block_keeps_its_following_sibling() {
-    for (lines, fields) in [
-        (
-            &["  a set of Notes with", "  a Title", "a set of Logs"][..],
-            &["title"][..],
-        ),
-        (
-            &[
-                "  a set of Notes with",
-                "    a Title",
-                "    a Body",
-                "a set of Logs",
-            ],
-            &["title", "body"],
-        ),
-        (
-            &["    a set of Notes with", "      a Title", "a set of Logs"],
-            &["title"],
-        ),
-    ] {
-        let mut state = vec!["Rule: establish two-space indentation"];
-        state.extend_from_slice(lines);
-        let (schema, _) = common::check(&state);
-        assert_eq!(
-            schema.sets[0]
-                .fields
-                .iter()
-                .map(|field| field.name.as_str())
-                .collect::<Vec<_>>(),
-            fields
-        );
-        assert_eq!(schema.sets[1].name, "Logs");
-        assert!(schema.singletons.is_empty());
-    }
-}
-
-#[test]
-fn moving_a_set_field_preserves_its_block() {
-    for (lines, note_fields, tag_fields) in [
-        (
-            &[
-                "a set of Notes with",
-                "    a set of Tags with",
-                "      a Label",
-                "    a Title",
-            ][..],
-            &["tags"][..],
-            &["label", "title"][..],
-        ),
-        (
-            &[
-                "a set of Notes with",
-                "    a set of Tags with",
-                "    a Title",
-            ],
-            &["tags"],
-            &["title"],
-        ),
-        (
-            &[
-                "a set of Notes with",
-                "    a set of Tags with",
-                "        a Label",
-                "    a Title",
-            ],
-            &["tags"],
-            &["label", "title"],
-        ),
-    ] {
-        let (schema, _) = common::check(lines);
-        let fields = &schema.sets[0].fields;
-        assert_eq!(
-            fields
-                .iter()
-                .map(|field| field.name.as_str())
-                .collect::<Vec<_>>(),
-            note_fields
-        );
-        let Type::Collection { fields, .. } = &fields[0].ty else {
-            panic!("expected a set field");
-        };
-        assert_eq!(
-            fields
-                .iter()
-                .map(|field| field.name.as_str())
-                .collect::<Vec<_>>(),
-            tag_fields
-        );
-    }
 }

@@ -55,6 +55,7 @@ pub(crate) enum ProblemKind {
     MalformedHeader(Option<String>),
     LineOutsideSection,
     UnknownSection(String, Option<&'static str>),
+    IndentedSection(&'static str),
     DuplicateSection(&'static str),
     SectionOutOfOrder(&'static str),
     MissingSection(&'static str),

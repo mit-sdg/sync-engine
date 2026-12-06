@@ -76,6 +76,10 @@ pub fn member_line(text: &str, at: &dyn Fn(usize) -> Position) -> Option<Member>
     }
 }
 
+pub(super) fn starts_classification(text: &str) -> bool {
+    Grammar::parse(Rule::classification_head, text).is_ok()
+}
+
 pub fn wrapped_classification(text: &str, at: &dyn Fn(usize) -> Position) -> Option<Field> {
     let pair = Grammar::parse(Rule::classification_line, text)
         .ok()?

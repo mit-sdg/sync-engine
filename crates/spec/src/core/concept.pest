@@ -36,7 +36,8 @@ value_field      = _{ (field_name ~ sp)? ~ type_words }
 
 // `a Status is Draft, Published, or Archived`
 classification_line = _{ (SOI ~ classification ~ EOI)? }
-classification = { article ~ sp ~ modifiers ~ (field_name ~ sp)? ~ type_name ~ sp ~ "is" ~ sp ~ values }
+classification = { classification_head ~ sp ~ values }
+classification_head = _{ article ~ sp ~ modifiers ~ (field_name ~ sp)? ~ type_name ~ sp ~ "is" ~ end }
 values         = { type_name ~ ((sp? ~ "," ~ sp ~ type_name)* ~ (sp? ~ ",")? ~ sp ~ "or" ~ sp ~ type_name)? }
 
 // `unique item and voter`, `unique person, target, and kind`

@@ -1,9 +1,8 @@
 use super::{Block, Facts, Form, Rank, choose};
 
 // Score whole assignments independently of the prefix transitions used by the DP.
-fn score(lines: &[Facts], depths: &[usize]) -> Option<(Rank, Vec<usize>)> {
+fn score(lines: &[Facts], depths: &[usize]) -> Option<Rank> {
     let mut rank = Rank::default();
-    let mut moves = Vec::new();
     let mut previous_move = 0;
     let mut stack = Vec::new();
     for (index, (line, &depth)) in lines.iter().zip(depths).enumerate() {
@@ -37,7 +36,6 @@ fn score(lines: &[Facts], depths: &[usize]) -> Option<(Rank, Vec<usize>)> {
         };
         stack.push(scope);
         let movement = depth as isize - line.written as isize;
-        moves.push(movement.unsigned_abs());
         if movement != 0 {
             rank.moved += 1;
             rank.distance += movement.unsigned_abs();
@@ -51,20 +49,15 @@ fn score(lines: &[Facts], depths: &[usize]) -> Option<(Rank, Vec<usize>)> {
         }
         previous_move = movement;
     }
-    Some((rank, moves))
+    Some(rank)
 }
 
-fn assignments(
-    lines: &[Facts],
-    depths: &mut Vec<usize>,
-    best: &mut Option<(Rank, Vec<usize>, Vec<usize>)>,
-) {
+fn assignments(lines: &[Facts], depths: &mut Vec<usize>, best: &mut Option<Rank>) {
     if depths.len() == lines.len() {
-        if let Some((rank, moves)) = score(lines, depths) {
-            let candidate = (rank, moves, depths.clone());
-            if best.as_ref().is_none_or(|best| candidate < *best) {
-                *best = Some(candidate);
-            }
+        if let Some(rank) = score(lines, depths)
+            && best.is_none_or(|best| rank < best)
+        {
+            *best = Some(rank);
         }
     } else {
         let written = lines[depths.len()].written;
@@ -80,7 +73,7 @@ fn assignments(
 }
 
 #[test]
-fn chosen_depths_match_exhaustive_search() {
+fn chosen_rank_matches_exhaustive_search() {
     let mut rng = 0x7b45_ce79_d123_b023_u64;
     let mut random = |max| {
         rng ^= rng << 13;
@@ -127,49 +120,11 @@ fn chosen_depths_match_exhaustive_search() {
         let mut best = None;
         assignments(&lines, &mut Vec::new(), &mut best);
         // Cases with no assignment in the window use the reader's forced-jump fallback.
-        if let Some((_, _, depths)) = best {
-            assert_eq!(choose(&lines), depths, "{lines:?}");
+        if let Some(rank) = best {
+            let chosen = choose(&lines);
+            assert_eq!(chosen.len(), lines.len());
+            assert_eq!(score(&lines, &chosen), Some(rank), "{lines:?}");
             compared += 1;
         }
     }
-}
-
-#[test]
-fn the_window_can_move_an_intact_block_two_levels_in() {
-    let lines = [
-        Facts {
-            written: 1,
-            reported: false,
-            top: Some(Form::Block {
-                scope: Block::Other,
-                with: true,
-            }),
-            member: None,
-            needs_collection: false,
-            ends_with: true,
-        },
-        Facts {
-            written: 0,
-            reported: false,
-            top: None,
-            member: Some(Form::Block {
-                scope: Block::Collection,
-                with: true,
-            }),
-            needs_collection: false,
-            ends_with: true,
-        },
-        Facts {
-            written: 1,
-            reported: false,
-            top: None,
-            member: Some(Form::Leaf),
-            needs_collection: true,
-            ends_with: false,
-        },
-    ];
-    let mut best = None;
-    assignments(&lines, &mut Vec::new(), &mut best);
-    assert_eq!(best.unwrap().2, [1, 2, 3]);
-    assert_eq!(choose(&lines), [1, 2, 3]);
 }

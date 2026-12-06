@@ -1,6 +1,9 @@
 use std::ops::Range;
 
-use spec::written::{FieldKind, Member, Name, TopLevel};
+use spec::{
+    Kind, Position,
+    written::{FieldKind, Member, Name, TopLevel},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mistake {
@@ -19,7 +22,8 @@ pub enum Mistake {
     BrokenWrap,
     MissingKeyword,
     BlockToColumnOne,
-    SeqWithRepeatedValue,
+    UnreadOwnerRepeatedValue,
+    WholeFileWidth,
     SplitWrap,
     DamagedSingular,
 }
@@ -31,7 +35,8 @@ pub enum Expectation {
     Warning,
     Repair,
     Error,
-    ErrorsOnEdits,
+    ErrorsOnEdits(Kind),
+    OneIndentationUnit,
 }
 
 impl Expectation {
@@ -74,6 +79,7 @@ struct Form {
     value: bool,
     words: usize,
     singleton_subset: bool,
+    repeat_value: Option<(Position, String)>,
 }
 
 fn column(name: Option<&Name>) -> Option<usize> {
@@ -99,6 +105,14 @@ fn mark_fields(members: &[Member], forms: &mut [Form]) {
                     }
                     FieldKind::Classification { type_name, values } => {
                         forms[index].role = Role::Classification;
+                        if let Some(first) = values.first() {
+                            let addition = if values.len() == 1 {
+                                format!("{} or ", first.text)
+                            } else {
+                                format!("{}, ", first.text)
+                            };
+                            forms[index].repeat_value = Some((first.at, addition));
+                        }
                         if let Some(last) = values.last().filter(|last| last.at.line > index + 1) {
                             forms[index].role = Role::WrappedHead;
                             for form in &mut forms[index + 1..last.at.line] {
@@ -367,38 +381,43 @@ pub fn mutations(
     }
 
     mutations.extend(indentation_mistakes(line, previous, following, 2));
-    if line.form.role == Role::SetField && has_children {
-        if line.indent == 4 {
-            let only_field_of_singleton = previous.is_some_and(|parent| {
-                parent.index == line.owner && !parent.content.contains(" of ")
-            }) && children.clone().count() == following.len();
+    if line.form.role == Role::SetField && has_children && line.indent == 4 {
+        let only_field_of_singleton = previous
+            .is_some_and(|parent| parent.index == line.owner && !parent.content.contains(" of "))
+            && children.clone().count() == following.len();
+        mutations.push(Mutation {
+            kind: BlockToColumnOne,
+            edits: std::iter::once(line)
+                .chain(children.clone())
+                .map(|line| (line.index, line.raw[4..].to_owned()))
+                .collect(),
+            expectation: if only_field_of_singleton {
+                Expectation::Repair
+            } else {
+                Expectation::Error
+            },
+            error_line: line.index + 1,
+        });
+    }
+    if let Some(name) = line.content.strip_suffix(" with") {
+        for classification in children.clone().filter(|child| child.owner == line.index) {
+            let Some((at, repeated)) = &classification.form.repeat_value else {
+                continue;
+            };
+            let value_line = children
+                .clone()
+                .find(|child| child.index + 1 == at.line)
+                .unwrap();
+            let offset = value_line.raw.char_indices().nth(at.column - 1).unwrap().0;
+            let mut values = value_line.raw.to_owned();
+            values.insert_str(offset, repeated);
+            let mut unread = line.raw.to_owned();
+            unread.insert_str(name.len(), " ! ?");
             mutations.push(Mutation {
-                kind: BlockToColumnOne,
-                edits: std::iter::once(line)
-                    .chain(children.clone())
-                    .map(|line| (line.index, line.raw[4..].to_owned()))
-                    .collect(),
-                expectation: if only_field_of_singleton {
-                    Expectation::Repair
-                } else {
-                    Expectation::Error
-                },
-                error_line: line.index + 1,
-            });
-        }
-        if let Some(classification) = children.clone().find(|child| {
-            child.indent == line.indent + 2 && child.form.role == Role::Classification
-        }) && let Some((head, values)) = classification.content.split_once(" is ")
-            && let Some(first) = values.split([' ', ',']).next()
-        {
-            mutations.push(Mutation {
-                kind: SeqWithRepeatedValue,
-                edits: vec![
-                    (line.index, line.raw.replacen(" set of ", " seq of ", 1)),
-                    (classification.index, format!("{head} is {first}, {values}")),
-                ],
-                expectation: Expectation::ErrorsOnEdits,
-                error_line: line.index + 1,
+                kind: UnreadOwnerRepeatedValue,
+                edits: vec![(line.index, unread), (value_line.index, values)],
+                expectation: Expectation::ErrorsOnEdits(Kind::RepeatedClassificationValue),
+                error_line: value_line.index + 1,
             });
         }
     }
@@ -476,10 +495,29 @@ pub fn indentation_mistakes(
 pub fn four_spaces(source: &str) -> String {
     source
         .lines()
-        .map(|line| {
-            let indent = line.len() - line.trim_start_matches(' ').len();
-            format!("{}{line}", " ".repeat(indent))
-        })
+        .map(|line| reindent(line, 4))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+pub fn whole_file_width(lines: &[&str], first_state: usize) -> Mutation {
+    Mutation {
+        kind: Mistake::WholeFileWidth,
+        edits: lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &line)| {
+                let changed = reindent(line, 3);
+                (changed != line).then_some((index, changed))
+            })
+            .collect(),
+        expectation: Expectation::OneIndentationUnit,
+        error_line: first_state + 1,
+    }
+}
+
+fn reindent(line: &str, width: usize) -> String {
+    let content = line.trim_start_matches(' ');
+    let indent = (line.len() - content.len()) * width / 2;
+    format!("{}{content}", " ".repeat(indent))
 }

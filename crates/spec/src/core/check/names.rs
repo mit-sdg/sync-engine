@@ -5,63 +5,12 @@ use crate::schema::{Declared, Owner, Set, Singleton, SingletonCount, Subset, Sub
 use crate::written::{Collection, Concept, Count, Declaration, Field, Member, Name, TopLevel};
 
 use super::Check;
-use super::resolve::{BlockId, Resolver};
+use super::resolve::BlockId;
 
 pub(super) struct Block<'a> {
     pub declaration: Option<&'a Declaration>,
     pub members: &'a [Member],
     pub id: BlockId,
-}
-
-enum Form<'a> {
-    Set(&'a Name, Collection, Option<&'a str>),
-    Singleton(&'a Name, SingletonCount),
-    Subset(&'a Name, &'a Name, SubsetKind, Option<usize>),
-    Invalid,
-}
-
-impl<'a> Form<'a> {
-    fn of(declaration: &'a Declaration, resolver: &Resolver) -> Self {
-        let collection = match declaration.count {
-            Count::Set => Some(Collection::Set),
-            Count::Seq => Some(Collection::Seq),
-            _ => None,
-        };
-        let count = if declaration.count == Count::Optional {
-            SingletonCount::AtMost
-        } else {
-            SingletonCount::Exactly
-        };
-        match declaration.words.as_slice() {
-            [name] => match collection {
-                Some(collection) => Self::Set(
-                    name,
-                    collection,
-                    declaration
-                        .singular
-                        .as_ref()
-                        .map(|name| name.text.as_str())
-                        .or_else(|| name.text.strip_suffix('s')),
-                ),
-                None => Self::Singleton(name, count),
-            },
-            [qualifier, base] => {
-                let (index, kind) = if let Some(collection) = collection {
-                    (
-                        resolver.sets.get(&base.text).copied(),
-                        SubsetKind::Plain { collection },
-                    )
-                } else {
-                    (
-                        resolver.members.get(&base.text).copied(),
-                        SubsetKind::Singleton { count },
-                    )
-                };
-                Self::Subset(qualifier, base, kind, index)
-            }
-            _ => Self::Invalid,
-        }
-    }
 }
 
 impl Check<'_> {
@@ -75,28 +24,30 @@ impl Check<'_> {
             }
         }
         let mut blocks = Vec::new();
-        let declarations = concept.state.iter().filter_map(|line| match line {
-            TopLevel::Declaration(declaration) => Some(declaration),
-            _ => None,
-        });
-        for declaration in declarations.clone() {
-            let form = Form::of(declaration, &self.resolver);
-            if matches!(form, Form::Set(..)) {
-                blocks.push(self.declaration(declaration, form));
+        let mut singletons = Vec::new();
+        let mut subsets = Vec::new();
+        for line in &concept.state {
+            let TopLevel::Declaration(declaration) = line else {
+                continue;
+            };
+            match (declaration.words.as_slice(), collection(declaration.count)) {
+                ([name], Some(collection)) => {
+                    let id = self.bind_set(declaration, name, collection);
+                    blocks.push(self.block(declaration, id));
+                }
+                ([name], None) => singletons.push((declaration, name)),
+                _ => subsets.push(declaration),
             }
         }
         self.implicit_sets();
-        // Subsets can reference sets anywhere in the concept. Keep blocks in
-        // schema order without making checking order depend on that order.
-        for singletons in [true, false] {
-            for declaration in declarations.clone() {
-                let form = Form::of(declaration, &self.resolver);
-                if !matches!(form, Form::Set(..))
-                    && singletons == matches!(form, Form::Singleton(..))
-                {
-                    blocks.push(self.declaration(declaration, form));
-                }
-            }
+        for (declaration, name) in singletons {
+            let id = self.bind_singleton(declaration, name);
+            blocks.push(self.block(declaration, id));
+        }
+        // Subsets can reference sets anywhere in the concept.
+        for declaration in subsets {
+            let id = self.bind_subset(declaration);
+            blocks.push(self.block(declaration, id));
         }
         for line in &concept.state {
             if let TopLevel::Unrecognized(line) = line {
@@ -110,8 +61,12 @@ impl Check<'_> {
         blocks
     }
 
-    fn declaration<'a>(&mut self, declaration: &'a Declaration, form: Form<'_>) -> Block<'a> {
-        let id = self.bind(declaration, &form).unwrap_or_else(|problem| {
+    fn block<'a>(
+        &mut self,
+        declaration: &'a Declaration,
+        id: Result<BlockId, Problem>,
+    ) -> Block<'a> {
+        let id = id.unwrap_or_else(|problem| {
             self.problems.push(problem);
             BlockId::Local(declaration.at.line)
         });
@@ -122,33 +77,17 @@ impl Check<'_> {
         }
     }
 
-    fn bind(&mut self, declaration: &Declaration, form: &Form<'_>) -> Result<BlockId, Problem> {
-        match form {
-            Form::Set(name, collection, member) => {
-                self.bind_set(declaration, name, *member, *collection)
-            }
-            Form::Singleton(name, count) => self.bind_singleton(declaration, name, count.clone()),
-            Form::Subset(qualifier, base, kind, binding) => {
-                if let Some(singular) = &declaration.singular {
-                    self.problems.push(SubsetSingular.at(singular.at));
-                }
-                let index = binding.ok_or_else(|| {
-                    UnknownSubsetSet(base.text.clone(), matches!(kind, SubsetKind::Plain { .. }))
-                        .at(base.at)
-                })?;
-                self.bind_subset(qualifier, base, index, kind.clone())
-            }
-            Form::Invalid => Err(SubsetWordCount.at(declaration.at)),
-        }
-    }
-
     fn bind_set(
         &mut self,
         declaration: &Declaration,
         name: &Name,
-        member: Option<&str>,
         collection: Collection,
     ) -> Result<BlockId, Problem> {
+        let member = declaration
+            .singular
+            .as_ref()
+            .map(|name| name.text.as_str())
+            .or_else(|| name.text.strip_suffix('s'));
         if self.resolver.sets.contains_key(&name.text) {
             return Err(DuplicateDeclaration(name.text.clone()).at(name.at));
         }
@@ -232,7 +171,6 @@ impl Check<'_> {
         &mut self,
         declaration: &Declaration,
         name: &Name,
-        count: SingletonCount,
     ) -> Result<BlockId, Problem> {
         if let Some(singular) = &declaration.singular {
             self.problems
@@ -250,19 +188,33 @@ impl Check<'_> {
         self.resolver.singletons.insert(name.text.clone(), index);
         self.schema.singletons.push(Singleton {
             name: name.text.clone(),
-            count,
+            count: singleton_count(declaration.count),
             fields: Vec::new(),
         });
         Ok(BlockId::Singleton(index))
     }
 
-    fn bind_subset(
-        &mut self,
-        qualifier: &Name,
-        base: &Name,
-        set: usize,
-        kind: SubsetKind,
-    ) -> Result<BlockId, Problem> {
+    fn bind_subset(&mut self, declaration: &Declaration) -> Result<BlockId, Problem> {
+        let [qualifier, base] = declaration.words.as_slice() else {
+            return Err(SubsetWordCount.at(declaration.at));
+        };
+        if let Some(singular) = &declaration.singular {
+            self.problems.push(SubsetSingular.at(singular.at));
+        }
+        let (parent, kind) = if let Some(collection) = collection(declaration.count) {
+            (&self.resolver.sets, SubsetKind::Plain { collection })
+        } else {
+            (
+                &self.resolver.members,
+                SubsetKind::Singleton {
+                    count: singleton_count(declaration.count),
+                },
+            )
+        };
+        let set = parent.get(&base.text).copied().ok_or_else(|| {
+            UnknownSubsetSet(base.text.clone(), matches!(kind, SubsetKind::Plain { .. }))
+                .at(base.at)
+        })?;
         let set_name = self.schema.sets[set].name.clone();
         if self.resolver.qualifier(set, &qualifier.text).is_some() {
             return Err(DuplicateSubset(qualifier.text.clone(), set_name).at(qualifier.at));
@@ -279,6 +231,22 @@ impl Check<'_> {
             uniques: Vec::new(),
         });
         Ok(BlockId::Subset(set, index))
+    }
+}
+
+fn collection(count: Count) -> Option<Collection> {
+    match count {
+        Count::Set => Some(Collection::Set),
+        Count::Seq => Some(Collection::Seq),
+        Count::One | Count::Optional => None,
+    }
+}
+
+fn singleton_count(count: Count) -> SingletonCount {
+    if count == Count::Optional {
+        SingletonCount::AtMost
+    } else {
+        SingletonCount::Exactly
     }
 }
 

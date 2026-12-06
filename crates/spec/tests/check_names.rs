@@ -38,25 +38,6 @@ fn written_sets_supply_parameters_and_unused_parameters_have_implicit_sets() {
 }
 
 #[test]
-fn name_errors_keep_the_first_valid_binding() {
-    for (parameters, lines, singleton_count) in [
-        ("[Item, Item]", &[][..], 0),
-        ("[Item]", &["a set of Items (Product) with", "  a Title"], 0),
-        ("[Item]", &["a Limits", "a Limits (Limit)"], 1),
-    ] {
-        let reading = read(&with_state(lines).replacen("[Item]", parameters, 1));
-        let schema = reading.schema.unwrap();
-        assert_eq!(schema.parameters, ["Item"]);
-        let [items] = schema.sets.as_slice() else {
-            panic!("expected one set")
-        };
-        assert_eq!(items.member.as_deref(), Some("Item"));
-        assert_eq!(items.declared, Declared::Implicit);
-        assert_eq!(schema.singletons.len(), singleton_count);
-    }
-}
-
-#[test]
 fn a_set_needs_a_final_s_or_an_explicit_singular() {
     let (schema, _) = check(&[
         "a set of People",

@@ -162,7 +162,7 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             "This line is indented with a tab or a non-standard space.",
             indentation_hint(unit),
         ),
-        IndentationUnit(spaces) as OddIndentation => error(
+        IndentationUnit(spaces) => error(
             format!("The first indented line has {spaces} spaces."),
             "Indent the first indented line with two or four spaces.",
         ),
@@ -193,6 +193,10 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
                 || "The sections are `purpose`, `principle`, `state`, `actions`, and `queries`; their content is indented.".into(),
                 |section| format!("Did you mean `{section}`?"),
             ),
+        ),
+        IndentedSection(section) => error(
+            format!("`{section}` is indented, so it reads as prose."),
+            "Move the section keyword to the left margin.",
         ),
         DuplicateSection(section) => error(
             format!("The `{section}` section appears more than once."),

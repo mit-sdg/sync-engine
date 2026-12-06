@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use common::{FIRST_STATE_LINE, concept_files, located, with_state};
 use mutations::{
     Expectation, Mistake, Mutation, four_spaces, indentation_mistakes, mutations, state_lines,
+    whole_file_width,
 };
 use spec::{
     Kind, Reading, Severity,
@@ -166,7 +167,19 @@ fn check_mutation(
             .iter()
             .any(|d| d.at.line == *error_line && d.kind == Kind::KeywordLikeField),
         Expectation::Repair | Expectation::Error => error,
-        Expectation::ErrorsOnEdits => edits.iter().all(|(line, _)| error_at(&reading, line + 1)),
+        Expectation::ErrorsOnEdits(kind) => {
+            edits.iter().all(|(line, _)| error_at(&reading, line + 1))
+                && reading
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.at.line == *error_line && d.kind == *kind)
+        }
+        Expectation::OneIndentationUnit => reading
+            .diagnostics
+            .iter()
+            .filter(|d| d.kind == Kind::IndentationUnit)
+            .map(|d| d.at.line)
+            .eq([*error_line]),
     };
     let schema_changed = expectation.same_schema() && reading.schema.as_ref() != Some(schema);
     let lost = if edits.iter().any(|(_, text)| text.contains('\n')) {
@@ -243,6 +256,17 @@ fn check_concept(
         let lines: Vec<_> = source.lines().collect();
         let state = state_lines(&lines, &control.concept.as_ref().unwrap().state);
         let original_lines = written_lines(control);
+        if unit == 2 {
+            check_mutation(
+                file,
+                &lines,
+                &whole_file_width(&lines, state[0].index),
+                schema,
+                &original_lines,
+                state[0].owner + 1,
+                failures,
+            );
+        }
         let mut junk = Vec::new();
         for (index, line) in state.iter().enumerate() {
             let previous = index.checked_sub(1).and_then(|i| state.get(i));
@@ -303,6 +327,50 @@ fn ordinary_state_mistakes() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+#[test]
+fn an_unknown_heading_does_not_bind_its_name_or_its_body() {
+    let source = with_state(&["a set of Notes"]);
+    let clean = spec::read(&source);
+    for heading in ["Appendix", "appendix"] {
+        let bad = source.replace(
+            "\nactions\n",
+            &format!("\n{heading}\n  a set of Ghosts\n\t???\n\nactions\n"),
+        );
+        let reading = spec::read(&bad);
+        let concept = reading.concept.as_ref().unwrap();
+        assert_eq!(concept.state, clean.concept.as_ref().unwrap().state);
+        assert_eq!(
+            concept.actions.text,
+            clean.concept.as_ref().unwrap().actions.text
+        );
+        assert_eq!(reading.schema, clean.schema, "{heading}");
+        assert_eq!(located(&reading), ["12:1 UnknownSection"], "{heading}");
+    }
+}
+
+#[test]
+fn conflicting_classification_values_are_reported_on_the_later_definition() {
+    let mut state = [
+        "a Settings with",
+        "  a Status is Open or Closed",
+        "a set of Orders with",
+        "  a Status is Draft or Sent",
+    ];
+    for _ in 0..2 {
+        let reading = spec::read(&with_state(&state));
+        assert_eq!(
+            located(&reading),
+            ["13:7 ClassificationValuesDiffer"],
+            "{state:?}"
+        );
+        assert_eq!(
+            reading.schema.unwrap().classifications[0].values,
+            ["Draft", "Sent"]
+        );
+        state.rotate_left(2);
+    }
 }
 
 #[test]

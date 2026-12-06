@@ -97,6 +97,15 @@ fn tree_depths(state: &[TopLevel], count: usize) -> Vec<usize> {
 
 #[test]
 fn the_ranked_reading_chooses_the_block_tree() {
+    let items = "a set of Items with";
+    let tags = "  a set of Tags with";
+    let code = "    a Code";
+    let title = "  a Title";
+    let rule = "Rule: notes have titles";
+    let logs = "a set of Logs";
+    let notes = "a set of Notes with";
+    let deep_tags = "    a set of Tags with";
+    let deep_title = "    a Title";
     for (name, written, chosen) in [
         (
             "first field pulled out",
@@ -182,8 +191,79 @@ fn the_ranked_reading_chooses_the_block_tree() {
             ],
             &[1, 2, 2, 2],
         ),
+        (
+            "tab on a block",
+            &["|\ta set of Items with", tags, code, title],
+            &[1, 2, 3, 2],
+        ),
+        (
+            "non-breaking space on a block",
+            &["|\u{a0}a set of Items with", tags, code, title],
+            &[1, 2, 3, 2],
+        ),
+        (
+            "ideographic spaces on a block",
+            &["|\u{3000}\u{3000}a set of Items with", tags, code, title],
+            &[1, 2, 3, 2],
+        ),
+        (
+            "mixed tab and non-breaking space on a block",
+            &["|\t\u{a0}a set of Items with", tags, code, title],
+            &[1, 2, 3, 2],
+        ),
+        (
+            "odd indentation on a set field",
+            &[items, "       a set of Tags with", code, title],
+            &[1, 2, 3, 2],
+        ),
+        (
+            "tabs on a nested field",
+            &[items, tags, "|\t\t\ta Code", title],
+            &[1, 2, 3, 2],
+        ),
+        (
+            "a nested field pushed in",
+            &[items, tags, "      a Code", title],
+            &[1, 2, 3, 2],
+        ),
+        (
+            "block opener pushed in before a sibling",
+            &[rule, "  a set of Notes with", title, logs],
+            &[1, 1, 2, 1],
+        ),
+        (
+            "whole block pushed in before a sibling",
+            &[
+                rule,
+                "  a set of Notes with",
+                deep_title,
+                "    a Body",
+                logs,
+            ],
+            &[1, 1, 2, 2, 1],
+        ),
+        (
+            "whole block pushed in two levels before a sibling",
+            &[rule, "    a set of Notes with", "      a Title", logs],
+            &[1, 1, 2, 1],
+        ),
+        (
+            "set field block pushed in with a member out of line",
+            &[notes, deep_tags, "      a Label", deep_title],
+            &[1, 2, 3, 3],
+        ),
+        (
+            "empty set field pushed in",
+            &[notes, deep_tags, deep_title],
+            &[1, 2, 3],
+        ),
+        (
+            "set field and nested field pushed in different amounts",
+            &[notes, deep_tags, "        a Label", deep_title],
+            &[1, 2, 3, 3],
+        ),
     ] {
-        // `with_state` supplies the two-space section indent; `|` marks column one.
+        // `with_state` supplies two spaces unless `|` marks the start of the raw line.
         let source = with_state(written).replace("\n  |", "\n");
         let reading = spec::read(&source);
         let state = &reading.concept.unwrap().state;
