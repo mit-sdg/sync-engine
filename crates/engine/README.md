@@ -50,7 +50,7 @@ the flow's store.
 For example, a Publishing query can read the public items:
 
 ```rust
-use examples::publishing::{Publishing, Queries};
+use codegen_tests::publishing::{Publishing, Queries};
 
 let published = store.flow(42, 0, |flow| {
     let read = state.read_tx(flow)?;
@@ -75,14 +75,14 @@ trace recorder. See the [composition tests](tests/compositions.rs).
 Supply secure bytes with `Store::with_entropy` when an action needs to
 mint a token. The engine does not obtain OS randomness itself.
 `Tx::entropy` is separate from the seeded `Tx::random`; a failed draw
-faults the flow. See [the principle tests](../examples/src/principles.rs)
+faults the flow. See [the principle tests](../codegen-tests/src/principles.rs)
 for a fixed test source.
 
 For wire decoding, register allocating origins in `WireCx` and bind the
 allowed origins for each generated identity type with `set_kind`. Register
 the original name first; later names are aliases. A wire identity looks like
 `Posting.Posts~17`. Decoding checks the kind. Membership checks happen
-during flows. See the [generated wire tests](../examples/src/wire_tests.rs).
+during flows. See the [generated wire tests](../codegen-tests/src/wire_tests.rs).
 
 ## How it fits
 
@@ -94,8 +94,8 @@ flows against those generated interfaces.
 
 ```sh
 cargo test -p engine    # transaction and promise tests
-cargo test -p examples  # actions against generated interfaces
-cargo run --release -p examples --example store  # store benchmark
+cargo test -p codegen-tests  # actions against generated interfaces
+cargo run --release -p codegen-tests --example store  # store benchmark
 cargo clippy --all-targets
 cargo fmt
 ```

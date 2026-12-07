@@ -1,6 +1,6 @@
-# examples
+# codegen-tests
 
-`examples` is a test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`fixtures/concepts/examples/`](../../fixtures/concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
+`codegen-tests` is a test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`fixtures/concepts/examples/`](../../fixtures/concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
 
 ## Status
 
@@ -27,7 +27,7 @@ After seeding an item and a successful `draft`, a test can publish it at
 the flow's time and read back the resulting row:
 
 ```rust
-use examples::publishing::{Publishing, Actions, Queries};
+use codegen_tests::publishing::{Publishing, Actions, Queries};
 
 let published_at = store
     .flow(42, 0, |flow| Publishing.publish(&mut state.tx(flow).unwrap(), item))
@@ -58,8 +58,8 @@ The tests run flows with [`engine`](../engine/README.md).
 ## Developing
 
 ```sh
-cargo test -p examples  # compile all eleven examples and run flow tests
-cargo run --release -p examples --example store
+cargo test -p codegen-tests  # compile all eleven examples and run flow tests
+cargo run --release -p codegen-tests --example store
 cargo clippy --all-targets
 cargo fmt
 ```

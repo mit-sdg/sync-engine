@@ -60,7 +60,7 @@ impl CodeViews for crate::Computing {
 /// Direct calls take the identity types of this application.
 ///
 /// ```compile_fail,E0308
-/// use examples::blog::{AccountingUserId, Direct};
+/// use codegen_tests::blog::{AccountingUserId, Direct};
 /// fn wrong_kind(d: Direct<'_, '_>, user: AccountingUserId) {
 ///     let _ = d.publishing.draft(user);
 /// }

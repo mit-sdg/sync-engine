@@ -125,7 +125,7 @@ server.
   queries to implement.
 - [`engine`](crates/engine/README.md) keeps state in memory, runs flows, and
   checks the promises.
-- [`examples`](crates/examples/README.md) is a test fixture that compiles
+- [`codegen-tests`](crates/codegen-tests/README.md) is a test fixture that compiles
   generated Rust for eleven example concepts and runs flows for three of them.
 
 ## Where to start reading

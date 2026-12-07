@@ -63,7 +63,7 @@ drops `publishedAt`, and so on.
   ([../spec/02-actions-and-queries.md](../spec/02-actions-and-queries.md)).
   `concept` reads and checks them; `codegen` generates the `Actions` and
   `Queries` traits, refusal enums, and a read-only `ReadTx`. Publishing,
-  Flagging, and Sessioning implement them in `examples`.
+  Flagging, and Sessioning implement them in `examples` (now `codegen-tests`).
 - **Done (2026-12-07):** faults never reach concept code (advisor round 16),
   and the review fixes for actions and queries in `spec` (round 17).
 - **Decided (2026-12-07):** compositions piece 1, the application file

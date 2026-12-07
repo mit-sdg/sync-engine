@@ -99,6 +99,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "codegen-tests"
+version = "0.1.0"
+dependencies = [
+ "codegen",
+ "engine",
+ "serde_json",
+]
+
+[[package]]
 name = "composition"
 version = "0.1.0"
 dependencies = [
@@ -197,15 +206,6 @@ dependencies = [
 [[package]]
 name = "engine"
 version = "0.1.0"
-
-[[package]]
-name = "examples"
-version = "0.1.0"
-dependencies = [
- "codegen",
- "engine",
- "serde_json",
-]
 
 [[package]]
 name = "fastrand"

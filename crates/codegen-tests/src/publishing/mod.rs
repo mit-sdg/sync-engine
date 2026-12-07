@@ -7,7 +7,7 @@ include!(concat!(env!("OUT_DIR"), "/publishing.rs"));
 /// Implementations must provide every declared action.
 ///
 /// ```compile_fail,E0046
-/// use examples::publishing::Actions;
+/// use codegen_tests::publishing::Actions;
 /// struct Incomplete;
 /// impl Actions for Incomplete {}
 /// ```
@@ -15,7 +15,7 @@ include!(concat!(env!("OUT_DIR"), "/publishing.rs"));
 /// Queries cannot change state.
 ///
 /// ```compile_fail,E0599
-/// use examples::publishing::{Item, PublishedRow, Queries, ReadTx, Status};
+/// use codegen_tests::publishing::{Item, PublishedRow, Queries, ReadTx, Status};
 /// struct Writer;
 /// impl Queries for Writer {
 ///     fn status(&self, tx: &ReadTx<'_>, item: Item) -> Option<Status> {

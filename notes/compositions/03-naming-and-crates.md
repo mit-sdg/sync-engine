@@ -23,7 +23,7 @@ The `.app` file is separate so an app can be read without its compositions
 | `composition` | reads and checks `.composition` files, given the app and the concept schemas |
 | `codegen` | generates Rust from the checked concepts and app |
 | `engine` | runs flows; registers and runs compositions |
-| `examples` | the test application (formerly `examples-app`) |
+| `codegen-tests` | the test application for generated code (formerly `examples`, before that `examples-app`) |
 
 Each crate is like a concept: one purpose, its own data types, one public
 entry point, no reaching into another crate's internals; they exchange plain

@@ -1,7 +1,7 @@
 use std::{hint::black_box, time::Instant};
 
+use codegen_tests::reviewing::{Item, Review, Reviewer, State, values::Rating};
 use engine::{Fault, Origin, Store};
-use examples::reviewing::{Item, Review, Reviewer, State, values::Rating};
 
 fn main() {
     const ITEMS: usize = 1_000;

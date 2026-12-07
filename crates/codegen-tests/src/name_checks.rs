@@ -3,7 +3,7 @@
 //! ```compile_fail,E0616
 //! mod concept {
 //!     pub mod values {
-//!         pub use examples::name_checks::values::Code;
+//!         pub use codegen_tests::name_checks::values::Code;
 //!     }
 //!     include!(concat!(env!("OUT_DIR"), "/fixtures/name_checks.rs"));
 //!
