@@ -159,3 +159,28 @@ None. (One minor implementation reminder: when an `after` run fails, its failure
 ### Verdict: **HAPPY**
 
 Ready to build the first acceptance slice and the forum.
+
+### Opus 5.5
+
+**Verdict: HAPPY.** Nothing must still change. All four of my must-change items and every should-change item are resolved:
+- `Wire` now takes a context and encodes stable origin names.
+- Computations use `crate::Computing`.
+- The per-app `AfterRun` payload sits in a seq, done runs are deleted, failed runs are kept with their trace ids, and stored runs carry a stable identifier and payload version.
+- The flow tree is a tracked snapshot.
+- Requesting has no stored state.
+- `run_after`, the entropy source, the engine additions, the `Call` signature and the fixture placeholders are all in.
+
+`Aborted` as a fourth result is a good addition: it keeps a reaction's `fail` out of reach of a handler.
+
+Three nits:
+- **Renaming breaks wire identities.** `"Topics.Categories/17"` puts the instance name on the wire, but the store note says origins are "stable across renames". Say that the name recorded when an origin is first used stays its wire name (a later rename keeps the old one as an alias). Otherwise renaming an `as` instance silently breaks every identity clients have stored. At least list such renames in the flow-tree diff.
+- **Times in fixtures.** Commons' recorded answers contain real timestamps. Either feed each fixture's recorded `now` into the request, or replace times with placeholders the way identities are. A fixed clock alone won't match them.
+- **Placeholder order.** Numbering identities by first appearance assumes both sides list rows in the same order. Where commons' order comes from Mongo's natural order and isn't promised, compare those lists as sets, or every unordered list will show as a mismatch.
+
+### GPT-6.2 Astra
+
+No further design change is needed. The revised plan resolves my three blockers: `Refused` and `Aborted` cannot be caught interchangeably; `undo_to` restores a refused call’s writes without reusing identities or clearing a fault; and recording a parent’s `after` runs before descending preserves trigger order. `commit error` also takes the right path through promise checking.
+
+One implementation detail deserves an acceptance test: have a reaction refuse without recording an engine fault. An outer handler for the same code must **not** catch it. The dispatcher must roll back the whole flow and preserve the refusing action, code, and reaction path for the internal trace. `flow.faulted()` detects store faults; it cannot supply that diagnostic for a fault created by the dispatcher.
+
+**Verdict: HAPPY**
