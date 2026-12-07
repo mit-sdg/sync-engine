@@ -11,6 +11,7 @@ mod classifications;
 mod collections;
 mod errors;
 mod facts;
+mod identity_lookups;
 mod input;
 mod model;
 mod names;

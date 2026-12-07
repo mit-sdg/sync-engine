@@ -45,6 +45,14 @@ Implement the generated `Actions` and `Queries` traits on your concept's Rust ty
 
 Compositions and tests bind an outside `engine::Ref` with the generated parameter type's `bind` method. Owned-set `add` and `reserve` (and owned-seq `append`) return the new identity directly. A seq field's `append` returns `()`; a failed projection faults the flow. Concept actions receive typed identities; their underlying references are private. Engine faults are reported by the flow, not by concept code.
 
+Table handles on both `Tx` and `ReadTx` have read-only `by_<field>` lookups
+for fields that hold identities. For example, `read.reviews().by_item(item)`
+yields `ReviewId`s. A collection matches each row once if any element holds
+the identity. Stage and nested pair paths qualify the name (for example,
+`by_direct_person` for the `person` field of a Direct Share). Lookups yield
+matches in identity order, even on a seq. Generated names are disambiguated
+if they would clash with an existing method.
+
 If a required singleton has a required scalar field, pass its row in the generated `Initial` struct: `State::new(store, Initial { limits })`. Required singletons with only optional or collection fields start empty. If none need a row, use `State::new(store)`. Both `Tx` and `ReadTx` return the row view directly for a required singleton, or an `Option` for a singleton subset. A required subset must be set by commit.
 
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.

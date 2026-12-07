@@ -125,6 +125,11 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
             tx.root_task().set(root);
             tx.featured_task().set(child);
             tx.done_task_notes(root).append(child);
+            assert_eq!(tx.tasks().by_done_notes(child).collect::<Vec<_>>(), [root]);
+            assert_eq!(
+                tx.reviews().by_done_task(child).collect::<Vec<_>>(),
+                [review]
+            );
             Ok::<_, Fault>((root, child, review))
         })
         .unwrap();
@@ -157,6 +162,7 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
             assert_eq!(tx.featured_task().get(), Some(child));
             assert!(tx.reviews().remove(review));
             tx.done_task_notes(root).remove(0);
+            assert_eq!(tx.tasks().by_done_notes(child).next(), None);
             assert!(tx.tasks().remove(child));
             assert_eq!(tx.featured_task().get(), None);
             Ok::<_, Fault>(())
@@ -414,6 +420,10 @@ fn a_field_seq_uses_pre_move_indices_and_rolls_back_a_refused_move() {
                 trail.iter().copied().collect::<Vec<_>>(),
                 [one, two, three, two]
             );
+            let tasks = tx.tasks();
+            for id in [one, two, three] {
+                assert_eq!(tasks.by_trail(id).collect::<Vec<_>>(), [one]);
+            }
             Ok::<_, Fault>((one, two, three))
         })
         .unwrap();

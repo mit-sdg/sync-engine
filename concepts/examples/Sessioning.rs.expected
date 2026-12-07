@@ -56,6 +56,7 @@ mod state_access {
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
                 move |row, _, _, facts| {
+                    facts.outside_reference(row.subject.0, "Sessions.subject");
                     facts.unique(SESSIONS_UNIQUE_TOKEN, &row.token);
                 },
             )?;
@@ -182,6 +183,11 @@ mod state_access {
                 .find_parts(SESSIONS_UNIQUE_TOKEN, vec![engine::KeyPart::new(token)])
                 .map(SessionId)
         }
+        pub fn by_subject(&self, value: Subject) -> impl Iterator<Item = SessionId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Sessions.subject", value.0)
+                .map(SessionId)
+        }
     }
 
     pub struct SessionsRead<'a>(engine::TableRead<'a, Session>);
@@ -199,6 +205,11 @@ mod state_access {
         pub fn find_by_token(&self, token: &values::Token) -> ::std::option::Option<SessionId> {
             self.0
                 .find_parts(SESSIONS_UNIQUE_TOKEN, vec![engine::KeyPart::new(token)])
+                .map(SessionId)
+        }
+        pub fn by_subject(&self, value: Subject) -> impl Iterator<Item = SessionId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Sessions.subject", value.0)
                 .map(SessionId)
         }
     }

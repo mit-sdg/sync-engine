@@ -53,7 +53,12 @@ mod state_access {
                 LISTS,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                |_, _, _, _| {},
+                move |row, _, _, facts| {
+                    facts.outside_reference(row.owner.0, "Lists.owner");
+                    for element in row.items.iter() {
+                        facts.outside_reference(element.0, "Lists.items");
+                    }
+                },
             )?;
             Ok(Self { relations, lists })
         }
@@ -173,6 +178,16 @@ mod state_access {
         pub fn set_items(&mut self, id: ListId, value: engine::Sequence<Item>) {
             self.0.update(id.0, |row| row.items = value);
         }
+        pub fn by_owner(&self, value: Owner) -> impl Iterator<Item = ListId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Lists.owner", value.0)
+                .map(ListId)
+        }
+        pub fn by_items(&self, value: Item) -> impl Iterator<Item = ListId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Lists.items", value.0)
+                .map(ListId)
+        }
     }
 
     pub struct ListsRead<'a>(engine::TableRead<'a, List>);
@@ -186,6 +201,16 @@ mod state_access {
         }
         pub fn iter(&self) -> impl Iterator<Item = ListId> + '_ {
             self.0.iter().map(ListId)
+        }
+        pub fn by_owner(&self, value: Owner) -> impl Iterator<Item = ListId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Lists.owner", value.0)
+                .map(ListId)
+        }
+        pub fn by_items(&self, value: Item) -> impl Iterator<Item = ListId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Lists.items", value.0)
+                .map(ListId)
         }
     }
 

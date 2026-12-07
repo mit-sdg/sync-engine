@@ -273,6 +273,24 @@ mod state_access {
                 )
                 .map(VouchId)
         }
+        pub fn by_sponsor(&self, value: User) -> impl Iterator<Item = VouchId> + '_ {
+            self.0
+                .by_field(
+                    ::std::option::Option::Some(USERS),
+                    "Vouches.sponsor",
+                    value.0,
+                )
+                .map(VouchId)
+        }
+        pub fn by_candidate(&self, value: User) -> impl Iterator<Item = VouchId> + '_ {
+            self.0
+                .by_field(
+                    ::std::option::Option::Some(USERS),
+                    "Vouches.candidate",
+                    value.0,
+                )
+                .map(VouchId)
+        }
     }
 
     pub struct VouchesRead<'a>(engine::TableRead<'a, Vouch>);
@@ -299,6 +317,24 @@ mod state_access {
                         engine::KeyPart::new(sponsor),
                         engine::KeyPart::new(candidate),
                     ],
+                )
+                .map(VouchId)
+        }
+        pub fn by_sponsor(&self, value: User) -> impl Iterator<Item = VouchId> + '_ {
+            self.0
+                .by_field(
+                    ::std::option::Option::Some(USERS),
+                    "Vouches.sponsor",
+                    value.0,
+                )
+                .map(VouchId)
+        }
+        pub fn by_candidate(&self, value: User) -> impl Iterator<Item = VouchId> + '_ {
+            self.0
+                .by_field(
+                    ::std::option::Option::Some(USERS),
+                    "Vouches.candidate",
+                    value.0,
                 )
                 .map(VouchId)
         }

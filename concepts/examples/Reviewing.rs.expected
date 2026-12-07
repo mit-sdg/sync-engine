@@ -58,6 +58,8 @@ mod state_access {
                 engine::TableOrder::Seq,
                 engine::TableSource::Owned,
                 move |row, _, _, facts| {
+                    facts.outside_reference(row.item.0, "Reviews.item");
+                    facts.outside_reference(row.reviewer.0, "Reviews.reviewer");
                     facts.unique_parts(
                         REVIEWS_UNIQUE_ITEM_AND_REVIEWER,
                         vec![
@@ -202,6 +204,16 @@ mod state_access {
                 )
                 .map(ReviewId)
         }
+        pub fn by_item(&self, value: Item) -> impl Iterator<Item = ReviewId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Reviews.item", value.0)
+                .map(ReviewId)
+        }
+        pub fn by_reviewer(&self, value: Reviewer) -> impl Iterator<Item = ReviewId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Reviews.reviewer", value.0)
+                .map(ReviewId)
+        }
     }
 
     pub struct ReviewsRead<'a>(engine::TableRead<'a, Review>);
@@ -226,6 +238,16 @@ mod state_access {
                     REVIEWS_UNIQUE_ITEM_AND_REVIEWER,
                     vec![engine::KeyPart::new(item), engine::KeyPart::new(reviewer)],
                 )
+                .map(ReviewId)
+        }
+        pub fn by_item(&self, value: Item) -> impl Iterator<Item = ReviewId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Reviews.item", value.0)
+                .map(ReviewId)
+        }
+        pub fn by_reviewer(&self, value: Reviewer) -> impl Iterator<Item = ReviewId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Reviews.reviewer", value.0)
                 .map(ReviewId)
         }
     }

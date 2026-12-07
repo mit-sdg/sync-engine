@@ -83,22 +83,26 @@ mod state_access {
                 FLAGS,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |row, _, _, facts| match &row.stage {
-                    FlagStage::Open => {
-                        facts.member_of(OPEN_FLAGS);
-                        facts.unique_parts(
-                            OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET,
-                            vec![
-                                engine::KeyPart::new(&row.reporter),
-                                engine::KeyPart::new(&row.target),
-                            ],
-                        );
-                    }
-                    FlagStage::Upheld => {
-                        facts.member_of(UPHELD_FLAGS);
-                    }
-                    FlagStage::Dismissed { .. } => {
-                        facts.member_of(DISMISSED_FLAGS);
+                move |row, _, _, facts| {
+                    facts.outside_reference(row.reporter.0, "Flags.reporter");
+                    facts.outside_reference(row.target.0, "Flags.target");
+                    match &row.stage {
+                        FlagStage::Open => {
+                            facts.member_of(OPEN_FLAGS);
+                            facts.unique_parts(
+                                OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET,
+                                vec![
+                                    engine::KeyPart::new(&row.reporter),
+                                    engine::KeyPart::new(&row.target),
+                                ],
+                            );
+                        }
+                        FlagStage::Upheld => {
+                            facts.member_of(UPHELD_FLAGS);
+                        }
+                        FlagStage::Dismissed { .. } => {
+                            facts.member_of(DISMISSED_FLAGS);
+                        }
                     }
                 },
             )?;
@@ -224,6 +228,16 @@ mod state_access {
                 )
                 .map(FlagId)
         }
+        pub fn by_reporter(&self, value: Reporter) -> impl Iterator<Item = FlagId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Flags.reporter", value.0)
+                .map(FlagId)
+        }
+        pub fn by_target(&self, value: Target) -> impl Iterator<Item = FlagId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Flags.target", value.0)
+                .map(FlagId)
+        }
     }
 
     pub struct FlagsRead<'a>(engine::TableRead<'a, Flag>);
@@ -257,6 +271,16 @@ mod state_access {
                     OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET,
                     vec![engine::KeyPart::new(reporter), engine::KeyPart::new(target)],
                 )
+                .map(FlagId)
+        }
+        pub fn by_reporter(&self, value: Reporter) -> impl Iterator<Item = FlagId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Flags.reporter", value.0)
+                .map(FlagId)
+        }
+        pub fn by_target(&self, value: Target) -> impl Iterator<Item = FlagId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Flags.target", value.0)
                 .map(FlagId)
         }
     }

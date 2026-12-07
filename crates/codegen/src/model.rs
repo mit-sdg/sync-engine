@@ -82,6 +82,12 @@ pub(crate) struct MemberField<'a> {
     pub pair: Option<BlockId>,
 }
 
+pub(crate) struct IdentityTarget<'a> {
+    pub set: BlockId,
+    pub member_key: Option<&'a str>,
+    pub subset_key: Option<&'a str>,
+}
+
 pub(crate) struct Block<'a> {
     pub kind: BlockKind<'a>,
     pub base: Option<BlockId>,
@@ -106,6 +112,10 @@ pub(crate) struct Accessor {
 impl Block<'_> {
     pub fn row_type(&self) -> &str {
         self.row.as_deref().unwrap_or("()")
+    }
+
+    pub fn field_declaration(&self, field: &MemberField<'_>) -> String {
+        format!("{}.{}", self.declaration, field.ssf.name)
     }
 }
 
@@ -444,6 +454,21 @@ impl<'a> Model<'a> {
 
     pub fn set(&self, name: &str) -> Option<BlockId> {
         self.schema.sets.iter().position(|set| set.name == name)
+    }
+
+    pub fn identity_target(&self, ty: &Type) -> Option<IdentityTarget<'_>> {
+        let (set, subset) = match ty {
+            Type::Member { set } => (set, None),
+            Type::SubsetMember { set, qualifier } => (set, self.subset(set, qualifier)),
+            _ => return None,
+        };
+        let set = self.set(set)?;
+        let block = &self.blocks[set];
+        Some(IdentityTarget {
+            set,
+            member_key: (!matches!(block.kind, BlockKind::ImplicitSet)).then_some(&block.key),
+            subset_key: subset.map(|id| self.blocks[id].key.as_str()),
+        })
     }
 
     pub fn subset(&self, set: &str, qualifier: &str) -> Option<BlockId> {

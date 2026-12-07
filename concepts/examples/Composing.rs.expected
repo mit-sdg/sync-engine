@@ -35,6 +35,7 @@ mod state_access {
     }
 
     const WHOLES: engine::Key = engine::Key::new("Wholes");
+    const WHOLES_PARTS: engine::Key = engine::Key::new("Wholes.parts");
 
     /// Composing's state.
     #[derive(Clone)]
@@ -52,7 +53,11 @@ mod state_access {
                 WHOLES,
                 engine::TableOrder::Set,
                 engine::TableSource::Parameter,
-                |_, _, _, _| {},
+                move |row, _, _, facts| {
+                    facts.pairs(WHOLES_PARTS, &row.parts, |facts, element, _| {
+                        facts.outside_reference(element.0, "Wholes.parts");
+                    });
+                },
             )?;
             Ok(Self { relations, wholes })
         }
@@ -154,6 +159,11 @@ mod state_access {
         pub fn set_parts(&mut self, id: Whole, value: engine::Pairs<Part, WholePart>) {
             self.0.update(id.0, |row| row.parts = value);
         }
+        pub fn by_parts(&self, value: Part) -> impl Iterator<Item = Whole> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Wholes.parts", value.0)
+                .map(Whole)
+        }
     }
 
     pub struct WholesRead<'a>(engine::TableRead<'a, WholeFields>);
@@ -167,6 +177,11 @@ mod state_access {
         }
         pub fn iter(&self) -> impl Iterator<Item = Whole> + '_ {
             self.0.iter().map(Whole)
+        }
+        pub fn by_parts(&self, value: Part) -> impl Iterator<Item = Whole> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Wholes.parts", value.0)
+                .map(Whole)
         }
     }
 

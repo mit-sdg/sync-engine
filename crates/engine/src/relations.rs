@@ -7,20 +7,21 @@ use crate::{
 };
 
 type Membership = (Key, Ref);
+type Target = (Option<Key>, Ref);
 type UniqueKey = (Key, Option<RowRef>, Vec<KeyPart>);
 
 #[derive(Clone)]
 struct Edge {
     declaration: &'static str,
     source: RowRef,
-    kind: Promise,
+    promise: Option<Promise>,
 }
 
-type Referrer = (&'static str, Root, Promise);
+type Referrer = (&'static str, Option<Root>, Option<Promise>);
 
 impl Edge {
     fn referrer(&self) -> Referrer {
-        (self.declaration, self.source.root, self.kind)
+        (self.declaration, Some(self.source.root), self.promise)
     }
 }
 
@@ -29,7 +30,7 @@ pub struct Facts {
     source: RowRef,
     owner: Option<RowRef>,
     present: Vec<Membership>,
-    references: Vec<(Membership, Edge)>,
+    references: Vec<(Target, Edge)>,
     unique: Vec<(UniqueKey, RowRef)>,
     missing: Option<Fault>,
 }
@@ -70,13 +71,21 @@ impl Facts {
         self.reference(key, id, declaration, Promise::Containment);
     }
 
-    fn reference(&mut self, key: Key, id: Ref, declaration: &'static str, kind: Promise) {
+    pub fn outside_reference(&mut self, id: Ref, declaration: &'static str) {
+        self.edge((None, id), declaration, None);
+    }
+
+    fn reference(&mut self, key: Key, id: Ref, declaration: &'static str, promise: Promise) {
+        self.edge((Some(key), id), declaration, Some(promise));
+    }
+
+    fn edge(&mut self, target: Target, declaration: &'static str, promise: Option<Promise>) {
         self.references.push((
-            (key, id),
+            target,
             Edge {
                 declaration,
                 source: self.source.clone(),
-                kind,
+                promise,
             },
         ));
     }
@@ -120,7 +129,7 @@ struct Graph {
     declarations: &'static [Key],
     rows: BTreeMap<Root, Facts>,
     members: BTreeMap<Key, BTreeSet<Ref>>,
-    reverse: BTreeMap<Membership, BTreeMap<Referrer, Edge>>,
+    reverse: BTreeMap<(Target, Referrer), Edge>,
     unique: HashMap<UniqueKey, Vec<RowRef>>,
 }
 
@@ -140,12 +149,7 @@ impl Graph {
             }
         }
         for (target, edge) in &previous.references {
-            if let Some(edges) = self.reverse.get_mut(target) {
-                edges.remove(&edge.referrer());
-                if edges.is_empty() {
-                    self.reverse.remove(target);
-                }
-            }
+            self.reverse.remove(&(*target, edge.referrer()));
         }
         for (key, member) in &previous.unique {
             if let Some(members) = self.unique.get_mut(key) {
@@ -160,9 +164,7 @@ impl Graph {
         }
         for (target, edge) in &next.references {
             self.reverse
-                .entry(*target)
-                .or_default()
-                .entry(edge.referrer())
+                .entry((*target, edge.referrer()))
                 .or_insert_with(|| edge.clone());
         }
         for (key, member) in &next.unique {
@@ -181,7 +183,16 @@ impl Graph {
         previous
     }
 
+    fn first_reference(&self, target: Membership) -> Option<&Edge> {
+        let target = (Some(target.0), target.1);
+        let ((found, _), edge) = self.reverse.range((target, ("", None, None))..).next()?;
+        (*found == target).then_some(edge)
+    }
+
     fn check_reference(&self, (scope, id): Membership, edge: &Edge) -> Result<(), Fault> {
+        let Some(promise) = edge.promise else {
+            return Ok(());
+        };
         if self
             .members
             .get(&scope)
@@ -190,7 +201,7 @@ impl Graph {
             return Ok(());
         }
         Err(broken(
-            edge.kind,
+            promise,
             edge.declaration,
             vec![edge.source.clone(), RowRef::row(scope, id)],
         ))
@@ -231,6 +242,21 @@ impl Relations {
             .into_iter()
             .flatten()
             .copied()
+    }
+
+    pub(crate) fn by_field(
+        self,
+        flow: &Flow,
+        target_set: Option<Key>,
+        declaration: &'static str,
+        id: Ref,
+    ) -> impl Iterator<Item = Ref> {
+        let target = (target_set, id);
+        flow.slot(self.0)
+            .into_iter()
+            .flat_map(move |graph| graph.reverse.range((target, (declaration, None, None))..))
+            .take_while(move |((found, (field, ..)), _)| *found == target && *field == declaration)
+            .filter_map(|(_, edge)| edge.source.id())
     }
 
     pub(crate) fn install(self, store: &mut Store, facts: Facts) {
@@ -318,8 +344,10 @@ impl Relations {
             if let Some(missing) = &facts.missing {
                 return Err(missing.clone());
             }
-            for (target, edge) in &facts.references {
-                graph.check_reference(*target, edge)?;
+            for ((scope, id), edge) in &facts.references {
+                if let Some(scope) = scope {
+                    graph.check_reference((*scope, *id), edge)?;
+                }
             }
             for (key, member) in &facts.unique {
                 if let Some(other) = graph
@@ -345,10 +373,7 @@ impl Relations {
                 .members
                 .get(&target.0)
                 .is_some_and(|ids| ids.contains(&target.1))
-                && let Some(edge) = graph
-                    .reverse
-                    .get(target)
-                    .and_then(|edges| edges.values().next())
+                && let Some(edge) = graph.first_reference(*target)
             {
                 graph.check_reference(*target, edge)?;
             }

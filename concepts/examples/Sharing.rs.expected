@@ -82,12 +82,17 @@ mod state_access {
                 SHARES,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                move |row, _, _, facts| match &row.kind {
-                    ShareKind::Direct { .. } => {
-                        facts.member_of(DIRECT_SHARES);
-                    }
-                    ShareKind::Group { .. } => {
-                        facts.member_of(GROUP_SHARES);
+                move |row, _, _, facts| {
+                    facts.outside_reference(row.item.0, "Shares.item");
+                    match &row.kind {
+                        ShareKind::Direct { person: field_4_0 } => {
+                            facts.member_of(DIRECT_SHARES);
+                            facts.outside_reference(field_4_0.0, "Direct Shares.person");
+                        }
+                        ShareKind::Group { circle: field_5_0 } => {
+                            facts.member_of(GROUP_SHARES);
+                            facts.outside_reference(field_5_0.0, "Group Shares.circle");
+                        }
                     }
                 },
             )?;
@@ -186,6 +191,21 @@ mod state_access {
         pub fn group(&self) -> impl Iterator<Item = ShareId> + '_ {
             self.0.members(GROUP_SHARES).map(ShareId)
         }
+        pub fn by_item(&self, value: Item) -> impl Iterator<Item = ShareId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Shares.item", value.0)
+                .map(ShareId)
+        }
+        pub fn by_direct_person(&self, value: Person) -> impl Iterator<Item = ShareId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Direct Shares.person", value.0)
+                .map(ShareId)
+        }
+        pub fn by_group_circle(&self, value: Circle) -> impl Iterator<Item = ShareId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Group Shares.circle", value.0)
+                .map(ShareId)
+        }
     }
 
     pub struct SharesRead<'a>(engine::TableRead<'a, Share>);
@@ -205,6 +225,21 @@ mod state_access {
         }
         pub fn group(&self) -> impl Iterator<Item = ShareId> + '_ {
             self.0.members(GROUP_SHARES).map(ShareId)
+        }
+        pub fn by_item(&self, value: Item) -> impl Iterator<Item = ShareId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Shares.item", value.0)
+                .map(ShareId)
+        }
+        pub fn by_direct_person(&self, value: Person) -> impl Iterator<Item = ShareId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Direct Shares.person", value.0)
+                .map(ShareId)
+        }
+        pub fn by_group_circle(&self, value: Circle) -> impl Iterator<Item = ShareId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Group Shares.circle", value.0)
+                .map(ShareId)
         }
     }
 

@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, fmt::Write};
 use concept::schema::Type;
 
 use crate::{
-    model::{BlockId, BlockKind, Model, unique_description},
+    model::{BlockId, BlockKind, Model, OPTION, unique_description},
     state,
 };
 
@@ -130,7 +130,7 @@ impl Writer<'_> {
         let depth = bindings.len();
         bindings.push(binding);
         for (index, field) in item.fields.iter().enumerate() {
-            let declaration = format!("{}.{}", item.declaration, field.ssf.name);
+            let declaration = item.field_declaration(field);
             let expression = bindings[depth].value(index, &field.name);
             let value = if field.ssf.optional {
                 "value"
@@ -177,7 +177,7 @@ impl Writer<'_> {
             if field.ssf.optional {
                 let _ = writeln!(
                     out,
-                    "if let Some(value) = {}.as_ref() {{\n{body}}}",
+                    "if let {OPTION}::Some(value) = {}.as_ref() {{\n{body}}}",
                     unborrow(&expression)
                 );
             } else {
@@ -232,21 +232,18 @@ impl Writer<'_> {
     }
 
     fn reference(&self, ty: &Type, value: &str, declaration: &str, out: &mut String) {
-        let (set, subset) = match ty {
-            Type::Member { set } => (set, None),
-            Type::SubsetMember { set, qualifier } => (set, self.model.subset(set, qualifier)),
-            _ => return,
+        let Some(target) = self.model.identity_target(ty) else {
+            return;
         };
-        if let Some(set) = self.model.set(set) {
-            if matches!(self.model.blocks[set].kind, BlockKind::ImplicitSet) {
-                self.containment(set, Some(&format!("{value}.0")), out);
-            } else {
-                let key = &self.model.blocks[set].key;
-                let _ = writeln!(out, "facts.set_member({key}, {value}.0, {declaration:?});");
+        if let Some(key) = target.member_key {
+            let _ = writeln!(out, "facts.set_member({key}, {value}.0, {declaration:?});");
+        } else {
+            if target.subset_key.is_none() {
+                let _ = writeln!(out, "facts.outside_reference({value}.0, {declaration:?});");
             }
+            self.containment(target.set, Some(&format!("{value}.0")), out);
         }
-        if let Some(subset) = subset {
-            let key = &self.model.blocks[subset].key;
+        if let Some(key) = target.subset_key {
             let _ = writeln!(
                 out,
                 "facts.subset_member({key}, {value}.0, {declaration:?});"
