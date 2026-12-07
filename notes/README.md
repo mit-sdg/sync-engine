@@ -23,7 +23,7 @@ decided, one piece at a time.
   ([proposals/2026-12-ssf-email/email.md](proposals/2026-12-ssf-email/email.md)).
 - **`.concept` file:** decided, with actions and queries
   ([spec/](spec/)).
-- **Engine:** `spec`, `codegen`, and `engine` read a concept, generate its
+- **Engine:** `concept`, `codegen`, and `engine` read a concept, generate its
   Rust, and run its state in memory. See [engine/roadmap.md](engine/roadmap.md).
 - **Compositions:** piece 1 (the application file) decided; reactions next
   ([compositions/](compositions/)).

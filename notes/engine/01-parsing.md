@@ -149,7 +149,7 @@ tree is about two dozen crates (December 2026).
 tree-sitter is for the editor, later, not the engine: it needs a C scanner for
 indentation and a JavaScript grammar. When highlighting is added, its grammar
 runs over the same `concepts/` test files in CI, so the two grammars cannot
-drift apart unnoticed. Live checking calls the `spec` crate directly.
+drift apart unnoticed. Live checking calls the `concept` crate directly.
 
 ## How this was decided
 

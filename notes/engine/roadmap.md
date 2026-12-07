@@ -1,7 +1,7 @@
 # Engine roadmap
 
 Status as of 2026-12-07: SSF, the `.concept` file, and the action and query
-syntax are decided ([../ssf/](../ssf/), [../spec/](../spec/)). The `spec`,
+syntax are decided ([../ssf/](../ssf/), [../spec/](../spec/)). The `concept`,
 `codegen`, and `engine` crates read a concept, generate its Rust, and run its
 state in memory; three example concepts run their principles as tests.
 
@@ -35,7 +35,7 @@ drops `publishedAt`, and so on.
 | 2 | The concept file format | decided: [../spec/01-concept-file.md](../spec/01-concept-file.md) |
 | 3 | How `.concept` files are parsed | decided: [01-parsing.md](01-parsing.md) |
 | 4 | Code guidelines | decided: [code-guidelines.md](code-guidelines.md) |
-| 5 | Workspace layout | decided: one `spec` crate to start, shared `concepts/` test files at the root ([01-parsing.md](01-parsing.md)) |
+| 5 | Workspace layout | decided: one `concept` crate to start, shared `concepts/` test files at the root ([01-parsing.md](01-parsing.md)) |
 | 6 | How Rust code is generated from a specification (build script, procedural macro, or runtime schema) | decided 2026-12-06: a build script, a `codegen` crate, stage fields in enum variants, one module per concept ([04-codegen.md](04-codegen.md)) |
 | 7 | Value types in Rust: required traits, and enforcing normalized decoding | open |
 | 8 | Storage and transactions inside the engine: layout, indexes, savepoints, snapshots | first milestone decided 2026-12-06: one writer at a time, replayable interface for parallel flows later ([05-store.md](05-store.md)) |
@@ -43,13 +43,13 @@ drops `publishedAt`, and so on.
 
 ## Progress
 
-- **Done (2026-12-06):** the `spec` crate reads `.concept` files: the layout
+- **Done (2026-12-06):** the `concept` crate reads `.concept` files: the layout
   reader, the sections, the grammar for every SSF line form, and "what was
   written" with positions. 30 tests: every rule's form, the eleven example
   concepts, expected messages for bad files, and random input that must never
   panic.
 - **Done (2026-12-06): checking** ([02-checking.md](02-checking.md)). The
-  `spec` crate turns what was written into a checked schema: names and
+  `concept` crate turns what was written into a checked schema: names and
   plurals, subsets and stages, fields and classifications, uniqueness,
   containment, and near-miss warnings. Implemented by GPT-6.2 Sol workers
   from the design (briefs in [tasks/](tasks/)), steps 4 and 5 in parallel.
@@ -61,9 +61,9 @@ drops `publishedAt`, and so on.
   five promises at commit. Two independent review rounds.
 - **Done (2026-12-06): actions and queries**
   ([../spec/02-actions-and-queries.md](../spec/02-actions-and-queries.md)).
-  `spec` reads and checks them; `codegen` generates the `Actions` and
+  `concept` reads and checks them; `codegen` generates the `Actions` and
   `Queries` traits, refusal enums, and a read-only `ReadTx`. Publishing,
-  Flagging, and Sessioning implement them in `examples-app`.
+  Flagging, and Sessioning implement them in `examples`.
 - **Done (2026-12-07):** faults never reach concept code (advisor round 16),
   and the review fixes for actions and queries in `spec` (round 17).
 - **Decided (2026-12-07):** compositions piece 1, the application file

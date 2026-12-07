@@ -13,7 +13,7 @@ The crate's public surface is `read`, `Reading`, the diagnostic types
 are not re-exported at the crate root, so names such as `Field` exist once in
 each module and never need aliases.
 
-`spec::read` keeps its signature and gains one field:
+`concept::read` keeps its signature and gains one field:
 
 ```rust
 pub struct Reading {
@@ -397,7 +397,7 @@ subset's set is found.
 
 One test file per step (`tests/check_names.rs`, `tests/check_subsets.rs`,
 `tests/check_fields.rs`, `tests/check_rules.rs`, `tests/check_warnings.rs`),
-using real `.concept` text through `spec::read`, and matching on `Kind`. Each
+using real `.concept` text through `concept::read`, and matching on `Kind`. Each
 rule above gets at least one passing and one failing case. The eleven example
 concepts must check with no diagnostics, and new bad files go in
 `concepts/bad/` with expected messages.

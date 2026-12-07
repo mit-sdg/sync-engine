@@ -14,7 +14,7 @@ cannot drift apart.
 
 | Question | Decision |
 | --- | --- |
-| Mechanism | **A build script.** The app's `build.rs` calls `spec::read` on every `concepts/**/*.concept`, and writes one Rust file into the build output, which the app includes. Specification errors fail the build with the reader's messages (`Publishing.concept:12:5: …`). Rebuilds when a `.concept` file changes. A command prints the generated module for any concept, so it can be read. |
+| Mechanism | **A build script.** The app's `build.rs` calls `concept::read` on every `concepts/**/*.concept`, and writes one Rust file into the build output, which the app includes. Specification errors fail the build with the reader's messages (`Publishing.concept:12:5: …`). Rebuilds when a `.concept` file changes. A command prints the generated module for any concept, so it can be read. |
 | The generator | A small `codegen` crate: schema in, Rust text out. No input or output of its own; the build script does the files. Tested by snapshots of the generated Rust for the example concepts. The same generator could serve a procedural macro or committed files later. |
 | Saved schema (decision 9) | **None.** The build script reads the `.concept` files directly. |
 | Stage fields | **Enum variants that carry their fields:** `Status::Published { published_at: Time }`. A member cannot be in a stage without that stage's fields, and loses them on leaving: a missing field is a compile error. A classification declared inside a stage becomes a field of that variant (a nested enum). |
