@@ -2,10 +2,9 @@
 
 How a checked app (`.app`) and its compositions (`.composition`) become Rust
 and run on the engine. The language is decided
-(`../compositions/02-language.md`). This note is revision 2, after advisor
-round 22 (`../advisors/22-running-compositions/`: Opus 5.5, GPT-6.2 Astra,
-Gemini 4 Neon); it is the plan the implementation follows unless the board's
-confirmation changes it.
+(`../compositions/02-language.md`). **Decided 2026-12-07** after advisor round 22
+(`../advisors/22-running-compositions/`: Opus 5.5, GPT-6.2 Astra, Gemini 4
+Neon, all HAPPY with this revision).
 
 ## What the build produces
 
@@ -67,7 +66,8 @@ fn posting_delete(cx: &Cx, flow: &mut Flow, post: PostId) -> Call<(), DeleteRefu
    `Copy`; values are cloned); with the read borrows dropped, their `then`
    sections run in name order, depth first. A reaction's `fail` returns
    `Aborted(code)` up the stack; an unhandled refusal inside a reaction
-   becomes a fault. Recursion depth is bounded by the acyclic reaction graph
+   becomes a fault that the dispatcher records with the refusing action, its
+code, and the reaction path, for the trace. Recursion depth is bounded by the acyclic reaction graph
    checked at build time; `each` is a loop.
 
 The four results keep the language's three exits apart: an `on Code:`
@@ -107,7 +107,8 @@ runs name their reaction by a stable identifier and payload version, never
 by enum position. `app.run_after(now, seed) -> Vec<AfterOutcome>` runs
 pending runs in order, each in its own flow: on success its writes and the
 removal of the run commit together; on failure its writes are discarded and
-the failure, with its trace id, is committed. Effects therefore happen at most
+the failure, with its trace id, is committed and the run leaves the pending
+seq. Effects therefore happen at most
 once; after a crash, a run whose outcome never committed runs again. A
 transport calls `run_after` after sending its answer; the fixture harness
 calls it explicitly, so tests stay deterministic.
@@ -128,7 +129,9 @@ generated methods and the registry; Requesting is the model, not state.
 - **Identities** encode with a stable origin name and their number
   (`"Topics.Categories/17"`); `WireCx` maps stable origin names to the
   store's origins and back. The process-local namespace never reaches the
-  wire. Decoding checks the kind (the allowed origins of a type or an `or`
+  wire. The name an origin has when first used stays its wire name: renaming
+  an `as` instance keeps the old name as an alias (the flow-tree diff lists
+  the rename), so identities clients have stored keep working. Decoding checks the kind (the allowed origins of a type or an `or`
   list) and rejects malformed or reserved identities, never membership.
 - JSON text to `Value` and back lives in transports; the test harness may use
   `serde_json`.
@@ -140,11 +143,15 @@ generated methods and the registry; Requesting is the model, not state.
 Replays commons' wire fixtures through the registry: a fixed clock and
 seed, fixed entropy, and identities mapped to placeholders by order of first
 appearance (commons' Mongo ids and the port's identities both become
-`uuid#1`, `uuid#2`, …) before comparing answers field by field.
+`uuid#1`, `uuid#2`, …) before comparing answers field by field. Times match
+the fixtures' own placeholders (`<date>`). A list whose order the port does
+not promise (no `order by`, a set) is compared as a multiset.
 
 ## First acceptance slice
 
 Before the forum: a generated app with two instances of one concept; one
 commons request replayed through the registry against its real fixture; a
 handled refusal after writes; a commit-time fault overriding `commit error`;
-parent and child `after` runs in order.
+parent and child `after` runs in order; and a reaction that refuses (no engine
+fault) under an outer handler for the same code, which must not catch it: the
+whole flow rolls back, with the trace naming the action, code, and path.
