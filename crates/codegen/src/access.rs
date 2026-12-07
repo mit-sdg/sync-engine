@@ -67,6 +67,11 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
         method(&mut out, "now(&self) -> engine::Time", "self.flow.now()");
         if mode == Mode::Write {
             method(&mut out, "random(&mut self) -> u64", "self.flow.random()");
+            method(
+                &mut out,
+                "entropy<const N: usize>(&mut self) -> [u8; N]",
+                "self.flow.entropy()",
+            );
         }
         for (block, read) in model.blocks.iter().zip(&read_names) {
             let (Some(access), Some(read)) = (&block.access, read) else {

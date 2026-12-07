@@ -5,7 +5,7 @@ use super::{values::Rating, *};
 #[test]
 fn item_lookups_follow_writes_and_rollback() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let items = Origin::new(&mut store).unwrap();
     let reviewers = Origin::new(&mut store).unwrap();
     let (item, other, first, second, reviewer) = store

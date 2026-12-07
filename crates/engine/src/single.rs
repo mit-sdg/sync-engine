@@ -129,7 +129,7 @@ impl<T: 'static> Single<T> {
     }
 
     fn replace(self, flow: &mut Flow, row: Option<T>, previous: Option<Ref>) {
-        flow.replace(self.cell, row, std::mem::replace);
+        flow.replace(self.cell, self.relations, row, std::mem::replace);
         self.refresh(flow, previous);
     }
 

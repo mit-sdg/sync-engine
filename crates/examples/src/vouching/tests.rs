@@ -5,7 +5,7 @@ use super::{values::Reputation, *};
 #[test]
 fn entering_trusted_without_being_verified_breaks_containment() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let people = Origin::new(&mut store).unwrap();
     let bo = store
         .startup(0, 0, |flow| {
@@ -36,7 +36,7 @@ fn entering_trusted_without_being_verified_breaks_containment() {
 #[test]
 fn vouching_for_a_user_without_reputation_breaks_promise_one() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let people = Origin::new(&mut store).unwrap();
     let (ari, bo) = store
         .startup(0, 0, |flow| {
@@ -78,7 +78,7 @@ fn vouching_for_a_user_without_reputation_breaks_promise_one() {
 #[test]
 fn removing_a_parameter_set_member_removes_its_subset_memberships() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let people = Origin::new(&mut store).unwrap();
     let ari = store
         .startup(0, 0, |flow| {

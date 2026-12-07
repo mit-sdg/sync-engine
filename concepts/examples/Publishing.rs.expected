@@ -82,7 +82,7 @@ mod state_access {
             Ok(Self { relations, items })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Publishing")?;
             Ok(Tx { state: self, flow })
         }
@@ -91,8 +91,21 @@ mod state_access {
             self.relations.check_read(flow, "Publishing")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            ::std::iter::empty()
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -104,6 +117,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn items(&mut self) -> ItemsTx<'_> {
             ItemsTx(self.state.items.tx(self.flow))
@@ -225,6 +241,93 @@ mod state_access {
     pub trait Queries {
         fn status(&self, tx: &ReadTx<'_>, item: Item) -> ::std::option::Option<Status>;
         fn published(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PublishedRow>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::Item {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Item> for ::engine::Ref {
+            fn from(id: super::Item) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::ItemFields {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![("status".into(), Wire::encode(&self.status, cx))])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    status: Wire::decode(value.required_field("status")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::Status {
+            fn encode(&self, _: &WireCx) -> Value {
+                let name = match self {
+                    Self::Draft => "Draft",
+                    Self::Published => "Published",
+                    Self::Archived => "Archived",
+                };
+                Value::String(name.into())
+            }
+            fn decode(value: &Value, _: &WireCx) -> Result<Self, BadInput> {
+                match value {
+                    Value::String(name) => match name.as_str() {
+                        "Draft" => Ok(Self::Draft),
+                        "Published" => Ok(Self::Published),
+                        "Archived" => Ok(Self::Archived),
+                        _ => Err(BadInput::Expected("Status classification")),
+                    },
+                    _ => Err(BadInput::Expected("Status classification")),
+                }
+            }
+        }
+        impl Wire for super::ItemStatus {
+            fn encode(&self, cx: &WireCx) -> Value {
+                let fields = match self {
+                    Self::Draft => Value::Object(vec![]),
+                    Self::Published {
+                        published_at: member_0,
+                    } => Value::Object(vec![("publishedAt".into(), Wire::encode(member_0, cx))]),
+                    Self::Archived => Value::Object(vec![]),
+                };
+                Value::Object(vec![
+                    ("kind".into(), Wire::encode(&self.kind(), cx)),
+                    ("fields".into(), fields),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                let fields = value.required_field("fields")?;
+                fields.as_object()?;
+                match super::Status::decode(value.required_field("kind")?, cx)? {
+                    super::Status::Draft => Ok(Self::Draft),
+                    super::Status::Published => Ok(Self::Published {
+                        published_at: Wire::decode(fields.required_field("publishedAt")?, cx)?,
+                    }),
+                    super::Status::Archived => Ok(Self::Archived),
+                }
+            }
+        }
+        impl Wire for super::PublishedRow {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("item".into(), Wire::encode(&self.item, cx)),
+                    ("publishedAt".into(), Wire::encode(&self.published_at, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    item: Wire::decode(value.required_field("item")?, cx)?,
+                    published_at: Wire::decode(value.required_field("publishedAt")?, cx)?,
+                })
+            }
+        }
     }
 }
 

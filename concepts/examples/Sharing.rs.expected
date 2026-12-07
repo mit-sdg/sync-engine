@@ -99,7 +99,7 @@ mod state_access {
             Ok(Self { relations, shares })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Sharing")?;
             Ok(Tx { state: self, flow })
         }
@@ -108,8 +108,23 @@ mod state_access {
             self.relations.check_read(flow, "Sharing")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            [("Shares", self.shares.origin())]
+                .into_iter()
+                .filter_map(|(name, origin)| origin.map(|origin| (name, origin)))
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -121,6 +136,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn shares(&mut self) -> SharesTx<'_> {
             SharesTx(self.state.shares.tx(self.flow))
@@ -256,6 +274,136 @@ mod state_access {
 
     pub trait Queries {
         fn shares(&self, tx: &ReadTx<'_>, item: Item) -> ::std::vec::Vec<SharesRow>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::Item {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Item> for ::engine::Ref {
+            fn from(id: super::Item) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Person {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Person> for ::engine::Ref {
+            fn from(id: super::Person) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Circle {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Circle> for ::engine::Ref {
+            fn from(id: super::Circle) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::ShareId {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::ShareId> for ::engine::Ref {
+            fn from(id: super::ShareId) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Share {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("item".into(), Wire::encode(&self.item, cx)),
+                    ("kind".into(), Wire::encode(&self.kind, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    item: Wire::decode(value.required_field("item")?, cx)?,
+                    kind: Wire::decode(value.required_field("kind")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::Kind {
+            fn encode(&self, _: &WireCx) -> Value {
+                let name = match self {
+                    Self::Direct => "Direct",
+                    Self::Group => "Group",
+                };
+                Value::String(name.into())
+            }
+            fn decode(value: &Value, _: &WireCx) -> Result<Self, BadInput> {
+                match value {
+                    Value::String(name) => match name.as_str() {
+                        "Direct" => Ok(Self::Direct),
+                        "Group" => Ok(Self::Group),
+                        _ => Err(BadInput::Expected("Kind classification")),
+                    },
+                    _ => Err(BadInput::Expected("Kind classification")),
+                }
+            }
+        }
+        impl Wire for super::ShareKind {
+            fn encode(&self, cx: &WireCx) -> Value {
+                let fields = match self {
+                    Self::Direct { person: member_0 } => {
+                        Value::Object(vec![("person".into(), Wire::encode(member_0, cx))])
+                    }
+                    Self::Group { circle: member_0 } => {
+                        Value::Object(vec![("circle".into(), Wire::encode(member_0, cx))])
+                    }
+                };
+                Value::Object(vec![
+                    ("kind".into(), Wire::encode(&self.kind(), cx)),
+                    ("fields".into(), fields),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                let fields = value.required_field("fields")?;
+                fields.as_object()?;
+                match super::Kind::decode(value.required_field("kind")?, cx)? {
+                    super::Kind::Direct => Ok(Self::Direct {
+                        person: Wire::decode(fields.required_field("person")?, cx)?,
+                    }),
+                    super::Kind::Group => Ok(Self::Group {
+                        circle: Wire::decode(fields.required_field("circle")?, cx)?,
+                    }),
+                }
+            }
+        }
+        impl Wire for super::SharesRow {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("share".into(), Wire::encode(&self.share, cx)),
+                    ("kind".into(), Wire::encode(&self.kind, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    share: Wire::decode(value.required_field("share")?, cx)?,
+                    kind: Wire::decode(value.required_field("kind")?, cx)?,
+                })
+            }
+        }
     }
 }
 

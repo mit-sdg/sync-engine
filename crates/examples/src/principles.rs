@@ -9,7 +9,7 @@ fn publishing_keeps_the_time_only_while_published() {
     };
 
     let mut store = Store::new().unwrap();
-    let mut state = publishing::State::new(&mut store).unwrap();
+    let state = publishing::State::new(&mut store).unwrap();
     let external = Origin::new(&mut store).unwrap();
     let item = store
         .startup(0, 0, |flow| {
@@ -76,7 +76,7 @@ fn only_one_open_flag_per_reporter_and_target() {
     };
 
     let mut store = Store::new().unwrap();
-    let mut state = flagging::State::new(&mut store).unwrap();
+    let state = flagging::State::new(&mut store).unwrap();
     let people = Origin::new(&mut store).unwrap();
     let posts = Origin::new(&mut store).unwrap();
     let (reporter, target) = store
@@ -172,7 +172,7 @@ fn a_required_singleton_is_readable_in_the_first_flow_and_rolls_back() {
     use sessioning::{Initial, State};
 
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store, Initial { limits: limits(30) }).unwrap();
+    let state = State::new(&mut store, Initial { limits: limits(30) }).unwrap();
     assert_eq!(
         store.flow(0, 0, |flow| {
             assert_eq!(
@@ -220,8 +220,17 @@ fn a_required_singleton_is_readable_in_the_first_flow_and_rolls_back() {
 fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
     use sessioning::{Actions, Initial, Queries, RefreshRefusal, Sessioning};
 
-    let mut store = Store::new().unwrap();
-    let mut state = sessioning::State::new(&mut store, Initial { limits: limits(30) }).unwrap();
+    let mut blocks = [[0x11; 32], [0x22; 32], [0x33; 32]].into_iter();
+    let mut store = Store::with_entropy(move |bytes| {
+        let block = blocks.next().ok_or(engine::EntropyUnavailable)?;
+        if bytes.len() != block.len() {
+            return Err(engine::EntropyUnavailable);
+        }
+        bytes.copy_from_slice(&block);
+        Ok(())
+    })
+    .unwrap();
+    let state = sessioning::State::new(&mut store, Initial { limits: limits(30) }).unwrap();
     let people = Origin::new(&mut store).unwrap();
     let subject = store
         .startup(0, 0, |flow| {

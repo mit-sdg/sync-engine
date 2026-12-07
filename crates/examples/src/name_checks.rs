@@ -1,10 +1,9 @@
-//! Handwritten concept code cannot unwrap or construct a generated identity.
+//! Handwritten concept code cannot access a generated identity's private field.
 //!
 //! ```compile_fail,E0616
 //! mod concept {
 //!     pub mod values {
-//!         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-//!         pub struct Code(pub u64);
+//!         pub use examples::name_checks::values::Code;
 //!     }
 //!     include!(concat!(env!("OUT_DIR"), "/fixtures/name_checks.rs"));
 //!
@@ -17,6 +16,8 @@
 pub mod values {
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub struct Code(pub u64);
+
+    wire_value!(Code);
 }
 
 include!(concat!(env!("OUT_DIR"), "/fixtures/name_checks.rs"));

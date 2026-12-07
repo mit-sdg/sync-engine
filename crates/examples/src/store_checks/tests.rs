@@ -30,7 +30,7 @@ fn fault<T>(result: Result<T, Failure<Fault>>, kind: FaultKind, declaration: &st
 #[test]
 fn a_required_singleton_subset_reads_none_until_set_but_must_exist_at_commit() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     for _ in 0..2 {
         fault(
             store.flow(0, 0, |flow| {
@@ -57,7 +57,7 @@ fn a_required_singleton_subset_reads_none_until_set_but_must_exist_at_commit() {
 #[test]
 fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let labels = engine::Origin::new(&mut store).unwrap();
     let (one, two) = store
         .startup(0, 0, |flow| {
@@ -115,7 +115,7 @@ fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
 #[test]
 fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let (root, child, review) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
@@ -191,7 +191,7 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
 #[test]
 fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let (one, two, bolts, wire) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
@@ -252,7 +252,7 @@ fn pair_keys_are_scoped_to_the_owner_and_plain_subset_keys_track_base_fields() {
 #[test]
 fn nested_pair_keys_are_scoped_to_each_parent_pair() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
@@ -314,8 +314,8 @@ fn nested_pair_keys_are_scoped_to_each_parent_pair() {
 #[test]
 fn a_flow_rolls_back_more_than_one_concept() {
     let mut store = Store::new().unwrap();
-    let mut first = State::new(&mut store).unwrap();
-    let mut second = State::new(&mut store).unwrap();
+    let first = State::new(&mut store).unwrap();
+    let second = State::new(&mut store).unwrap();
     let (one, two) = store
         .startup(0, 0, |flow| {
             let mut a = first.tx(flow)?;
@@ -352,7 +352,7 @@ fn a_flow_rolls_back_more_than_one_concept() {
 #[test]
 fn a_collection_write_outside_its_stage_faults() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let (root, child) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
@@ -396,7 +396,7 @@ fn a_collection_write_outside_its_stage_faults() {
 #[test]
 fn a_field_seq_uses_pre_move_indices_and_rolls_back_a_refused_move() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let (one, two, three) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
@@ -463,7 +463,7 @@ fn a_panicking_action_rolls_back_and_leaves_the_store_usable() {
     }
 
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let id = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;

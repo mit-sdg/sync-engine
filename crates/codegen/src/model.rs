@@ -147,7 +147,7 @@ impl<'a> Model<'a> {
         singleton_rows: Vec<Option<String>>,
     ) -> Self {
         let mut tx_names = Names::default();
-        for name in ["now", "random", "relations"] {
+        for name in ["now", "random", "entropy", "relations"] {
             tx_names.claim(name);
         }
         let mut model = Self {

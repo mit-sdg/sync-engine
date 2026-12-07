@@ -5,6 +5,23 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+macro_rules! wire_value {
+    ($($name:ident),+ $(,)?) => {$(
+        impl ::engine::wire::Wire for $name {
+            fn encode(&self, cx: &::engine::wire::WireCx) -> ::engine::wire::Value {
+                ::engine::wire::Wire::encode(&self.0, cx)
+            }
+
+            fn decode(
+                value: &::engine::wire::Value,
+                cx: &::engine::wire::WireCx,
+            ) -> Result<Self, ::engine::wire::BadInput> {
+                ::engine::wire::Wire::decode(value, cx).map(Self)
+            }
+        }
+    )+};
+}
+
 pub mod categorizing;
 pub mod composing;
 pub mod featuring;
@@ -28,3 +45,5 @@ mod principles;
 pub mod store_checks;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wire_tests;

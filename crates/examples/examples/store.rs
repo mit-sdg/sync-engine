@@ -10,7 +10,7 @@ fn main() {
     const FLOWS: usize = 10_000;
 
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let items = Origin::new(&mut store).unwrap();
     let reviewers = Origin::new(&mut store).unwrap();
     let (items, reviewers) = store

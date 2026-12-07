@@ -8,7 +8,7 @@ use crate::{
     access, classifications,
     model::{BlockKind, Model, member},
     names::{Names, identifier},
-    signatures,
+    signatures, wire,
 };
 
 pub(crate) fn items(schema: &Schema) -> String {
@@ -77,8 +77,8 @@ pub(crate) fn items(schema: &Schema) -> String {
         source.push_str("use super::values;\n");
     }
     source.push('\n');
-    for name in parameters {
-        identity(&mut source, &name);
+    for name in &parameters {
+        identity(&mut source, name);
         let _ = writeln!(
             source,
             "impl {name} {{\n    /// Binds an outside identity to this parameter.\n    pub fn bind(identity: engine::Ref) -> Self {{\n        Self(identity)\n    }}\n}}\n"
@@ -138,7 +138,17 @@ pub(crate) fn items(schema: &Schema) -> String {
         source.push_str("        }\n    }\n}\n\n");
     }
     source.push_str(&access::render(&mut model, &kinds));
-    signatures::render(&mut model, &kinds, &mut source);
+    let mut signature_codecs = String::new();
+    signatures::render(&mut model, &kinds, &mut source, &mut signature_codecs);
+    let wire_module = model.names.claim("wire_impls");
+    wire::render(
+        &mut source,
+        &model,
+        &kinds,
+        &wire_module,
+        &parameters,
+        &signature_codecs,
+    );
     let source = source.trim_end();
     let module = model.names.claim("state_access");
     let note = if has_values {

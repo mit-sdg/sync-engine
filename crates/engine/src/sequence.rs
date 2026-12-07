@@ -1,4 +1,4 @@
-use crate::{Flow, Ref, Store, flow::Slot};
+use crate::{Flow, Ref, Relations, Store, flow::Slot};
 
 /// A seq field with positional edits.
 #[derive(Clone, Debug)]
@@ -47,11 +47,11 @@ impl<T> Sequence<T> {
 
 // Spaced tags return with persistence.
 #[derive(Clone, Copy)]
-pub(crate) struct Order(Slot<Vec<Ref>>);
+pub(crate) struct Order(Slot<Vec<Ref>>, Relations);
 
 impl Order {
-    pub fn new(store: &mut Store) -> Self {
-        Self(store.slot(vec![]))
+    pub fn new(store: &mut Store, relations: Relations) -> Self {
+        Self(store.slot(vec![]), relations)
     }
 
     pub fn iter(self, flow: &Flow) -> impl Iterator<Item = Ref> {
@@ -85,7 +85,7 @@ impl Order {
     }
 
     fn put(self, flow: &mut Flow, id: Ref, positions: (Option<usize>, Option<usize>)) {
-        flow.replace(self.0, positions, move |order, (from, to)| {
+        flow.replace(self.0, self.1, positions, move |order, (from, to)| {
             if let Some(from) = from {
                 order.remove(from);
             }

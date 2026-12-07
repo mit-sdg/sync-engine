@@ -85,8 +85,12 @@ impl<T: 'static> RequiredTx<'_, T> {
             .is_ok()
         {
             let facts = single.facts(&row);
-            self.flow
-                .replace(single.replacement, Some(row), std::mem::replace);
+            self.flow.replace(
+                single.replacement,
+                single.relations,
+                Some(row),
+                std::mem::replace,
+            );
             single.relations.replace(self.flow, facts);
         }
     }

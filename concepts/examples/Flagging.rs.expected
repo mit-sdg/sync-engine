@@ -109,7 +109,7 @@ mod state_access {
             Ok(Self { relations, flags })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Flagging")?;
             Ok(Tx { state: self, flow })
         }
@@ -118,8 +118,23 @@ mod state_access {
             self.relations.check_read(flow, "Flagging")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            [("Flags", self.flags.origin())]
+                .into_iter()
+                .filter_map(|(name, origin)| origin.map(|origin| (name, origin)))
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -131,6 +146,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn flags(&mut self) -> FlagsTx<'_> {
             FlagsTx(self.state.flags.tx(self.flow))
@@ -338,6 +356,143 @@ mod state_access {
             tx: &ReadTx<'_>,
             flag: FlagId,
         ) -> ::std::option::Option<FlagDetailsRow>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::Reporter {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Reporter> for ::engine::Ref {
+            fn from(id: super::Reporter) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Target {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Target> for ::engine::Ref {
+            fn from(id: super::Target) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::FlagId {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::FlagId> for ::engine::Ref {
+            fn from(id: super::FlagId) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Flag {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("reporter".into(), Wire::encode(&self.reporter, cx)),
+                    ("target".into(), Wire::encode(&self.target, cx)),
+                    ("reason".into(), Wire::encode(&self.reason, cx)),
+                    ("stage".into(), Wire::encode(&self.stage, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    reporter: Wire::decode(value.required_field("reporter")?, cx)?,
+                    target: Wire::decode(value.required_field("target")?, cx)?,
+                    reason: Wire::decode(value.required_field("reason")?, cx)?,
+                    stage: Wire::decode(value.required_field("stage")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::Stage {
+            fn encode(&self, _: &WireCx) -> Value {
+                let name = match self {
+                    Self::Open => "Open",
+                    Self::Upheld => "Upheld",
+                    Self::Dismissed => "Dismissed",
+                };
+                Value::String(name.into())
+            }
+            fn decode(value: &Value, _: &WireCx) -> Result<Self, BadInput> {
+                match value {
+                    Value::String(name) => match name.as_str() {
+                        "Open" => Ok(Self::Open),
+                        "Upheld" => Ok(Self::Upheld),
+                        "Dismissed" => Ok(Self::Dismissed),
+                        _ => Err(BadInput::Expected("Stage classification")),
+                    },
+                    _ => Err(BadInput::Expected("Stage classification")),
+                }
+            }
+        }
+        impl Wire for super::FlagStage {
+            fn encode(&self, cx: &WireCx) -> Value {
+                let fields = match self {
+                    Self::Open => Value::Object(vec![]),
+                    Self::Upheld => Value::Object(vec![]),
+                    Self::Dismissed {
+                        explanation: member_0,
+                    } => Value::Object(vec![("explanation".into(), Wire::encode(member_0, cx))]),
+                };
+                Value::Object(vec![
+                    ("kind".into(), Wire::encode(&self.kind(), cx)),
+                    ("fields".into(), fields),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                let fields = value.required_field("fields")?;
+                fields.as_object()?;
+                match super::Stage::decode(value.required_field("kind")?, cx)? {
+                    super::Stage::Open => Ok(Self::Open),
+                    super::Stage::Upheld => Ok(Self::Upheld),
+                    super::Stage::Dismissed => Ok(Self::Dismissed {
+                        explanation: Wire::decode(fields.required_field("explanation")?, cx)?,
+                    }),
+                }
+            }
+        }
+        impl Wire for super::OpenRow {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("flag".into(), Wire::encode(&self.flag, cx)),
+                    ("target".into(), Wire::encode(&self.target, cx)),
+                    ("reason".into(), Wire::encode(&self.reason, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    flag: Wire::decode(value.required_field("flag")?, cx)?,
+                    target: Wire::decode(value.required_field("target")?, cx)?,
+                    reason: Wire::decode(value.required_field("reason")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::FlagDetailsRow {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("target".into(), Wire::encode(&self.target, cx)),
+                    ("stage".into(), Wire::encode(&self.stage, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    target: Wire::decode(value.required_field("target")?, cx)?,
+                    stage: Wire::decode(value.required_field("stage")?, cx)?,
+                })
+            }
+        }
     }
 }
 

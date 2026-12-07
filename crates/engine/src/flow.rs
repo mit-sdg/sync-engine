@@ -1,12 +1,17 @@
 use std::{any::Any, collections::BTreeMap, marker::PhantomData};
 
 use crate::{
-    Fault, FaultKind, Key, Ref, RowRef,
+    DispatchTrace, Fault, FaultKind, Key, Mark, Ref, RowRef,
     identity::{exhausted, namespace},
     relations::{Relations, Touched},
+    savepoint::Journal,
 };
 
-type Undo = Box<dyn FnOnce(&mut Slots)>;
+type Entropy = Box<dyn FnMut(&mut [u8]) -> Result<(), EntropyUnavailable>>;
+
+/// The supplied entropy source could not fill a buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntropyUnavailable;
 
 /// The time supplied to a flow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -26,17 +31,27 @@ pub struct Store {
 
 impl Store {
     pub fn new() -> Result<Self, Fault> {
+        Self::with_entropy(|_| Err(EntropyUnavailable))
+    }
+
+    /// Creates a store with an app-supplied secure entropy source.
+    ///
+    /// The source must fill the entire buffer before returning success.
+    pub fn with_entropy(
+        entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
+    ) -> Result<Self, Fault> {
         Ok(Self {
             transaction: Transaction {
                 slots: Slots {
                     namespace: namespace()?,
                     values: vec![],
                 },
-                undo: vec![],
+                journal: Journal::default(),
                 touched: BTreeMap::new(),
                 fault: None,
                 now: Time(0),
                 random: 0,
+                entropy: Box::new(entropy),
                 _tail: [],
             },
             installed: BTreeMap::new(),
@@ -65,6 +80,7 @@ impl Store {
         let flow = &mut *running.0;
         flow.now = Time(now);
         flow.random = seed;
+        flow.journal.begin();
         let result = action(flow);
         if let Some(fault) = flow.fault.take() {
             return Err(Failure::Fault(fault));
@@ -73,7 +89,7 @@ impl Store {
         for (relations, touched) in flow.touched.values() {
             relations.check(flow, touched).map_err(Failure::Fault)?;
         }
-        flow.undo.clear();
+        flow.journal.clear();
         self.installed.clear();
         Ok(value)
     }
@@ -96,7 +112,7 @@ impl Store {
     }
 }
 
-struct Slots {
+pub(crate) struct Slots {
     namespace: u32,
     values: Vec<Box<dyn Any>>,
 }
@@ -153,16 +169,44 @@ pub type Flow = Transaction<[()]>;
 
 pub struct Transaction<Tail: ?Sized> {
     slots: Slots,
-    undo: Vec<Undo>,
+    journal: Journal,
     touched: BTreeMap<usize, (Relations, Touched)>,
     fault: Option<Fault>,
     now: Time,
     random: u64,
+    entropy: Entropy,
     // Callbacks see an unsized view, so they cannot replace the transaction.
     _tail: Tail,
 }
 
 impl Flow {
+    pub fn savepoint(&self) -> Mark {
+        self.journal.mark(self.slots.namespace)
+    }
+
+    /// Rolls back writes, but not identities, draws or faults. Stale marks are ignored.
+    pub fn undo_to(&mut self, mark: Mark) {
+        let namespace = self.slots.namespace;
+        self.journal.undo_to(&mut self.slots, namespace, mark);
+    }
+
+    pub fn faulted(&self) -> bool {
+        self.fault.is_some()
+    }
+
+    /// Records an unhandled refusal without replacing an earlier fault.
+    pub fn record_dispatch_fault(&mut self, trace: DispatchTrace) {
+        self.fault(Fault::unhandled(trace));
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn wrote_between<T>(&self, start: Mark, end: Mark, relation: Slot<T>) -> bool {
+        relation.namespace == self.slots.namespace
+            && self
+                .journal
+                .wrote_between(self.slots.namespace, start, end, relation.index)
+    }
+
     pub fn now(&self) -> Time {
         self.now
     }
@@ -174,6 +218,16 @@ impl Flow {
         n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
         n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
         n ^ (n >> 31)
+    }
+
+    /// Draws secure bytes. A source failure faults the flow and returns zeros.
+    pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+        let mut bytes = [0; N];
+        if (self.entropy)(&mut bytes).is_err() {
+            self.fault(Fault::at(FaultKind::EntropyUnavailable, "entropy"));
+            bytes.fill(0);
+        }
+        bytes
     }
 
     pub(crate) fn fault(&mut self, fault: Fault) {
@@ -202,6 +256,7 @@ impl Flow {
     pub(crate) fn replace<T: 'static, V: 'static>(
         &mut self,
         slot: Slot<T>,
+        relations: Relations,
         value: V,
         replace: impl Fn(&mut T, V) -> V + 'static,
     ) {
@@ -209,11 +264,14 @@ impl Flow {
             return;
         };
         let old = replace(current, value);
-        self.undo.push(Box::new(move |slots| {
-            if let Some(slot) = slots.get_mut(slot) {
-                replace(slot, old);
-            }
-        }));
+        self.journal.push(
+            Box::new(move |slots| {
+                if let Some(slot) = slots.get_mut(slot) {
+                    replace(slot, old);
+                }
+            }),
+            relations.index(),
+        );
     }
 
     pub(crate) fn touched(&mut self, index: usize, relations: Relations) -> &mut Touched {
@@ -236,9 +294,7 @@ struct Running<'a>(&'a mut Flow);
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        while let Some(undo) = self.0.undo.pop() {
-            undo(&mut self.0.slots);
-        }
+        self.0.journal.rollback(&mut self.0.slots, 0);
         self.0.touched.clear();
         self.0.fault = None;
     }

@@ -5,7 +5,7 @@ use engine::{Failure, Fault, FaultKind, Promise, Store};
 #[test]
 fn every_member_of_a_fieldless_set_must_stay_in_its_target() {
     let mut store = Store::new().unwrap();
-    let mut state = State::new(&mut store).unwrap();
+    let state = State::new(&mut store).unwrap();
     let mut escaped = None;
     let missing_target = store.startup(0, 0, |flow| {
         escaped = Some(state.tx(flow)?.tasks().add());
