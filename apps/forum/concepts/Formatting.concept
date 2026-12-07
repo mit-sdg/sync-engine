@@ -1,0 +1,27 @@
+concept Formatting [Target]
+
+purpose
+  Keep the rendered HTML for a target's source text and replace it when the
+  source changes.
+
+principle
+  Ben supplies a paragraph of source text and receives its rendered HTML.
+  Editing the source replaces that rendering. Clearing the target removes
+  the rendering; clearing it again still succeeds.
+
+state
+  a set of Targets with
+    a Source
+    a Rendered
+
+actions
+  setSource(Target, Source) : (Target, Rendered)
+    Renders the source to safe HTML and replaces the target's saved text
+    and rendering.
+
+  clear(Target) : (Target)
+    Removes the saved formatting for the target, if any.
+
+queries
+  getRendered(Target) : optional (Rendered)
+    Answers the target's saved rendering, or no row if absent.
