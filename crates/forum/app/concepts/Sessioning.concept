@@ -31,6 +31,6 @@ queries
   getUser(session: Token) : optional (User)
     Answers the user only while the session exists and flow time is before expiry.
 
-  isExpired(session: Token) : (expired: Flag)
+  isExpired(session: Token) : (expired: Boolean)
     Answers true when a retained session has reached or passed expiry.
     Answers false if the token is unknown.

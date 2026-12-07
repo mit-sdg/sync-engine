@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/subscribing.rs"));
 
-use values::{Flag, Time};
+use values::{Boolean, Time};
 
 /// The targets a person follows.
 pub struct Subscribing;
@@ -78,7 +78,7 @@ impl Queries for Subscribing {
         rows
     }
 
-    fn is_subscribed(&self, tx: &ReadTx<'_>, user: Person, target: Target) -> Flag {
+    fn is_subscribed(&self, tx: &ReadTx<'_>, user: Person, target: Target) -> Boolean {
         tx.subscriptions()
             .find_by_user_and_target(&user, &target)
             .is_some()

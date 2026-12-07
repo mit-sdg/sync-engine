@@ -18,3 +18,9 @@ ammonia = "4.2"
 [build-dependencies]
 # Read and compile the forum's concept specifications.
 codegen = { path = "../codegen" }
+
+[dev-dependencies]
+# Read and check the forum application and its compositions.
+app = { path = "../app" }
+composition = { path = "../composition" }
+concept = { path = "../concept" }

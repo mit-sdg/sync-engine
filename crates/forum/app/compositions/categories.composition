@@ -1,0 +1,52 @@
+view theCategories() : many (category, name, description)
+  each entry in Categorizing.getAllCategories()
+  include category, name, description from entry
+
+view theItemsIn(category) : many (item)
+  each item in Categorizing.getItems(category)
+  readable(item)
+
+view theCategoryOf(item) : many (category, name, description)
+  entry = Categorizing.getCategory(item)
+  include category, name, description from entry
+
+reaction PurgeUnassignsCategory
+  when Trashing.purge() : (item)
+  where exists Categorizing.getCategory(item)
+  then Categorizing.unassign(item)
+
+request createCategory(session, name, description) at "/categories/create"
+  user = activeUser(session) otherwise Unauthorized
+  check mayAdminister(user) otherwise Forbidden
+  category = Categorizing.createCategory(name, description)
+  answer (category)
+
+request deleteCategory(session, category) at "/categories/delete"
+  user = activeUser(session) otherwise Unauthorized
+  check mayAdminister(user) otherwise Forbidden
+  Categorizing.deleteCategory(category)
+  answer (category)
+
+request assignCategory(session, item, category) at "/categories/assign"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check exists Posting.getPost(item) and intact(item) otherwise NotFound
+  Categorizing.assign(item, category)
+  answer (item)
+
+request unassignCategory(session, item) at "/categories/unassign"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check exists Posting.getPost(item) and intact(item) otherwise NotFound
+  Categorizing.unassign(item)
+  answer (item)
+
+request listCategories() at "/categories/list"
+  answer (categories: theCategories())
+
+request categoryItems(category) at "/categories/items"
+  answer (items: theItemsIn(category))
+
+request categoryForItem(item) at "/categories/forItem"
+  check readable(item) otherwise NotFound
+  answer (category: theCategoryOf(item))

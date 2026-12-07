@@ -1,3 +1,3 @@
 text_values!(Name, Capability);
 
-pub type Flag = bool;
+pub type Boolean = bool;

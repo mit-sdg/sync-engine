@@ -5,7 +5,7 @@ include!(concat!(env!("OUT_DIR"), "/conversing.rs"));
 use std::cmp::Reverse;
 
 use engine::Ref;
-use values::{Flag, Time};
+use values::{Boolean, Time};
 
 /// Conversations with rooted replies.
 pub struct Conversing;
@@ -116,7 +116,7 @@ impl Queries for Conversing {
         Some(*tx.nodes().get(node)?.item())
     }
 
-    fn has_children(&self, tx: &ReadTx<'_>, node: NodeId) -> Flag {
+    fn has_children(&self, tx: &ReadTx<'_>, node: NodeId) -> Boolean {
         tx.nodes().by_parent(node).next().is_some()
     }
 

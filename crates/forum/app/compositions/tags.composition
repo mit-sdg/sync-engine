@@ -1,0 +1,51 @@
+view theTags() : many (tag, name)
+  each entry in Tagging.getAllTags()
+  include tag, name from entry
+
+view theTagsOn(target) : many (tag, name)
+  readable(target)
+  each entry in Tagging.getTags(target)
+  include tag, name from entry
+
+view theTargetsTagged(tag) : many (target)
+  each target in Tagging.getTargets(tag)
+  readable(target)
+
+view theTargetsTaggedWithName(name) : many (target)
+  tag = Tagging.getByName(name)
+  each target in theTargetsTagged(tag)
+
+reaction PurgeClearsTags
+  when Trashing.purge() : (item)
+  then Tagging.clearTarget(item)
+
+request createTag(session, name) at "/tags/create"
+  check exists activeUser(session) otherwise Unauthorized
+  tag = Tagging.createTag(name)
+  answer (tag)
+
+request addTag(session, target, tag) at "/tags/add"
+  check exists activeUser(session) otherwise Unauthorized
+  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  Tagging.addTag(target, tag)
+  answer (target)
+
+request removeTag(session, target, tag) at "/tags/remove"
+  check exists activeUser(session) otherwise Unauthorized
+  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  Tagging.removeTag(target, tag)
+    on TagNotFound: fail TagNotApplied
+  answer (target)
+
+request tagTargets(tag) at "/tags/targets"
+  answer (targets: theTargetsTagged(tag))
+
+request tagTargetsByName(name) at "/tags/targetsByName"
+  answer (targets: theTargetsTaggedWithName(name))
+
+request tagsForTarget(target) at "/tags/forTarget"
+  check readable(target) otherwise NotFound
+  answer (tags: theTagsOn(target))
+
+request listTags() at "/tags/list"
+  answer (tags: theTags())

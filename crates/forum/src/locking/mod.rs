@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/locking.rs"));
 
-use values::{Flag, Time};
+use values::{Boolean, Time};
 
 /// Locks on individual targets.
 pub struct Locking;
@@ -31,7 +31,7 @@ impl Actions for Locking {
 }
 
 impl Queries for Locking {
-    fn is_locked(&self, tx: &ReadTx<'_>, target: Target) -> Flag {
+    fn is_locked(&self, tx: &ReadTx<'_>, target: Target) -> Boolean {
         tx.locks().find_by_target(&target).is_some()
     }
 

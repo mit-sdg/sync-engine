@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/resolving.rs"));
 
-use values::{Flag, Time};
+use values::{Boolean, Time};
 
 /// Accepted answers keyed by question.
 pub struct Resolving;
@@ -43,7 +43,7 @@ impl Actions for Resolving {
 }
 
 impl Queries for Resolving {
-    fn is_resolved(&self, tx: &ReadTx<'_>, question: Question) -> Flag {
+    fn is_resolved(&self, tx: &ReadTx<'_>, question: Question) -> Boolean {
         tx.resolutions().find_by_question(&question).is_some()
     }
 

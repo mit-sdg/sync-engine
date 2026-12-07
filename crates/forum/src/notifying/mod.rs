@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/notifying.rs"));
 
-use values::{Count, Flag, Kind, Time};
+use values::{Boolean, Count, Kind, Time};
 
 /// An inbox of notifications for each recipient.
 pub struct Notifying;
@@ -96,7 +96,7 @@ impl Queries for Notifying {
         rows
     }
 
-    fn has_for(&self, tx: &ReadTx<'_>, user: Person, subject: Subject) -> Flag {
+    fn has_for(&self, tx: &ReadTx<'_>, user: Person, subject: Subject) -> Boolean {
         let notifications = tx.notifications();
         notifications
             .by_recipient(user)

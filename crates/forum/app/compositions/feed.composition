@@ -1,0 +1,44 @@
+view theHomeFeedByActivity() : many (conversation, root, item, createdAt,
+    optional category, tags, locked, resolved, post, replyCount, optional lastActivityAt, participants)
+  each entry in Conversing.getConversationsByLastActivity()
+  include conversation, root, item, createdAt from entry
+  intact(item)
+  category = Categorizing.getHome(item) otherwise none
+  tags = Tagging.getTags(item)
+  locked = Locking.isLocked(conversation)
+  resolved = Resolving.isResolved(item)
+  post = thePostSummaryOf(item)
+  include replyCount, lastActivityAt, participants from theThreadStatsOf(conversation)
+
+view theHomeFeedByCreation() : many (conversation, root, item, createdAt,
+    optional category, tags, locked, resolved, post, replyCount, optional lastActivityAt, participants)
+  each entry in Conversing.getConversations()
+  include conversation, root, item, createdAt from entry
+  intact(item)
+  category = Categorizing.getHome(item) otherwise none
+  tags = Tagging.getTags(item)
+  locked = Locking.isLocked(conversation)
+  resolved = Resolving.isResolved(item)
+  post = thePostSummaryOf(item)
+  include replyCount, lastActivityAt, participants from theThreadStatsOf(conversation)
+
+view theThreadContext(conversation) : many (item, optional category, tags, locked,
+    optional acceptedAnswer, replyCount, optional lastActivityAt, participants)
+  each entry in Conversing.getThread(conversation)
+  no entry.parent
+  item = entry.item
+  intact(item)
+  category = Categorizing.getHome(item) otherwise none
+  tags = Tagging.getTags(item)
+  locked = Locking.isLocked(conversation)
+  acceptedAnswer = Resolving.getResolution(item).answer otherwise none
+  include replyCount, lastActivityAt, participants from theThreadStatsOf(conversation)
+
+request getThread(conversation) at "/threads/get"
+  answer (thread: theThread(conversation), context: theThreadContext(conversation))
+
+request listLatest() at "/threads/latest"
+  answer (conversations: theHomeFeedByCreation())
+
+request listActivity() at "/threads/activity"
+  answer (conversations: theHomeFeedByActivity())

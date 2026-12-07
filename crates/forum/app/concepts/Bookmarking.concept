@@ -34,5 +34,5 @@ queries
   getSaved(User) : many (Item, savedAt: Time)
     Answers the user's bookmarks newest first, with later saves breaking equal-time ties.
 
-  isSaved(User, Item) : (saved: Flag)
+  isSaved(User, Item) : (saved: Boolean)
     Answers whether the user has bookmarked the item.

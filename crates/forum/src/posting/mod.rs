@@ -5,7 +5,7 @@ include!(concat!(env!("OUT_DIR"), "/posting.rs"));
 use std::{cmp::Reverse, collections::HashSet};
 
 use engine::Ref;
-use values::{Content, Flag, Handle, Time};
+use values::{Boolean, Content, Handle, Time};
 
 /// Posts and their mentions.
 pub struct Posting;
@@ -71,7 +71,7 @@ impl Queries for Posting {
             .collect()
     }
 
-    fn is_mentioned(&self, tx: &ReadTx<'_>, post: PostId, handle: Handle) -> Flag {
+    fn is_mentioned(&self, tx: &ReadTx<'_>, post: PostId, handle: Handle) -> Boolean {
         tx.posts()
             .get(post)
             .is_some_and(|row| mentions(&row.content().0).any(|name| name == handle.0))

@@ -1,0 +1,65 @@
+constant adminRole = "administrator"
+constant initialAdminCapabilities = ["administer", "moderate", "pin", "roster:manage",
+    "late-days:manage", "calendar:view-staff", "student-notes:manage"]
+constant initialRosterBootstrapRole = "initial-roster-bootstrap"
+
+computation setupSecretMatches(secret: Text) : (matches: Boolean)
+
+reaction BootstrapAdminOnRegister
+  when Authenticating.register() : (user)
+  where
+    Authenticating.getUserCount() is 1
+    not hasAdministrator()
+  then
+    role = Roling.ensureRole(name: adminRole, capabilities: initialAdminCapabilities)
+    Roling.ensureGrant(user, context: Hosting.forum(), role)
+
+reaction BootstrapAdminOnLogin
+  when Authenticating.authenticate() : (user)
+  where Authenticating.getUserCount() is 1
+  then
+    context = Hosting.forum()
+    if not hasAdministrator()
+      role = Roling.ensureRole(name: adminRole, capabilities: initialAdminCapabilities)
+      Roling.ensureGrant(user, context, role)
+    else if hasForumCapability(user, capability: "administer")
+        and not mayManageRoster(user)
+      role = Roling.ensureRole(name: initialRosterBootstrapRole, capabilities: ["roster:manage"])
+      Roling.ensureGrant(user, context, role)
+
+view theUserNamed(username) : optional (user)
+  user = Authenticating.getByUsername(username)
+
+request registerInitialAdmin(setupSecret, username, password, displayName, email)
+    at "/setup/register-admin"
+  check setupSecretMatches(secret: setupSecret) otherwise Unauthorized
+  check Authenticating.getUserCount() is 0 otherwise Conflict
+  user = Authenticating.register(username, password, email)
+  Profiling.createProfile(user, displayName, email)
+  answer (user)
+
+request login(username, password) at "/auth/login"
+  user = Authenticating.authenticate(username, password)
+  (session, expiresAt) = Sessioning.start(user)
+  answer (session, expiresAt, user)
+
+request logout(session) at "/auth/logout"
+  check exists activeUser(session) otherwise Unauthorized
+  Sessioning.end(session)
+  answer (ok: true)
+
+request me(session) at "/auth/me"
+  user = activeUser(session) otherwise Unauthorized
+  account = Authenticating.getById(user) otherwise UserNotFound
+  profile = Profiling.getProfile(user) otherwise ProfileNotFound
+  answer (user, username: account.username, email: account.email, profile)
+
+request resolve(username) at "/auth/resolve"
+  user = theUserNamed(username) otherwise none
+  answer (user)
+
+request changePassword(session, oldPassword, newPassword) at "/auth/changePassword"
+  user = activeUser(session) otherwise Unauthorized
+  Authenticating.changePassword(user, oldPassword, newPassword)
+  Sessioning.endAllForUser(user)
+  answer (user)

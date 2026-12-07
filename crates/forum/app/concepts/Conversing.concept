@@ -55,7 +55,7 @@ queries
   getItem(Node) : optional (Item)
     Answers the item placed by the node.
 
-  hasChildren(Node) : (present: Flag)
+  hasChildren(Node) : (present: Boolean)
     Answers whether another node has this node as its parent.
 
   getConversations() : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)

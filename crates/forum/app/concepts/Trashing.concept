@@ -30,7 +30,7 @@ actions
     refuses ItemNotTrashed when the item is not in the trash
 
 queries
-  isTrashed(Item) : (trashed: Flag)
+  isTrashed(Item) : (trashed: Boolean)
     Answers whether the item is in the trash.
 
   getTrashed() : many (Item, trashedBy: User, trashedAt: Time)

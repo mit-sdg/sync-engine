@@ -42,5 +42,5 @@ queries
   getPinned(Scope) : many (Item, Priority)
     Answers the scope's pinned items, highest priority first, with later pins breaking ties.
 
-  isPinned(Item, Scope) : (pinned: Flag)
+  isPinned(Item, Scope) : (pinned: Boolean)
     Answers whether the item is pinned in the scope.

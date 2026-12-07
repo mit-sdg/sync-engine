@@ -4,7 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/roling.rs"));
 
 use engine::Sequence;
 
-use values::{Capability, Flag, Name};
+use values::{Boolean, Capability, Name};
 
 /// Named roles and grants in a context.
 pub struct Roling;
@@ -85,7 +85,7 @@ impl Actions for Roling {
         user: User,
         context: Context,
         capability: Capability,
-    ) -> Result<Flag, RequireCapabilityRefusal> {
+    ) -> Result<Boolean, RequireCapabilityRefusal> {
         let held: Vec<_> = {
             let grants = tx.grants();
             grants
@@ -115,7 +115,7 @@ impl Queries for Roling {
         user: User,
         context: Context,
         capability: Capability,
-    ) -> Flag {
+    ) -> Boolean {
         let grants = tx.grants();
         let roles = tx.roles();
         grants
@@ -130,7 +130,7 @@ impl Queries for Roling {
         tx: &ReadTx<'_>,
         context: Context,
         capability: Capability,
-    ) -> Flag {
+    ) -> Boolean {
         let grants = tx.grants();
         let roles = tx.roles();
         grants
@@ -139,7 +139,13 @@ impl Queries for Roling {
             .any(|grant| contains_capability(roles.get(*grant.role()), &capability))
     }
 
-    fn holds_role_named(&self, tx: &ReadTx<'_>, user: User, context: Context, name: Name) -> Flag {
+    fn holds_role_named(
+        &self,
+        tx: &ReadTx<'_>,
+        user: User,
+        context: Context,
+        name: Name,
+    ) -> Boolean {
         self.get_role_by_name(tx, name).is_some_and(|role| {
             tx.grants()
                 .find_by_user_and_context_and_role(&user, &context, &role)

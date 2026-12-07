@@ -1,0 +1,6 @@
+reaction StartedEnsuresForum
+  when started
+  then Hosting.ensureForum()
+
+request theForum() at "/forum"
+  answer (forum: Hosting.forum())

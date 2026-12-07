@@ -38,5 +38,5 @@ queries
   getSubscriptions(user: Person) : many (Target, subscribedAt: Time)
     Answers the user's targets newest first, with later subscriptions breaking equal-time ties.
 
-  isSubscribed(user: Person, Target) : (subscribed: Flag)
+  isSubscribed(user: Person, Target) : (subscribed: Boolean)
     Answers whether the user follows the target.

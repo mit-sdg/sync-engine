@@ -27,7 +27,7 @@ actions
     refuses ResolutionNotFound when the question has no accepted answer
 
 queries
-  isResolved(Question) : (resolved: Flag)
+  isResolved(Question) : (resolved: Boolean)
     Answers whether the question has an accepted answer.
 
   getResolution(Question) : optional (Answer, resolvedBy: User, resolvedAt: Time)

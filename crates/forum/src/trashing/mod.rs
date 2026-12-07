@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/trashing.rs"));
 
-use values::{Flag, Time};
+use values::{Boolean, Time};
 
 /// Trash records for items.
 pub struct Trashing;
@@ -39,7 +39,7 @@ impl Actions for Trashing {
 }
 
 impl Queries for Trashing {
-    fn is_trashed(&self, tx: &ReadTx<'_>, item: Item) -> Flag {
+    fn is_trashed(&self, tx: &ReadTx<'_>, item: Item) -> Boolean {
         tx.items().contains(item)
     }
 

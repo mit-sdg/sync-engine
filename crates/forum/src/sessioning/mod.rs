@@ -4,7 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/sessioning.rs"));
 
 use std::fmt::Write as _;
 
-use values::{Flag, Time, Token};
+use values::{Boolean, Time, Token};
 
 const DAY_MILLIS: u64 = 86_400_000;
 
@@ -56,7 +56,7 @@ impl Queries for Sessioning {
         (tx.now() < *row.expires_at()).then(|| *row.user())
     }
 
-    fn is_expired(&self, tx: &ReadTx<'_>, session: Token) -> Flag {
+    fn is_expired(&self, tx: &ReadTx<'_>, session: Token) -> Boolean {
         let sessions = tx.sessions();
         sessions
             .find_by_token(&session)

@@ -1,0 +1,50 @@
+view theRevisionHistoryOf(item) : many (revision, number, content, savedAt)
+  each entry in Revising.getRevisions(item)
+  include revision, number, content, savedAt from entry
+
+view theRevisionNumberedOf(number, item) : many (content, savedAt)
+  entry = Revising.getRevision(item, number)
+  include content, savedAt from entry
+
+view theLatestRevisionOf(item) : many (revision, number, content, savedAt)
+  entry = Revising.getLatest(item)
+  include revision, number, content, savedAt from entry
+
+reaction RecordRevisionOnCreate
+  when Posting.create(content, at) : (post)
+  then Revising.record(item: post, content, at)
+
+reaction RecordRevisionOnEdit
+  when Posting.edit(content, at) : (post)
+  then Revising.record(item: post, content, at)
+
+reaction PurgeClearsRevisions
+  when Trashing.purge() : (item)
+  then Revising.clearItem(item)
+
+request listRevisions(item) at "/revisions/list"
+  check readable(item) otherwise NotFound
+  answer (revisions: theRevisionHistoryOf(item))
+
+request getRevision(item, number) at "/revisions/get"
+  check readable(item) otherwise NotFound
+  answer (revision: theRevisionNumberedOf(number, item))
+
+request latestRevision(item) at "/revisions/latest"
+  check readable(item) otherwise NotFound
+  answer (revision: theLatestRevisionOf(item))
+
+request moderatorListRevisions(session, item) at "/moderation/revisions/list"
+  user = activeUser(session) otherwise Unauthorized
+  check mayReadTrashedPost(user, item) otherwise NotFound
+  answer (revisions: theRevisionHistoryOf(item))
+
+request moderatorGetRevision(session, item, number) at "/moderation/revisions/get"
+  user = activeUser(session) otherwise Unauthorized
+  check mayReadTrashedPost(user, item) otherwise NotFound
+  answer (revision: theRevisionNumberedOf(number, item))
+
+request moderatorLatestRevision(session, item) at "/moderation/revisions/latest"
+  user = activeUser(session) otherwise Unauthorized
+  check mayReadTrashedPost(user, item) otherwise NotFound
+  answer (revision: theLatestRevisionOf(item))

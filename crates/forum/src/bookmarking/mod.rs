@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/bookmarking.rs"));
 
-use values::{Flag, Time};
+use values::{Boolean, Time};
 
 /// Private lists of saved items.
 pub struct Bookmarking;
@@ -61,7 +61,7 @@ impl Queries for Bookmarking {
         rows
     }
 
-    fn is_saved(&self, tx: &ReadTx<'_>, user: User, item: Item) -> Flag {
+    fn is_saved(&self, tx: &ReadTx<'_>, user: User, item: Item) -> Boolean {
         tx.bookmarks().find_by_user_and_item(&user, &item).is_some()
     }
 }

@@ -1,3 +1,3 @@
 pub type Depth = u64;
-pub type Flag = bool;
+pub type Boolean = bool;
 pub use engine::Time;

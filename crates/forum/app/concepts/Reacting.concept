@@ -42,5 +42,5 @@ queries
   countByKind(Target) : many (Kind, Count)
     Answers one count per kind in order of first occurrence among the target's reactions.
 
-  hasReacted(reactor: Person, Target, Kind) : (hasReacted: Flag)
+  hasReacted(reactor: Person, Target, Kind) : (hasReacted: Boolean)
     Answers whether the person has this kind of reaction on the target.

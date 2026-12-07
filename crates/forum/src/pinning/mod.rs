@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/pinning.rs"));
 
-use values::{Flag, Priority, Time, compare_priorities};
+use values::{Boolean, Priority, Time, compare_priorities};
 
 /// Prioritized pins within a scope.
 pub struct Pinning;
@@ -81,7 +81,7 @@ impl Queries for Pinning {
         rows
     }
 
-    fn is_pinned(&self, tx: &ReadTx<'_>, item: Item, scope: Scope) -> Flag {
+    fn is_pinned(&self, tx: &ReadTx<'_>, item: Item, scope: Scope) -> Boolean {
         tx.pins().find_by_item_and_scope(&item, &scope).is_some()
     }
 }

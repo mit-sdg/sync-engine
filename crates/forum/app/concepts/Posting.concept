@@ -35,5 +35,5 @@ queries
   getMentions(Post) : many (Handle)
     Answers distinct handles in first-appearance order, without the @.
 
-  isMentioned(Post, Handle) : (mentioned: Flag)
+  isMentioned(Post, Handle) : (mentioned: Boolean)
     Answers whether the post mentions the exact handle.

@@ -43,10 +43,10 @@ actions
     Deletes every notification about the subject.
 
 queries
-  getInbox(recipient: Person) : many (Notification, Kind, Subject, link: optional Link, createdAt: Time, read: Flag)
+  getInbox(recipient: Person) : many (Notification, Kind, Subject, link: optional Link, createdAt: Time, read: Boolean)
     Answers the recipient's notifications newest first, with later arrivals breaking equal-time ties.
 
-  hasFor(user: Person, Subject) : (notified: Flag)
+  hasFor(user: Person, Subject) : (notified: Boolean)
     Answers whether the user has a notification about the subject.
 
   getUnreadCount(recipient: Person) : (Count)

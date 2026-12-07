@@ -23,7 +23,7 @@ actions
     refuses TargetNotLocked when the target is not locked
 
 queries
-  isLocked(Target) : (locked: Flag)
+  isLocked(Target) : (locked: Boolean)
     Answers whether the target is locked.
 
   getLocked() : many (Target, lockedAt: Time)

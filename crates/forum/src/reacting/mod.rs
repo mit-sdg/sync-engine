@@ -4,7 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/reacting.rs"));
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use values::{Flag, Kind, Time};
+use values::{Boolean, Kind, Time};
 
 /// Named responses to targets.
 pub struct Reacting;
@@ -120,7 +120,7 @@ impl Queries for Reacting {
         rows
     }
 
-    fn has_reacted(&self, tx: &ReadTx<'_>, reactor: Person, target: Target, kind: Kind) -> Flag {
+    fn has_reacted(&self, tx: &ReadTx<'_>, reactor: Person, target: Target, kind: Kind) -> Boolean {
         tx.reactions()
             .find_by_reactor_and_target_and_kind(&reactor, &target, &kind)
             .is_some()
