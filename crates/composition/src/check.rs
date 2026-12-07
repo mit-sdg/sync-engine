@@ -1,7 +1,7 @@
 mod calls;
 mod catalog;
 mod conditions;
-pub(crate) mod effects;
+mod effects;
 mod env;
 mod expressions;
 mod facts;
@@ -22,14 +22,7 @@ use self::{
     env::Env,
     types::{Match, Types},
 };
-use crate::{Diagnostic, Kind, Position, Severity, checked as c, messages, written as w};
-
-/// A diagnostic and the index of its file in the checked input.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckDiagnostic {
-    pub file: usize,
-    pub diagnostic: Diagnostic,
-}
+use crate::{CheckDiagnostic, Kind, Position, Severity, checked as c, messages, written as w};
 
 #[derive(Debug)]
 pub struct Checking {
@@ -93,28 +86,30 @@ pub fn check(
         }
     }
     let view_order = checker.check_effects(&mut checked);
+    let candidates = effects::condition_warnings(&checked, &checker.effects);
     let mut composition = None;
+    let mut trusted = Default::default();
+    let mut flow_diagnostics = Vec::new();
     if !has_errors(&checker.diagnostics) {
         let mut program = finish::composition(&checker.types, checked, checker.ordering);
-        crate::flow::analyze(
+        trusted = crate::flow::analyze(
             &mut program,
             app,
             concepts,
-            &checker.effects,
+            &effects::flow_effects(&checker.effects),
             &view_order,
-            &mut checker.diagnostics,
+            &mut flow_diagnostics,
         );
-        if !has_errors(&checker.diagnostics) {
+        if !has_errors(&flow_diagnostics) {
             composition = Some(program);
         }
-    } else {
-        effects::warn_conditions(
-            &checked,
-            &checker.effects,
-            &effects::TrustedChecks::new(),
-            &mut checker.diagnostics,
-        );
     }
+    checker.diagnostics.extend(
+        candidates
+            .into_iter()
+            .filter_map(|(key, warning)| (!trusted.contains(&key)).then_some(warning)),
+    );
+    checker.diagnostics.extend(flow_diagnostics);
     checker
         .diagnostics
         .sort_by_key(|d| (d.file, d.diagnostic.at));

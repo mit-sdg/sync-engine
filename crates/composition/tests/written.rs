@@ -26,7 +26,7 @@ fn request_inputs_bindings_and_handlers_keep_their_spelling_and_positions() {
         "on Existing: on = App.other(target)\n",
         "  (item, answer) = App.make(size) otherwise none\n",
         "  answer = on\n",
-        "  answer (item, answer: none, value: on.état)\n",
+        "  answer (item, answer: none, on.état)\n",
     ));
     let Form::Request(request) = &declarations[0].value else {
         panic!()
@@ -106,15 +106,16 @@ fn request_inputs_bindings_and_handlers_keep_their_spelling_and_positions() {
     let StepAction::Answer(Answer::Fields(fields)) = &request.steps[3].value.action else {
         panic!()
     };
-    assert!(fields[0].value.is_none());
-    assert_eq!(
-        fields[1].value.as_ref().unwrap().value,
-        Expression::Literal(Literal::None)
+    assert!(
+        matches!(&fields[0].value, ArgumentForm::Shorthand { name, fields } if name.value == "item" && fields.is_empty())
     );
-    assert!(matches!(
-        fields[2].value.as_ref().unwrap().value,
-        Expression::Fields { .. }
-    ));
+    assert!(
+        matches!(&fields[1].value, ArgumentForm::Labelled { value, .. } if value.value == Expression::Literal(Literal::None))
+    );
+    assert!(
+        matches!(&fields[2].value, ArgumentForm::Shorthand { name, fields }
+        if name.value == "on" && fields[0].value == "état")
+    );
 }
 
 #[test]

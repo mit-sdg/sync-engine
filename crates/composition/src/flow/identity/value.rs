@@ -37,6 +37,7 @@ type Test<'a> = (Origin<'a>, Token<'a>);
 pub(super) struct Value<'a> {
     pub traces: Vec<Trace<'a>>,
     pub members: Vec<(&'a Identity, Vec<Part<'a>>)>,
+    when_present: Vec<Test<'a>>,
 }
 
 impl<'a> Value<'a> {
@@ -51,6 +52,8 @@ impl<'a> Value<'a> {
             add_once(&mut self.traces, &trace);
         }
         self.members.retain(|member| other.members.contains(member));
+        self.when_present
+            .retain(|test| other.when_present.contains(test));
     }
 
     pub fn extend(&mut self, fields: Self) {
@@ -58,6 +61,11 @@ impl<'a> Value<'a> {
             add_once(&mut self.traces, &trace);
         }
         self.members.extend(fields.members);
+    }
+
+    pub fn forget_members(&mut self, writes: &[&str]) {
+        self.members
+            .retain(|(kind, _)| !writes.contains(&kind.instance.as_str()));
     }
 
     pub fn write(&mut self, instance: &str) {
@@ -90,6 +98,22 @@ impl<'a> Scope<'a> {
     pub fn record_test(&mut self, value: &[Trace<'a>], kind: &Identity) {
         for trace in matching(value, kind) {
             self.mark(trace);
+        }
+    }
+
+    pub fn remember_presence(&self, selected: Self, value: &mut Value<'a>) {
+        value.when_present = selected
+            .tested
+            .into_iter()
+            .filter(|test| !self.tested.contains(test))
+            .collect();
+    }
+
+    pub fn assume_present(&mut self, id: BindingId) {
+        if let Some(value) = self.values.get(&id.0) {
+            for test in &value.when_present {
+                add_once(&mut self.tested, test);
+            }
         }
     }
 
@@ -149,6 +173,7 @@ impl<'a> Scope<'a> {
         }
         for (id, mut value) in additional.values {
             value.members.clear();
+            value.when_present.clear();
             self.values.insert(id, value);
         }
         // An alternative that excludes a kind need not test that kind.
@@ -209,7 +234,7 @@ pub(super) fn input<'a>(types: &'a [Type], name: &'a str, ty: TypeId) -> Value<'
                 token: Token::Input,
             })
             .collect(),
-        members: Vec::new(),
+        ..Value::default()
     }
 }
 

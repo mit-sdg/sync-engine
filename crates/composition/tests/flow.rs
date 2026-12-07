@@ -317,11 +317,11 @@ fn a_querys_own_members_keep_their_client_origin_across_writes() {
     let result = check(
         r#"
 request propagate(entry: Probing.Entry)
-  row = Probing.entry(entry) otherwise none
+  row = Probing.lookup(items: [entry]) otherwise none
   if exists row
-    EntrySessions.start(subject: row.entry)
+    EntrySessions.start(subject: row)
     Probing.add(email: none)
-    EntrySessions.start(subject: row.entry)
+    EntrySessions.start(subject: row)
   answer ()
 "#,
     );

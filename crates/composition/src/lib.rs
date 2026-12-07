@@ -15,12 +15,19 @@ mod reader;
 pub mod checked;
 pub mod written;
 
-pub use check::{CheckDiagnostic, Checking, check};
+pub use check::{Checking, check};
 
 pub use messages::Kind;
 pub use source::{Position, Severity};
 
 pub type Diagnostic = source::Diagnostic<Kind>;
+
+/// A diagnostic and the index of its file in the checked input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckDiagnostic {
+    pub file: usize,
+    pub diagnostic: Diagnostic,
+}
 
 /// The declarations and syntax diagnostics from one file.
 #[derive(Debug, Default)]

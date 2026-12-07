@@ -250,14 +250,8 @@ pub enum Test {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
-    Fields(Vec<AnswerField>),
+    Fields(Vec<Argument>),
     Call(Call),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AnswerField {
-    pub name: Name,
-    pub value: Option<Expr>,
 }
 
 pub type Handler = Located<HandlerForm>;

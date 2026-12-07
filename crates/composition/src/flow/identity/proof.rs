@@ -64,6 +64,7 @@ impl<'a> Proofs<'_, 'a> {
 
     pub fn present(&self, value: &'a Expr, scope: &mut Scope<'a>) {
         match &value.form {
+            Expression::Binding(id) => scope.assume_present(*id),
             Expression::Fields { row, .. } => self.present(row, scope),
             Expression::Call(call) => match call.target {
                 Target::Query(_) => {
