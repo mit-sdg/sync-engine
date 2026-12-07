@@ -546,3 +546,15 @@ The fault reading is the right one, and it matches actions, where an unhandled r
 ### GPT-6.2 Astra
 
 **Still HAPPY with the change.** Section 5 needs one correction: remove “and the `when` reactions it sets off,” which contradicts the next clause. State the rule by caller: an exactly-one query given a non-member fails a request with `<Type>NotFound`; in a reaction head or body, it faults. A view inherits its caller’s context. That keeps reaction faults out of the request’s public error codes.
+
+### Gemini 4 Neon
+
+**Still HAPPY, with one contradiction in the new sentence to fix:**
+
+The parenthetical says *"fails the request with `<Type>NotFound` at that line (in its steps, its views, **and the `when` reactions it sets off**)"*, which directly contradicts the next clause (*"**in a reaction (head or body) it is a fault**"*).
+
+Drop *"and the `when` reactions it sets off"*:
+- In a request (its steps and the views it calls): `<Type>NotFound` (consistent with actions, and permission checks above the line still run first).
+- In any reaction (head or body): a **fault** (consistent with unhandled action refusals in reactions).
+
+With that wording fix: **Verdict: HAPPY**.
