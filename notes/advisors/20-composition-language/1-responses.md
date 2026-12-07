@@ -914,3 +914,37 @@ What would most likely go wrong is the port, not the language:
 Mitigation:
 - Record commons' answers for every endpoint and compare the port's output against them field by field, not just its types.
 - Make the adversarial report's mutations regression tests: purge of a reply-less root post, an ungraded cell, a student with no section, a self-answered question.
+
+## Round 8 (v12, final confirmation)
+
+### GPT-6.2 Astra
+
+No further language change is needed. Correct two sentences before using v12 as the implementation reference:
+
+- **§3:** Say “a several-column **action** result cannot be answered or passed whole.” The unqualified wording conflicts with §5, which permits `answer <view or query call>`. The safeguard is for actions that gain output columns for reactions; query and view rows remain valid responses.
+- **§7:** An exactly-one view must forbid lookups **that can drop its row**, not every lookup lacking `otherwise none`. In `threadStats`, an empty `max(…)` correctly gives `lastActivity: null` because the header declares `optional lastActivity`. The view still returns exactly one row.
+
+Both are wording corrections with clear checker tests. Snapshotting a loop’s guard at entry is consistent, and the explicit inner `if` covers live checks. The required-but-nullable input remains a documented wire-compatibility gap, not a reason to reopen the composition language.
+
+**Verdict: HAPPY**
+
+### Opus 5.5
+
+**Verdict: HAPPY.** One sentence must still change. Everything else from round 7 landed as agreed, and I accept your smaller choices on #3, #4, #6 and #9.
+
+**Must change (wording):** section 7's rule for total views contradicts v12's own example. The rule says a `: (fields)` view's top level may not use "a lookup (including `min`, `max`, `first`) without `otherwise none`". But `threadStats` is a `: (…)` view, and it now fills `optional lastActivity` with a bare `max(…)`. That's correct under the new header rule, and it breaks the sentence. Reword it: the top level may not use a lookup without `otherwise none` **unless it fills only `optional` header fields**.
+
+**Nits:**
+- The hint for a bare call that returns a row suggests "`exists …`". Since `exists` is now rejected on `: (…)` queries, it should suggest "`exists …`, `x in Concept.Set`, or `p = …`".
+- Section 7's prose example `cells : many (item, score, status)` should mark `score` and `status` `optional`, to match the gradebook example.
+
+### Gemini 4 Neon
+
+Nothing design-level must change—v12 is tight, consistent, and ready to freeze. Two tiny prose contradictions slipped in during the v12 edits and are worth fixing in place before locking the doc:
+
+1. **Section 3 ("Results"):** *"A several-column **result** can be named, but not answered or passed whole"* is accidentally broader than intended and contradicts answering a query's row (`answer (balance: Banking.getBalance(learner))` and Section 3's own *"a field bound to a several-column query answers rows"*). Change **"result"** to **"action output"**.
+2. **Section 7 (": `(fields)` view is total"):** *"or a lookup (including `min`, `max`, `first`) without `otherwise none`"* contradicts `threadStats` right above it (`optional lastActivity` / `lastActivity = max(...)` with no `otherwise none`). Add *"unless filling an `optional` header field"*.
+
+Everything else—including explicit `email: none`, `exists`/`no` restricted to `optional`/`many`, entry-filtered `for each … where`, and grammatical continuation—is spot on.
+
+### Verdict: **HAPPY**

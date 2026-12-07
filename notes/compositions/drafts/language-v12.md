@@ -17,7 +17,8 @@ composition language connects them, in `.sync` files compiled to Rust
 **(decided)**:
 
 - **reactions:** when an action succeeds in one concept, act in others;
-- **requests:** what a client may ask, the checks, the actions, the answer;
+- **requests:** what the outside world may ask (through HTTP, a command line,
+  a WebSocket, or any other transport), the checks, the actions, the answer;
 - **views:** named reads over several concepts: conditions, rows, response
   shapes;
 - **computations:** pure functions written in code, called by name.
@@ -56,7 +57,7 @@ app.sync          app Blog / concepts ...           (decided: the application fi
   starts a comment. A line continues while a parenthesis or bracket is open,
   onto a next line that starts with `and` or `or`, onto a next line that is a
   suffix of the step above (`otherwise <Code | none>`, or a handler `on
-  <Code>: <step>`), and onto `at "/path"` in a request header (indentation
+  <Code>: <step>`), and onto `at "address"` in a request header (indentation
   of continued lines is free). Form decides, not position: `on = c.createdAt`
   and `answer = x` are naming lines; `answer (…)` ends a request.
 - Reaction names are `UpperCamel`; requests, views, computations, constants,
@@ -109,8 +110,8 @@ part names, so `reviews(Item) : many (Review, Reviewer, Rating)` gives
 `r.review`, `r.reviewer`, `r.rating`), which may also be taken apart:
 `(conversation, node) = Conversing.start(item: post, at: now)`. A many-row
 query or view is a list. The same holds for an action's outputs
-(`Inviting.verify(code).address`). A several-column result can be named, but
-not answered or passed whole: pick a column (`linked.seat`) or take it apart,
+(`Inviting.verify(code).address`). A several-column **action output** can be
+named, but not answered or passed whole (a query's or view's row can): pick a column (`linked.seat`) or take it apart,
 so a column an action adds for its reactions never changes what a client
 receives. Adding a column to a query changes the other uses; the type checker
 points to each. Taking a row apart works on lookups too: `(username, email) =
@@ -319,7 +320,15 @@ request recentPosts(session, size: Count = 20)
   not for membership; a malformed or wrong-kind identity answers `BadInput` (a
   client bug). Identities are sequential on the wire, so a client can guess
   them: no permission may depend on an identity being unguessable.
-- **`at "/path"`** sets the HTTP path; without it, the request's name.
+- **Requests do not know where they come from.** A request is shorthand for
+  a reaction to the built-in Requesting concept: a request arrives with its
+  inputs, and `answer`, `fail`, or `commit error` respond. Transports (HTTP, a
+  command line, WebSockets, others) deliver requests and carry the answers
+  back; they are configured outside the language. **`at "address"`** gives a
+  request the address transports use (an HTTP path such as `"/posts/delete"`,
+  a command such as `"posts delete"`, a message name); without it, the
+  request's name. Error codes are transport-neutral; each transport maps
+  them (to HTTP statuses, exit codes, and so on).
 - **The body is steps** (section 6). Every path ends in exactly one of:
   - `answer (fields)` (bare names or `name: expression`) or
     `answer <view or query call>` (its shape, field names kept; a call that
@@ -466,13 +475,15 @@ view gradebook(course) : many (student, cells)
   take types as request inputs do and are checked for kind only.
 - **A `: (fields)` view is total:** its top level may not use `each`, a
   condition, `limit`, `offset`, or a lookup (including `min`, `max`, `first`)
+  that could drop its row: a lookup is allowed only if it fills `optional`
+  header fields, or has
   without `otherwise none`; otherwise declare it `optional`. Its nested fields
   may. An `optional` view that yields a second row is a fault; to take the
   first matching row, write `limit 1`.
 - **The body** lists facts like a reaction's `where`: every line is a fact
   (names, `each`, conditions), never an action. A bare line must be true or
   false; a bare call that returns a row gets the hint "did you mean `exists
-  …` or `p = …`?". Name condition views and true/false queries as predicates
+  …`, `x in Concept.Set`, or `p = …`?". Name condition views and true/false queries as predicates
   (`isIntact`, `hasChildren`, `mayModerate`). Then `order by` (keys separated by commas, each ascending
   unless `descending`; ties keep the list's order), and `limit` / `offset`.
   It must name every field the header names; an input or an `each` variable
@@ -481,7 +492,7 @@ view gradebook(course) : many (student, cells)
   after every fact, and apply to the rows of the body they end (a nested
   field's own body included).
 - **A nested field** is declared like a small view, `cells : many (item,
-  score, status)` or `post : (author, content, createdAt)`, with an indented
+  optional score, optional status)` or `post : (author, content, createdAt)`, with an indented
   body of the same kind. A nested `: (fields)` field must be total, like a
   `: (fields)` view; `: optional (fields)` gives `null` when it finds nothing.
   To leave the outer case out instead, name the lookup in the outer body.
@@ -596,7 +607,7 @@ very comfortable"):
 
 - `optional` on view header fields decides whether a row survives a missing
   lookup; no `otherwise none` needed there (all three).
-- A several-column result cannot be answered or passed whole (all three).
+- A several-column action output cannot be answered or passed whole (all three).
 - `exists` / `no` only on calls that may find nothing; membership through
   `x in Concept.Set`, which narrows the rest of an `and`; a hint on condition
   lines that can raise a generated `NotFound`; `not (x in list)` follows the
@@ -613,6 +624,10 @@ very comfortable"):
   Neon).
 - A concept may declare its own `<X>NotFound` only with the generated name.
 - Not added: `include all` (all three).
+- Requests are transport-neutral: shorthand for the built-in Requesting
+  concept; `at "address"` is whatever address transports use (an HTTP path, a
+  command, a message name); error codes are mapped by each transport (the
+  lead designer).
 - Tooling, in the first build: the flow tree in two phases (decide, then
   act), warnings naming the sibling, the write, and the read; a hint when a
   missing argument skips a `many` call; every refusal traced to its action.
