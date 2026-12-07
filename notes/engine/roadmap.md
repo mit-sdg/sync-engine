@@ -93,6 +93,19 @@ and has no known bugs before anything is optimized or extended.
 5. **A before/after comparison** of the forum's backend: commons' TypeScript
    against the new version.
 
+**Progress (2026-12-07):**
+
+- Done: the `source` crate; `concept` (renamed from `spec`); `app` (reading
+  and checking `.app` files); `composition` (reading, checking, and flow
+  analysis with the flow tree); the engine support for compositions
+  (savepoints, `Call` and `Reply`, dispatch traces, entropy, the wire
+  format); dense rows and identity lookups; all 23 forum concepts
+  implemented, with 114 tests ported from commons; Formatting on
+  `pulldown-cmark` and `ammonia`.
+- Next: the fixtures move; then, in parallel, generating the app (with the
+  first acceptance slice) and the forum's compositions; then the fixture
+  replay and the comparison.
+
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 
 - **Replaying a commons feature.** Check out commons from before a feature
