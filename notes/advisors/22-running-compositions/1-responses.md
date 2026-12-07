@@ -141,3 +141,21 @@ pub enum AfterRun { NotificationQueuesEmail { recipient: User, at: Time, notific
 3. **Built-in concepts:** yes for AfterRunning, with M3. No for Requesting, for now.
 4. **Wire and decision 7:** yes, with M1. For decision 7, `Clone + Eq + Hash + Debug + Wire`, plus `Ord` where ordered, is enough. Say how `Value` holds decimals: as text, so nothing passes through a float. Also say how `null` versus an absent key reaches a value's decoder; that's the known nullable-input gap.
 5. **The flow tree:** yes, as a tracked snapshot (M4). Make it deterministic in declaration and name order, so a diff shows only real changes.
+
+## Round 2 (confirmation)
+
+### Gemini 4 Neon
+
+Every round-1 blocker is cleanly resolved:
+
+- `crate::Computing` (with compile-time convention assertions), `App::start` with injectable entropy, and `State::tx(&self, …)` make the generated Rust compile cleanly without borrow-checker friction.
+- `Call::{Done, Refused, Aborted, Faulted}`, undo-log savepoints, `flow.faulted()`, undo-range sibling conflict checks in debug/tests, and `: (…)` query wrappers returning `Result<_, NotFound>` match v12's semantics exactly.
+- Per-app typed `AfterRun` in a store seq, no stored `Requesting`, `&WireCx` with stable origin names, ordered objects, decimals-as-text, and `flow-tree.txt` via `UPDATE_EXPECTED=1` are all right-sized and Cargo-idiomatic.
+
+### Must change
+
+None. (One minor implementation reminder: when an `after` run fails, its failure-recording commit must also remove that entry from the pending seq so the next `run_after` cannot pick it up again.)
+
+### Verdict: **HAPPY**
+
+Ready to build the first acceptance slice and the forum.
