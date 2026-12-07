@@ -1,0 +1,71 @@
+view readable(post)
+  exists Posting.getPost(post)
+  intact(post)
+
+view publicPostsBy(author) : many (post)
+  each post in Posting.getByAuthor(author)
+  intact(post)
+
+view thePost(post) : optional (author, content, createdAt, optional editedAt, rendered)
+  summary = thePostSummaryOf(post)
+  include author, content, createdAt, editedAt from summary
+  rendered = Formatting.getRendered(post)
+
+view thePublicPostsOf(author) : many (post)
+  each post in publicPostsBy(author)
+
+computation formattingSource(content: Posting.Content) : (source: Formatting.Source)
+
+reaction CreatedPostRefreshesDerivedContent
+  when Posting.create(content) : (post)
+  then
+    Formatting.setSource(target: post, source: formattingSource(content))
+    Linking.setLinksFrom(source: post, content)
+
+reaction EditedPostRefreshesDerivedContent
+  when Posting.edit(content) : (post)
+  then
+    Formatting.setSource(target: post, source: formattingSource(content))
+    Linking.setLinksFrom(source: post, content)
+
+reaction DeletedPostClearsSatellites
+  when Posting.delete() : (post)
+  then
+    Formatting.clear(post)
+    Reacting.clearTarget(post)
+    Pinning.clearItem(post)
+    Bookmarking.clearItem(post)
+    Tagging.clearTarget(post)
+    Tracking.unregister(post)
+    Linking.clearLinks(post)
+    Linking.clearBacklinks(post)
+    if node = Conversing.getNodeByItem(post) where not Conversing.hasChildren(node)
+      Conversing.remove(node)
+
+request getPost(post) at "/posts/get"
+  check readable(post) otherwise NotFound
+  found = thePost(post) otherwise NotFound
+  answer (post: found)
+
+request postsByAuthor(author) at "/posts/byAuthor"
+  answer (posts: thePublicPostsOf(author))
+
+request editPost(session, post, content) at "/posts/edit"
+  user = activeUser(session) otherwise Unauthorized
+  existing = Posting.getPost(post) otherwise PostNotFound
+  check intact(post) otherwise NotFound
+  check existing.author is user otherwise Forbidden
+  conversation = conversationOf(post) otherwise NotFound
+  check not Locking.isLocked(conversation) otherwise Forbidden
+  Posting.edit(post, content, at: now)
+  answer (post)
+
+request deletePost(session, post) at "/posts/delete"
+  user = activeUser(session) otherwise Unauthorized
+  existing = Posting.getPost(post) otherwise PostNotFound
+  check intact(post) otherwise NotFound
+  check existing.author is user otherwise Forbidden
+  node = Conversing.getNodeByItem(post) otherwise NotFound
+  check not Conversing.hasChildren(node) otherwise PostHasReplies
+  Posting.delete(post)
+  answer (post)

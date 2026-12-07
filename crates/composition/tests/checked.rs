@@ -17,14 +17,6 @@ fn checked(files: &[&str], extra_schema: bool) -> composition::Checking {
     composition::check(&written, &app, &schemas)
 }
 
-fn kinds(result: &composition::Checking) -> Vec<Kind> {
-    result
-        .diagnostics
-        .iter()
-        .map(|d| d.diagnostic.kind)
-        .collect()
-}
-
 #[test]
 fn blog_files_check_together() {
     let dir = common::root().join("fixtures/compositions/examples/blog");
@@ -40,7 +32,7 @@ fn blog_files_check_together() {
         .collect();
     let texts: Vec<_> = texts.iter().map(String::as_str).collect();
     let result = checked(&texts, false);
-    assert_eq!(kinds(&result), [Kind::UncheckedClientIdentity; 2]);
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
     let program = result.composition.unwrap();
     let snapshot = dir.join("flow-tree.expected");
     if std::env::var_os("UPDATE_EXPECTED").is_some() {
@@ -192,7 +184,7 @@ request flagAndEdit(post, reporter)
 "],
         false,
     );
-    assert_eq!(kinds(&result), [Kind::UncheckedClientIdentity; 2]);
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
     let program = result.composition.unwrap();
     let Body::Request(request) = &program.declarations[0].body else {
         panic!()
@@ -216,7 +208,7 @@ request flagAndMaybeEdit(target, reporter)
 "#],
         false,
     );
-    assert_eq!(kinds(&result), [Kind::UncheckedClientIdentity; 3]);
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
     let program = result.composition.unwrap();
     let Body::Request(request) = &program.declarations[0].body else {
         panic!()
@@ -396,5 +388,31 @@ request totalQuery(entry: Probing.Entry)
             .map(|d| d.diagnostic.kind)
             .collect::<Vec<_>>(),
         [Kind::PresenceTest]
+    );
+}
+
+#[test]
+fn answer_field_shorthand_uses_the_last_field_name() {
+    let result = checked(
+        &["request project(entry: Probing.Entry)
+  account = Probing.entry(entry) otherwise UnknownEntry
+  answer (account.email, account.entry, requested: entry)
+"],
+        true,
+    );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    let program = result.composition.unwrap();
+    let Body::Request(request) = &program.declarations[0].body else {
+        panic!()
+    };
+    let Type::Row { fields, .. } = &program.types[request.answer.unwrap().ty.0] else {
+        panic!()
+    };
+    assert_eq!(
+        fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect::<Vec<_>>(),
+        ["email", "entry", "requested"]
     );
 }

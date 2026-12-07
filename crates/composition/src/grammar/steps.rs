@@ -141,14 +141,33 @@ impl Node<'_> {
             let fields = self
                 .children()
                 .map(|field| {
-                    let mut parts = field.children();
-                    let name = parts.next()?.name();
-                    let value = if let Some(value) = parts.next() {
-                        Some(value.expr()?)
-                    } else {
-                        None
-                    };
-                    Some(AnswerField { name, value })
+                    let field = field.argument()?;
+                    match field.value {
+                        ArgumentForm::Labelled { name, value } => Some(AnswerField {
+                            name,
+                            value: Some(value),
+                        }),
+                        ArgumentForm::Shorthand { name, fields } => {
+                            if let Some(last) = fields.last().cloned() {
+                                Some(AnswerField {
+                                    name: last,
+                                    value: Some(Located {
+                                        at: field.at,
+                                        value: Expression::Fields {
+                                            row: Box::new(Located {
+                                                at: name.at,
+                                                value: Expression::Name(name),
+                                            }),
+                                            fields,
+                                        },
+                                    }),
+                                })
+                            } else {
+                                Some(AnswerField { name, value: None })
+                            }
+                        }
+                        ArgumentForm::Unlabelled(_) => None,
+                    }
                 })
                 .collect::<Option<_>>()?;
             Some(Answer::Fields(fields))

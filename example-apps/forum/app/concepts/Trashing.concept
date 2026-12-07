@@ -1,0 +1,37 @@
+concept Trashing [User, Item]
+
+purpose
+  Let an item be moved to trash, restored, or removed permanently.
+
+principle
+  Maya trashes a draft, recording who did it and when. She restores it,
+  trashes it again, and then purges it. Restoring or purging an item outside
+  the trash is refused, as is trashing an item already there.
+
+state
+  a seq of Items with
+    a trashedBy User
+    a trashedAt Time
+
+  Rule: the sequence is the trash, in the order items entered it.
+  Rule: Trashing neither creates nor validates items.
+
+actions
+  trash(Item, by: User, at: Time) : (Item)
+    Adds the item to the trash with who moved it and when.
+    refuses ItemAlreadyTrashed when the item is already in the trash
+
+  restore(Item) : (Item)
+    Removes the item from the trash.
+    refuses ItemNotTrashed when the item is not in the trash
+
+  purge(Item) : (Item)
+    Removes the trash record so the item can be deleted by its owner.
+    refuses ItemNotTrashed when the item is not in the trash
+
+queries
+  isTrashed(Item) : (trashed: Boolean)
+    Answers whether the item is in the trash.
+
+  getTrashed() : many (Item, trashedBy: User, trashedAt: Time)
+    Answers the contents of the trash in trash order.

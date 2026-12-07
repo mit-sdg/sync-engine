@@ -1,0 +1,120 @@
+computation mailRecipient(email: Authenticating.Email) : (recipient: Mailing.Recipient)
+computation mentionHandle(username: Authenticating.Username) : (handle: Posting.Handle)
+computation mentionedUsername(handle: Posting.Handle) : (username: Authenticating.Username)
+
+computation notificationMailText(notification: Notifying.Notification) : (text: Mailing.Text)
+computation notificationMailHtml(notification: Notifying.Notification) : (html: Mailing.Html)
+
+reaction PurgeClearsNotifications
+  when Trashing.purge() : (item)
+  then Notifying.clearSubject(item)
+
+reaction NotificationQueuesEmail
+  when Notifying.notify(recipient, at) : (notification)
+  where email = Authenticating.getById(recipient).email
+  then
+    Mailing.enqueue(key: notification, recipient: mailRecipient(email), subject: "New Commons notification",
+        text: notificationMailText(notification), html: notificationMailHtml(notification), at)
+      on MailRecipientInvalid: ignore
+
+view isNotMentionedIn(user, post)
+  username = Authenticating.getById(user).username
+  not (mentionHandle(username) in Posting.getMentions(post))
+
+view otherUsersMentionedIn(post) : many (user)
+  author = Posting.getPost(post).author
+  each handle in Posting.getMentions(post)
+  user = Authenticating.getByUsername(mentionedUsername(handle))
+  user is not author
+
+reaction ReplyNotifiesParentAuthor
+  when Conversing.reply(item, parent, at)
+  where
+    parentItem = Conversing.getItem(parent)
+    parentAuthor = Posting.getPost(parentItem).author
+    replyAuthor = Posting.getPost(item).author
+    replyAuthor is not parentAuthor
+  then Notifying.notify(recipient: parentAuthor, kind: "reply", subject: item, link: item, at)
+
+reaction ReplyNotifiesWatchers
+  when Conversing.reply(item, parent, at)
+  where
+    conversation = Conversing.getConversation(parent)
+    replyAuthor = Posting.getPost(item).author
+    parentItem = Conversing.getItem(parent)
+    parentAuthor = Posting.getPost(parentItem).author
+    each subscriber in Subscribing.getSubscribers(conversation)
+    subscriber is not replyAuthor and subscriber is not parentAuthor
+    isNotMentionedIn(user: subscriber, post: item)
+  then Notifying.notify(recipient: subscriber, kind: "followed_reply", subject: item, link: item, at)
+
+reaction RootMentionsNotify
+  when Conversing.start(item, at)
+  where each mentioned in otherUsersMentionedIn(item)
+  then Notifying.notify(recipient: mentioned, kind: "mention", subject: item, link: item, at)
+
+reaction ReplyMentionsNotify
+  when Conversing.reply(item, parent, at)
+  where
+    parentItem = Conversing.getItem(parent)
+    parentAuthor = Posting.getPost(parentItem).author
+    each mentioned in otherUsersMentionedIn(item)
+    mentioned is not parentAuthor
+  then Notifying.notify(recipient: mentioned, kind: "mention", subject: item, link: item, at)
+
+reaction EditMentionsNotify
+  when Posting.edit(at) : (post)
+  where
+    each mentioned in otherUsersMentionedIn(post)
+    not Notifying.hasFor(user: mentioned, subject: post)
+  then Notifying.notify(recipient: mentioned, kind: "mention", subject: post, link: post, at)
+
+reaction AcceptNotifiesAnswerAuthor
+  when Resolving.accept(answer, by, at)
+  where
+    author = Posting.getPost(answer).author
+    author is not by
+  then Notifying.notify(recipient: author, kind: "accepted", subject: answer, link: answer, at)
+
+view theNotificationsOf(user) : many (notification, kind, subject, optional link, createdAt, read)
+  each entry in Notifying.getInbox(recipient: user)
+  include notification, kind, subject, link, createdAt, read from entry
+
+view theNotificationPresentationOf(item) : optional (post, actor)
+  post = thePostSummaryOf(item)
+  username = Authenticating.getById(post.author).username
+  actor : (user, username, optional displayName, optional avatar)
+    user = post.author
+    include displayName, avatar from Profiling.getProfileFields(user) otherwise none
+
+view theInboxOf(user) : many (notification, kind, optional link, createdAt, read, optional post, optional actor)
+  each entry in Notifying.getInbox(recipient: user)
+  include notification, kind, link, createdAt, read from entry
+  include post, actor from theNotificationPresentationOf(entry.link) otherwise none
+
+request listNotifications(session) at "/notifications/list"
+  user = activeUser(session) otherwise Unauthorized
+  answer (notifications: theNotificationsOf(user))
+
+request readInbox(session) at "/notifications/inbox"
+  user = activeUser(session) otherwise Unauthorized
+  answer (notifications: theInboxOf(user))
+
+request unreadNotificationCount(session) at "/notifications/unreadCount"
+  user = activeUser(session) otherwise Unauthorized
+  answer (count: Notifying.getUnreadCount(recipient: user))
+
+request markRead(session, notification) at "/notifications/markRead"
+  user = activeUser(session) otherwise Unauthorized
+  Notifying.markRead(notification, recipient: user)
+  answer (notification)
+
+request markAllRead(session) at "/notifications/markAllRead"
+  user = activeUser(session) otherwise Unauthorized
+  recipient = Notifying.markAllRead(recipient: user)
+  answer (recipient)
+
+request dismiss(session, notification) at "/notifications/dismiss"
+  user = activeUser(session) otherwise Unauthorized
+  Notifying.dismiss(notification, recipient: user)
+  answer (notification)

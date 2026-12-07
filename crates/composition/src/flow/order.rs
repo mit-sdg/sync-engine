@@ -2,37 +2,18 @@ use crate::{CheckDiagnostic, Kind, checked::*, messages};
 
 use super::{
     add_once, call_name,
-    graph::Graph,
+    graph::{Graph, Write},
     reads::{Read, Reads},
     report, walk,
 };
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Write<'a> {
-    reaction: DeclarationId,
-    site: &'a ActionSite,
-}
 
 pub(super) fn check(
     declarations: &[Declaration],
     graph: &Graph,
     reads: &Reads<'_>,
-    postorder: &[DeclarationId],
+    footprints: &[Vec<Write<'_>>],
     diagnostics: &mut Vec<CheckDiagnostic>,
 ) {
-    let mut footprints = vec![Vec::new(); declarations.len()];
-    for &reaction in postorder {
-        let mut writes = Vec::new();
-        for site in graph.calls(reaction) {
-            add_once(&mut writes, &Write { reaction, site });
-            for id in graph.when(&site.action) {
-                for found in &footprints[id.0] {
-                    add_once(&mut writes, found);
-                }
-            }
-        }
-        footprints[reaction.0] = writes;
-    }
     let mut check = Order {
         declarations,
         graph,
@@ -63,7 +44,7 @@ struct Order<'a, 'd> {
     declarations: &'a [Declaration],
     graph: &'a Graph,
     reads: &'d Reads<'a>,
-    footprints: Vec<Vec<Write<'a>>>,
+    footprints: &'d [Vec<Write<'a>>],
     diagnostics: &'d mut Vec<CheckDiagnostic>,
 }
 
@@ -82,7 +63,7 @@ impl<'a> Order<'a, '_> {
             }
             let then_reads = self.body_reads(&reaction.then);
             for &sibling in siblings.iter().filter(|&&id| id != reader) {
-                for write in self.footprints[sibling.0].clone() {
+                for &write in &self.footprints[sibling.0] {
                     let instance = write.site.action.instance.as_str();
                     for read in then_reads.iter().filter(|read| read.instance == instance) {
                         self.warn(Kind::SiblingThenRead, sibling, write, read);
@@ -105,38 +86,7 @@ impl<'a> Order<'a, '_> {
 
     fn body_reads(&self, steps: &'a [Step]) -> Vec<Read<'a>> {
         let mut found = Vec::new();
-        let mut blocks = vec![steps];
-        while let Some(block) = blocks.pop() {
-            for step in block {
-                match &step.form {
-                    StepForm::If { branches, else_ } => {
-                        for branch in branches {
-                            for expr in walk::test(&branch.test) {
-                                self.reads.collect(expr, &mut found);
-                            }
-                            blocks.push(&branch.body);
-                        }
-                        blocks.push(else_);
-                    }
-                    StepForm::ForEach { each, body } => {
-                        for expr in walk::each(each) {
-                            self.reads.collect(expr, &mut found);
-                        }
-                        blocks.push(body);
-                    }
-                    form => {
-                        if let Some(expr) = walk::simple(form) {
-                            self.reads.collect(expr, &mut found);
-                        }
-                    }
-                }
-                for handler in &step.handlers {
-                    if let HandlerAction::Bind(bind) = &handler.action {
-                        self.reads.collect(&bind.value, &mut found);
-                    }
-                }
-            }
-        }
+        walk::steps(steps, &mut |expr| self.reads.collect(expr, &mut found));
         found
     }
 

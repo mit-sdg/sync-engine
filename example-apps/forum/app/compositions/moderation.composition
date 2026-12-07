@@ -1,0 +1,113 @@
+view theTrashBin() : many (item, trashedBy, trashedAt)
+  each entry in Trashing.getTrashed()
+  include item, trashedBy, trashedAt from entry
+
+view theLockedList() : many (target, lockedAt)
+  each entry in Locking.getLocked()
+  include target, lockedAt from entry
+  publicTarget(target)
+
+view theOpenFlags() : many (target, count)
+  each entry in Flagging.getOpenTargets()
+  include target, count from entry
+  readable(target)
+
+view theFlagsOn(target) : many (flag, reporter, reason, status, createdAt)
+  each entry in Flagging.getFlags(target)
+  include flag, reporter, reason, status, createdAt from entry
+
+view theModerationQueue() : many (target, count, optional conversation, post, rendered, flags)
+  each entry in Flagging.getOpenTargets()
+  include target, count from entry
+  post = thePostSummaryOf(target)
+  rendered = Formatting.getRendered(target)
+  conversation = conversationOf(target) otherwise none
+  flags : many (flag, reporter, reason, createdAt)
+    each report in Flagging.getFlags(target)
+    report.status is Open
+    include flag, reporter, reason, createdAt from report
+
+view mayReadTrashedPost(user, item)
+  mayModerate(user)
+  exists Posting.getPost(item)
+  not intact(item)
+
+request trashItem(session, item) at "/trash/trash"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check exists Posting.getPost(item) otherwise NotFound
+  Trashing.trash(item, by: user, at: now)
+  answer (item)
+
+request restoreItem(session, item) at "/trash/restore"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  Trashing.restore(item)
+  answer (item)
+
+request purgeItem(session, item) at "/trash/purge"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  Trashing.purge(item)
+  answer (item)
+
+request trashList(session) at "/trash/list"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise NotFound
+  answer (trashed: theTrashBin())
+
+request isTrashed(session, item) at "/trash/isTrashed"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise NotFound
+  answer (trashed: Trashing.isTrashed(item))
+
+request getTrashedPost(session, item) at "/moderation/posts/get"
+  user = activeUser(session) otherwise Unauthorized
+  check mayReadTrashedPost(user, item) otherwise NotFound
+  post = thePost(item) otherwise NotFound
+  answer (post)
+
+request lockTarget(session, target) at "/locks/lock"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check publicTarget(target) otherwise NotFound
+  Locking.lock(target, at: now)
+  answer (target)
+
+request unlockTarget(session, target) at "/locks/unlock"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check publicTarget(target) otherwise NotFound
+  Locking.unlock(target)
+  answer (target)
+
+request lockList() at "/locks/list"
+  answer (locked: theLockedList())
+
+request isLocked(target) at "/locks/isLocked"
+  check publicTarget(target) otherwise NotFound
+  answer (locked: Locking.isLocked(target))
+
+request flagRaise(session, target, reason) at "/flags/raise"
+  user = activeUser(session) otherwise Unauthorized
+  check readable(target) otherwise NotFound
+  flag = Flagging.flag(reporter: user, target, reason, at: now)
+  answer (flag)
+
+request flagResolve(session, target, outcome) at "/flags/resolve"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check readable(target) otherwise NotFound
+  Flagging.resolve(target, outcome)
+  answer (target)
+
+request flagsOpen(session) at "/flags/open"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise NotFound
+  answer (targets: theOpenFlags())
+
+request flagsForTarget(session, target) at "/flags/forTarget"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise NotFound
+  check readable(target) otherwise NotFound
+  answer (flags: theFlagsOn(target))

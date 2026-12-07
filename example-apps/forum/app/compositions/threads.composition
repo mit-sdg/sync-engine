@@ -1,0 +1,54 @@
+view intact(item)
+  not Trashing.isTrashed(item)
+
+view readableConversation(conversation)
+  each entry in Conversing.getThread(conversation)
+  no entry.parent
+  readable(entry.item)
+
+view publicTarget(target: Locking.Target)
+  (target is a Posting.Post and readable(target))
+    or (target is a Conversing.Conversation and readableConversation(target))
+
+view theThread(conversation) : many (node, item, optional parent, depth, post, rendered)
+  each entry in Conversing.getThread(conversation)
+  include node, item, parent, depth from entry
+  intact(item)
+  post = thePostSummaryOf(item)
+  rendered = Formatting.getRendered(item)
+
+view conversationOf(item) : optional (conversation)
+  node = Conversing.getNodeByItem(item)
+  conversation = Conversing.getConversation(node)
+
+view placementOf(item) : optional (conversation)
+  readable(item)
+  conversation = conversationOf(item)
+
+reaction TrackRootUnread
+  when Conversing.start(item) : (conversation)
+  then Tracking.register(item, scope: conversation)
+
+reaction TrackReplyUnread
+  when Conversing.reply(item) : (node)
+  where conversation = Conversing.getConversation(node)
+  then Tracking.register(item, scope: conversation)
+
+request createThread(session, content) at "/threads/create"
+  user = activeUser(session) otherwise Unauthorized
+  post = Posting.create(author: user, content, at: now)
+  (conversation, node) = Conversing.start(item: post, at: now)
+  answer (post, conversation, node)
+
+request replyToThread(session, parent, content) at "/threads/reply"
+  user = activeUser(session) otherwise Unauthorized
+  conversation = Conversing.getConversation(parent) otherwise ParentNodeNotFound
+  check not Locking.isLocked(conversation) otherwise Forbidden
+  post = Posting.create(author: user, content, at: now)
+  node = Conversing.reply(item: post, parent, at: now)
+    on ParentNotFound: fail ParentNodeNotFound
+  answer (post, node)
+
+request forItem(item) at "/threads/forItem"
+  conversation = placementOf(item) otherwise none
+  answer (conversation)

@@ -188,7 +188,6 @@ fn flow_messages_match_snapshots() {
                 Kind::SiblingWhereRead,
                 Kind::EarlierReactionWrite,
                 Kind::SkippedManyCall,
-                Kind::UncheckedClientIdentity,
             ][..],
             true,
         ),
@@ -214,11 +213,25 @@ fn flow_messages_match_snapshots() {
             "{:#?}",
             checking.diagnostics
         );
-        let actual = checking
+        let mut actual = checking
             .diagnostics
             .iter()
             .map(|d| format!("{:?} {}\n", d.diagnostic.kind, d.diagnostic))
             .collect::<String>();
+        if let Some(program) = checking.composition {
+            for flow in program.flow_tree.trim_end().split("\n\n") {
+                let Some((body, notes)) = flow.split_once("\n  unchecked client identities\n")
+                else {
+                    continue;
+                };
+                let request = body.lines().next().unwrap();
+                actual.push_str(&format!("\n{request}\n  unchecked client identities\n"));
+                for line in notes.lines().take_while(|line| line.starts_with("    ")) {
+                    actual.push_str(line);
+                    actual.push('\n');
+                }
+            }
+        }
         let expected = file.with_extension("expected");
         if std::env::var_os("UPDATE_EXPECTED").is_some() {
             fs::write(&expected, actual).unwrap();

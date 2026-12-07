@@ -95,3 +95,35 @@ pub(super) fn view<'a>(rows: &'a ViewRows, visit: &mut impl FnMut(&'a Expr)) {
         expr(part, visit);
     }
 }
+
+pub(super) fn steps<'a>(body: &'a [Step], visit: &mut impl FnMut(&'a Expr)) {
+    for step in body {
+        match &step.form {
+            StepForm::If { branches, else_ } => {
+                for branch in branches {
+                    for value in test(&branch.test) {
+                        visit(value);
+                    }
+                    steps(&branch.body, visit);
+                }
+                steps(else_, visit);
+            }
+            StepForm::ForEach { each: items, body } => {
+                for value in each(items) {
+                    visit(value);
+                }
+                steps(body, visit);
+            }
+            form => {
+                if let Some(value) = simple(form) {
+                    visit(value);
+                }
+            }
+        }
+        for handler in &step.handlers {
+            if let HandlerAction::Bind(binding) = &handler.action {
+                visit(&binding.value);
+            }
+        }
+    }
+}

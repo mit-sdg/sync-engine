@@ -1,0 +1,50 @@
+view theProfileOf(user) : optional (profile)
+  profile = Profiling.getProfile(user)
+
+view theUserSearch(query) : many (user, username, profile)
+  each account in Authenticating.search(query)
+  include user, username from account
+  profile = theProfileFaceOf(user)
+
+view theUserPage(user) : (optional profile, roles, posts)
+  profile : optional (displayName, bio, avatar)
+    face = theProfileFaceOf(user)
+    include displayName, bio, avatar from face
+  roles : many (role, name)
+    each role in Roling.getRoles(user, context: Hosting.forum())
+    name = Roling.getRoleDetail(role).name
+  posts : many (item, optional conversation, optional post)
+    each item in Posting.getByAuthor(author: user)
+    intact(item)
+    conversation = conversationOf(item) otherwise none
+    post = thePostSummaryOf(item) otherwise none
+
+request getProfile(session, user as subject) at "/profiles/get"
+  user = activeUser(session) otherwise Unauthorized
+  check user is subject or mayManageRoster(user) otherwise NotFound
+  profile = thePrivateProfileOf(subject) otherwise NotFound
+  answer (profile)
+
+request setDisplayName(session, displayName) at "/profiles/setDisplayName"
+  user = activeUser(session) otherwise Unauthorized
+  Profiling.setDisplayName(user, displayName)
+  answer (user)
+
+request setBio(session, bio) at "/profiles/setBio"
+  user = activeUser(session) otherwise Unauthorized
+  Profiling.setBio(user, bio)
+  answer (user)
+
+request setAvatar(session, avatar) at "/profiles/setAvatar"
+  user = activeUser(session) otherwise Unauthorized
+  Profiling.setAvatar(user, avatar)
+  answer (user)
+
+request searchUsers(session, query: Authenticating.Username) at "/users/search"
+  check exists activeUser(session) otherwise Unauthorized
+  -- The forum has no active course seats.
+  fail NotFound
+
+request resolvePublicUser(ref) at "/users/resolve"
+  account = Authenticating.resolveIdentity(ref) otherwise none
+  answer (account.user, account.username)

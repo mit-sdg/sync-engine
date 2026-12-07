@@ -188,7 +188,7 @@ impl Node<'_> {
         Some(Call { target, arguments })
     }
 
-    fn argument(self) -> Option<Argument> {
+    pub(super) fn argument(self) -> Option<Argument> {
         let at = self.at();
         let rule = self.rule();
         let mut parts = self.children();

@@ -1,0 +1,38 @@
+view theDefinedRoles() : many (role, name, capabilities)
+  each entry in Roling.listRoles()
+  include role, name, capabilities from entry
+
+view theRolesHeldBy(user, context) : many (role)
+  each role in Roling.getRoles(user, context)
+
+request defineRole(session, name, capabilities) at "/roles/define"
+  user = activeUser(session) otherwise Unauthorized
+  check mayAdminister(user) otherwise Forbidden
+  role = Roling.defineRole(name, capabilities)
+  answer (role)
+
+request grantRole(session, user as subject, context, role) at "/roles/grant"
+  user = activeUser(session) otherwise Unauthorized
+  check mayAdminister(user) otherwise Forbidden
+  grant = Roling.grant(user: subject, context, role)
+  answer (grant)
+
+request revokeRole(session, user as subject, context, role) at "/roles/revoke"
+  user = activeUser(session) otherwise Unauthorized
+  check mayAdminister(user) otherwise Forbidden
+  grant = Roling.revoke(user: subject, context, role)
+    on RoleNotFound: fail GrantNotFound
+  answer (grant)
+
+request rolesForUser(user, context) at "/roles/forUser"
+  answer (roles: theRolesHeldBy(user, context))
+
+request roleCan(user, context, capability) at "/roles/can"
+  answer (allowed: Roling.hasCapability(user, context, capability))
+
+request roleGet(role) at "/roles/get"
+  detail = Roling.getRoleDetail(role) otherwise RoleNotFound
+  answer (detail.name, detail.capabilities)
+
+request roleList() at "/roles/list"
+  answer (roles: theDefinedRoles())

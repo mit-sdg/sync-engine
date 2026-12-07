@@ -1,0 +1,21 @@
+view rootConversationOf(item) : optional (conversation)
+  node = Conversing.getNodeByItem(item)
+  no Conversing.parentOf(node)
+  conversation = Conversing.getConversation(node)
+
+reaction PurgeClearsCoreForumState
+  when Trashing.purge(item)
+  then
+    if conversation = rootConversationOf(item) where Locking.isLocked(conversation)
+      Locking.unlock(conversation)
+    if Locking.isLocked(item)
+      Locking.unlock(item)
+    Formatting.clear(item)
+    Linking.clearLinks(item)
+    Linking.clearBacklinks(item)
+    Flagging.clearTarget(item)
+    Tracking.unregister(item)
+    if exists Posting.getPost(item)
+      Posting.delete(item)
+    else if node = Conversing.getNodeByItem(item) where not Conversing.hasChildren(node)
+      Conversing.remove(node)

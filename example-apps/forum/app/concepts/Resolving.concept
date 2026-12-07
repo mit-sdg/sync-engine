@@ -1,0 +1,37 @@
+concept Resolving [User, Question, Answer]
+
+purpose
+  Mark at most one accepted answer for a question, including who accepted it and
+  when.
+
+principle
+  Lena accepts Bo's answer to her question. When she later accepts another
+  answer, it replaces the first. Clearing the accepted answer succeeds once and
+  is refused when the question has no resolution.
+
+state
+  a seq of Resolutions with
+    a unique Question
+    an Answer
+    a resolvedBy User
+    a resolvedAt Time
+
+  Rule: Resolving neither creates nor validates questions or answers.
+
+actions
+  accept(Question, Answer, by: User, at: Time) : (resolution: Question)
+    Records the answer, user, and time, replacing any previous resolution.
+
+  clear(Question) : (Question)
+    Removes the resolution.
+    refuses ResolutionNotFound when the question has no accepted answer
+
+queries
+  isResolved(Question) : (resolved: Boolean)
+    Answers whether the question has an accepted answer.
+
+  getResolution(Question) : optional (Answer, resolvedBy: User, resolvedAt: Time)
+    Answers the accepted answer, who accepted it, and when, or no row when unresolved.
+
+  getQuestionsAnswered(Answer) : many (Question)
+    Answers the questions resolved by this answer in order of creation of their current resolutions.

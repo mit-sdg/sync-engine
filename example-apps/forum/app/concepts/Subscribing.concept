@@ -1,0 +1,42 @@
+concept Subscribing [Person, Target]
+
+purpose
+  Record the targets a person follows so later events on those targets can reach
+  them.
+
+principle
+  Mara follows two threads, and her subscriptions list the newer one first.
+  Following the first thread again is refused. Unfollowing it succeeds once and
+  is refused the second time. Asking whether she follows a target always answers
+  yes or no.
+
+state
+  a set of Subscriptions with
+    a user Person
+    a Target
+    a subscribedAt Time
+    unique user and target
+
+  Rule: targets are opaque identities; Subscribing neither creates nor validates them.
+
+actions
+  subscribe(user: Person, Target, at: Time) : (Subscription)
+    Adds the subscription with the supplied time.
+    refuses AlreadySubscribed when the user already follows the target
+
+  unsubscribe(user: Person, Target) : (Subscription)
+    Deletes and returns the subscription.
+    refuses NotSubscribed when the user does not follow the target
+
+  clearTarget(Target) : (Target)
+    Deletes every subscription to the target, if any.
+
+queries
+  getSubscribers(Target) : many (user: Person)
+    Answers the target's subscribers in subscription order.
+
+  getSubscriptions(user: Person) : many (Target, subscribedAt: Time)
+    Answers the user's targets newest first, with later subscriptions breaking equal-time ties.
+
+  isSubscribed(user: Person, Target) : (subscribed: Boolean)
+    Answers whether the user follows the target.

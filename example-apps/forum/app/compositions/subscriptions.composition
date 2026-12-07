@@ -1,0 +1,48 @@
+view theSubscriptionsOf(user) : many (target, subscribedAt)
+  each entry in Subscribing.getSubscriptions(user)
+  include target, subscribedAt from entry
+  readableConversation(target)
+
+view theSubscribersOf(target) : many (user)
+  readableConversation(target)
+  each user in Subscribing.getSubscribers(target)
+
+view theWatchedThreadsOf(user) : many (conversation, subscribedAt, optional post,
+    replyCount, optional lastActivityAt, participants)
+  each subscription in theSubscriptionsOf(user)
+  conversation = subscription.target
+  subscribedAt = subscription.subscribedAt
+  each entry in Conversing.getThread(conversation)
+  no entry.parent
+  post = thePostSummaryOf(entry.item) otherwise none
+  include replyCount, lastActivityAt, participants from theThreadStatsOf(conversation)
+
+reaction PurgeClearsConversationSubscriptions
+  when Trashing.purge() : (item)
+  where conversation = rootConversationOf(item)
+  then Subscribing.clearTarget(conversation)
+
+request subscribe(session, target) at "/subscriptions/subscribe"
+  user = activeUser(session) otherwise Unauthorized
+  check readableConversation(target) otherwise NotFound
+  subscription = Subscribing.subscribe(user, target, at: now)
+  answer (subscription)
+
+request unsubscribe(session, target) at "/subscriptions/unsubscribe"
+  user = activeUser(session) otherwise Unauthorized
+  check readableConversation(target) otherwise NotFound
+  subscription = Subscribing.unsubscribe(user, target)
+  answer (subscription)
+
+request mySubscriptions(session) at "/subscriptions/mine"
+  user = activeUser(session) otherwise Unauthorized
+  answer (subscriptions: theSubscriptionsOf(user))
+
+request isSubscribed(session, target) at "/subscriptions/isSubscribed"
+  user = activeUser(session) otherwise Unauthorized
+  check readableConversation(target) otherwise NotFound
+  answer (subscribed: Subscribing.isSubscribed(user, target))
+
+request subscribers(target) at "/subscriptions/subscribers"
+  check readableConversation(target) otherwise NotFound
+  answer (subscribers: theSubscribersOf(target))

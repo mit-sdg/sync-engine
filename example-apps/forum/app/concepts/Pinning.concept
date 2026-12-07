@@ -1,0 +1,46 @@
+concept Pinning [Item, Scope]
+
+purpose
+  Let a scope, such as the forum or a conversation, keep selected items above
+  its ordinary listing, ordered by priority.
+
+principle
+  An administrator pins an announcement in a discussion. A second item with a
+  higher priority appears first, and changing a priority changes the order.
+  Pinning the same item twice in one scope is refused. Unpinning it succeeds once;
+  unpinning it again or changing the priority of an unpinned item is refused. The
+  same item may be pinned independently in another scope. Clearing an item
+  removes all of its pins and succeeds when none exist.
+
+state
+  a seq of Pins with
+    an Item
+    a Scope
+    a Priority
+    a pinnedAt Time
+    unique item and scope
+
+  Rule: Pinning neither creates nor validates items or scopes.
+
+actions
+  pin(Item, Scope, Priority, at: Time) : (Pin)
+    Appends a pin for the item in the scope, with the given priority and time.
+    refuses ItemAlreadyPinned when the item is already pinned in the scope
+
+  unpin(Item, Scope) : (Pin)
+    Removes and returns the pin in the scope.
+    refuses ItemNotPinned when the item has no pin in the scope
+
+  setPriority(Item, Scope, Priority) : (Pin)
+    Changes the pin's priority without changing its time or place in pin order.
+    refuses ItemNotPinned when the item has no pin in the scope
+
+  clearItem(Item) : (Item)
+    Removes every pin of the item, if any.
+
+queries
+  getPinned(Scope) : many (Item, Priority)
+    Answers the scope's pinned items, highest priority first, with later pins breaking ties.
+
+  isPinned(Item, Scope) : (pinned: Boolean)
+    Answers whether the item is pinned in the scope.

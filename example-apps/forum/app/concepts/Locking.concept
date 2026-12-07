@@ -1,0 +1,30 @@
+concept Locking [Target]
+
+purpose
+  Record when a target is locked and allow that lock to be removed later.
+
+principle
+  When the deadline passes, Dana locks a report and the action records the time.
+  Locking it again is refused. After an extension, Dana unlocks it. Unlocking an
+  unlocked report is also refused.
+
+state
+  a seq of Locks with
+    a unique Target
+    a lockedAt Time
+
+actions
+  lock(Target, at: Time) : (Target)
+    Locks the target at the given time.
+    refuses TargetAlreadyLocked when the target is already locked
+
+  unlock(Target) : (Target)
+    Removes the target's lock.
+    refuses TargetNotLocked when the target is not locked
+
+queries
+  isLocked(Target) : (locked: Boolean)
+    Answers whether the target is locked.
+
+  getLocked() : many (Target, lockedAt: Time)
+    Answers the locked targets with their times in lock order.

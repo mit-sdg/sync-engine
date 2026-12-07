@@ -9,7 +9,7 @@ pub(super) fn render(
     declarations: &[Declaration],
     graph: &Graph,
     reads: &Reads<'_>,
-    hints: &[Vec<Hint>],
+    hints: &[Vec<Hint<'_>>],
 ) -> String {
     let mut tree = Tree {
         declarations,

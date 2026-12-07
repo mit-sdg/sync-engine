@@ -1,0 +1,66 @@
+concept Conversing [Item]
+
+purpose
+  Arrange items into conversations, with one root and replies that may have
+  replies of their own.
+
+principle
+  Noor starts a conversation with her question. Omar replies to it, and Priya
+  replies to Omar. An item can appear in only one conversation, so placing
+  Omar's answer again is refused. Omar's reply cannot be removed while Priya's
+  reply is beneath it. Removing the last node also removes the conversation.
+
+state
+  a seq of Conversations with
+    a root Node
+    a createdAt Time
+
+  a seq of Nodes with
+    a Conversation
+    a unique Item
+    an optional parent Node
+    a Depth
+    a createdAt Time
+
+  Rule: a node with a parent is one level deeper than its parent.
+  Rule: a node without a parent is the root of its conversation.
+  Rule: both conversations and nodes keep their creation order.
+
+actions
+  start(Item, at: Time) : (Conversation, Node)
+    Creates a conversation and its root node at depth zero.
+    refuses ItemAlreadyInConversation when a node already places the item
+
+  reply(Item, parent: Node, at: Time) : (Node)
+    Places the item in the parent's conversation, one level beneath the parent.
+    refuses ItemAlreadyInConversation when a node already places the item
+
+  remove(Node) : (Node)
+    Removes the node and also removes its conversation if no nodes remain.
+    refuses NodeHasChildren when another node has this node as its parent
+
+queries
+  getThread(Conversation) : many (Node, Item, parent: optional Node, Depth)
+    Answers nodes by ascending creation time, breaking ties by earlier record.
+
+  getConversation(Node) : optional (Conversation)
+    Answers the conversation containing the node.
+
+  getNodeByItem(Item) : optional (Node)
+    Answers the node placing the item.
+
+  parentOf(Node) : optional (parent: Node)
+    Answers the parent, or no row for a root or unknown node.
+
+  getItem(Node) : optional (Item)
+    Answers the item placed by the node.
+
+  hasChildren(Node) : (present: Boolean)
+    Answers whether another node has this node as its parent.
+
+  getConversations() : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)
+    Answers conversations newest by creation time, breaking ties by later record.
+
+  getConversationsByLastActivity() : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)
+    Answers conversations newest by the greatest creation time still in the
+    conversation, breaking ties by the most recently recorded remaining node.

@@ -2,7 +2,13 @@ use std::collections::HashMap;
 
 use crate::{CheckDiagnostic, check::effects::Event, checked::*, messages};
 
-use super::{call_name, report};
+use super::{add_once, call_name, report};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Write<'a> {
+    pub reaction: DeclarationId,
+    pub site: &'a ActionSite,
+}
 
 pub(super) struct Graph {
     pub model: TriggerGraph,
@@ -111,6 +117,27 @@ impl Graph {
         self.bodies
             .get(&id)
             .map_or(&[], |&index| &self.model.bodies[index].calls)
+    }
+
+    pub fn footprints(
+        &self,
+        declarations: usize,
+        postorder: &[DeclarationId],
+    ) -> Vec<Vec<Write<'_>>> {
+        let mut footprints = vec![Vec::new(); declarations];
+        for &reaction in postorder {
+            let mut writes = Vec::new();
+            for site in self.calls(reaction) {
+                add_once(&mut writes, &Write { reaction, site });
+                for id in self.when(&site.action) {
+                    for found in &footprints[id.0] {
+                        add_once(&mut writes, found);
+                    }
+                }
+            }
+            footprints[reaction.0] = writes;
+        }
+        footprints
     }
 
     pub fn postorder(
