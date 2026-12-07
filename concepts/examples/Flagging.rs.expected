@@ -109,6 +109,11 @@ mod state_access {
             self.relations.check_store(flow, "Flagging")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Flagging")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -125,6 +130,21 @@ mod state_access {
         }
         pub fn flags(&mut self) -> FlagsTx<'_> {
             FlagsTx(self.state.flags.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn flags(&self) -> FlagsRead<'_> {
+            FlagsRead(self.state.flags.read(self.flow))
         }
     }
 
@@ -204,6 +224,75 @@ mod state_access {
                 )
                 .map(FlagId)
         }
+    }
+
+    pub struct FlagsRead<'a>(engine::TableRead<'a, Flag>);
+
+    impl FlagsRead<'_> {
+        pub fn get(&self, id: FlagId) -> ::std::option::Option<FlagView<'_>> {
+            self.0.get(id.0).map(FlagView)
+        }
+        pub fn contains(&self, id: FlagId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = FlagId> + '_ {
+            self.0.iter().map(FlagId)
+        }
+        pub fn open(&self) -> impl Iterator<Item = FlagId> + '_ {
+            self.0.members(OPEN_FLAGS).map(FlagId)
+        }
+        pub fn dismissed(&self) -> impl Iterator<Item = FlagId> + '_ {
+            self.0.members(DISMISSED_FLAGS).map(FlagId)
+        }
+        pub fn upheld(&self) -> impl Iterator<Item = FlagId> + '_ {
+            self.0.members(UPHELD_FLAGS).map(FlagId)
+        }
+        pub fn find_open_by_reporter_and_target(
+            &self,
+            reporter: &Reporter,
+            target: &Target,
+        ) -> ::std::option::Option<FlagId> {
+            self.0
+                .find_parts(
+                    OPEN_FLAGS_UNIQUE_REPORTER_AND_TARGET,
+                    vec![engine::KeyPart::new(reporter), engine::KeyPart::new(target)],
+                )
+                .map(FlagId)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum FlagRefusal {
+        /// the reporter already has an open flag for the target
+        AlreadyOpen,
+    }
+
+    pub trait Actions {
+        fn flag(
+            &self,
+            tx: &mut Tx<'_>,
+            reporter: Reporter,
+            target: Target,
+            reason: values::Reason,
+        ) -> Result<FlagId, FlagRefusal>;
+        fn uphold(&self, tx: &mut Tx<'_>, flag: FlagId) -> ();
+        fn dismiss(&self, tx: &mut Tx<'_>, flag: FlagId, explanation: values::Explanation) -> ();
+    }
+
+    pub struct OpenRow {
+        pub flag: FlagId,
+        pub target: Target,
+        pub reason: values::Reason,
+    }
+
+    pub struct FlagDetailsRow {
+        pub target: Target,
+        pub stage: Stage,
+    }
+
+    pub trait Queries {
+        fn open(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<OpenRow>;
+        fn flag_details(&self, tx: &ReadTx<'_>, flag: FlagId) -> FlagDetailsRow;
     }
 }
 

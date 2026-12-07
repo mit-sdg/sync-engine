@@ -73,6 +73,11 @@ mod state_access {
             self.relations.check_store(flow, "Sessioning")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Sessioning")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -92,6 +97,24 @@ mod state_access {
         }
         pub fn limits(&mut self) -> LimitsTx<'_> {
             LimitsTx(self.state.limits.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn sessions(&self) -> SessionsRead<'_> {
+            SessionsRead(self.state.sessions.read(self.flow))
+        }
+        pub fn limits(&self) -> LimitsRead<'_> {
+            LimitsRead(self.state.limits.read(self.flow))
         }
     }
 
@@ -157,6 +180,25 @@ mod state_access {
         }
     }
 
+    pub struct SessionsRead<'a>(engine::TableRead<'a, Session>);
+
+    impl SessionsRead<'_> {
+        pub fn get(&self, id: SessionId) -> ::std::option::Option<SessionView<'_>> {
+            self.0.get(id.0).map(SessionView)
+        }
+        pub fn contains(&self, id: SessionId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = SessionId> + '_ {
+            self.0.iter().map(SessionId)
+        }
+        pub fn find_by_token(&self, token: &values::Token) -> ::std::option::Option<SessionId> {
+            self.0
+                .find_parts(SESSIONS_UNIQUE_TOKEN, vec![engine::KeyPart::new(token)])
+                .map(SessionId)
+        }
+    }
+
     #[derive(Clone, Copy)]
     pub struct LimitsView<'a>(&'a Limits);
 
@@ -178,6 +220,24 @@ mod state_access {
         pub fn set(&mut self, row: Limits) {
             self.0.set(row);
         }
+    }
+
+    pub struct LimitsRead<'a>(engine::SingleRead<'a, Limits>);
+
+    impl LimitsRead<'_> {
+        pub fn get(&self) -> ::std::option::Option<LimitsView<'_>> {
+            self.0.optional().map(LimitsView)
+        }
+    }
+
+    pub trait Actions {
+        fn start(&self, tx: &mut Tx<'_>, subject: Subject) -> values::Token;
+        fn refresh(&self, tx: &mut Tx<'_>, token: values::Token) -> values::Token;
+        fn end(&self, tx: &mut Tx<'_>, token: values::Token) -> ();
+    }
+
+    pub trait Queries {
+        fn current(&self, tx: &ReadTx<'_>, token: values::Token) -> ::std::option::Option<Subject>;
     }
 }
 

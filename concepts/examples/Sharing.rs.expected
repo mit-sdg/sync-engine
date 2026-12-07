@@ -98,6 +98,11 @@ mod state_access {
             self.relations.check_store(flow, "Sharing")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Sharing")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -114,6 +119,21 @@ mod state_access {
         }
         pub fn shares(&mut self) -> SharesTx<'_> {
             SharesTx(self.state.shares.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn shares(&self) -> SharesRead<'_> {
+            SharesRead(self.state.shares.read(self.flow))
         }
     }
 
@@ -166,6 +186,41 @@ mod state_access {
         pub fn group(&self) -> impl Iterator<Item = ShareId> + '_ {
             self.0.members(GROUP_SHARES).map(ShareId)
         }
+    }
+
+    pub struct SharesRead<'a>(engine::TableRead<'a, Share>);
+
+    impl SharesRead<'_> {
+        pub fn get(&self, id: ShareId) -> ::std::option::Option<ShareView<'_>> {
+            self.0.get(id.0).map(ShareView)
+        }
+        pub fn contains(&self, id: ShareId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = ShareId> + '_ {
+            self.0.iter().map(ShareId)
+        }
+        pub fn direct(&self) -> impl Iterator<Item = ShareId> + '_ {
+            self.0.members(DIRECT_SHARES).map(ShareId)
+        }
+        pub fn group(&self) -> impl Iterator<Item = ShareId> + '_ {
+            self.0.members(GROUP_SHARES).map(ShareId)
+        }
+    }
+
+    pub trait Actions {
+        fn share_with(&self, tx: &mut Tx<'_>, item: Item, person: Person) -> ShareId;
+        fn share_with_circle(&self, tx: &mut Tx<'_>, item: Item, circle: Circle) -> ShareId;
+        fn unshare(&self, tx: &mut Tx<'_>, share: ShareId) -> ();
+    }
+
+    pub struct SharesRow {
+        pub share: ShareId,
+        pub kind: Kind,
+    }
+
+    pub trait Queries {
+        fn shares(&self, tx: &ReadTx<'_>, item: Item) -> ::std::vec::Vec<SharesRow>;
     }
 }
 

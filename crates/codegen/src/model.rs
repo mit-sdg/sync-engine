@@ -95,6 +95,7 @@ pub(crate) struct Block<'a> {
 }
 
 pub(crate) struct Accessor {
+    pub stem: String,
     pub ty: String,
     pub method: String,
 }
@@ -398,6 +399,7 @@ impl<'a> Model<'a> {
             .as_ref()
             .map(|row| self.names.claim(&format!("{}View", bare(row))));
         let access = kind.storage().map(|_| Accessor {
+            stem: method_name.into(),
             ty: self.names.claim(&format!("{method_name}Tx")),
             method: self.tx_names.claim(&snake(method_name)),
         });

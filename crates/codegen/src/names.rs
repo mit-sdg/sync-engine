@@ -55,6 +55,16 @@ pub(crate) fn snake(name: &str) -> String {
     snake
 }
 
+pub(crate) fn title(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .chain(chars)
+        .collect()
+}
+
 pub(crate) fn identifier(name: &str) -> String {
     let name: String = name.nfc().collect();
     if !name.starts_with(is_xid_start) || !name.chars().all(is_xid_continue) {

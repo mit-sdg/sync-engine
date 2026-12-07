@@ -108,7 +108,7 @@ fn an_unfilled_reservation_breaks_promise_two() {
 }
 
 #[test]
-fn observing_a_mid_swap_duplicate_faults_but_an_unobserved_swap_commits() {
+fn a_read_only_lookup_of_a_mid_swap_duplicate_does_not_fault() {
     let mut store = Store::new().unwrap();
     let (_, things) = things(&mut store, TableOrder::Set);
     let (a, b) = store
@@ -135,10 +135,20 @@ fn observing_a_mid_swap_duplicate_faults_but_an_unobserved_swap_commits() {
     );
     store
         .flow(2, 0, |flow| {
-            let mut things = things.tx(flow);
-            assert_eq!(things.find_parts(NAME, vec![KeyPart::new(&"b")]), Some(b));
-            things.update(a, |row| row.0 = "b");
-            things.update(b, |row| row.0 = "a");
+            assert_eq!(
+                things.read(flow).find_parts(NAME, vec![KeyPart::new(&"b")]),
+                Some(b)
+            );
+            things.tx(flow).update(a, |row| row.0 = "b");
+            assert_eq!(
+                things.read(flow).find_parts(NAME, vec![KeyPart::new(&"b")]),
+                None
+            );
+            things.tx(flow).update(b, |row| row.0 = "a");
+            assert_eq!(
+                things.read(flow).find_parts(NAME, vec![KeyPart::new(&"b")]),
+                Some(a)
+            );
             Ok::<_, Fault>(())
         })
         .unwrap();

@@ -5,11 +5,11 @@ use std::fmt::Write;
 use spec::schema::Type;
 
 use crate::{
-    access::{lookup_key, method},
+    access::{Mode, lookup_key, method},
     classifications::Kind,
     facts::key_parts,
     model::{BlockId, BlockKind, Model, OPTION, bare},
-    names::snake,
+    names::{snake, title},
 };
 
 pub(crate) struct Access {
@@ -18,7 +18,23 @@ pub(crate) struct Access {
     root: BlockId,
     method: String,
     pairs: Vec<(BlockId, String)>,
-    lookups: Option<(BlockId, String, String)>,
+    lookups: Option<PairLookups>,
+}
+
+struct PairLookups {
+    pair: BlockId,
+    element: String,
+    write: String,
+    read: String,
+}
+
+impl PairLookups {
+    fn name(&self, mode: Mode) -> &str {
+        match mode {
+            Mode::Write => &self.write,
+            Mode::Read => &self.read,
+        }
+    }
 }
 
 pub(crate) fn accessors(model: &mut Model<'_>, kinds: &[Kind<'_>]) -> Vec<Access> {
@@ -49,12 +65,13 @@ pub(crate) fn accessors(model: &mut Model<'_>, kinds: &[Kind<'_>]) -> Vec<Access
             let lookups = if let Some(pair) = member.pair
                 && !model.blocks[pair].uniques.is_empty()
             {
-                let element = model.atom(element, kinds);
-                let name =
-                    model
-                        .names
-                        .claim(&format!("{}{}PairsTx", item.owner, title(&member.ssf.name)));
-                Some((pair, name, element))
+                let stem = format!("{}{}Pairs", item.owner, title(&member.ssf.name));
+                Some(PairLookups {
+                    pair,
+                    element: model.atom(element, kinds),
+                    write: model.names.claim(&format!("{stem}Tx")),
+                    read: model.names.claim(&format!("{stem}Read")),
+                })
             } else {
                 None
             };
@@ -72,7 +89,7 @@ pub(crate) fn accessors(model: &mut Model<'_>, kinds: &[Kind<'_>]) -> Vec<Access
 }
 
 impl Access {
-    fn handle(&self, model: &Model<'_>, lifetime: &str) -> String {
+    fn handle(&self, model: &Model<'_>, mode: Mode, lifetime: &str) -> String {
         let row = model.blocks[self.root].row_type();
         let ty = &model.blocks[self.block].fields[self.field].value;
         let keys = self
@@ -80,10 +97,13 @@ impl Access {
             .iter()
             .map(|(_, ty)| format!("{ty},"))
             .collect::<String>();
-        format!("engine::FieldTx<{lifetime}, {row}, {ty}, ({keys})>")
+        format!(
+            "engine::Field{}<{lifetime}, {row}, {ty}, ({keys})>",
+            mode.suffix()
+        )
     }
 
-    pub fn factory(&self, model: &Model<'_>, out: &mut String) {
+    pub fn factory(&self, model: &Model<'_>, mode: Mode, out: &mut String) {
         let root = &model.blocks[self.root];
         let Some(access) = &root.access else { return };
         let stored = format!("self.state.{}", access.method);
@@ -107,44 +127,59 @@ impl Access {
         } else {
             format!("({ids})")
         };
-        let mut handle =
-            format!("engine::FieldTx::new(self.flow, engine::RowSource::{source}, ({ids}),\n");
-        for mode in [Projection::Read, Projection::Write] {
+        let suffix = mode.suffix();
+        let mut handle = format!(
+            "engine::Field{suffix}::new(self.flow, engine::RowSource::{source}, ({ids}),\n"
+        );
+        let projections = if mode == Mode::Write {
+            &[Mode::Read, Mode::Write][..]
+        } else {
+            &[Mode::Read][..]
+        };
+        for &projection in projections {
             let _ = writeln!(handle, "|row, {keys}| {{");
-            let value = self.project(model, self.block, self.field, mode, &mut handle);
+            let value = self.project(model, self.block, self.field, projection, &mut handle);
             let _ = writeln!(handle, "Some({value})\n}},");
         }
         handle.push(')');
-        let (ty, body) = if let Some((_, name, _)) = &self.lookups {
+        let (ty, body) = if let Some(lookups) = &self.lookups {
+            let name = lookups.name(mode);
             (format!("{name}<'_>"), format!("{name}({handle})"))
         } else {
-            (self.handle(model, "'_"), handle)
+            (self.handle(model, mode, "'_"), handle)
         };
         method(
             out,
-            &format!("{}(&mut self{params}) -> {ty}", self.method),
+            &format!("{}({}{params}) -> {ty}", self.method, mode.receiver()),
             &body,
         );
     }
 
-    pub fn lookups(&self, model: &Model<'_>, out: &mut String) {
-        let Some((pair, name, element)) = &self.lookups else {
+    pub fn lookups(&self, model: &Model<'_>, mode: Mode, out: &mut String) {
+        let Some(lookups) = &self.lookups else {
             return;
         };
-        let handle = self.handle(model, "'a");
+        let name = lookups.name(mode);
+        let handle = self.handle(model, mode, "'a");
         let _ = writeln!(
             out,
             "pub struct {name}<'a>({handle});
 impl<'a> ::std::ops::Deref for {name}<'a> {{
 type Target = {handle};
 fn deref(&self) -> &Self::Target {{ &self.0 }}
-}}
-impl ::std::ops::DerefMut for {name}<'_> {{
-fn deref_mut(&mut self) -> &mut Self::Target {{ &mut self.0 }}
-}}
-impl {name}<'_> {{"
+}}"
         );
-        let item = &model.blocks[*pair];
+        if mode == Mode::Write {
+            let _ = writeln!(
+                out,
+                "impl ::std::ops::DerefMut for {name}<'_> {{
+fn deref_mut(&mut self) -> &mut Self::Target {{ &mut self.0 }}
+}}"
+            );
+        }
+        let _ = writeln!(out, "impl {name}<'_> {{");
+        let item = &model.blocks[lookups.pair];
+        let element = &lookups.element;
         let mut names = crate::names::Names::default();
         let mut parameters = String::new();
         let mut path = String::from("owner");
@@ -159,14 +194,17 @@ impl {name}<'_> {{"
             format!("({parameters})")
         };
         for (unique, key) in item.uniques.iter().zip(&item.unique_keys) {
-            let Some(fields) = model.unique_fields(*pair, unique) else {
+            let Some(fields) = model.unique_fields(lookups.pair, unique) else {
                 continue;
             };
             let (params, parts, suffix) = lookup_key(model, &fields);
             let name = names.claim(&format!("find_by_{suffix}"));
             method(
                 out,
-                &format!("{name}(&mut self, {params}) -> {OPTION}<{element}>"),
+                &format!(
+                    "{name}({}, {params}) -> {OPTION}<{element}>",
+                    mode.receiver()
+                ),
                 &format!(
                     "self.0.find_pair({key}, {}, |owner, {keys}| {path})",
                     key_parts(&parts)
@@ -181,14 +219,14 @@ impl {name}<'_> {{"
         model: &Model<'_>,
         block: BlockId,
         index: usize,
-        mode: Projection,
+        mode: Mode,
         out: &mut String,
     ) -> String {
         let member = &model.blocks[block].fields[index];
         let field = &member.name;
         let (borrow, get, optional) = match mode {
-            Projection::Read => ("&", "get", "as_ref"),
-            Projection::Write => ("&mut ", "get_mut", "as_mut"),
+            Mode::Read => ("&", "get", "as_ref"),
+            Mode::Write => ("&mut ", "get_mut", "as_mut"),
         };
         let value = match model.blocks[block].kind {
             BlockKind::Stage {
@@ -233,20 +271,4 @@ impl {name}<'_> {{"
             value
         }
     }
-}
-
-fn title(name: &str) -> String {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .into_iter()
-        .flat_map(char::to_uppercase)
-        .chain(chars)
-        .collect()
-}
-
-#[derive(Clone, Copy)]
-enum Projection {
-    Read,
-    Write,
 }

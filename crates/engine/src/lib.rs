@@ -18,7 +18,7 @@ mod set;
 mod single;
 mod table;
 
-pub use collection::{FieldTx, PairRow, RowSource};
+pub use collection::{FieldRead, FieldTx, PairRow, RowSource};
 pub use errors::{Fault, FaultKind, Promise};
 pub use flow::{Failure, Flow, Store, Time};
 pub use identity::{Origin, Ref};
@@ -28,5 +28,7 @@ pub use relations::{Facts, Relations};
 pub use row_ref::RowRef;
 pub use sequence::Sequence;
 pub use set::{Pairs, Set};
-pub use single::{Count, Single, SingleSubset, SingleSubsetTx, SingleTx};
-pub use table::{Table, TableOrder, TableSource, TableTx};
+pub use single::{
+    Count, Single, SingleRead, SingleSubset, SingleSubsetRead, SingleSubsetTx, SingleTx,
+};
+pub use table::{Table, TableOrder, TableRead, TableSource, TableTx};

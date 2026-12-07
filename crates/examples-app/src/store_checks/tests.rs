@@ -254,15 +254,16 @@ fn nested_pair_keys_are_scoped_to_each_parent_pair() {
     );
     store
         .flow(2, 0, |flow| {
-            let mut tx = state.tx(flow)?;
+            let read = state.read_tx(flow)?;
+            let first = read.defaults_code_steps(Code(1));
+            assert_eq!(first.find_by_owner(&Code(3)), Some(Step(10)));
+            assert_eq!(first.get(Step(10)).unwrap().owner(), &Code(3));
             assert_eq!(
-                tx.defaults_code_steps(Code(1)).find_by_owner(&Code(3)),
-                Some(Step(10))
-            );
-            assert_eq!(
-                tx.defaults_code_steps(Code(2)).find_by_owner(&Code(3)),
+                read.defaults_code_steps(Code(2)).find_by_owner(&Code(3)),
                 Some(Step(20))
             );
+
+            let mut tx = state.tx(flow)?;
             assert!(tx.defaults_codes().remove(Code(1)));
             assert_eq!(
                 tx.defaults_code_steps(Code(1)).find_by_owner(&Code(3)),

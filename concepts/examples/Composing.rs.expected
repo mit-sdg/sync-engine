@@ -61,6 +61,11 @@ mod state_access {
             self.relations.check_store(flow, "Composing")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Composing")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -88,6 +93,32 @@ mod state_access {
                 (),
                 |row, _| Some(&row.parts),
                 |row, _| Some(&mut row.parts),
+            )
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn wholes(&self) -> WholesRead<'_> {
+            WholesRead(self.state.wholes.read(self.flow))
+        }
+        pub fn whole_parts(
+            &self,
+            id: Whole,
+        ) -> engine::FieldRead<'_, WholeFields, engine::Pairs<Part, WholePart>, ()> {
+            engine::FieldRead::new(
+                self.flow,
+                engine::RowSource::Table(self.state.wholes, id.0),
+                (),
+                |row, _| Some(&row.parts),
             )
         }
     }
@@ -125,6 +156,20 @@ mod state_access {
         }
     }
 
+    pub struct WholesRead<'a>(engine::TableRead<'a, WholeFields>);
+
+    impl WholesRead<'_> {
+        pub fn get(&self, id: Whole) -> ::std::option::Option<WholeFieldsView<'_>> {
+            self.0.get(id.0).map(WholeFieldsView)
+        }
+        pub fn contains(&self, id: Whole) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = Whole> + '_ {
+            self.0.iter().map(Whole)
+        }
+    }
+
     #[derive(Clone, Copy)]
     pub struct WholePartView<'a>(&'a WholePart);
 
@@ -139,6 +184,27 @@ mod state_access {
         fn view(&self) -> Self::View<'_> {
             WholePartView(self)
         }
+    }
+
+    pub trait Actions {
+        fn set(&self, tx: &mut Tx<'_>, whole: Whole, part: Part, amount: values::Amount) -> ();
+        fn remove(&self, tx: &mut Tx<'_>, whole: Whole, part: Part) -> ();
+        fn clear(&self, tx: &mut Tx<'_>, whole: Whole) -> ();
+    }
+
+    pub struct PartsRow {
+        pub part: Part,
+        pub amount: values::Amount,
+    }
+
+    pub struct WholesUsingRow {
+        pub whole: Whole,
+        pub amount: values::Amount,
+    }
+
+    pub trait Queries {
+        fn parts(&self, tx: &ReadTx<'_>, whole: Whole) -> ::std::vec::Vec<PartsRow>;
+        fn wholes_using(&self, tx: &ReadTx<'_>, part: Part) -> ::std::vec::Vec<WholesUsingRow>;
     }
 }
 

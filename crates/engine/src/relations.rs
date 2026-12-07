@@ -216,11 +216,14 @@ impl Relations {
     }
 
     pub fn check_store(self, flow: &mut Flow, concept: &'static str) -> Result<(), Fault> {
-        if flow.slot(self.0).is_some() {
-            Ok(())
-        } else {
-            Err(flow.fault(Fault::at(FaultKind::WrongStore, concept)))
-        }
+        self.check_read(flow, concept)
+            .map_err(|fault| flow.fault(fault))
+    }
+
+    pub fn check_read(self, flow: &Flow, concept: &'static str) -> Result<(), Fault> {
+        flow.slot(self.0)
+            .map(|_| ())
+            .ok_or_else(|| Fault::at(FaultKind::WrongStore, concept))
     }
 
     pub fn members<'a>(self, flow: &'a Flow, scope: Key) -> impl Iterator<Item = Ref> + use<'a> {
@@ -250,13 +253,9 @@ impl Relations {
         owner: Option<RowRef>,
         key: Vec<KeyPart>,
     ) -> Option<RowRef> {
-        let members = flow.slot(self.0)?.unique.get(&(scope, owner, key))?;
-        let first = members.iter().min_by_key(|member| member.root)?.clone();
-        if let Some(second) = members
-            .iter()
-            .filter(|&member| *member != first)
-            .min_by_key(|member| member.root)
-        {
+        let (first, second) = self.lookup(flow, scope, owner, key)?;
+        let first = first.clone();
+        if let Some(second) = second {
             flow.fault(Fault::new(
                 FaultKind::AmbiguousLookup,
                 scope.declaration(),
@@ -264,6 +263,33 @@ impl Relations {
             ));
         }
         Some(first)
+    }
+
+    pub(crate) fn find_unique(
+        self,
+        flow: &Flow,
+        scope: Key,
+        owner: Option<RowRef>,
+        key: Vec<KeyPart>,
+    ) -> Option<&RowRef> {
+        let (first, second) = self.lookup(flow, scope, owner, key)?;
+        second.is_none().then_some(first)
+    }
+
+    fn lookup(
+        self,
+        flow: &Flow,
+        scope: Key,
+        owner: Option<RowRef>,
+        key: Vec<KeyPart>,
+    ) -> Option<(&RowRef, Option<&RowRef>)> {
+        let members = flow.slot(self.0)?.unique.get(&(scope, owner, key))?;
+        let first = members.iter().min_by_key(|member| member.root)?;
+        let second = members
+            .iter()
+            .filter(|&member| member != first)
+            .min_by_key(|member| member.root);
+        Some((first, second))
     }
 
     pub(crate) fn check(self, flow: &Flow, touched: &Touched) -> Result<(), Fault> {

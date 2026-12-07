@@ -11,40 +11,84 @@ use crate::{
     state,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Write,
+    Read,
+}
+
+impl Mode {
+    const ALL: [Self; 2] = [Self::Write, Self::Read];
+
+    pub(crate) fn suffix(self) -> &'static str {
+        match self {
+            Self::Write => "Tx",
+            Self::Read => "Read",
+        }
+    }
+
+    pub(crate) fn receiver(self) -> &'static str {
+        match self {
+            Self::Write => "&mut self",
+            Self::Read => "&self",
+        }
+    }
+}
+
 pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kind<'_>]) -> String {
     let mut out = String::new();
     let locals = state::locals(model);
     let collectors = facts::render(model, &locals, &mut out);
     state::render(model, &locals, &collectors, &mut out);
-    out.push_str("pub struct Tx<'a> {\n");
-    if model
-        .blocks
-        .iter()
-        .any(|block| block.kind.storage().is_some())
-    {
-        out.push_str("    state: &'a State,\n");
-    }
-    out.push_str("    flow: &'a mut engine::Flow,\n}\n\nimpl Tx<'_> {\n");
-    method(&mut out, "now(&self) -> engine::Time", "self.flow.now()");
-    method(&mut out, "random(&mut self) -> u64", "self.flow.random()");
-    for access in model
-        .blocks
-        .iter()
-        .filter_map(|block| block.access.as_ref())
-    {
-        let name = &access.method;
-        let access = &access.ty;
-        method(
-            &mut out,
-            &format!("{name}(&mut self) -> {access}<'_>"),
-            &format!("{access}(self.state.{name}.tx(self.flow))"),
-        );
-    }
     let collections = collections::accessors(model, kinds);
-    for field in &collections {
-        field.factory(model, &mut out);
+    let read_names: Vec<_> = model
+        .blocks
+        .iter()
+        .map(|block| {
+            block
+                .access
+                .as_ref()
+                .map(|access| model.names.claim(&format!("{}Read", access.stem)))
+        })
+        .collect();
+    for mode in Mode::ALL {
+        let (tx, borrow, engine_method) = match mode {
+            Mode::Write => ("Tx", "&'a mut", "tx"),
+            Mode::Read => ("ReadTx", "&'a", "read"),
+        };
+        if mode == Mode::Read {
+            out.push_str("/// Read-only access to the concept's state.\n");
+        }
+        let _ = writeln!(out, "pub struct {tx}<'a> {{");
+        if read_names.iter().any(Option::is_some) {
+            out.push_str("state: &'a State,\n");
+        }
+        let _ = writeln!(out, "flow: {borrow} engine::Flow,\n}}\n\nimpl {tx}<'_> {{");
+        method(&mut out, "now(&self) -> engine::Time", "self.flow.now()");
+        if mode == Mode::Write {
+            method(&mut out, "random(&mut self) -> u64", "self.flow.random()");
+        }
+        for (block, read) in model.blocks.iter().zip(&read_names) {
+            let (Some(access), Some(read)) = (&block.access, read) else {
+                continue;
+            };
+            let name = &access.method;
+            let wrapper = if mode == Mode::Write {
+                &access.ty
+            } else {
+                read
+            };
+            method(
+                &mut out,
+                &format!("{name}({}) -> {wrapper}<'_>", mode.receiver()),
+                &format!("{wrapper}(self.state.{name}.{engine_method}(self.flow))"),
+            );
+        }
+        for field in &collections {
+            field.factory(model, mode, &mut out);
+        }
+        out.push_str("}\n\n");
     }
-    out.push_str("}\n\n");
 
     for (id, block) in model.blocks.iter().enumerate() {
         let row = block.row_type();
@@ -57,25 +101,31 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
                 );
             }
         }
-        let (Some(storage), Some(access)) = (block.kind.storage(), &block.access) else {
+        let (Some(storage), Some(access), Some(read)) =
+            (block.kind.storage(), &block.access, &read_names[id])
+        else {
             continue;
         };
-        let access = &access.ty;
-        let engine_tx = storage.name();
-        let _ = writeln!(
-            out,
-            "pub struct {access}<'a>(engine::{engine_tx}Tx<'a, {row}>);\n\nimpl {access}<'_> {{"
-        );
-        if matches!(storage, Storage::Table) {
-            table(model, id, &mut out);
-        } else {
-            singleton(model, id, &mut out);
+        for (mode, wrapper) in [(Mode::Write, &access.ty), (Mode::Read, read)] {
+            let engine_tx = storage.name();
+            let suffix = mode.suffix();
+            let _ = writeln!(
+                out,
+                "pub struct {wrapper}<'a>(engine::{engine_tx}{suffix}<'a, {row}>);\n\nimpl {wrapper}<'_> {{"
+            );
+            if matches!(storage, Storage::Table) {
+                table(model, id, mode, &mut out);
+            } else {
+                singleton(model, id, mode, &mut out);
+            }
+            lookups(model, id, mode, &mut out);
+            out.push_str("}\n\n");
         }
-        lookups(model, id, &mut out);
-        out.push_str("}\n\n");
     }
     for field in &collections {
-        field.lookups(model, &mut out);
+        for mode in Mode::ALL {
+            field.lookups(model, mode, &mut out);
+        }
     }
     out
 }
@@ -99,7 +149,7 @@ fn view(model: &Model<'_>, id: BlockId, view: &str, out: &mut String) {
     out.push_str("}\n\n");
 }
 
-fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
+fn table(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
     let block = &model.blocks[id];
     let Some(base) = block.base else { return };
     let identity = &model.identities[base];
@@ -109,37 +159,14 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
             | BlockKind::ParameterSet(Collection::Seq)
             | BlockKind::Subset(Collection::Seq)
     );
-    if matches!(block.kind, BlockKind::OwnedSet(_)) {
-        let (parameter, value) = row_argument(block.row.as_deref());
-        let add = if ordered { "append" } else { "add" };
-        method(
+    if mode == Mode::Write {
+        table_insert(
             out,
-            &format!("{add}(&mut self{parameter}) -> Result<{identity}, engine::Fault>"),
-            &format!("self.0.add({value}).map({identity})"),
-        );
-        method(
-            out,
-            &format!("reserve(&mut self) -> Result<{identity}, engine::Fault>"),
-            &format!("self.0.reserve().map({identity})"),
-        );
-        method(
-            out,
-            &format!("fill(&mut self, id: {identity}{parameter})"),
-            &format!("self.0.fill(id.0, {value});"),
-        );
-    } else {
-        let verb = if base == id {
-            "set"
-        } else if ordered {
-            "append"
-        } else {
-            "add"
-        };
-        let (parameter, value) = row_argument(block.row.as_deref());
-        method(
-            out,
-            &format!("{verb}(&mut self, id: {identity}{parameter})"),
-            &format!("self.0.set(id.0, {value});"),
+            block.kind,
+            block.row.as_deref(),
+            identity,
+            base == id,
+            ordered,
         );
     }
     if let Some(view) = &block.view {
@@ -159,6 +186,9 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
         &format!("iter(&self) -> impl Iterator<Item = {identity}> + '_"),
         &format!("self.0.iter().map({identity})"),
     );
+    if mode == Mode::Read {
+        return;
+    }
     if ordered {
         must_use(
             out,
@@ -185,6 +215,49 @@ fn table(model: &Model<'_>, id: BlockId, out: &mut String) {
     }
 }
 
+fn table_insert(
+    out: &mut String,
+    kind: BlockKind<'_>,
+    row: Option<&str>,
+    identity: &str,
+    is_base: bool,
+    ordered: bool,
+) {
+    if matches!(kind, BlockKind::OwnedSet(_)) {
+        let (parameter, value) = row_argument(row);
+        let add = if ordered { "append" } else { "add" };
+        method(
+            out,
+            &format!("{add}(&mut self{parameter}) -> Result<{identity}, engine::Fault>"),
+            &format!("self.0.add({value}).map({identity})"),
+        );
+        method(
+            out,
+            &format!("reserve(&mut self) -> Result<{identity}, engine::Fault>"),
+            &format!("self.0.reserve().map({identity})"),
+        );
+        method(
+            out,
+            &format!("fill(&mut self, id: {identity}{parameter})"),
+            &format!("self.0.fill(id.0, {value});"),
+        );
+    } else {
+        let verb = if is_base {
+            "set"
+        } else if ordered {
+            "append"
+        } else {
+            "add"
+        };
+        let (parameter, value) = row_argument(row);
+        method(
+            out,
+            &format!("{verb}(&mut self, id: {identity}{parameter})"),
+            &format!("self.0.set(id.0, {value});"),
+        );
+    }
+}
+
 fn row_argument(row: Option<&str>) -> (String, &'static str) {
     row.map_or_else(
         || (String::new(), "()"),
@@ -192,9 +265,9 @@ fn row_argument(row: Option<&str>) -> (String, &'static str) {
     )
 }
 
-fn singleton(model: &Model<'_>, id: BlockId, out: &mut String) {
+fn singleton(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
     let block = &model.blocks[id];
-    let required = block.kind.count() == Some(&SingletonCount::Exactly);
+    let required = mode == Mode::Write && block.kind.count() == Some(&SingletonCount::Exactly);
     let (ty, map, set, value) = if let Some(base) = block.base {
         let identity = &model.identities[base];
         if let Some(view) = &block.view {
@@ -246,16 +319,20 @@ fn singleton(model: &Model<'_>, id: BlockId, out: &mut String) {
             &format!("get(&self) -> {OPTION}<{ty}>"),
             &format!("self.0.optional(){map}"),
         );
-        method(out, "clear(&mut self)", "self.0.clear();");
+        if mode == Mode::Write {
+            method(out, "clear(&mut self)", "self.0.clear();");
+        }
     }
-    method(
-        out,
-        &format!("set(&mut self{set})"),
-        &format!("self.0.set({value});"),
-    );
+    if mode == Mode::Write {
+        method(
+            out,
+            &format!("set(&mut self{set})"),
+            &format!("self.0.set({value});"),
+        );
+    }
 }
 
-fn lookups(model: &Model<'_>, block: BlockId, out: &mut String) {
+fn lookups(model: &Model<'_>, block: BlockId, mode: Mode, out: &mut String) {
     let Some(base) = model.blocks[block].base else {
         return;
     };
@@ -323,7 +400,10 @@ fn lookups(model: &Model<'_>, block: BlockId, out: &mut String) {
             );
             method(
                 out,
-                &format!("{name}(&mut self, {params}) -> {OPTION}<{identity}>"),
+                &format!(
+                    "{name}({}, {params}) -> {OPTION}<{identity}>",
+                    mode.receiver()
+                ),
                 &body,
             );
         }

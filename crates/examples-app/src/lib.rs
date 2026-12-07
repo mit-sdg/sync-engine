@@ -1,5 +1,10 @@
 //! Compile fixture for the repository's example concepts.
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 pub mod categorizing;
 pub mod composing;
 pub mod featuring;

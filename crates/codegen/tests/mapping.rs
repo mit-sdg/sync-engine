@@ -126,3 +126,60 @@ actions
     }
     assert!(!rust.contains("__"), "{rust}");
 }
+
+#[test]
+fn signatures_use_checked_parts_and_keep_state_names() {
+    let rust = generate(
+        r#"concept Signatures [Actor]
+
+purpose
+  Test generated signatures.
+
+principle
+  An actor can move a post.
+
+state
+  a set of Posts with
+    a Status is Draft or Published
+  a MoveOutput with
+    a Status
+  a SearchRow with
+    a Status
+
+actions
+  move (tx: Actor, type: optional Status, posts: seq of Post) : (post: Post, notedAt: Stamp)
+    Moves a post.
+    More prose is not a doc comment.
+    refuses NotReady when the post is not ready
+    refuses NotFound
+  list_options () : (chosen: set of Actor, Status)
+
+queries
+  search () : many (Post, notedAt: Stamp)
+    Finds posts.
+  exact () : (status: optional Status)
+  maybe () : optional (status: optional Status)
+  all () : many (Post)
+"#,
+    );
+    for line in [
+        "use super::values;",
+        "pub struct MoveOutput {",
+        "pub struct MoveOutputType {",
+        "pub struct ListOptionsOutput {",
+        "pub post: PostId,",
+        "pub noted_at: values::Stamp,",
+        "pub chosen: ::std::vec::Vec<Actor>,",
+        "pub enum MoveRefusal {\n/// the post is not ready\nNotReady,\nNotFound,",
+        "/// Moves a post.\nfn r#move(&self, tx_field: &mut Tx<'_>, tx: Actor, r#type: ::std::option::Option<Status>, posts: ::std::vec::Vec<PostId>) -> Result<MoveOutputType, MoveRefusal>;",
+        "pub struct SearchRow {",
+        "pub struct SearchRowType {",
+        "/// Finds posts.\nfn search(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<SearchRowType>;",
+        "fn exact(&self, tx: &ReadTx<'_>) -> ::std::option::Option<Status>;",
+        "fn maybe(&self, tx: &ReadTx<'_>) -> ::std::option::Option<::std::option::Option<Status>>;",
+        "fn all(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PostId>;",
+    ] {
+        assert!(rust.contains(line), "missing {line:?} in {rust}");
+    }
+    assert!(!rust.contains("More prose"));
+}

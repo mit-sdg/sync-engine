@@ -1,4 +1,4 @@
-use std::borrow::Borrow;
+use std::{borrow::Borrow, ops::Deref};
 
 use crate::{
     Flow, Key, KeyPart, Pairs, Ref, Relations, RowRef, Sequence, Set, Single, SingleSubset, Table,
@@ -50,13 +50,21 @@ impl<R: 'static> RowSource<R> {
     }
 }
 
-/// A flow's access to a set, seq, or pairs projected from a stored row.
-pub struct FieldTx<'a, R, C, K = ()> {
-    flow: &'a mut Flow,
+type Project<R, C, K> = for<'r> fn(&'r R, &K) -> Option<&'r C>;
+type ProjectMut<R, C, K> = for<'r> fn(&'r mut R, &K) -> Option<&'r mut C>;
+
+/// A flow's write access to a projected collection.
+pub type FieldTx<'a, R, C, K = ()> = FieldAccess<R, C, K, &'a mut Flow, ProjectMut<R, C, K>>;
+
+/// A flow's read access to a projected collection.
+pub type FieldRead<'a, R, C, K = ()> = FieldAccess<R, C, K, &'a Flow, ()>;
+
+pub struct FieldAccess<R, C, K, F, W> {
+    flow: F,
     row: RowSource<R>,
     keys: K,
-    read: for<'r> fn(&'r R, &K) -> Option<&'r C>,
-    write: for<'r> fn(&'r mut R, &K) -> Option<&'r mut C>,
+    read: Project<R, C, K>,
+    write: W,
 }
 
 impl<'a, R: Clone + 'static, C, K> FieldTx<'a, R, C, K> {
@@ -64,8 +72,8 @@ impl<'a, R: Clone + 'static, C, K> FieldTx<'a, R, C, K> {
         flow: &'a mut Flow,
         row: RowSource<R>,
         keys: K,
-        read: for<'r> fn(&'r R, &K) -> Option<&'r C>,
-        write: for<'r> fn(&'r mut R, &K) -> Option<&'r mut C>,
+        read: Project<R, C, K>,
+        write: ProjectMut<R, C, K>,
     ) -> Self {
         match row {
             RowSource::Single(single) => single.check_required(flow),
@@ -79,10 +87,6 @@ impl<'a, R: Clone + 'static, C, K> FieldTx<'a, R, C, K> {
             read,
             write,
         }
-    }
-
-    fn collection(&self) -> Option<&C> {
-        (self.read)(self.row.get(self.flow)?, &self.keys)
     }
 
     fn change<O>(&mut self, edit: impl FnOnce(&mut C) -> O) -> Option<O> {
@@ -104,6 +108,24 @@ impl<'a, R: Clone + 'static, C, K> FieldTx<'a, R, C, K> {
     }
 }
 
+impl<'a, R: 'static, C, K> FieldRead<'a, R, C, K> {
+    pub fn new(flow: &'a Flow, row: RowSource<R>, keys: K, read: Project<R, C, K>) -> Self {
+        Self {
+            flow,
+            row,
+            keys,
+            read,
+            write: (),
+        }
+    }
+}
+
+impl<R: 'static, C, K, F: Deref<Target = Flow>, W> FieldAccess<R, C, K, F, W> {
+    fn collection(&self) -> Option<&C> {
+        (self.read)(self.row.get(&self.flow)?, &self.keys)
+    }
+}
+
 impl<R: Clone + 'static, T, K> FieldTx<'_, R, Sequence<T>, K> {
     pub fn append(&mut self, element: T) {
         self.change(|seq| seq.append(element));
@@ -118,7 +140,9 @@ impl<R: Clone + 'static, T, K> FieldTx<'_, R, Sequence<T>, K> {
     pub fn remove(&mut self, position: usize) -> Option<T> {
         self.change(|seq| seq.remove(position)).flatten()
     }
+}
 
+impl<R: 'static, T, K, F: Deref<Target = Flow>, W> FieldAccess<R, Sequence<T>, K, F, W> {
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.collection().into_iter().flat_map(Sequence::iter)
     }
@@ -135,7 +159,9 @@ impl<R: Clone + 'static, T: Eq, K> FieldTx<'_, R, Set<T>, K> {
         self.change(|set| set.remove(element.borrow()))
             .unwrap_or(false)
     }
+}
 
+impl<R: 'static, T: Eq, K, F: Deref<Target = Flow>, W> FieldAccess<R, Set<T>, K, F, W> {
     pub fn contains(&self, element: impl Borrow<T>) -> bool {
         self.collection()
             .is_some_and(|set| set.contains(element.borrow()))
@@ -160,17 +186,6 @@ impl<R: Clone + 'static, K: Eq, V: PairRow, A> FieldTx<'_, R, Pairs<K, V>, A> {
             .is_some()
     }
 
-    pub fn get(&self, element: impl Borrow<K>) -> Option<V::View<'_>> {
-        self.collection()?.get(element.borrow()).map(PairRow::view)
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&K, V::View<'_>)> {
-        self.collection()
-            .into_iter()
-            .flat_map(Pairs::iter)
-            .map(|(key, row)| (key, row.view()))
-    }
-
     pub fn find_pair(
         &mut self,
         key: Key,
@@ -184,6 +199,35 @@ impl<R: Clone + 'static, K: Eq, V: PairRow, A> FieldTx<'_, R, Pairs<K, V>, A> {
         relations
             .find(self.flow, key, Some(path(owner, &self.keys)), parts)?
             .element()
+    }
+}
+
+impl<R: 'static, K: Eq + Clone + 'static, V, A> FieldRead<'_, R, Pairs<K, V>, A> {
+    pub fn find_pair(
+        &self,
+        key: Key,
+        parts: Vec<KeyPart>,
+        path: impl FnOnce(RowRef, &A) -> RowRef,
+    ) -> Option<K> {
+        let (relations, owner) = self.row.owner(self.flow)?;
+        relations
+            .find_unique(self.flow, key, Some(path(owner, &self.keys)), parts)?
+            .element()
+    }
+}
+
+impl<R: 'static, K: Eq, V: PairRow, A, F: Deref<Target = Flow>, W>
+    FieldAccess<R, Pairs<K, V>, A, F, W>
+{
+    pub fn get(&self, element: impl Borrow<K>) -> Option<V::View<'_>> {
+        self.collection()?.get(element.borrow()).map(PairRow::view)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&K, V::View<'_>)> {
+        self.collection()
+            .into_iter()
+            .flat_map(Pairs::iter)
+            .map(|(key, row)| (key, row.view()))
     }
 }
 

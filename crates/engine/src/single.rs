@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{ops::Deref, rc::Rc};
 
 use crate::{
     Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Ref, Relations, RowRef, Store, flow::Slot,
@@ -40,6 +40,7 @@ impl<T> Clone for Single<T> {
 
 pub type SingleSubset<T> = Single<(Ref, T)>;
 pub type SingleSubsetTx<'a, T> = SingleTx<'a, (Ref, T)>;
+pub type SingleSubsetRead<'a, T> = SingleRead<'a, (Ref, T)>;
 
 impl<T: 'static> SingleSubset<T> {
     pub fn subset(
@@ -117,7 +118,11 @@ impl<T: 'static> Single<T> {
     }
 
     pub fn tx(self, flow: &mut Flow) -> SingleTx<'_, T> {
-        SingleTx { single: self, flow }
+        SingleAccess { single: self, flow }
+    }
+
+    pub fn read(self, flow: &Flow) -> SingleRead<'_, T> {
+        SingleAccess { single: self, flow }
     }
 
     pub fn get(self, flow: &Flow) -> Option<&T> {
@@ -172,19 +177,18 @@ impl<T: 'static> Single<T> {
     }
 }
 
-pub struct SingleTx<'a, T> {
+pub type SingleTx<'a, T> = SingleAccess<T, &'a mut Flow>;
+pub type SingleRead<'a, T> = SingleAccess<T, &'a Flow>;
+
+pub struct SingleAccess<T, F> {
     single: Single<T>,
-    flow: &'a mut Flow,
+    flow: F,
 }
 
 impl<T: 'static> SingleTx<'_, T> {
     pub fn get(&mut self) -> Result<&T, Fault> {
         self.flow
             .require(self.single.cell, self.single.key.declaration())
-    }
-
-    pub fn optional(&self) -> Option<&T> {
-        self.single.get(self.flow)
     }
 
     pub fn try_get(&mut self) -> Option<&T> {
@@ -207,11 +211,28 @@ impl<T: 'static> SingleTx<'_, T> {
     }
 }
 
-impl<T: 'static> SingleSubsetTx<'_, T> {
-    pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> {
-        self.single.relations.members(self.flow, key)
+impl<T: 'static, F: Deref<Target = Flow>> SingleAccess<T, F> {
+    pub fn optional(&self) -> Option<&T> {
+        self.single.get(&self.flow)
     }
+}
 
+impl<T: 'static, F: Deref<Target = Flow>> SingleAccess<(Ref, T), F> {
+    pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
+        self.single.relations.members(&self.flow, key)
+    }
+}
+
+impl<T: 'static> SingleSubsetRead<'_, T> {
+    pub fn find_parts(&self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
+        self.single
+            .relations
+            .find_unique(self.flow, key, None, parts)?
+            .id()
+    }
+}
+
+impl<T: 'static> SingleSubsetTx<'_, T> {
     pub fn find_parts(&mut self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
         self.single
             .relations

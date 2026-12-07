@@ -86,6 +86,11 @@ mod state_access {
             self.relations.check_store(flow, "Reviewing")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Reviewing")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -105,6 +110,24 @@ mod state_access {
         }
         pub fn pinned_reviews(&mut self) -> PinnedReviewsTx<'_> {
             PinnedReviewsTx(self.state.pinned_reviews.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn reviews(&self) -> ReviewsRead<'_> {
+            ReviewsRead(self.state.reviews.read(self.flow))
+        }
+        pub fn pinned_reviews(&self) -> PinnedReviewsRead<'_> {
+            PinnedReviewsRead(self.state.pinned_reviews.read(self.flow))
         }
     }
 
@@ -181,6 +204,32 @@ mod state_access {
         }
     }
 
+    pub struct ReviewsRead<'a>(engine::TableRead<'a, Review>);
+
+    impl ReviewsRead<'_> {
+        pub fn get(&self, id: ReviewId) -> ::std::option::Option<ReviewView<'_>> {
+            self.0.get(id.0).map(ReviewView)
+        }
+        pub fn contains(&self, id: ReviewId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = ReviewId> + '_ {
+            self.0.iter().map(ReviewId)
+        }
+        pub fn find_by_item_and_reviewer(
+            &self,
+            item: &Item,
+            reviewer: &Reviewer,
+        ) -> ::std::option::Option<ReviewId> {
+            self.0
+                .find_parts(
+                    REVIEWS_UNIQUE_ITEM_AND_REVIEWER,
+                    vec![engine::KeyPart::new(item), engine::KeyPart::new(reviewer)],
+                )
+                .map(ReviewId)
+        }
+    }
+
     pub struct PinnedReviewsTx<'a>(engine::TableTx<'a, ()>);
 
     impl PinnedReviewsTx<'_> {
@@ -201,6 +250,59 @@ mod state_access {
         pub fn remove(&mut self, id: ReviewId) -> bool {
             self.0.remove(id.0)
         }
+    }
+
+    pub struct PinnedReviewsRead<'a>(engine::TableRead<'a, ()>);
+
+    impl PinnedReviewsRead<'_> {
+        pub fn contains(&self, id: ReviewId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = ReviewId> + '_ {
+            self.0.iter().map(ReviewId)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ReviewRefusal {
+        /// the reviewer has already reviewed the item
+        AlreadyReviewed,
+    }
+
+    pub trait Actions {
+        fn review(
+            &self,
+            tx: &mut Tx<'_>,
+            item: Item,
+            reviewer: Reviewer,
+            rating: values::Rating,
+            note: values::Note,
+        ) -> Result<ReviewId, ReviewRefusal>;
+        fn edit(
+            &self,
+            tx: &mut Tx<'_>,
+            review: ReviewId,
+            rating: values::Rating,
+            note: values::Note,
+        ) -> ();
+        fn pin(&self, tx: &mut Tx<'_>, review: ReviewId) -> ();
+        fn move_pin(&self, tx: &mut Tx<'_>, review: ReviewId, before: ReviewId) -> ();
+        fn unpin(&self, tx: &mut Tx<'_>, review: ReviewId) -> ();
+    }
+
+    pub struct ReviewsRow {
+        pub review: ReviewId,
+        pub reviewer: Reviewer,
+        pub rating: values::Rating,
+    }
+
+    pub trait Queries {
+        /// in the order the reviews arrived
+        fn reviews(&self, tx: &ReadTx<'_>, item: Item) -> ::std::vec::Vec<ReviewsRow>;
+        /// in pin order
+        fn pinned(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<ReviewId>;
+        /// computed from the reviews; not stored
+        fn average(&self, tx: &ReadTx<'_>, item: Item) -> ::std::option::Option<values::Rating>;
     }
 }
 

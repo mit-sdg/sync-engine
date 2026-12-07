@@ -31,33 +31,31 @@ Early, unpublished, and still changing.
 
 ## Example
 
-Install each concept's generated `State` in a `Store`, run `store.startup(now, seed, …)` for initial setup, and then run actions with `store.flow(now, seed, …)`. Inside either closure, `state.tx(flow)` gives typed access to that one concept:
+Install each concept's generated `State` in a `Store` and run
+`store.startup(now, seed, …)` to set any required initial state. In a
+`store.flow(now, seed, …)` callback, actions use `state.tx(flow)` and
+queries use `state.read_tx(flow)`. Both check that the state belongs to
+the flow's store.
+
+For example, after startup, a Publishing query can read the public items:
 
 ```rust
-fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    let published_at = tx.now();
-    tx.items()
-        .set_status(item, publishing::ItemStatus::Published { published_at });
-}
+use examples_app::publishing::{Publishing, Queries};
 
-let mut store = Store::new()?;
-let mut state = publishing::State::new(&mut store)?;
-let origin = engine::Origin::new(&mut store)?;
-let item = store.startup(0, 0, |flow| {
-    let item = publishing::Item::bind(origin.allocate(flow)?);
-    state.tx(flow)?.items().set(item, publishing::ItemFields {
-        status: publishing::ItemStatus::Draft,
-    });
-    Ok::<_, Fault>(item)
-})?;
-store.flow(42, 0, |flow| {               // the flow's time and random seed
-    let mut tx = state.tx(flow)?;
-    publish(&mut tx, item);
-    Ok::<_, Fault>(())
+let published = store.flow(42, 0, |flow| {
+    let read = state.read_tx(flow)?;
+    Ok::<_, engine::Fault>(Publishing.published(&read))
 })?;
 ```
 
-Here the flow supplies the timestamp (`42`) and random seed (`0`). `publish` updates the item through the generated `Tx` facade. When the closure returns `Ok`, the store checks the state's promises and commits; if the closure returns an error or a promise fails, the undo log restores the previous state.
+`ReadTx` borrows the flow immutably and sees changes already made by that
+flow. A required singleton that has not been initialized and a unique
+lookup with more than one match both read as `None` through `ReadTx`;
+neither records a fault. Through writable `Tx`, those reads still fault.
+
+When an action flow returns `Ok`, the store checks the state's promises.
+A refusal, fault, or broken promise restores the previous state. See
+[the principle tests](../examples-app/src/principles.rs) for setup and examples.
 
 ## How it fits
 

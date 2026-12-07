@@ -89,7 +89,7 @@ pub(crate) fn render(
     };
     let _ = writeln!(
         out,
-        "Ok(Self {{ {fields} }})\n}}\n\npub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {{\nself.relations.check_store(flow, {concept:?})?;\nOk(Tx {{ {state}flow }})\n}}\n}}\n"
+        "Ok(Self {{ {fields} }})\n}}\n\npub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {{\nself.relations.check_store(flow, {concept:?})?;\nOk(Tx {{ {state}flow }})\n}}\n\npub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {{\nself.relations.check_read(flow, {concept:?})?;\nOk(ReadTx {{ {state}flow }})\n}}\n}}\n"
     );
 }
 

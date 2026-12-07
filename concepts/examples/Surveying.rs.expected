@@ -82,6 +82,11 @@ mod state_access {
             self.relations.check_store(flow, "Surveying")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Surveying")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -109,6 +114,32 @@ mod state_access {
                 (),
                 |row, _| Some(&row.chosen),
                 |row, _| Some(&mut row.chosen),
+            )
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn responses(&self) -> ResponsesRead<'_> {
+            ResponsesRead(self.state.responses.read(self.flow))
+        }
+        pub fn response_chosen(
+            &self,
+            id: ResponseId,
+        ) -> engine::FieldRead<'_, Response, engine::Set<Option>, ()> {
+            engine::FieldRead::new(
+                self.flow,
+                engine::RowSource::Table(self.state.responses, id.0),
+                (),
+                |row, _| Some(&row.chosen),
             )
         }
     }
@@ -177,6 +208,55 @@ mod state_access {
                 )
                 .map(ResponseId)
         }
+    }
+
+    pub struct ResponsesRead<'a>(engine::TableRead<'a, Response>);
+
+    impl ResponsesRead<'_> {
+        pub fn get(&self, id: ResponseId) -> ::std::option::Option<ResponseView<'_>> {
+            self.0.get(id.0).map(ResponseView)
+        }
+        pub fn contains(&self, id: ResponseId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = ResponseId> + '_ {
+            self.0.iter().map(ResponseId)
+        }
+        pub fn find_by_respondent_and_question(
+            &self,
+            respondent: &Respondent,
+            question: &Question,
+        ) -> ::std::option::Option<ResponseId> {
+            self.0
+                .find_parts(
+                    RESPONSES_UNIQUE_RESPONDENT_AND_QUESTION,
+                    vec![
+                        engine::KeyPart::new(respondent),
+                        engine::KeyPart::new(question),
+                    ],
+                )
+                .map(ResponseId)
+        }
+    }
+
+    pub trait Actions {
+        /// replaces any earlier response to the same question
+        fn respond(
+            &self,
+            tx: &mut Tx<'_>,
+            respondent: Respondent,
+            question: Question,
+            chosen: ::std::vec::Vec<Option>,
+        ) -> ResponseId;
+    }
+
+    pub trait Queries {
+        fn response(
+            &self,
+            tx: &ReadTx<'_>,
+            respondent: Respondent,
+            question: Question,
+        ) -> ::std::option::Option<::std::vec::Vec<Option>>;
     }
 }
 

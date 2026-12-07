@@ -56,6 +56,11 @@ mod state_access {
             self.relations.check_store(flow, "Categorizing")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Categorizing")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -83,6 +88,32 @@ mod state_access {
                 (),
                 |row, _| Some(&row.items),
                 |row, _| Some(&mut row.items),
+            )
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn categories(&self) -> CategoriesRead<'_> {
+            CategoriesRead(self.state.categories.read(self.flow))
+        }
+        pub fn category_items(
+            &self,
+            id: CategoryId,
+        ) -> engine::FieldRead<'_, Category, engine::Set<Item>, ()> {
+            engine::FieldRead::new(
+                self.flow,
+                engine::RowSource::Table(self.state.categories, id.0),
+                (),
+                |row, _| Some(&row.items),
             )
         }
     }
@@ -135,6 +166,48 @@ mod state_access {
                 .find_parts(CATEGORIES_UNIQUE_NAME, vec![engine::KeyPart::new(name)])
                 .map(CategoryId)
         }
+    }
+
+    pub struct CategoriesRead<'a>(engine::TableRead<'a, Category>);
+
+    impl CategoriesRead<'_> {
+        pub fn get(&self, id: CategoryId) -> ::std::option::Option<CategoryView<'_>> {
+            self.0.get(id.0).map(CategoryView)
+        }
+        pub fn contains(&self, id: CategoryId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = CategoryId> + '_ {
+            self.0.iter().map(CategoryId)
+        }
+        pub fn find_by_name(&self, name: &values::Name) -> ::std::option::Option<CategoryId> {
+            self.0
+                .find_parts(CATEGORIES_UNIQUE_NAME, vec![engine::KeyPart::new(name)])
+                .map(CategoryId)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CreateRefusal {
+        /// a category already has that name
+        DuplicateName,
+    }
+
+    pub trait Actions {
+        fn create(&self, tx: &mut Tx<'_>, name: values::Name) -> Result<CategoryId, CreateRefusal>;
+        fn rename(&self, tx: &mut Tx<'_>, category: CategoryId, name: values::Name) -> ();
+        fn add(&self, tx: &mut Tx<'_>, category: CategoryId, item: Item) -> ();
+        fn remove(&self, tx: &mut Tx<'_>, category: CategoryId, item: Item) -> ();
+    }
+
+    pub struct CategoriesRow {
+        pub category: CategoryId,
+        pub name: values::Name,
+    }
+
+    pub trait Queries {
+        fn categories(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<CategoriesRow>;
+        fn items(&self, tx: &ReadTx<'_>, category: CategoryId) -> ::std::vec::Vec<Item>;
     }
 }
 

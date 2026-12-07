@@ -13,8 +13,8 @@ without one.
 
 Early, unpublished, and still changing.
 
-- **Today:** generates from the `state` section, identity types, row structs, a fieldless enum for each classification plus an enum whose variants carry each stage's fields, a `State`, and a typed `Tx` facade with read views, setters, lookups for unique keys, and access to subsets, pairs, and sequences.
-- **Planned:** once the syntax of `actions` and `queries` is designed, `codegen` will also generate a trait from the `actions` section that the implementation must implement exactly (a missing, extra, or mistyped action becomes a compile error), along with query signatures.
+- From `state`: identities, row structs, classification and stage enums, and typed state access. `Tx` can write; `ReadTx` exposes only reads.
+- From `actions` and `queries`: traits, refusal enums, and structs for results with several parts. A missing or mistyped method or an undeclared refusal is a compile error.
 
 ## Example
 
@@ -40,6 +40,8 @@ codegen::build(&manifest.join("../../concepts/examples"), &out)?;
 pub mod values;                                         // hand-written value types
 include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 ```
+
+Implement the generated `Actions` and `Queries` traits on your concept's Rust type. For Publishing, `publish` takes an item and a writable transaction and returns either `values::Time` or `PublishRefusal`. The `published` query takes a read-only transaction and returns `Vec<PublishedRow>`. Define any value types used only in signatures in the same `values` module.
 
 Compositions and tests bind an outside `engine::Ref` with the generated parameter type's `bind` method. Owned-set `add` and `reserve` (and owned-seq `append`) return `Result<Id, engine::Fault>`. A seq field's `append` returns `()`; a failed projection faults the flow. Concept actions receive typed identities; their underlying references are private.
 
@@ -67,4 +69,5 @@ cargo fmt
 
 - [`notes/engine/04-codegen.md`](../../notes/engine/04-codegen.md): code generation design.
 - [`notes/spec/01-concept-file.md`](../../notes/spec/01-concept-file.md): the `.concept` file format.
+- [`notes/spec/02-actions-and-queries.md`](../../notes/spec/02-actions-and-queries.md): signatures, refusal codes, and generated Rust.
 - [`notes/ssf/`](../../notes/ssf/): what SSF means.

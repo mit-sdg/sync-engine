@@ -2,179 +2,159 @@ use engine::{Failure, Fault, FaultKind, Origin, Promise, Store};
 
 use crate::{flagging, publishing, sessioning};
 
-fn draft(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    tx.items().set(
-        item,
-        publishing::ItemFields {
-            status: publishing::ItemStatus::Draft,
-        },
-    );
-}
-
-fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    let published_at = tx.now();
-    tx.items()
-        .set_status(item, publishing::ItemStatus::Published { published_at });
-}
-
-fn archive(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    tx.items()
-        .set_status(item, publishing::ItemStatus::Archived);
-}
-
 #[test]
 fn publishing_keeps_the_time_only_while_published() {
+    use publishing::{
+        Actions, ArchiveRefusal, DraftRefusal, PublishRefusal, Publishing, Queries, Status,
+    };
+
     let mut store = Store::new().unwrap();
     let mut state = publishing::State::new(&mut store).unwrap();
     let external = Origin::new(&mut store).unwrap();
     let item = store
         .startup(0, 0, |flow| {
             let item = publishing::Item::bind(external.allocate(flow)?);
-            draft(&mut state.tx(flow)?, item);
+            assert_eq!(Publishing.status(&state.read_tx(flow)?, item), None);
+            assert_eq!(
+                Publishing.publish(&mut state.tx(flow)?, item),
+                Err(PublishRefusal::NotADraft)
+            );
+            Publishing.draft(&mut state.tx(flow)?, item).unwrap();
             Ok::<_, Fault>(item)
         })
         .unwrap();
-    store
-        .flow(42, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            assert!(tx.items().published().next().is_none());
-            publish(&mut tx, item);
-            let items = tx.items();
-            assert_eq!(items.published().collect::<Vec<_>>(), [item]);
-            let publishing::ItemStatus::Published { published_at } =
-                items.get(item).unwrap().status()
-            else {
-                panic!("publish left the item in the wrong stage");
-            };
-            assert_eq!(published_at.0, 42);
-            Ok::<_, Fault>(())
-        })
-        .unwrap();
-    store
-        .flow(43, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            archive(&mut tx, item);
-            let items = tx.items();
-            assert!(items.published().next().is_none());
-            assert!(matches!(
-                items.get(item).unwrap().status(),
-                publishing::ItemStatus::Archived
-            ));
-            Ok::<_, Fault>(())
-        })
-        .unwrap();
-}
-
-fn flag(
-    tx: &mut flagging::Tx<'_>,
-    reporter: flagging::Reporter,
-    target: flagging::Target,
-) -> Result<flagging::FlagId, Fault> {
-    tx.flags().add(flagging::Flag {
-        reporter,
-        target,
-        reason: flagging::values::Reason("spam".into()),
-        stage: flagging::FlagStage::Open,
-    })
-}
-
-fn dismiss(tx: &mut flagging::Tx<'_>, id: flagging::FlagId) {
-    tx.flags().set_stage(
-        id,
-        flagging::FlagStage::Dismissed {
-            explanation: flagging::values::Explanation("not spam".into()),
-        },
+    assert_eq!(
+        store.flow(41, 0, |flow| Publishing
+            .draft(&mut state.tx(flow).unwrap(), item)),
+        Err(Failure::Refused(DraftRefusal::AlreadyKnown))
     );
+    let published_at = store
+        .flow(42, 0, |flow| {
+            let read = state.read_tx(flow).unwrap();
+            assert_eq!(Publishing.status(&read, item), Some(Status::Draft));
+            assert!(Publishing.published(&read).is_empty());
+            Publishing.publish(&mut state.tx(flow).unwrap(), item)
+        })
+        .unwrap();
+    assert_eq!(published_at.0, 42);
+    assert_eq!(
+        store.flow(43, 0, |flow| Publishing
+            .publish(&mut state.tx(flow).unwrap(), item)),
+        Err(Failure::Refused(PublishRefusal::NotADraft))
+    );
+    store
+        .flow(44, 0, |flow| {
+            let read = state.read_tx(flow).unwrap();
+            assert_eq!(Publishing.status(&read, item), Some(Status::Published));
+            let rows = Publishing.published(&read);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].item, item);
+            assert_eq!(rows[0].published_at, published_at);
+            Publishing.archive(&mut state.tx(flow).unwrap(), item)
+        })
+        .unwrap();
+    assert_eq!(
+        store.flow(45, 0, |flow| Publishing
+            .archive(&mut state.tx(flow).unwrap(), item)),
+        Err(Failure::Refused(ArchiveRefusal::NotPublished))
+    );
+    store
+        .flow(46, 0, |flow| {
+            let read = state.read_tx(flow)?;
+            assert!(Publishing.published(&read).is_empty());
+            assert_eq!(Publishing.status(&read, item), Some(Status::Archived));
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
 }
 
 #[test]
 fn only_one_open_flag_per_reporter_and_target() {
+    use flagging::{
+        Actions, FlagDetailsRow, FlagRefusal, Flagging, Queries, Stage,
+        values::{Explanation, Reason},
+    };
+
     let mut store = Store::new().unwrap();
     let mut state = flagging::State::new(&mut store).unwrap();
     let people = Origin::new(&mut store).unwrap();
     let posts = Origin::new(&mut store).unwrap();
-    let (reporter, target, first) = store
+    let (reporter, target) = store
         .startup(0, 0, |flow| {
-            let reporter = flagging::Reporter::bind(people.allocate(flow)?);
-            let target = flagging::Target::bind(posts.allocate(flow)?);
             Ok::<_, Fault>((
-                reporter,
-                target,
-                flag(&mut state.tx(flow)?, reporter, target)?,
+                flagging::Reporter::bind(people.allocate(flow)?),
+                flagging::Target::bind(posts.allocate(flow)?),
             ))
         })
         .unwrap();
-
-    let mut second = None;
-    let result = store.flow(1, 0, |flow| {
-        second = Some(flag(&mut state.tx(flow)?, reporter, target)?);
-        Ok::<_, Fault>(())
+    let app = Flagging::new(FlagDetailsRow {
+        target,
+        stage: Stage::Open,
     });
-    let Err(Failure::Fault(fault)) = result else {
-        panic!("duplicate flag committed")
-    };
-    assert_eq!(fault.kind, FaultKind::Promise(Promise::Unique));
-    assert_eq!(fault.declaration, "Open Flags: unique reporter and target");
-    assert_eq!(fault.members.len(), 2);
+    let reason = Reason("spam".into());
+    let first = store
+        .flow(1, 0, |flow| {
+            app.flag(
+                &mut state.tx(flow).unwrap(),
+                reporter,
+                target,
+                reason.clone(),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        store.flow(2, 0, |flow| {
+            app.flag(
+                &mut state.tx(flow).unwrap(),
+                reporter,
+                target,
+                reason.clone(),
+            )
+        }),
+        Err(Failure::Refused(FlagRefusal::AlreadyOpen))
+    );
+    let next = store
+        .flow(3, 0, |flow| {
+            let read = state.read_tx(flow).unwrap();
+            let rows = app.open(&read);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].flag, first);
+            assert_eq!(rows[0].target, target);
+            assert_eq!(rows[0].reason, reason);
 
+            let mut tx = state.tx(flow).unwrap();
+            app.dismiss(&mut tx, first, Explanation("not spam".into()));
+            app.flag(&mut tx, reporter, target, reason)
+        })
+        .unwrap();
+    assert_ne!(next, first);
     store
-        .flow(2, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            assert_eq!(tx.flags().iter().collect::<Vec<_>>(), [first]);
+        .flow(4, 0, |flow| {
+            let read = state.read_tx(flow)?;
+            let details = app.flag_details(&read, first);
+            assert_eq!(details.target, target);
+            assert_eq!(details.stage, Stage::Dismissed);
             assert_eq!(
-                tx.flags()
-                    .find_open_by_reporter_and_target(&reporter, &target),
-                Some(first)
+                app.open(&read)
+                    .iter()
+                    .map(|row| row.flag)
+                    .collect::<Vec<_>>(),
+                [next]
             );
-            dismiss(&mut tx, first);
-            let next = flag(&mut tx, reporter, target)?;
-            assert_ne!(Some(next), second);
-            assert_eq!(tx.flags().open().collect::<Vec<_>>(), [next]);
-            assert_eq!(
-                tx.flags()
-                    .find_open_by_reporter_and_target(&reporter, &target),
-                Some(next)
-            );
-            assert!(matches!(
-                tx.flags().get(first).unwrap().stage(),
-                flagging::FlagStage::Dismissed { .. }
-            ));
+
+            app.uphold(&mut state.tx(flow)?, next);
+            let read = state.read_tx(flow)?;
+            assert_eq!(app.flag_details(&read, next).stage, Stage::Upheld);
+            assert!(app.open(&read).is_empty());
             Ok::<_, Fault>(())
         })
         .unwrap();
 }
 
-fn set_limits(tx: &mut sessioning::Tx<'_>) {
-    if tx.limits().try_get().is_none() {
-        tx.limits().set(sessioning::Limits {
-            session_lifetime: sessioning::values::Duration(30),
-        });
-    }
-}
-
-fn start(
-    tx: &mut sessioning::Tx<'_>,
-    subject: sessioning::Subject,
-    token: sessioning::values::Token,
-) -> Result<sessioning::SessionId, Fault> {
-    let lifetime = tx.limits().get()?.session_lifetime().0;
-    let now = tx.now();
-    tx.sessions().add(sessioning::Session {
-        subject,
-        token,
-        started_at: now,
-        expires_at: engine::Time(now.0 + lifetime),
-    })
-}
-
-fn end(tx: &mut sessioning::Tx<'_>, token: &sessioning::values::Token) {
-    if let Some(id) = tx.sessions().find_by_token(token) {
-        assert!(tx.sessions().remove(id));
-    }
-}
-
 #[test]
-fn startup_sets_limits_and_ending_a_session_retires_its_token() {
+fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
+    use sessioning::{Actions, Queries, Sessioning};
+
     let mut store = Store::new().unwrap();
     let mut state = sessioning::State::new(&mut store).unwrap();
     let people = Origin::new(&mut store).unwrap();
@@ -185,37 +165,62 @@ fn startup_sets_limits_and_ending_a_session_retires_its_token() {
     assert_eq!(missing.declaration, "Limits");
     let subject = store
         .startup(0, 0, |flow| {
-            set_limits(&mut state.tx(flow)?);
+            assert!(state.read_tx(flow)?.limits().get().is_none());
+            let mut tx = state.tx(flow)?;
+            let mut limits = tx.limits();
+            if limits.try_get().is_none() {
+                limits.set(sessioning::Limits {
+                    session_lifetime: sessioning::values::Duration(30),
+                });
+            }
             Ok::<_, Fault>(sessioning::Subject::bind(people.allocate(flow)?))
         })
         .unwrap();
-    let token = sessioning::values::Token("deployment supplies credentials".into());
-    let id = store
+    let (token, id) = store
         .flow(10, 0, |flow| {
-            start(&mut state.tx(flow)?, subject, token.clone())
+            let token = Sessioning.start(&mut state.tx(flow)?, subject);
+            let read = state.read_tx(flow)?;
+            assert_eq!(Sessioning.current(&read, token), Some(subject));
+            let sessions = read.sessions();
+            let id = sessions.find_by_token(&token).unwrap();
+            assert_eq!(sessions.get(id).unwrap().expires_at().0, 40);
+            Ok::<_, Fault>((token, id))
         })
         .unwrap();
-    store
+    let refreshed = store
         .flow(11, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            assert_eq!(tx.sessions().find_by_token(&token), Some(id));
-            let sessions = tx.sessions();
-            let row = sessions.get(id).unwrap();
-            assert_eq!(*row.subject(), subject);
-            assert_eq!(row.expires_at().0, 40);
-            end(&mut tx, &token);
-            Ok::<_, Fault>(())
+            let refreshed = Sessioning.refresh(&mut state.tx(flow)?, token);
+            assert_ne!(refreshed, token);
+            let read = state.read_tx(flow)?;
+            assert_eq!(read.sessions().find_by_token(&refreshed), Some(id));
+            assert_eq!(Sessioning.current(&read, token), None);
+            assert_eq!(Sessioning.current(&read, refreshed), Some(subject));
+            Ok::<_, Fault>(refreshed)
         })
         .unwrap();
     store
         .flow(12, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            assert!(tx.sessions().find_by_token(&token).is_none());
-            assert!(tx.sessions().get(id).is_none());
+            Sessioning.end(&mut state.tx(flow)?, refreshed);
+            let read = state.read_tx(flow)?;
+            assert_eq!(Sessioning.current(&read, refreshed), None);
+            assert!(!read.sessions().contains(id));
             Ok::<_, Fault>(())
         })
         .unwrap();
-    let Err(Failure::Fault(fault)) = store.flow(13, 0, |flow| {
+    let expiring = store
+        .flow(12, 0, |flow| {
+            Ok::<_, Fault>(Sessioning.start(&mut state.tx(flow)?, subject))
+        })
+        .unwrap();
+    store
+        .flow(42, 0, |flow| {
+            let read = state.read_tx(flow)?;
+            assert_eq!(Sessioning.current(&read, expiring), None);
+            assert_eq!(Sessioning.current(&read, refreshed), None);
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+    let Err(Failure::Fault(fault)) = store.flow(43, 0, |flow| {
         assert!(state.tx(flow)?.limits().try_get().is_none());
         Ok::<_, Fault>(())
     }) else {

@@ -111,6 +111,11 @@ mod state_access {
             self.relations.check_store(flow, "Vouching")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Vouching")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -136,6 +141,30 @@ mod state_access {
         }
         pub fn trusted_users(&mut self) -> TrustedUsersTx<'_> {
             TrustedUsersTx(self.state.trusted_users.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn users(&self) -> UsersRead<'_> {
+            UsersRead(self.state.users.read(self.flow))
+        }
+        pub fn vouches(&self) -> VouchesRead<'_> {
+            VouchesRead(self.state.vouches.read(self.flow))
+        }
+        pub fn verified_users(&self) -> VerifiedUsersRead<'_> {
+            VerifiedUsersRead(self.state.verified_users.read(self.flow))
+        }
+        pub fn trusted_users(&self) -> TrustedUsersRead<'_> {
+            TrustedUsersRead(self.state.trusted_users.read(self.flow))
         }
     }
 
@@ -169,6 +198,20 @@ mod state_access {
         }
         pub fn set_reputation(&mut self, id: User, value: values::Reputation) {
             self.0.update(id.0, |row| row.reputation = value);
+        }
+    }
+
+    pub struct UsersRead<'a>(engine::TableRead<'a, UserFields>);
+
+    impl UsersRead<'_> {
+        pub fn get(&self, id: User) -> ::std::option::Option<UserFieldsView<'_>> {
+            self.0.get(id.0).map(UserFieldsView)
+        }
+        pub fn contains(&self, id: User) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = User> + '_ {
+            self.0.iter().map(User)
         }
     }
 
@@ -232,6 +275,35 @@ mod state_access {
         }
     }
 
+    pub struct VouchesRead<'a>(engine::TableRead<'a, Vouch>);
+
+    impl VouchesRead<'_> {
+        pub fn get(&self, id: VouchId) -> ::std::option::Option<VouchView<'_>> {
+            self.0.get(id.0).map(VouchView)
+        }
+        pub fn contains(&self, id: VouchId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = VouchId> + '_ {
+            self.0.iter().map(VouchId)
+        }
+        pub fn find_by_sponsor_and_candidate(
+            &self,
+            sponsor: &User,
+            candidate: &User,
+        ) -> ::std::option::Option<VouchId> {
+            self.0
+                .find_parts(
+                    VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE,
+                    vec![
+                        engine::KeyPart::new(sponsor),
+                        engine::KeyPart::new(candidate),
+                    ],
+                )
+                .map(VouchId)
+        }
+    }
+
     #[derive(Clone, Copy)]
     pub struct VerifiedUserView<'a>(&'a VerifiedUser);
 
@@ -265,6 +337,20 @@ mod state_access {
         }
     }
 
+    pub struct VerifiedUsersRead<'a>(engine::TableRead<'a, VerifiedUser>);
+
+    impl VerifiedUsersRead<'_> {
+        pub fn get(&self, id: User) -> ::std::option::Option<VerifiedUserView<'_>> {
+            self.0.get(id.0).map(VerifiedUserView)
+        }
+        pub fn contains(&self, id: User) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = User> + '_ {
+            self.0.iter().map(User)
+        }
+    }
+
     pub struct TrustedUsersTx<'a>(engine::TableTx<'a, ()>);
 
     impl TrustedUsersTx<'_> {
@@ -281,6 +367,64 @@ mod state_access {
         pub fn remove(&mut self, id: User) -> bool {
             self.0.remove(id.0)
         }
+    }
+
+    pub struct TrustedUsersRead<'a>(engine::TableRead<'a, ()>);
+
+    impl TrustedUsersRead<'_> {
+        pub fn contains(&self, id: User) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = User> + '_ {
+            self.0.iter().map(User)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum VouchRefusal {
+        /// the sponsor is not verified
+        SponsorNotVerified,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TrustRefusal {
+        /// the user is not verified
+        NotVerified,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RevokeRefusal {
+        /// the user is still trusted
+        StillTrusted,
+    }
+
+    pub trait Actions {
+        /// raises the candidate's reputation
+        fn vouch(
+            &self,
+            tx: &mut Tx<'_>,
+            sponsor: User,
+            candidate: User,
+        ) -> Result<(), VouchRefusal>;
+        fn verify(&self, tx: &mut Tx<'_>, user: User) -> ();
+        fn trust(&self, tx: &mut Tx<'_>, user: User) -> Result<(), TrustRefusal>;
+        fn untrust(&self, tx: &mut Tx<'_>, user: User) -> ();
+        /// the user stops being verified
+        fn revoke(&self, tx: &mut Tx<'_>, user: User) -> Result<(), RevokeRefusal>;
+    }
+
+    pub struct VerifiedRow {
+        pub user: User,
+        pub verified_on: values::Time,
+    }
+
+    pub trait Queries {
+        fn reputation(
+            &self,
+            tx: &ReadTx<'_>,
+            user: User,
+        ) -> ::std::option::Option<values::Reputation>;
+        fn verified(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<VerifiedRow>;
     }
 }
 

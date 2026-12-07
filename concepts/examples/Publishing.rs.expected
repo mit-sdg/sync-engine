@@ -86,6 +86,11 @@ mod state_access {
             self.relations.check_store(flow, "Publishing")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Publishing")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -102,6 +107,21 @@ mod state_access {
         }
         pub fn items(&mut self) -> ItemsTx<'_> {
             ItemsTx(self.state.items.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn items(&self) -> ItemsRead<'_> {
+            ItemsRead(self.state.items.read(self.flow))
         }
     }
 
@@ -145,6 +165,66 @@ mod state_access {
         pub fn archived(&self) -> impl Iterator<Item = Item> + '_ {
             self.0.members(ARCHIVED_ITEMS).map(Item)
         }
+    }
+
+    pub struct ItemsRead<'a>(engine::TableRead<'a, ItemFields>);
+
+    impl ItemsRead<'_> {
+        pub fn get(&self, id: Item) -> ::std::option::Option<ItemFieldsView<'_>> {
+            self.0.get(id.0).map(ItemFieldsView)
+        }
+        pub fn contains(&self, id: Item) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = Item> + '_ {
+            self.0.iter().map(Item)
+        }
+        pub fn published(&self) -> impl Iterator<Item = Item> + '_ {
+            self.0.members(PUBLISHED_ITEMS).map(Item)
+        }
+        pub fn draft(&self) -> impl Iterator<Item = Item> + '_ {
+            self.0.members(DRAFT_ITEMS).map(Item)
+        }
+        pub fn archived(&self) -> impl Iterator<Item = Item> + '_ {
+            self.0.members(ARCHIVED_ITEMS).map(Item)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DraftRefusal {
+        /// the item is already in the concept
+        AlreadyKnown,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum PublishRefusal {
+        /// the item is not a draft
+        NotADraft,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ArchiveRefusal {
+        /// the item is not published
+        NotPublished,
+    }
+
+    pub trait Actions {
+        /// the item becomes a draft
+        fn draft(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), DraftRefusal>;
+        /// the draft becomes published, and publishedAt is now
+        fn publish(&self, tx: &mut Tx<'_>, item: Item) -> Result<values::Time, PublishRefusal>;
+        /// the published item becomes archived
+        fn archive(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), ArchiveRefusal>;
+    }
+
+    pub struct PublishedRow {
+        pub item: Item,
+        pub published_at: values::Time,
+    }
+
+    pub trait Queries {
+        fn status(&self, tx: &ReadTx<'_>, item: Item) -> ::std::option::Option<Status>;
+        fn published(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PublishedRow>;
     }
 }
 

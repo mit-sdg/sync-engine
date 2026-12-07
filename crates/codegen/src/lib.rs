@@ -1,4 +1,4 @@
-//! Generates the typed Rust state interface to checked SSF concepts.
+//! Generates Rust interfaces for checked SSF concepts.
 
 #![cfg_attr(
     not(test),
@@ -15,6 +15,7 @@ mod input;
 mod model;
 mod names;
 mod render;
+mod signatures;
 mod state;
 
 use std::fmt::Write;

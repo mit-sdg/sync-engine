@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, ops::Deref, rc::Rc};
 
 use crate::{
     Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Origin, Ref, Relations, RowRef, Store,
@@ -101,7 +101,11 @@ impl<T: 'static> Table<T> {
     }
 
     pub fn tx(self, flow: &mut Flow) -> TableTx<'_, T> {
-        TableTx { table: self, flow }
+        TableAccess { table: self, flow }
+    }
+
+    pub fn read(self, flow: &Flow) -> TableRead<'_, T> {
+        TableAccess { table: self, flow }
     }
 
     pub fn get(self, flow: &Flow, id: Ref) -> Option<&T> {
@@ -130,10 +134,15 @@ impl<T: 'static> Table<T> {
     }
 }
 
-/// A flow's access to a table.
-pub struct TableTx<'a, T> {
+/// A flow's write access to a table.
+pub type TableTx<'a, T> = TableAccess<T, &'a mut Flow>;
+
+/// A flow's read access to a table.
+pub type TableRead<'a, T> = TableAccess<T, &'a Flow>;
+
+pub struct TableAccess<T, F> {
     table: Table<T>,
-    flow: &'a mut Flow,
+    flow: F,
 }
 
 impl<T: 'static> TableTx<'_, T> {
@@ -184,32 +193,6 @@ impl<T: 'static> TableTx<'_, T> {
         self.table.members.refresh(self.flow, id);
     }
 
-    pub fn get(&self, id: Ref) -> Option<&T> {
-        self.table.get(self.flow, id)
-    }
-
-    pub fn contains(&self, id: Ref) -> bool {
-        self.get(id).is_some()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = Ref> + '_ {
-        let order = self.table.order;
-        order
-            .into_iter()
-            .flat_map(|order| order.iter(self.flow))
-            .chain(
-                order
-                    .is_none()
-                    .then(|| self.members(self.table.key))
-                    .into_iter()
-                    .flatten(),
-            )
-    }
-
-    pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
-        self.table.members.relations.members(self.flow, key)
-    }
-
     pub fn move_before(&mut self, id: Ref, before: Ref) -> bool {
         self.table
             .order
@@ -230,6 +213,44 @@ impl<T: 'static> TableTx<'_, T> {
 
     pub fn find_parts(&mut self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
         self.table.members.find(self.flow, key, parts)
+    }
+}
+
+impl<T: 'static> TableRead<'_, T> {
+    pub fn find_parts(&self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
+        self.table
+            .members
+            .relations
+            .find_unique(self.flow, key, None, parts)?
+            .id()
+    }
+}
+
+impl<T: 'static, F: Deref<Target = Flow>> TableAccess<T, F> {
+    pub fn get(&self, id: Ref) -> Option<&T> {
+        self.table.get(&self.flow, id)
+    }
+
+    pub fn contains(&self, id: Ref) -> bool {
+        self.get(id).is_some()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Ref> + '_ {
+        let order = self.table.order;
+        order
+            .into_iter()
+            .flat_map(|order| order.iter(&self.flow))
+            .chain(
+                order
+                    .is_none()
+                    .then(|| self.members(self.table.key))
+                    .into_iter()
+                    .flatten(),
+            )
+    }
+
+    pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
+        self.table.members.relations.members(&self.flow, key)
     }
 }
 

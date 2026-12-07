@@ -50,6 +50,11 @@ mod state_access {
             self.relations.check_store(flow, "Featuring")?;
             Ok(Tx { state: self, flow })
         }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Featuring")?;
+            Ok(ReadTx { state: self, flow })
+        }
     }
 
     pub struct Tx<'a> {
@@ -66,6 +71,21 @@ mod state_access {
         }
         pub fn featured_item(&mut self) -> FeaturedItemTx<'_> {
             FeaturedItemTx(self.state.featured_item.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn featured_item(&self) -> FeaturedItemRead<'_> {
+            FeaturedItemRead(self.state.featured_item.read(self.flow))
         }
     }
 
@@ -93,6 +113,32 @@ mod state_access {
         pub fn set(&mut self, id: Item, row: FeaturedItem) {
             self.0.set((id.0, row));
         }
+    }
+
+    pub struct FeaturedItemRead<'a>(engine::SingleSubsetRead<'a, FeaturedItem>);
+
+    impl FeaturedItemRead<'_> {
+        pub fn fields(&self) -> ::std::option::Option<FeaturedItemView<'_>> {
+            self.0.optional().map(|(_, row)| FeaturedItemView(row))
+        }
+        pub fn get(&self) -> ::std::option::Option<Item> {
+            self.0.optional().map(|(id, _)| Item(*id))
+        }
+    }
+
+    pub trait Actions {
+        /// the item becomes the featured one, replacing any other
+        fn feature(&self, tx: &mut Tx<'_>, item: Item) -> ();
+        fn unfeature(&self, tx: &mut Tx<'_>) -> ();
+    }
+
+    pub struct FeaturedRow {
+        pub item: Item,
+        pub featured_at: values::Time,
+    }
+
+    pub trait Queries {
+        fn featured(&self, tx: &ReadTx<'_>) -> ::std::option::Option<FeaturedRow>;
     }
 }
 

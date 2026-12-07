@@ -2,18 +2,20 @@
 
 use std::fmt::Write;
 
-use spec::schema::{Owner, Schema, Type};
+use spec::schema::{Owner, Schema};
 
 use crate::{
     access, classifications,
     model::{BlockKind, Model, member},
     names::{Names, identifier},
+    signatures,
 };
 
 pub(crate) fn items(schema: &Schema) -> String {
     let mut names = Names::default();
     for name in [
-        "State", "Tx", "Result", "Some", "None", "Ok", "Iterator", "FnOnce", "engine", "values",
+        "State", "Tx", "ReadTx", "Actions", "Queries", "Result", "Some", "None", "Ok", "Iterator",
+        "FnOnce", "engine", "values",
     ] {
         names.claim(name);
     }
@@ -63,11 +65,7 @@ pub(crate) fn items(schema: &Schema) -> String {
         .collect();
     let mut model = Model::new(schema, &kinds, names, identities, rows, singletons);
     let mut source = String::from("use ::engine;\n");
-    let has_values = model
-        .blocks
-        .iter()
-        .flat_map(|block| &block.fields)
-        .any(|field| uses_values(&field.ssf.ty));
+    let has_values = !schema.value_types.is_empty();
     if has_values {
         source.push_str("use super::values;\n");
     }
@@ -132,7 +130,9 @@ pub(crate) fn items(schema: &Schema) -> String {
         }
         source.push_str("        }\n    }\n}\n\n");
     }
-    source.push_str(access::render(&mut model, &kinds).trim_end());
+    source.push_str(&access::render(&mut model, &kinds));
+    signatures::render(&mut model, &kinds, &mut source);
+    let source = source.trim_end();
     let module = model.names.claim("state_access");
     let note = if has_values {
         "// Include next to the concept's handwritten `values` module.\n"
@@ -147,12 +147,4 @@ fn identity(out: &mut String, name: &str) {
         out,
         "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(engine::Ref);\n"
     );
-}
-
-fn uses_values(ty: &Type) -> bool {
-    match ty {
-        Type::Value(_) => true,
-        Type::Collection { element, .. } => uses_values(element),
-        _ => false,
-    }
 }

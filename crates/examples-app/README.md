@@ -1,10 +1,10 @@
 # examples-app
 
-A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` as plain Rust actions in real flows.
+A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
 
 ## Status
 
-Early test fixture in an unpublished workspace; it changes with the other crates. Today its actions are hand-written Rust functions against the generated state interface. Once [`codegen`](../codegen/README.md) generates action traits and query signatures, this crate will exercise those too.
+Early test fixture in an unpublished workspace; it changes with the other crates. Three concepts implement the generated `Actions` and `Queries` traits. The other eight compile their interfaces without implementing them. Sessioning's deterministic tokens are not production credentials.
 
 ## Example
 
@@ -23,31 +23,27 @@ pub mod values;                                         // hand-written value ty
 include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 ```
 
-Tests write actions against the generated `Tx` facade and run them inside a flow on `engine::Store`. Run startup first to install the initial state:
+After startup and a successful `draft`, a test can publish the item at
+the flow's time and read back the resulting row:
 
 ```rust
-fn publish(tx: &mut publishing::Tx<'_>, item: publishing::Item) {
-    let published_at = tx.now();
-    tx.items()
-        .set_status(item, publishing::ItemStatus::Published { published_at });
-}
+use examples_app::publishing::{Publishing, Actions, Queries};
 
-let mut store = Store::new()?;
-let mut state = publishing::State::new(&mut store)?;
-let origin = engine::Origin::new(&mut store)?;
-let item = store.startup(0, 0, |flow| {
-    let item = publishing::Item::bind(origin.allocate(flow)?);
-    state.tx(flow)?.items().set(item, publishing::ItemFields {
-        status: publishing::ItemStatus::Draft,
-    });
-    Ok::<_, Fault>(item)
-})?;
-store.flow(42, 0, |flow| {               // the flow's time and random seed
-    let mut tx = state.tx(flow)?;
-    publish(&mut tx, item);
-    Ok::<_, Fault>(())
-})?;
+let published_at = store
+    .flow(42, 0, |flow| Publishing.publish(&mut state.tx(flow).unwrap(), item))
+    .unwrap();
+let rows = store
+    .flow(43, 0, |flow| {
+        let read = state.read_tx(flow)?;
+        Ok::<_, engine::Fault>(Publishing.published(&read))
+    })
+    .unwrap();
+
+assert_eq!(rows[0].published_at, published_at);
 ```
+
+See [the principle tests](src/principles.rs) for the full setup and refusal
+checks.
 
 ## How it fits
 
