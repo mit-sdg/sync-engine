@@ -1,0 +1,8 @@
+reaction StaffSeatGrantsCourseStaff
+  when Rostering.claimSeat(user: claimer) : (kind)
+  where
+    kind is Staff
+    not Roling.holdsRoleNamed(user: claimer, context: Hosting.forum(), name: courseStaffRole)
+  then
+    role = Roling.ensureRole(name: courseStaffRole, capabilities: staffCapabilities)
+    Roling.grant(user: claimer, context: Hosting.forum(), role)

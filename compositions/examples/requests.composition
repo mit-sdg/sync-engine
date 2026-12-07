@@ -1,0 +1,19 @@
+request publishPost(session, post)
+  user = signedInUser(session) otherwise NotSignedIn
+  check Posting.post(post).author is user otherwise Forbidden
+  publishedAt = Publishing.publish(item: post)          -- NotADraft answers NotADraft
+  answer (publishedAt)
+
+request deletePost(session, post) at "/posts/delete"
+  user = signedInUser(session) otherwise NotSignedIn
+  existing = Posting.post(post) otherwise PostNotFound
+  check not Trashing.isTrashed(item: post) otherwise NotFound
+  check existing.author is user otherwise Forbidden
+  node = Conversing.nodeOf(item: post) otherwise NotFound
+  check no Conversing.children(node) otherwise PostHasReplies
+  Posting.delete(post)
+  answer (post)
+
+request recentPosts(session, size: Count = 20)
+  user = signedInUser(session) otherwise NotSignedIn
+  answer feedFor(user, size)

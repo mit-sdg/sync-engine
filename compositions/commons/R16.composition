@@ -1,0 +1,7 @@
+reaction LeftMemberReleasesOpenTasks
+  when TaskListMembership.revoke(user, context)
+  where
+    each task in TaskLists.getItems(context)
+    t = Tasking.getTask(task, at: now)
+    t.assignee is user and t.state is Open
+  then Tasking.release(task, at: now)

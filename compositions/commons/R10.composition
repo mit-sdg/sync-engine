@@ -1,0 +1,7 @@
+reaction PurgedPostClearsResolutions
+  when Trashing.purge(item)
+  then
+    if exists Resolving.getResolution(item)
+      Resolving.clear(item)
+    for each question in Resolving.getQuestionsAnswered(answer: item) where question is not item
+      Resolving.clear(question)

@@ -1,0 +1,5 @@
+request dropSeat(session, seat) at "/roster/drop"
+  user = activeUser(session) otherwise Unauthorized
+  Roling.requireCapability(user, context: Hosting.forum(), capability: "roster:manage")
+  dropped = Rostering.dropSeat(seat)
+  answer (seat: dropped.seat)

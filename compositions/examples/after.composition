@@ -1,0 +1,4 @@
+reaction NotificationQueuesEmail
+  after Notifying.notify(recipient, kind, subject, at) : (notification)
+  where address = Accounting.email(user: recipient)
+  then Mailing.enqueue(to: address, text: notificationMail(kind, subject), key: notification, at)

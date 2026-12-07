@@ -1,0 +1,11 @@
+view theGradebook() : (items, learners)
+  items = Itemizing.getItems()
+  learners : many (learner, rosterName, email, optional section, cells)
+    each s in Rostering.getActiveStudents()
+    learner = s.user
+    include rosterName, email, section from s
+    cells : many (item, optional grade, optional score, optional status)
+      each i in items
+      item = i.item
+      include grade, score, status from Grading.getGrade(learner, item)
+    order by s.rosterName

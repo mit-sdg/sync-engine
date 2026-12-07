@@ -1,0 +1,27 @@
+view theHomeFeedByActivity() : many (conversation, root, item, createdAt,
+                                     optional category, tags, locked, resolved, post,
+                                     replyCount, optional lastActivityAt, participants)
+  each c in Conversing.getConversationsByLastActivity()
+  isIntact(c.item)
+  include conversation, root, item, createdAt from c
+  post = thePostSummaryOf(item)
+  category = Categorizing.getHome(item)
+  tags = Tagging.getTags(item)
+  locked = Locking.isLocked(conversation)
+  resolved = Resolving.isResolved(item)
+  include replyCount, lastActivityAt, participants from theThreadStatsOf(conversation)
+
+view thePostSummaryOf(item) : optional (author, content, createdAt, optional editedAt)
+  include author, content, createdAt, editedAt from Posting.getPost(item)
+
+view publicThreadPosts(conversation) : many (node, item, author, createdAt)
+  each t in Conversing.getThread(conversation)
+  isIntact(t.item)
+  include node, item from t
+  include author, createdAt from Posting.getPost(item)
+
+view theThreadStatsOf(conversation) : (replyCount, optional lastActivityAt, participants)
+  posts = publicThreadPosts(conversation)
+  replyCount = count(each p in posts where exists Conversing.parentOf(p.node))
+  lastActivityAt = max(each p in posts select p.createdAt)
+  participants = distinct(each p in posts select p.author)

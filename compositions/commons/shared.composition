@@ -1,0 +1,17 @@
+constant adminRole = "administrator"
+constant initialAdminCapabilities = ["administer", "moderate", "pin", "roster:manage",
+                                     "late-days:manage", "calendar:view-staff",
+                                     "student-notes:manage"]
+constant courseStaffRole = "course-staff"
+constant staffCapabilities = ["roster:manage", "assignments:manage", "submissions:view-all",
+                              "grades:manage", "grades:view-all", "late-days:manage",
+                              "student-notes:manage", "calendar:view-staff"]
+constant taskListMemberRole = "task-list-member"
+
+computation notificationMailText(notification: Notifying.Notification) : (text: String)
+computation notificationMailHtml(notification: Notifying.Notification) : (html: String)
+computation setupSecretMatches(secret: String) : (matches: Flag)
+computation taskListMembers(key: String) : (members: set of Authenticating.User)
+
+view isIntact(item)
+  not Trashing.isTrashed(item)

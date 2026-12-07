@@ -1,0 +1,6 @@
+reaction EditMentionsNotify
+  when Posting.edit(post, at)
+  where
+    each mentioned in otherUsersMentionedIn(post)
+    not Notifying.hasFor(user: mentioned, subject: post)
+  then Notifying.notify(recipient: mentioned, kind: "mention", subject: post, link: post, at)

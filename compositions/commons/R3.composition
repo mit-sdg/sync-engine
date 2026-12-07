@@ -1,0 +1,8 @@
+reaction BootstrapAdmin
+  when Authenticating.register() : (user) or Authenticating.authenticate() : (user)
+  where
+    Authenticating.getUserCount() is 1
+    not Roling.hasCapabilityHolder(context: Hosting.forum(), capability: "administer")
+  then
+    role = Roling.ensureRole(name: adminRole, capabilities: initialAdminCapabilities)
+    Roling.ensureGrant(user, context: Hosting.forum(), role)

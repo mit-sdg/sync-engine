@@ -1,0 +1,9 @@
+request deletePost(session, post) at "/posts/delete"
+  user = activeUser(session) otherwise Unauthorized
+  existing = Posting.getPost(post) otherwise PostNotFound
+  check isIntact(post) otherwise NotFound
+  check existing.author is user otherwise Forbidden
+  node = Conversing.getNodeByItem(post) otherwise NotFound
+  check not Conversing.hasChildren(node) otherwise PostHasReplies
+  Posting.delete(post)
+  answer (post)

@@ -1,0 +1,7 @@
+reaction TaskListAdmitsItsMembers
+  when TaskLists.ensureCategory(name: key) : (category: list)
+    or TaskLists.renameCategory(name: key) : (category: list)
+  where
+    role = TaskListMembership.getRoleByName(taskListMemberRole)
+    each profile in Profiling.getProfilesOf(taskListMembers(key))
+  then TaskListMembership.ensureGrant(user: profile.user, context: list, role)

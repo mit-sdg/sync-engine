@@ -1,0 +1,7 @@
+reaction DroppedStaffSeatRevokesCourseStaff
+  when Rostering.dropSeat() : (kind, user: holder)
+  where
+    kind is Staff
+    role = Roling.getRoleByName(courseStaffRole)
+    role in Roling.getRoles(user: holder, context: Hosting.forum())
+  then Roling.revoke(user: holder, context: Hosting.forum(), role)

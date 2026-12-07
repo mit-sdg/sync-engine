@@ -1,0 +1,11 @@
+-- Most requests: their first line rejects an unknown or expired session.
+--   user = activeUser(session) otherwise Unauthorized
+
+-- A request that must also end an expired session at once:
+request setDisplayName(session, displayName) at "/profiles/setDisplayName"
+  if Sessioning.isExpired(session, at: now)
+    Sessioning.end(session)
+    commit error Unauthorized
+  user = activeUser(session) otherwise Unauthorized
+  Profiling.setDisplayName(user, displayName)
+  answer (user)

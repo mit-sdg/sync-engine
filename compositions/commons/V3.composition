@@ -1,0 +1,5 @@
+view otherUsersMentionedIn(post) : many (user)
+  author = Posting.getPost(post).author
+  each handle in Posting.getMentions(post)
+  user = Authenticating.getByUsername(handle)
+  user is not author

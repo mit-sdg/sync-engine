@@ -1,0 +1,4 @@
+reaction TrackReplyUnread
+  when Conversing.reply(item) : (node)
+  where conversation = Conversing.getConversation(node)
+  then Tracking.register(item, scope: conversation)

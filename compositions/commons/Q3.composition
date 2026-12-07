@@ -1,0 +1,5 @@
+request createThread(session, content) at "/threads/create"
+  user = activeUser(session) otherwise Unauthorized
+  post = Posting.create(author: user, content, at: now)
+  (conversation, node) = Conversing.start(item: post, at: now)
+  answer (post, conversation, node)

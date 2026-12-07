@@ -1,0 +1,8 @@
+request getPost(post) at "/posts/get"
+  check isIntact(post) otherwise NotFound
+  found = thePost(post) otherwise NotFound
+  answer (post: found)
+
+view thePost(item) : optional (author, content, createdAt, optional editedAt, rendered)
+  include author, content, createdAt, editedAt from Posting.getPost(item)
+  rendered = Formatting.getRendered(item)

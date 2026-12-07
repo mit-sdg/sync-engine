@@ -1,0 +1,8 @@
+request acceptInvitation(invitation, temporaryPassword, username, password, displayName)
+    at "/auth/accept-invitation"
+  email = Inviting.verify(invitation, credential: temporaryPassword, channel: "email").address
+    on InvitationNotFound: fail InvitationInvalid
+  user = Authenticating.register(username, password, email)
+  Profiling.createProfile(user, displayName, email)
+  Inviting.claim(invitation, credential: temporaryPassword, user)
+  answer (user)

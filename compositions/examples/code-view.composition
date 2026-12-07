@@ -1,0 +1,3 @@
+view relayLegs(relay: Relaying.Relay)
+    : many (leg: Relaying.Leg, runner: Rostering.Runner, distance: Relaying.Distance)
+  reads Relaying, Rostering
