@@ -18,7 +18,7 @@ mod state_access {
             reputation: values::Reputation => required("reputation"),
         }
     }
-    ::engine::wire_identity!(pub VouchId);
+    ::engine::wire_identity!(pub VouchId, "Vouching.Vouches");
     impl VouchId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {

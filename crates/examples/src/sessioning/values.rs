@@ -5,6 +5,6 @@ pub struct Duration(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Token(pub [u8; 32]);
 
-wire_value!(Duration, Token);
+wire_value!(Duration: u64, Token: [u8; 32]);
 
 pub use engine::Time;

@@ -100,9 +100,9 @@ fn instances_have_separate_state_wire_kinds_and_triggers() {
     let post_wire = post.encode(app.wire());
     assert_eq!(
         announcement_wire,
-        Value::String("Announcements.Posts/1".into())
+        Value::String("Announcements.Posts~1".into())
     );
-    assert_eq!(post_wire, Value::String("Posting.Posts/1".into()));
+    assert_eq!(post_wire, Value::String("Posting.Posts~1".into()));
     assert_eq!(app.all_announcements(12).unwrap()[0].post, announcement);
     assert!(app.is_draft(12, post).unwrap());
     assert_eq!(
@@ -132,7 +132,7 @@ fn refusal_rolls_back_only_the_calls_writes_and_the_handler_answers() {
     let other = register(&mut app, "bea");
     assert_eq!(
         other.encode(app.wire()),
-        Value::String("Accounting.Users/3".into())
+        Value::String("Accounting.Users~3".into())
     );
 }
 
@@ -333,7 +333,6 @@ fn replays_commons_account_resolution_through_the_registry() {
     ))
     .unwrap();
     let mut app = app();
-    let mut identities = Vec::new();
     for step in fixture["steps"].as_array().unwrap() {
         let body = &step["body"];
         let address = step["target"].as_str().unwrap();
@@ -349,14 +348,7 @@ fn replays_commons_account_resolution_through_the_registry() {
             answered(app.dispatch(address, 12, 3, &input).unwrap())
         };
         let user = match actual.required_field("user").unwrap() {
-            Value::String(id) => {
-                if !identities.contains(id) {
-                    identities.push(id.clone());
-                }
-                let index = identities.iter().position(|other| other == id).unwrap();
-                // Earlier fixture setup steps introduced uuid#1 and uuid#2.
-                json!(format!("uuid#{}", index + 3))
-            }
+            Value::String(id) => fixture["identities"].get(id).unwrap().clone(),
             Value::Null => serde_json::Value::Null,
             other => panic!("unexpected user: {other:?}"),
         };
@@ -367,7 +359,7 @@ fn replays_commons_account_resolution_through_the_registry() {
 #[test]
 fn total_queries_report_nonmembers_before_any_lookup_fallback() {
     let mut app = app();
-    let ghost = Value::String("Posting.Posts/999".into());
+    let ghost = Value::String("Posting.Posts~999".into());
     let post = PostingPostId::decode(&ghost, app.wire()).unwrap();
     assert_eq!(
         app.body_of(12, 3, BodyOfInput { post }),
@@ -415,9 +407,9 @@ fn an_instance_rename_preserves_the_first_wire_origin() {
     .post;
     assert_eq!(
         post.encode(app.wire()),
-        Value::String("Bulletins.Posts/1".into())
+        Value::String("Bulletins.Posts~1".into())
     );
-    for wire_name in ["Announcements.Posts/1", "Bulletins.Posts/1"] {
+    for wire_name in ["Announcements.Posts~1", "Bulletins.Posts~1"] {
         let id = AnnouncementsPostId::decode(&Value::String(wire_name.into()), app.wire()).unwrap();
         assert_eq!(post, id);
     }
@@ -541,7 +533,7 @@ fn an_optional_argument_skips_a_total_single_column_view() {
 fn predicate_sort_keys_still_surface_query_errors() {
     let mut app = app();
     let post =
-        PostingPostId::decode(&Value::String("Posting.Posts/999".into()), app.wire()).unwrap();
+        PostingPostId::decode(&Value::String("Posting.Posts~999".into()), app.wire()).unwrap();
     assert_eq!(
         app.ranked_probe(12, 3, RankedProbeInput { post }),
         Reply::Failed("PostNotFound")
@@ -624,7 +616,7 @@ fn direct_calls_keep_checks_and_transactions_and_skip_both_kinds_of_reactions() 
         "direct"
     );
     let ghost =
-        PostingPostId::decode(&Value::String("Posting.Posts/999".into()), app.wire()).unwrap();
+        PostingPostId::decode(&Value::String("Posting.Posts~999".into()), app.wire()).unwrap();
     assert_eq!(
         app.without_reactions(14, 3, |d| d
             .posting
@@ -887,4 +879,83 @@ fn an_after_envelope_reports_a_non_string_reaction() {
         AfterRun::decode(&malformed, app.wire()),
         Err(engine::wire::BadInput::Expected("string"))
     );
+}
+
+#[test]
+fn request_wire_shapes_match_the_snapshot() {
+    use std::{fmt::Write, fs, path::Path};
+
+    let mut snapshot = String::new();
+    for address in [
+        "readPost",
+        "feed",
+        "createPost",
+        "/posts/publish",
+        "recordChoices",
+        "unnamedQueryValues",
+    ] {
+        let request = REQUESTS
+            .iter()
+            .find(|request| request.address == address)
+            .unwrap();
+        writeln!(
+            snapshot,
+            "{} at {}\n  errors: {:?}\n  input: {:?}\n  answer: {:?}\n  writes: {}",
+            request.name,
+            request.address,
+            request.errors,
+            request.input,
+            request.answer,
+            request.writes,
+        )
+        .unwrap();
+    }
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/compositions/examples/blog/request-shapes.txt");
+    if std::env::var_os("UPDATE_EXPECTED").is_some() {
+        fs::write(expected, snapshot).unwrap();
+    } else {
+        assert_eq!(snapshot, fs::read_to_string(expected).unwrap());
+    }
+}
+
+#[test]
+fn the_engine_serves_an_app_through_the_registry() {
+    use engine::{Code, Served, application::AfterOutcome};
+
+    fn serve<A: Served>(
+        app: &mut A,
+        address: &str,
+        input: &impl Wire,
+    ) -> (Reply<Value, Code>, Vec<AfterOutcome>) {
+        let request = A::requests()
+            .iter()
+            .find(|request| request.address == address)
+            .unwrap();
+        let input = input.encode(app.wire());
+        let reply = request.run(app, 12, 3, &input);
+        let outcomes = app.run_after(13, 4);
+        for outcome in &outcomes {
+            if let AfterOutcome::Failed { trace, .. } = outcome {
+                assert!(app.trace(*trace).is_some());
+            }
+        }
+        (reply, outcomes)
+    }
+
+    let mut app = app();
+    let input = engine::wire::object_from([("choices", Value::List(vec![Value::Integer(3)]))]);
+    let (reply, outcomes) = serve(&mut app, "recordChoices", &input);
+    assert_eq!(
+        answered(reply).required_field("size"),
+        Ok(&Value::Integer(1))
+    );
+    assert!(matches!(outcomes.as_slice(), [AfterOutcome::Done { .. }]));
+
+    let (reply, outcomes) = serve(&mut app, "recordChoices", &input);
+    assert_eq!(
+        answered(reply).required_field("size"),
+        Ok(&Value::Integer(1))
+    );
+    assert!(matches!(outcomes.as_slice(), [AfterOutcome::Failed { .. }]));
 }

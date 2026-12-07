@@ -4,7 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    ::engine::wire_identity!(pub UserId);
+    ::engine::wire_identity!(pub UserId, "Accounting.Users");
     impl UserId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {

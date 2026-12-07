@@ -40,7 +40,7 @@ struct App<'a> {
     instances: Vec<Instance<'a>>,
     program: &'a c::Composition,
     names: Vec<String>,
-    types: types::Types,
+    types: types::Types<'a>,
     has_after: bool,
 }
 

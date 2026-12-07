@@ -46,7 +46,7 @@ such as tags and categories for membership before calling the raw traits.
 Posting, Conversing, Trashing, Revising, Formatting, and Linking store
 posts, threads, trash records, revision history, renderings, and links.
 
-The `linkedPosts` computation decodes `[[origin/number]]` references in source order.
+The `linkedPosts` computation decodes `[[Origin.Name~17]]` references in source order.
 The compositions retain current posts and pass the resulting sequence to `Linking.setLinks`.
 Repeated links keep their positions.
 

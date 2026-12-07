@@ -158,6 +158,9 @@ fn output(
                     optional: part.count == Count::Optional,
                     set: part.count == Count::Set,
                     default: None,
+                    shape: (part.count == Count::Set).then(|| {
+                        wire::wrap_shape("Set", &wire::type_shape(&model.atom(&part.ty, kinds)))
+                    }),
                 })
                 .collect();
             wire::row(out, &name, "", &fields);

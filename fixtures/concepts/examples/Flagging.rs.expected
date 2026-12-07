@@ -20,7 +20,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub FlagId);
+    ::engine::wire_identity!(pub FlagId, "Flagging.Flags");
     impl FlagId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -391,6 +391,9 @@ mod state_access {
     mod wire_impls {
         use ::engine::wire::{BadInput, Value, Wire, WireCx};
         impl Wire for super::Stage {
+            fn shape() -> ::engine::wire::Shape {
+                ::engine::wire::Shape::Classification(&["Open", "Upheld", "Dismissed"])
+            }
             fn encode(&self, _: &WireCx) -> Value {
                 let name = match self {
                     Self::Open => "Open",
@@ -412,6 +415,32 @@ mod state_access {
             }
         }
         impl Wire for super::FlagStage {
+            fn shape() -> ::engine::wire::Shape {
+                use super::*;
+                ::engine::wire::Shape::OneOf(vec![
+                    ::engine::wire::Shape::Row(vec![
+                        ("kind", ::engine::wire::Shape::Classification(&["Open"])),
+                        ("fields", ::engine::wire::Shape::Row(vec![])),
+                    ]),
+                    ::engine::wire::Shape::Row(vec![
+                        ("kind", ::engine::wire::Shape::Classification(&["Upheld"])),
+                        ("fields", ::engine::wire::Shape::Row(vec![])),
+                    ]),
+                    ::engine::wire::Shape::Row(vec![
+                        (
+                            "kind",
+                            ::engine::wire::Shape::Classification(&["Dismissed"]),
+                        ),
+                        (
+                            "fields",
+                            ::engine::wire::Shape::Row(vec![(
+                                "explanation",
+                                <values::Explanation as ::engine::wire::Wire>::shape(),
+                            )]),
+                        ),
+                    ]),
+                ])
+            }
             fn encode(&self, cx: &WireCx) -> Value {
                 let fields = match self {
                     Self::Open => Value::Object(vec![]),

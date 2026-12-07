@@ -141,7 +141,7 @@ pub fn defaulted_optional_set<T: Wire + Eq + Hash + Clone, E>(
 #[macro_export]
 macro_rules! wire_fields {
     ($(#[$attr:meta])* $vis:vis struct $name:ident {
-        $($field:ident: $ty:ty => $policy:ident($key:literal $(, $default:expr)?)),* $(,)?
+        $($field:ident: $ty:ty => $policy:ident($key:literal $(, $default:expr)?) $(=> $shape:expr)?),* $(,)?
     }) => {
         $(#[$attr])*
         $vis struct $name {
@@ -149,6 +149,10 @@ macro_rules! wire_fields {
         }
 
         impl $crate::wire::Wire for $name {
+            fn shape() -> $crate::wire::Shape {
+                $crate::wire::Shape::Row(vec![$(($key, $crate::wire_fields!(@shape $ty $(, $shape)?))),*])
+            }
+
             fn encode(&self, _cx: &$crate::wire::WireCx) -> $crate::wire::Value {
                 $crate::wire::object_from([$(($key, $crate::wire::Wire::encode(&self.$field, _cx))),*])
             }
@@ -161,12 +165,14 @@ macro_rules! wire_fields {
             }
         }
     };
+    (@shape $ty:ty, $shape:expr) => { $shape };
+    (@shape $ty:ty) => { <$ty as $crate::wire::Wire>::shape() };
 }
 
 /// Declares an identity with its origin-checked wire codec.
 #[macro_export]
 macro_rules! wire_identity {
-    ($vis:vis $name:ident) => {
+    ($vis:vis $name:ident $(, $origin:literal)* $(,)?) => {
         #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug, ::core::cmp::PartialEq, ::core::cmp::Eq, ::core::hash::Hash)]
         $vis struct $name($crate::Ref);
 
@@ -177,6 +183,10 @@ macro_rules! wire_identity {
         }
 
         impl $crate::wire::Wire for $name {
+            fn shape() -> $crate::wire::Shape {
+                $crate::wire::Shape::Identity(&[$($origin),*])
+            }
+
             fn encode(&self, cx: &$crate::wire::WireCx) -> $crate::wire::Value {
                 cx.encode_identity(self.0)
             }

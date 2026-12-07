@@ -1,0 +1,50 @@
+use crate::{
+    Code, Fault, Reply, TraceId,
+    application::AfterOutcome,
+    wire::{Shape, Value, WireCx},
+};
+
+/// A request in an application's wire registry.
+pub struct Request<A> {
+    pub name: &'static str,
+    pub address: &'static str,
+    pub errors: &'static [Code],
+    pub input: Shape,
+    pub answer: Shape,
+    pub writes: bool,
+    invoke: fn(&mut A, u64, u64, &Value) -> Reply<Value, Code>,
+}
+
+impl<A> Request<A> {
+    pub fn new(
+        name: &'static str,
+        address: &'static str,
+        errors: &'static [Code],
+        input: Shape,
+        answer: Shape,
+        writes: bool,
+        invoke: fn(&mut A, u64, u64, &Value) -> Reply<Value, Code>,
+    ) -> Self {
+        Self {
+            name,
+            address,
+            errors,
+            input,
+            answer,
+            writes,
+            invoke,
+        }
+    }
+
+    pub fn run(&self, app: &mut A, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {
+        (self.invoke)(app, now, seed, input)
+    }
+}
+
+/// An application that can run wire requests for a transport.
+pub trait Served: Sized + 'static {
+    fn requests() -> &'static [Request<Self>];
+    fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome>;
+    fn wire(&self) -> &WireCx;
+    fn trace(&self, id: TraceId) -> Option<&Fault>;
+}

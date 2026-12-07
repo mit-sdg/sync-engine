@@ -80,8 +80,9 @@ for a fixed test source.
 
 For wire decoding, register allocating origins in `WireCx` and bind the
 allowed origins for each generated identity type with `set_kind`. Register
-the original name first; later names are aliases. Decoding checks kind,
-not membership. See the [generated wire tests](../examples/src/wire_tests.rs).
+the original name first; later names are aliases. A wire identity looks like
+`Posting.Posts~17`. Decoding checks the kind. Membership checks happen
+during flows. See the [generated wire tests](../examples/src/wire_tests.rs).
 
 ## How it fits
 

@@ -2,7 +2,7 @@ use std::{any::TypeId, collections::BTreeMap};
 
 use crate::{Origin, Ref};
 
-use super::{BadInput, Value, Wire};
+use super::{BadInput, Shape, Value, Wire};
 
 /// Stable origin names and the kinds allowed by the current wire shape.
 #[derive(Clone, Default)]
@@ -18,7 +18,8 @@ impl WireCx {
     /// Registers the first name as canonical and later names as aliases.
     pub fn register_origin(&mut self, name: &str, origin: Origin) -> Result<(), BadInput> {
         if name.is_empty()
-            || name.contains(|c: char| c == '/' || c.is_whitespace() || c.is_control())
+            || name
+                .contains(|c: char| matches!(c, '/' | '~') || c.is_whitespace() || c.is_control())
         {
             return Err(BadInput::InvalidOriginName(name.into()));
         }
@@ -89,11 +90,11 @@ impl WireCx {
         }
         #[cfg(debug_assertions)]
         if self.compare {
-            return Value::String(format!("{}.{}/{}", id.namespace, id.origin, id.number));
+            return Value::String(format!("{}.{}~{}", id.namespace, id.origin, id.number));
         }
         let origin = Ref::unissued(id.namespace, id.origin);
         self.canonical.get(&origin).map_or(Value::Null, |name| {
-            Value::String(format!("{name}/{}", id.number))
+            Value::String(format!("{name}~{}", id.number))
         })
     }
 
@@ -112,7 +113,7 @@ impl WireCx {
         let Value::String(text) = value else {
             return Err(BadInput::InvalidIdentity);
         };
-        let (name, number) = text.split_once('/').ok_or(BadInput::InvalidIdentity)?;
+        let (name, number) = text.rsplit_once('~').ok_or(BadInput::InvalidIdentity)?;
         if number.starts_with('0') || !number.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(BadInput::InvalidIdentity);
         }
@@ -128,6 +129,10 @@ impl WireCx {
 }
 
 impl Wire for Ref {
+    fn shape() -> Shape {
+        Shape::Identity(&[])
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         cx.encode_identity(*self)
     }

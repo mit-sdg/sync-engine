@@ -26,7 +26,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub ResponseId);
+    ::engine::wire_identity!(pub ResponseId, "Surveying.Responses");
     impl ResponseId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {

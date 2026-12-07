@@ -17,7 +17,7 @@ pub mod values {
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub struct Code(pub u64);
 
-    wire_value!(Code);
+    wire_value!(Code: u64);
 }
 
 include!(concat!(env!("OUT_DIR"), "/fixtures/name_checks.rs"));

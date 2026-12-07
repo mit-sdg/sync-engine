@@ -143,12 +143,19 @@ mod tests {
     use super::*;
     use crate::{
         SiblingWrites,
-        wire::{BadInput, Value, Wire, WireCx},
+        wire::{BadInput, Shape, Value, Wire, WireCx},
     };
 
     struct Collections(Vec<usize>, Vec<usize>);
 
     impl Wire for Collections {
+        fn shape() -> Shape {
+            Shape::Row(vec![
+                ("first", Vec::<usize>::shape()),
+                ("second", Vec::<usize>::shape()),
+            ])
+        }
+
         fn encode(&self, cx: &WireCx) -> Value {
             Value::Object(vec![
                 ("first".into(), self.0.encode(cx)),

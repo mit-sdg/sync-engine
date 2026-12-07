@@ -9,49 +9,49 @@ mod generated_app {
     #[allow(unused_imports)]
     use runtime::Exit;
     pub use runtime::{NotFound, OriginAlias};
-    ::engine::wire_identity!(pub TopicsCategoryId);
+    ::engine::wire_identity!(pub TopicsCategoryId, "Topics.Categories");
     impl TopicsCategoryId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: Ref) -> Self {
             Self(id)
         }
     }
-    ::engine::wire_identity!(pub PostingPostId);
+    ::engine::wire_identity!(pub PostingPostId, "Posting.Posts");
     impl PostingPostId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: Ref) -> Self {
             Self(id)
         }
     }
-    ::engine::wire_identity!(pub FlaggingFlagId);
+    ::engine::wire_identity!(pub FlaggingFlagId, "Flagging.Flags");
     impl FlaggingFlagId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: Ref) -> Self {
             Self(id)
         }
     }
-    ::engine::wire_identity!(pub PostingPostOrAnnouncementsPostId);
+    ::engine::wire_identity!(pub PostingPostOrAnnouncementsPostId, "Announcements.Posts", "Posting.Posts");
     impl PostingPostOrAnnouncementsPostId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: Ref) -> Self {
             Self(id)
         }
     }
-    ::engine::wire_identity!(pub AccountingUserId);
+    ::engine::wire_identity!(pub AccountingUserId, "Accounting.Users");
     impl AccountingUserId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: Ref) -> Self {
             Self(id)
         }
     }
-    ::engine::wire_identity!(pub AnnouncementsPostId);
+    ::engine::wire_identity!(pub AnnouncementsPostId, "Announcements.Posts");
     impl AnnouncementsPostId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: Ref) -> Self {
             Self(id)
         }
     }
-    ::engine::wire_identity!(pub SessioningSessionId);
+    ::engine::wire_identity!(pub SessioningSessionId, "Sessioning.Sessions");
     impl SessioningSessionId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: Ref) -> Self {
@@ -218,7 +218,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ChoicesSizeRow {
-            choices: Vec<usize> => required_set("choices"),
+            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
             size: usize => required("size"),
         }
     }
@@ -244,7 +244,7 @@ mod generated_app {
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct RecordChoicesAnswerRow {
             size: usize => required("size"),
-            choices: Vec<usize> => required_set("choices"),
+            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
     ::engine::wire_fields! {
@@ -3877,15 +3877,18 @@ mod generated_app {
             post: PostingPostId,
         ) -> Result<BodyUsingCodeRow, NotFound>;
     }
-    pub struct Request {
-        pub name: &'static str,
-        pub address: &'static str,
-        pub errors: &'static [Code],
-        invoke: fn(&mut App, u64, u64, &Value) -> Reply<Value, Code>,
-    }
-    impl Request {
-        pub fn run(&self, app: &mut App, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {
-            (self.invoke)(app, now, seed, input)
+    impl ::engine::Served for App {
+        fn requests() -> &'static [::engine::Request<Self>] {
+            &REQUESTS
+        }
+        fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
+            self.run_after(now, seed)
+        }
+        fn wire(&self) -> &WireCx {
+            self.wire()
+        }
+        fn trace(&self, id: TraceId) -> Option<&Fault> {
+            self.trace(id)
         }
     }
     impl App {
@@ -3896,25 +3899,10 @@ mod generated_app {
             seed: u64,
             input: &Value,
         ) -> Option<Reply<Value, Code>> {
-            REQUESTS
+            <Self as ::engine::Served>::requests()
                 .iter()
                 .find(|request| request.address == address)
                 .map(|request| request.run(self, now, seed, input))
-        }
-    }
-    impl Request {
-        const fn new(
-            name: &'static str,
-            address: &'static str,
-            errors: &'static [Code],
-            invoke: fn(&mut App, u64, u64, &Value) -> Reply<Value, Code>,
-        ) -> Self {
-            Self {
-                name,
-                address,
-                errors,
-                invoke,
-            }
         }
     }
     pub type RegisterAnswer = RegisterAnswerRow;
@@ -4002,7 +3990,7 @@ mod generated_app {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct ReadPostInput {
             post: PostingPostId => required("post"),
-            requester: Option<AccountingUserId> => optional("requester"),
+            requester: Option<AccountingUserId> => optional("requester") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<AccountingUserId> as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_read_post(
@@ -4071,7 +4059,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct FeedInput {
-            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)),
+            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_feed(
@@ -4087,7 +4075,7 @@ mod generated_app {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct LabelInput {
             post: PostingPostId => required("post"),
-            category: Option<TopicsCategoryId> => optional("category"),
+            category: Option<TopicsCategoryId> => optional("category") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<TopicsCategoryId> as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_label(
@@ -4116,7 +4104,7 @@ mod generated_app {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct ClearLabelsInput {
             post: PostingPostId => required("post"),
-            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)),
+            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_clear_labels(
@@ -4266,7 +4254,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct CountChoicesInput {
-            choices: Vec<usize> => required_set("choices"),
+            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_count_choices(
@@ -4282,8 +4270,8 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct SameChoicesInput {
-            left: Vec<usize> => required_set("left"),
-            right: Vec<usize> => required_set("right"),
+            left: Vec<usize> => required_set("left") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            right: Vec<usize> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_same_choices(
@@ -4343,7 +4331,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct SkippedTotalInput {
-            post: Option<PostingPostId> => optional("post"),
+            post: Option<PostingPostId> => optional("post") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<PostingPostId> as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_skipped_total(
@@ -4467,8 +4455,8 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct CompareWrappedInput {
-            left: Vec<usize> => required_set("left"),
-            right: Vec<usize> => required_set("right"),
+            left: Vec<usize> => required_set("left") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            right: Vec<usize> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_compare_wrapped(
@@ -4614,7 +4602,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct RecordChoicesInput {
-            choices: Vec<usize> => required_set("choices"),
+            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_record_choices(
@@ -4875,7 +4863,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct BodyWhenPresentInput {
-            post: Option<PostingPostId> => optional("post"),
+            post: Option<PostingPostId> => optional("post") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<PostingPostId> as ::engine::wire::Wire>::shape())),
         }
     }
     fn request_body_when_present(
@@ -4962,264 +4950,352 @@ mod generated_app {
             name: "register",
             address: "register",
             errors: ["BadInput", "RegistrationFailed"],
+            answer: <RegisterAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         publish(PublishInput, PublishAnswer, PublishError) => request_publish {
             name: "publish",
             address: "/posts/publish",
             errors: ["BadInput", "NotSignedIn", "PostMissing", "Forbidden", "AlreadyPublished"],
+            answer: <PublishAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         read_post(ReadPostInput, ReadPostAnswer, ReadPostError) => request_read_post {
             name: "readPost",
             address: "readPost",
             errors: ["BadInput", "PostMissing"],
+            answer: <ReadPostAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         feed(FeedInput, FeedAnswer, FeedError) => request_feed {
             name: "feed",
             address: "feed",
             errors: ["BadInput"],
+            answer: <FeedAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         label(LabelInput, LabelAnswer, LabelError) => request_label {
             name: "label",
             address: "label",
             errors: ["BadInput", "CategoryRequired", "CategoryMissing"],
+            answer: <LabelAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         clear_labels(ClearLabelsInput, ClearLabelsAnswer, ClearLabelsError) => request_clear_labels {
             name: "clearLabels",
             address: "clearLabels",
             errors: ["BadInput", "CategoryNotFound"],
+            answer: <ClearLabelsAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         current(CurrentInput, CurrentAnswer, CurrentError) => request_current {
             name: "current",
             address: "current",
             errors: ["BadInput"],
+            answer: <CurrentAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         _self(SelfInput, SelfAnswer, SelfError) => request_self {
             name: "self",
             address: "self",
             errors: ["BadInput"],
+            answer: <SelfAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         using_code(UsingCodeInput, UsingCodeAnswer, UsingCodeError) => request_using_code {
             name: "usingCode",
             address: "usingCode",
             errors: ["BadInput", "PostNotFound"],
+            answer: <UsingCodeAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         create_post(CreatePostInput, CreatePostAnswer, CreatePostError) => request_create_post {
             name: "createPost",
             address: "createPost",
             errors: ["BadInput", "UnknownAuthor"],
+            answer: <CreatePostAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         echo_items(EchoItemsInput, EchoItemsAnswer, EchoItemsError) => request_echo_items {
             name: "echoItems",
             address: "echoItems",
             errors: ["BadInput"],
+            answer: <EchoItemsAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         count_choices(CountChoicesInput, CountChoicesAnswer, CountChoicesError) => request_count_choices {
             name: "countChoices",
             address: "countChoices",
             errors: ["BadInput"],
+            answer: <CountChoicesAnswer as Wire>::shape(),
+            writes: false,
             normalize: [choices: runtime::normalize_set],
         },
         same_choices(SameChoicesInput, SameChoicesAnswer, SameChoicesError) => request_same_choices {
             name: "sameChoices",
             address: "sameChoices",
             errors: ["BadInput"],
+            answer: <SameChoicesAnswer as Wire>::shape(),
+            writes: false,
             normalize: [left: runtime::normalize_set, right: runtime::normalize_set],
         },
         ranked_probe(RankedProbeInput, RankedProbeAnswer, RankedProbeError) => request_ranked_probe {
             name: "rankedProbe",
             address: "rankedProbe",
             errors: ["BadInput", "PostNotFound"],
+            answer: <RankedProbeAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         contains_number(ContainsNumberInput, ContainsNumberAnswer, ContainsNumberError) => request_contains_number {
             name: "containsNumber",
             address: "containsNumber",
             errors: ["BadInput"],
+            answer: <ContainsNumberAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         skipped_total(SkippedTotalInput, SkippedTotalAnswer, SkippedTotalError) => request_skipped_total {
             name: "skippedTotal",
             address: "skippedTotal",
             errors: ["BadInput", "PostNotFound"],
+            answer: <SkippedTotalAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         broken_query(BrokenQueryInput, BrokenQueryAnswer, BrokenQueryError) => request_broken_query {
             name: "brokenQuery",
             address: "brokenQuery",
             errors: ["BadInput"],
+            answer: <BrokenQueryAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         count_posts(CountPostsInput, CountPostsAnswer, CountPostsError) => request_count_posts {
             name: "countPosts",
             address: "countPosts",
             errors: ["BadInput"],
+            answer: <CountPostsAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         without_reactions_field(WithoutReactionsFieldInput, WithoutReactionsFieldAnswer, WithoutReactionsFieldError) => request_without_reactions_field {
             name: "withoutReactions",
             address: "withoutReactions",
             errors: ["BadInput"],
+            answer: <WithoutReactionsFieldAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         read_view_field(ReadViewFieldInput, ReadViewFieldAnswer, ReadViewFieldError) => request_read_view_field {
             name: "readView",
             address: "readView",
             errors: ["BadInput"],
+            answer: <ReadViewFieldAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         run_request_field(RunRequestFieldInput, RunRequestFieldAnswer, RunRequestFieldError) => request_run_request_field {
             name: "runRequest",
             address: "runRequest",
             errors: ["BadInput"],
+            answer: <RunRequestFieldAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         run_after_field(RunAfterFieldInput, RunAfterFieldAnswer, RunAfterFieldError) => request_run_after_field {
             name: "runAfter",
             address: "runAfter",
             errors: ["BadInput"],
+            answer: <RunAfterFieldAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         compare_wrapped(CompareWrappedInput, CompareWrappedAnswer, CompareWrappedError) => request_compare_wrapped {
             name: "compareWrapped",
             address: "compareWrapped",
             errors: ["BadInput"],
+            answer: <CompareWrappedAnswer as Wire>::shape(),
+            writes: false,
             normalize: [left: runtime::normalize_set, right: runtime::normalize_set],
         },
         named_view_rows(NamedViewRowsInput, NamedViewRowsAnswer, NamedViewRowsError) => request_named_view_rows {
             name: "namedViewRows",
             address: "namedViewRows",
             errors: ["BadInput"],
+            answer: <NamedViewRowsAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         unnamed_query_values(UnnamedQueryValuesInput, UnnamedQueryValuesAnswer, UnnamedQueryValuesError) => request_unnamed_query_values {
             name: "unnamedQueryValues",
             address: "unnamedQueryValues",
             errors: ["BadInput"],
+            answer: <UnnamedQueryValuesAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         flat_expression_rows(FlatExpressionRowsInput, FlatExpressionRowsAnswer, FlatExpressionRowsError) => request_flat_expression_rows {
             name: "flatExpressionRows",
             address: "flatExpressionRows",
             errors: ["BadInput"],
+            answer: <FlatExpressionRowsAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         end(EndInput, EndAnswer, EndError) => request_end {
             name: "end",
             address: "end",
             errors: ["BadInput"],
+            answer: <EndAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         replace_body(ReplaceBodyInput, ReplaceBodyAnswer, ReplaceBodyError) => request_replace_body {
             name: "replaceBody",
             address: "replaceBody",
             errors: ["BadInput", "PostNotFound"],
+            answer: <ReplaceBodyAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         record_choices(RecordChoicesInput, RecordChoicesAnswer, RecordChoicesError) => request_record_choices {
             name: "recordChoices",
             address: "recordChoices",
             errors: ["BadInput"],
+            answer: <RecordChoicesAnswer as Wire>::shape(),
+            writes: true,
             normalize: [choices: runtime::normalize_set],
         },
         list_as_choices(ListAsChoicesInput, ListAsChoicesAnswer, ListAsChoicesError) => request_list_as_choices {
             name: "listAsChoices",
             address: "listAsChoices",
             errors: ["BadInput"],
+            answer: <ListAsChoicesAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         resolve_account(ResolveAccountInput, ResolveAccountAnswer, ResolveAccountError) => request_resolve_account {
             name: "resolveAccount",
             address: "/auth/resolve",
             errors: ["BadInput"],
+            answer: <ResolveAccountAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         create_announcement(CreateAnnouncementInput, CreateAnnouncementAnswer, CreateAnnouncementError) => request_create_announcement {
             name: "createAnnouncement",
             address: "createAnnouncement",
             errors: ["BadInput"],
+            answer: <CreateAnnouncementAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         announcements(AnnouncementsInput, AnnouncementsAnswer, AnnouncementsError) => request_announcements {
             name: "announcements",
             address: "announcements",
             errors: ["BadInput"],
+            answer: <AnnouncementsAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         rename_and_reject(RenameAndRejectInput, RenameAndRejectAnswer, RenameAndRejectError) => request_rename_and_reject {
             name: "renameAndReject",
             address: "renameAndReject",
             errors: ["BadInput", "CategoryNotFound", "CategoryRenamed"],
+            answer: <RenameAndRejectAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         begin_session(BeginSessionInput, BeginSessionAnswer, BeginSessionError) => request_begin_session {
             name: "beginSession",
             address: "beginSession",
             errors: ["BadInput"],
+            answer: <BeginSessionAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         reject_after_enqueue(RejectAfterEnqueueInput, RejectAfterEnqueueAnswer, RejectAfterEnqueueError) => request_reject_after_enqueue {
             name: "rejectAfterEnqueue",
             address: "rejectAfterEnqueue",
             errors: ["BadInput", "DeliberateRejection"],
+            answer: <RejectAfterEnqueueAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         discard_after_enqueue(DiscardAfterEnqueueInput, DiscardAfterEnqueueAnswer, DiscardAfterEnqueueError) => request_discard_after_enqueue {
             name: "discardAfterEnqueue",
             address: "discardAfterEnqueue",
             errors: ["BadInput", "DeliberateRejection"],
+            answer: <DiscardAfterEnqueueAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         edit_post(EditPostInput, EditPostAnswer, EditPostError) => request_edit_post {
             name: "editPost",
             address: "editPost",
             errors: ["BadInput", "PostNotFound"],
+            answer: <EditPostAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         body_of(BodyOfInput, BodyOfAnswer, BodyOfError) => request_body_of {
             name: "bodyOf",
             address: "bodyOf",
             errors: ["BadInput", "PostNotFound"],
+            answer: <BodyOfAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         read_body_using_code(ReadBodyUsingCodeInput, ReadBodyUsingCodeAnswer, ReadBodyUsingCodeError) => request_read_body_using_code {
             name: "readBodyUsingCode",
             address: "readBodyUsingCode",
             errors: ["BadInput", "PostNotFound"],
+            answer: <ReadBodyUsingCodeAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         body_from_lookup(BodyFromLookupInput, BodyFromLookupAnswer, BodyFromLookupError) => request_body_from_lookup {
             name: "bodyFromLookup",
             address: "bodyFromLookup",
             errors: ["BadInput"],
+            answer: <BodyFromLookupAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         body_when_present(BodyWhenPresentInput, BodyWhenPresentAnswer, BodyWhenPresentError) => request_body_when_present {
             name: "bodyWhenPresent",
             address: "bodyWhenPresent",
             errors: ["BadInput", "PostNotFound"],
+            answer: <BodyWhenPresentAnswer as Wire>::shape(),
+            writes: false,
             normalize: [],
         },
         register_or_none(RegisterOrNoneInput, RegisterOrNoneAnswer, RegisterOrNoneError) => request_register_or_none {
             name: "registerOrNone",
             address: "registerOrNone",
             errors: ["BadInput"],
+            answer: <RegisterOrNoneAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
         register_and_ignore(RegisterAndIgnoreInput, RegisterAndIgnoreAnswer, RegisterAndIgnoreError) => request_register_and_ignore {
             name: "registerAndIgnore",
             address: "registerAndIgnore",
             errors: ["BadInput"],
+            answer: <RegisterAndIgnoreAnswer as Wire>::shape(),
+            writes: true,
             normalize: [],
         },
     }
@@ -5272,6 +5348,8 @@ mod generated_app {
             name: $name:literal,
             address: $address:literal,
             errors: [$($code:literal),*],
+            answer: $answer_shape:expr,
+            writes: $writes:literal,
             normalize: [$($field:ident: $normalize:path),*],
         }
     ),* $(,)?) => {
@@ -5283,13 +5361,15 @@ mod generated_app {
             )*
         }
 
-        pub static REQUESTS: &[Request] = &[
-            $(
-                Request::new($name, $address, &[$($code),*], |app, now, seed, input| {
-                    request_runtime::dispatch(app, now, seed, input, $body)
-                })
-            ),*
-        ];
+        pub static REQUESTS: ::std::sync::LazyLock<::std::boxed::Box<[::engine::Request<App>]>> =
+            ::std::sync::LazyLock::new(|| ::std::boxed::Box::new([
+                $(
+                    ::engine::Request::new(
+                        $name, $address, &[$($code),*], <$input as Wire>::shape(), $answer_shape, $writes,
+                        |app, now, seed, input| request_runtime::dispatch(app, now, seed, input, $body),
+                    )
+                ),*
+            ]));
     };
     (@normalize $input:ident []) => { $input };
     (@normalize $input:ident [$($field:ident: $normalize:path),+]) => {{
@@ -5357,6 +5437,99 @@ mod generated_app {
         }
     }
     impl Wire for AfterRun {
+        fn shape() -> ::engine::wire::Shape {
+            ::engine::wire::Shape::OneOf(vec![
+                ::engine::wire::Shape::Row(vec![
+                    (
+                        "reaction",
+                        ::engine::wire::Shape::Classification(&["LabelPublishedPosts"]),
+                    ),
+                    ("version", ::engine::wire::Shape::Integer),
+                    (
+                        "payload",
+                        ::engine::wire::Shape::Row(vec![
+                            ("post", <PostingPostId as ::engine::wire::Wire>::shape()),
+                            (
+                                "publishedAt",
+                                <::engine::Time as ::engine::wire::Wire>::shape(),
+                            ),
+                        ]),
+                    ),
+                ]),
+                ::engine::wire::Shape::Row(vec![
+                    (
+                        "reaction",
+                        ::engine::wire::Shape::Classification(&["RecordChoicesLater"]),
+                    ),
+                    ("version", ::engine::wire::Shape::Integer),
+                    (
+                        "payload",
+                        ::engine::wire::Shape::Row(vec![(
+                            "choices",
+                            ::engine::wire::Shape::Set(::std::boxed::Box::new(
+                                <usize as ::engine::wire::Wire>::shape(),
+                            )),
+                        )]),
+                    ),
+                ]),
+                ::engine::wire::Shape::Row(vec![
+                    (
+                        "reaction",
+                        ::engine::wire::Shape::Classification(&["ParentRecordsLabel"]),
+                    ),
+                    ("version", ::engine::wire::Shape::Integer),
+                    (
+                        "payload",
+                        ::engine::wire::Shape::Row(vec![(
+                            "post",
+                            <PostingPostId as ::engine::wire::Wire>::shape(),
+                        )]),
+                    ),
+                ]),
+                ::engine::wire::Shape::Row(vec![
+                    (
+                        "reaction",
+                        ::engine::wire::Shape::Classification(&["ChildRemovesLabel"]),
+                    ),
+                    ("version", ::engine::wire::Shape::Integer),
+                    (
+                        "payload",
+                        ::engine::wire::Shape::Row(vec![(
+                            "post",
+                            <PostingPostId as ::engine::wire::Wire>::shape(),
+                        )]),
+                    ),
+                ]),
+                ::engine::wire::Shape::Row(vec![
+                    (
+                        "reaction",
+                        ::engine::wire::Shape::Classification(&["AfterZFails"]),
+                    ),
+                    ("version", ::engine::wire::Shape::Integer),
+                    (
+                        "payload",
+                        ::engine::wire::Shape::Row(vec![(
+                            "body",
+                            <crate::posting::values::Body as ::engine::wire::Wire>::shape(),
+                        )]),
+                    ),
+                ]),
+                ::engine::wire::Shape::Row(vec![
+                    (
+                        "reaction",
+                        ::engine::wire::Shape::Classification(&["AfterZZContinues"]),
+                    ),
+                    ("version", ::engine::wire::Shape::Integer),
+                    (
+                        "payload",
+                        ::engine::wire::Shape::Row(vec![(
+                            "body",
+                            <crate::posting::values::Body as ::engine::wire::Wire>::shape(),
+                        )]),
+                    ),
+                ]),
+            ])
+        }
         fn encode(&self, cx: &WireCx) -> Value {
             match self {
                 Self::LabelPublishedPosts { post, published_at } => ::engine::wire::after_envelope(

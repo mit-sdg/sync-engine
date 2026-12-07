@@ -51,7 +51,7 @@ fn generated_startup_and_user_reference_computation_use_the_apps_origins() {
     };
     assert_eq!(
         forum.forum.encode(app.wire()),
-        Value::String("Hosting.Forums/1".into())
+        Value::String("Hosting.Forums~1".into())
     );
     let user = app
         .without_reactions(3, 0, |d| {
@@ -75,7 +75,7 @@ fn generated_startup_and_user_reference_computation_use_the_apps_origins() {
     }
     let value = Value::Object(vec![(
         "ref".into(),
-        Value::String("Authenticating.Users/999".into()),
+        Value::String("Authenticating.Users~999".into()),
     )]);
     let Some(Reply::Answered(answer)) = app.dispatch("/users/resolve", 4, 0, &value) else {
         panic!("a missing user is a normal result")
@@ -95,7 +95,7 @@ fn generated_startup_and_user_reference_computation_use_the_apps_origins() {
         &Computing::new(String::new(), None),
         app.wire(),
         posting::values::Content(format!(
-            "[[{target_wire}]] [[Authenticating.Users/1]] [[{target_wire}]]"
+            "[[{target_wire}]] [[Authenticating.Users~1]] [[Posting.Posts/1]] [[{target_wire}]]"
         )),
     );
     assert_eq!(found.len(), 2);
@@ -123,7 +123,7 @@ fn derived_links_drop_nonmembers_and_keep_repeated_current_posts() {
         panic!("expected target")
     };
     let content = posting::values::Content(format!(
-        "[[{target_wire}]] [[Posting.Posts/999]] [[{target_wire}]]"
+        "[[{target_wire}]] [[Posting.Posts~999]] [[{target_wire}]]"
     ));
     let Reply::Answered(answer) = app.create_thread(
         11,
@@ -139,4 +139,34 @@ fn derived_links_drop_nonmembers_and_keep_repeated_current_posts() {
         .without_reactions(12, 0, |d| Ok(d.linking.get_links(answer.post)))
         .unwrap();
     assert_eq!(actual, [target; 2]);
+}
+
+#[test]
+fn request_wire_shapes_match_the_snapshot() {
+    use std::{fmt::Write, fs, path::Path};
+
+    let mut snapshot = String::new();
+    for address in ["/posts/edit", "/threads/forItem"] {
+        let request = REQUESTS
+            .iter()
+            .find(|request| request.address == address)
+            .unwrap();
+        writeln!(
+            snapshot,
+            "{} at {}\n  errors: {:?}\n  input: {:?}\n  answer: {:?}\n  writes: {}",
+            request.name,
+            request.address,
+            request.errors,
+            request.input,
+            request.answer,
+            request.writes,
+        )
+        .unwrap();
+    }
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/request-shapes.txt");
+    if std::env::var_os("UPDATE_EXPECTED").is_some() {
+        fs::write(expected, snapshot).unwrap();
+    } else {
+        assert_eq!(snapshot, fs::read_to_string(expected).unwrap());
+    }
 }

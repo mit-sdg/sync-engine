@@ -45,7 +45,33 @@ pub(super) fn analyze(
         diagnostics,
     );
     program.flow_tree = tree::render(&program.declarations, &graph, &reads, &hints);
+    mark_request_writes(&mut program.declarations, view_order);
     program.graph = graph.model;
+}
+
+fn mark_request_writes(declarations: &mut [Declaration], view_order: &[DeclarationId]) {
+    let mut views = vec![false; declarations.len()];
+    let writes = |declaration: &Declaration, views: &[bool]| {
+        walk::calls(declaration)
+            .iter()
+            .any(|(_, call)| match call.target {
+                // An action can write, trigger other actions, or record an after run.
+                Target::Action(_) => true,
+                Target::View(id) => views[id.0],
+                _ => false,
+            })
+    };
+    for id in view_order {
+        views[id.0] = writes(&declarations[id.0], &views);
+    }
+    for declaration in declarations {
+        if matches!(declaration.body, Body::Request(_)) {
+            let writes = writes(declaration, &views);
+            if let Body::Request(request) = &mut declaration.body {
+                request.writes = writes;
+            }
+        }
+    }
 }
 
 struct Trusted<'a>(&'a HashSet<(Site, String)>);

@@ -21,7 +21,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub ListId);
+    ::engine::wire_identity!(pub ListId, "Listing.Lists");
     impl ListId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {

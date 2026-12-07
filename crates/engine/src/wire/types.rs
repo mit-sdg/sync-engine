@@ -1,8 +1,12 @@
 use crate::{Pairs, Sequence, Set, Time, TraceId};
 
-use super::{BadInput, Value, Wire, WireCx};
+use super::{BadInput, Shape, Value, Wire, WireCx};
 
 impl Wire for Value {
+    fn shape() -> Shape {
+        Shape::Any
+    }
+
     fn encode(&self, _: &WireCx) -> Value {
         self.clone()
     }
@@ -13,6 +17,10 @@ impl Wire for Value {
 }
 
 impl Wire for () {
+    fn shape() -> Shape {
+        Shape::Null
+    }
+
     fn encode(&self, _: &WireCx) -> Value {
         Value::Null
     }
@@ -26,8 +34,12 @@ impl Wire for () {
 }
 
 macro_rules! scalar {
-    ($ty:ty, $variant:ident, $expected:literal) => {
+    ($ty:ty, $variant:ident, $shape:ident, $expected:literal) => {
         impl Wire for $ty {
+            fn shape() -> Shape {
+                Shape::$shape
+            }
+
             fn encode(&self, _: &WireCx) -> Value {
                 Value::$variant(self.to_owned())
             }
@@ -41,13 +53,17 @@ macro_rules! scalar {
         }
     };
 }
-scalar!(bool, Bool, "bool");
-scalar!(String, String, "string");
-scalar!(i128, Integer, "integer");
+scalar!(bool, Bool, Boolean, "bool");
+scalar!(String, String, Text, "string");
+scalar!(i128, Integer, Integer, "integer");
 
 macro_rules! integers {
     ($($ty:ty),+) => {$(
         impl Wire for $ty {
+            fn shape() -> Shape {
+                Shape::Integer
+            }
+
             fn encode(&self, _: &WireCx) -> Value {
                 Value::Integer(*self as i128)
             }
@@ -61,8 +77,12 @@ macro_rules! integers {
 integers!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
 macro_rules! number {
-    ($ty:ident) => {
+    ($ty:ident, $shape:ident) => {
         impl Wire for $ty {
+            fn shape() -> Shape {
+                Shape::$shape
+            }
+
             fn encode(&self, cx: &WireCx) -> Value {
                 self.0.encode(cx)
             }
@@ -73,10 +93,14 @@ macro_rules! number {
         }
     };
 }
-number!(Time);
-number!(TraceId);
+number!(Time, Time);
+number!(TraceId, Integer);
 
 impl<T: Wire> Wire for Option<T> {
+    fn shape() -> Shape {
+        Shape::Nullable(Box::new(T::shape()))
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         self.as_ref().map_or(Value::Null, |value| value.encode(cx))
     }
@@ -90,6 +114,10 @@ impl<T: Wire> Wire for Option<T> {
 }
 
 impl<T: Wire> Wire for Vec<T> {
+    fn shape() -> Shape {
+        Shape::List(Box::new(T::shape()))
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         Value::List(self.iter().map(|item| item.encode(cx)).collect())
     }
@@ -104,6 +132,10 @@ impl<T: Wire> Wire for Vec<T> {
 }
 
 impl<T: Wire, const N: usize> Wire for [T; N] {
+    fn shape() -> Shape {
+        Shape::List(Box::new(T::shape()))
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         Value::List(self.iter().map(|item| item.encode(cx)).collect())
     }
@@ -116,6 +148,10 @@ impl<T: Wire, const N: usize> Wire for [T; N] {
 }
 
 impl<T: Wire> Wire for Sequence<T> {
+    fn shape() -> Shape {
+        Shape::List(Box::new(T::shape()))
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         Value::List(self.iter().map(|item| item.encode(cx)).collect())
     }
@@ -130,6 +166,10 @@ impl<T: Wire> Wire for Sequence<T> {
 }
 
 impl<T: Wire + Eq> Wire for Set<T> {
+    fn shape() -> Shape {
+        Shape::Set(Box::new(T::shape()))
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         Value::List(self.iter().map(|item| item.encode(cx)).collect())
     }
@@ -146,6 +186,10 @@ impl<T: Wire + Eq> Wire for Set<T> {
 }
 
 impl<K: Wire + Eq, V: Wire> Wire for Pairs<K, V> {
+    fn shape() -> Shape {
+        Shape::List(Box::new(Shape::Tuple(vec![K::shape(), V::shape()])))
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         Value::List(
             self.iter()

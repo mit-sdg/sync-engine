@@ -58,7 +58,11 @@ If a required singleton has a required scalar field, pass its row in the generat
 Generated identities, classifications, stages, and rows implement
 `engine::wire::Wire`. Use `State::wire_origins()` to find the owned sets'
 and seqs' allocating origins for wire registration. Handwritten value
-types implement `Wire` and decode to their normalized form.
+types implement `Wire`, describe their wire shape, and decode to their
+normalized form. An app implements `engine::Served` so a transport can find
+and run requests without using the generated app's types. Its registry
+describes each request's inputs, answer, error codes, and whether it may
+write.
 
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
 

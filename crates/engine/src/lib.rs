@@ -18,6 +18,7 @@ mod required;
 mod row_ref;
 mod savepoint;
 mod sequence;
+mod serving;
 mod set;
 #[cfg(debug_assertions)]
 mod siblings;
@@ -37,6 +38,7 @@ pub use required::{Required, RequiredRead, RequiredTx};
 pub use row_ref::RowRef;
 pub use savepoint::Mark;
 pub use sequence::Sequence;
+pub use serving::{Request, Served};
 pub use set::{Pairs, Set};
 #[cfg(debug_assertions)]
 pub use siblings::SiblingWrites;

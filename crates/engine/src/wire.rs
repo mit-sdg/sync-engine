@@ -43,6 +43,19 @@ impl Value {
         }
     }
 
+    /// Checks that all integers fit the JavaScript safe integer range.
+    pub fn has_only_safe_integers(&self) -> bool {
+        const MAX_SAFE: i128 = (1 << 53) - 1;
+        match self {
+            Self::Integer(number) => (-MAX_SAFE..=MAX_SAFE).contains(number),
+            Self::List(items) => items.iter().all(Self::has_only_safe_integers),
+            Self::Object(fields) => fields
+                .iter()
+                .all(|(_, value)| value.has_only_safe_integers()),
+            _ => true,
+        }
+    }
+
     /// Returns `None` for an absent key and `Some(Value::Null)` for a null.
     pub fn field(&self, key: &str) -> Result<Option<&Self>, BadInput> {
         Object::read(self)?.field(key)
@@ -83,7 +96,32 @@ pub fn read_after_envelope<'a>(
     Ok((reaction, payload))
 }
 
+/// A description of a value on the wire.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Any,
+    Null,
+    Boolean,
+    Integer,
+    Decimal,
+    Text,
+    /// Integer milliseconds.
+    Time,
+    /// Stable origin names. An empty slice leaves the kind to the wire context.
+    Identity(&'static [&'static str]),
+    Classification(&'static [&'static str]),
+    List(Box<Shape>),
+    Set(Box<Shape>),
+    /// A field that may be absent.
+    Optional(Box<Shape>),
+    Nullable(Box<Shape>),
+    Row(Vec<(&'static str, Shape)>),
+    Tuple(Vec<Shape>),
+    OneOf(Vec<Shape>),
+}
+
 pub trait Wire: Sized {
+    fn shape() -> Shape;
     fn encode(&self, cx: &WireCx) -> Value;
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput>;
 }
