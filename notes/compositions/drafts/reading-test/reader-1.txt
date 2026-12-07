@@ -1,0 +1,43 @@
+## Item 1
+a. **Forbidden.** The user is signed in, so `activeUser` passes, but `mayModerate` fails.
+b. **NotFound.** The moderator check passes, and `item in Posting.Posts` fails.
+c. **Recorded:** `Trashing.trash` runs with the item, the moderator as `by`, and the current time. **Answered:** the item.
+
+Clarity: 5
+
+## Item 2
+a. **POST_HAS_REPLIES.** The author matches, the post is not trashed, and `_hasChildren` is true, so the `has-replies` branch runs.
+b. **FORBIDDEN.** The delete and has-replies branches both require the author to be the user. The `forbidden` branch matches because the post exists, is not trashed, and its author is someone else.
+c. **NOT_FOUND.** The post is trashed, so the `trashed` branch runs. Any signed-in user gets this answer, not only the author.
+
+Clarity: 4. The `.is.not` form and the five branch order took a moment to work out.
+
+## Item 3
+a. **InvitationInvalid,** as my best reading. The `on InvitationNotFound` clause wraps `Inviting.verify`, so a wrong credential is assumed to surface as that error. If `verify` reports a wrong credential under some other error, that error would pass through unmapped. The code does not say which.
+b. **InvitationInvalid.** `verify` fails with InvitationNotFound, and the clause maps it to InvitationInvalid.
+c. **Created or changed:** an account is registered with the username, password and verified email; a profile is created with the display name and email; the invitation is claimed by the new user. **Answered:** the new user.
+
+Clarity: 4. The meaning of `on` clauses without a documented error list is a guess.
+
+## Item 4
+a. **Each subscriber to the conversation that contains the parent node.** The reply's own author, the parent post's author, and anyone mentioned in the reply are excluded.
+b. **No.** `Posting._getPost({post: parentItem}).is.not({author: subscriber})` removes the parent author.
+c. **No.** `isNotMentionedIn` requires `_isMentioned` to be false, so mentioned subscribers are excluded from this notification. Any separate mention notification would be defined elsewhere.
+
+Clarity: 4. The `.responds({})` and `.holds()` forms were clear enough from context.
+
+## Item 5
+a. **The post is deleted.** The `if exists` branch runs `Posting.delete`. The `else if` branch that removes the conversation node is skipped, so the node stays. Formatting, links, flags and tracking are cleared first.
+b. **The lock is removed.** `rootConversationOf` finds the conversation whose node has no parent. Since it is locked, `Locking.unlock` runs on it. The item's own lock is also removed if present.
+c. **The node is removed only if it has no children.** The `else if` finds the node by item and calls `Conversing.remove` only when `hasChildren` is false. If replies still hang off the node, it stays.
+
+Clarity: 4. The pseudocode was readable, but whether `if exists` and `where` return a value that way is my assumption.
+
+## Item 6
+a. **A nested list.** The top level has `items`, one entry per grade item with `item`, `label` and `maxPoints`. It also has `learners`, sorted by `rosterName` ascending. Each learner has `learner`, `rosterName`, `email`, `section`, and `cells`. Each cell has `item`, `grade`, `score` and `status`.
+b. **The cell is absent.** The `whether(...)` guard drops any cell whose grade does not exist.
+c. **No.** `Rostering._getActiveStudents` returns only active students.
+
+Clarity: 3. `former`, `form`, `each`, `arranged` and `whether` are not defined here, so the shape and the absent-cell rule are best readings.
+
+I did not write the plan file. This is a reading question, so I answered from the text you gave and read no files.

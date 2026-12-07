@@ -1,0 +1,41 @@
+Plan mode is on, but nothing here needs a plan or any edits, so these are the answers.
+
+**Item 1**
+a. It answers `Forbidden`. The moderator check comes before the post check, so the missing post is never examined.
+b. It answers `NotFound`, because the moderator check passes and then the post check fails.
+c. `Trashing.trash` records the item as trashed by that user at the current time. The request answers `(item)`, the trashed item's id.
+
+**Item 2**
+a. `{ error: "POST_HAS_REPLIES" }`, from the "has-replies" branch.
+b. `{ error: "FORBIDDEN" }`, from the "forbidden" branch. This branch doesn't look at replies.
+c. `{ error: "NOT_FOUND" }`, from the "trashed" branch. Its guard is that the post is trashed.
+
+**Item 3**
+a. It answers `InvitationInvalid`. I'm guessing that `verify` refuses a wrong credential with `InvitationNotFound`, since the code maps only that error. If it used a different error, that error would pass through unchanged.
+b. `InvitationInvalid`, because `verify` fails with `InvitationNotFound`.
+c. It registers a user account, creates a profile (display name and email) and claims the invitation. It answers `(user)`, the new user's id.
+
+**Item 4**
+a. The subscribers to the conversation the reply is in. It leaves out the reply's own author, the parent post's author and anyone mentioned in the reply. Each remaining subscriber gets a `followed_reply` notification pointing at the new reply.
+b. No, provided they are a subscriber. The `.is.not({ author: subscriber })` check on the parent post excludes them.
+c. No. `isNotMentionedIn` requires that the post does not mention their username.
+
+**Item 5**
+a. `Posting.delete` removes the post record, after the lock, format, link, flag and tracking cleanup has run.
+b. The conversation is unlocked, because `rootConversationOf` finds it and `Locking.isLocked` is true. The item's own lock is also cleared if it has one.
+c. The node is removed if it has no children. If it has children, nothing is done and the node stays.
+
+**Item 6**
+a. One object with two lists:
+   - `items`: one entry per grade item, each with `item`, `label` and `maxPoints`.
+   - `learners`: one entry per active student, sorted by roster name ascending. Each has `learner`, `rosterName`, `email`, `section` and `cells`, where each cell has `item`, `grade`, `score` and `status`.
+b. The cell is absent. I'm reading `whether(...)` as keeping a grade item only if a grade exists. If it means an optional match, the cell would be present with empty fields instead.
+c. No. Only `Rostering._getActiveStudents` feeds the list.
+
+**Clarity ratings**
+1. 5
+2. 4
+3. 3. I couldn't tell what `verify` does on a wrong password.
+4. 4
+5. 4
+6. 3. I wasn't sure what `whether` means.

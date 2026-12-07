@@ -95,7 +95,9 @@ its type's name unless written, **decided**): `(item: post)`. A bare name, or
 a field `c.item`, passes to the part of the same name.
 
 **Results.** In an expression, a one-column result is the value and a
-several-column result is a row (`p.author`), which may also be taken apart:
+several-column result is a row (`p.author`; a row's fields are the query's
+part names, so `reviews(Item) : many (Review, Reviewer, Rating)` gives
+`r.review`, `r.reviewer`, `r.rating`), which may also be taken apart:
 `(conversation, node) = Conversing.start(item: post, at: now)`. A many-row
 query or view is a list. The same holds for an action's outputs
 (`Inviting.verify(code).address`). Adding a column to a query changes these
@@ -220,7 +222,12 @@ case must satisfy all of them:
   the case is left out;
 - `each x in <list>`: one case per row;
 - anything else is a condition the case must meet (`and` / `or` join
-  conditions; a naming fact or an `each` stands on its own line).
+  conditions; a naming fact or an `each` stands on its own line). A call with
+  a one-column true/false result is a condition (`Reviewing.isPinned(r.review)`).
+
+Two independent per-row jobs on one trigger are two reactions, or `for each`
+blocks in one `then`. Passing a row where an identity is expected gets the
+hint "did you mean `r.review`?".
 
 It reads like a description of a set ("each watcher of the post who is not
 the author or the owner"), not like a loop. If no case remains, the reaction
@@ -295,7 +302,7 @@ request recentPosts(session, size: Count = 20)
 - **`at "/path"`** sets the HTTP path; without it, the request's name.
 - **The body is steps** (section 6). Every path ends in exactly one of:
   - `answer (fields)` (bare names or `name: expression`) or
-    `answer <view call>` (the view's shape, field names kept): commit,
+    `answer <view or query call>` (its shape, field names kept): commit,
     answer. All answers of one request have one type.
   - `fail Code`: roll everything back, answer the error;
   - `commit error Code`: keep the writes so far, answer the error (for
@@ -561,7 +568,11 @@ check of a setup secret). Constants are literals or lists of literals.
   queries return `Result` (Opus); its codes appear in the flow tree (Astra).
 - A handler sits under a step with exactly one action call (Astra); the
   `homeFeed` example fixed (Astra, Neon); `where` as a guard explained.
-- Style, not a rule: put in `where` only what decides (Opus). Generated
+- Style, not a rule: put in `where` only what decides (Opus).
+- From the writing test: row field names come from the query's part names;
+  a one-column true/false call is a condition; two independent per-row jobs
+  are two reactions or two loops; `answer` may give a query's row directly; a
+  hint for a row passed where an identity is expected. Generated
   `NotFound` codes are shown with their types in client error lists (Opus).
 
 **From v9 to v10:**

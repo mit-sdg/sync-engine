@@ -1,0 +1,37 @@
+**Item 1**
+a. It answers `{error: "FORBIDDEN"}`. The "forbidden" branch only checks the user is signed in and not a moderator. The other two branches require `mayModerate`, so the post lookup never matters.
+b. It answers `{error: "NOT_FOUND"}`. That is the "missing" branch: a moderator, and `no(Posting._getPost)`.
+c. `Trashing.trash` records the item, the moderator as `by`, and the time `at`. The request answers `{item}`.
+
+**Item 2**
+a. `PostHasReplies`. The earlier checks pass, and the `hasChildren` check fails.
+b. `Forbidden`. The author check comes before the replies check.
+c. `NotFound`. I'm assuming `isIntact` is false for a trashed item. That is a guess from the name.
+
+**Item 3**
+a. The request answers with whatever error `Inviting.verify` refuses with. The code doesn't show the code. I'd guess a bad-credential error. Nothing after `verify` runs.
+b. It also answers with `verify`'s refusal, probably a not-found style code. The code doesn't name it.
+c. An account is registered in Authenticating, using the verified email. A profile is created with the display name. The invitation is claimed by the new user. The request answers `{user}`.
+
+**Item 4**
+a. Subscribers to the conversation that contains the parent. They get a "followed_reply" notification linking to the new reply. Three kinds of people are excluded: the reply's author, the parent post's author, and anyone mentioned in the reply by username.
+b. No. The parent's author is excluded.
+c. No. A mentioned subscriber is excluded, presumably because they are notified another way.
+
+**Item 5**
+a. The post record is deleted (`Posting.delete`).
+b. The lock is released (`Locking.unlock` on the conversation). This applies because the item is the root (no parent) and the conversation is locked.
+c. The node is removed (`Conversing.remove`), but only if it has no children. If it still has replies, the node stays.
+
+**Item 6**
+a. An object with two fields. `items` is the list from `Itemizing.getItems()`. `learners` is a list ordered by `rosterName`, with one entry per active student. Each entry has `learner`, `rosterName`, `email`, `section` and `cells`. `cells` has one entry per item, each with `item`, `grade`, `score` and `status`.
+b. The cell is still there, with `item` filled in. `grade`, `score` and `status` are "none" (empty). I read `otherwise none` as filling the cell with empty values rather than dropping it. That is a guess.
+c. No. The view only iterates `Rostering.getActiveStudents()`.
+
+**Clarity ratings**
+- Item 1: 5
+- Item 2: 4
+- Item 3: 3. The error codes for failed verification aren't visible.
+- Item 4: 4
+- Item 5: 4
+- Item 6: 4

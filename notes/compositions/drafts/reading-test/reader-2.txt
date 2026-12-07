@@ -1,0 +1,37 @@
+**Item 1**
+a. `FORBIDDEN`. The success and missing branches both require `mayModerate`, so only the forbidden branch matches.
+b. `NOT_FOUND`. The success branch fails on `_getPost`, and the forbidden branch fails on `mayNotModerate`, so the missing branch runs.
+c. The trash is recorded via `Trashing.trash` with the item, the acting user, and the time `at`. The answer is `respond({ item })`.
+Clarity: 4
+
+**Item 2**
+a. `PostHasReplies`. The author check and the `isIntact` check pass, and `hasChildren` is true, so the `not` check fails.
+b. `Forbidden`. This assumes the post is intact, since `isIntact` runs before the author check and I read it as "not trashed."
+c. `NotFound`. I read `isIntact` as "not trashed," so this check fails before the author check.
+Clarity: 4 (`isIntact` is not defined in the snippet, so my reading of it is a guess)
+
+**Item 3**
+a. The request fails at `Inviting.verify`, since the wrong credential should be refused. The endpoint has no branch for that error, so the snippet does not show the error code. Best reading: the verify error is returned to the client.
+b. Same as (a). Verify fails on an unknown invitation, and the code is not visible here.
+c. On success, the account is registered with `Authenticating.register`, which returns the user. A profile is created with `Profiling.createProfile`, and `Inviting.claim` marks the invitation as claimed by that user. The answer is `{ user }`.
+Clarity: 3 (the error codes are not named anywhere in the snippet)
+
+**Item 4**
+a. Each subscriber of the conversation that holds the parent node, except the reply's author, the parent post's author, and any subscriber whose username is @-mentioned in the reply. Each gets a `followed_reply` notification about the reply.
+b. No. The parent post's author is excluded by `subscriber is not parentAuthor`, even if they subscribe.
+c. No. The mention check excludes them. Any notification they get for the mention is not shown in this snippet.
+Clarity: 4
+
+**Item 5**
+a. The post is deleted. The `post` branch matches because the record still exists, and the leaf-node branch needs the record to be gone, so it does not apply. The other branches clear formatting, links, backlinks, flags, and item locks.
+b. The conversation is unlocked. The root check (`no(_parentOf(node))`) passes and the conversation is locked, so `Locking.unlock` runs on it.
+c. The node is removed with `Conversing.remove`, but only if the node has no children (`_hasChildren` must be `present: false`). If it has children, the node stays.
+Clarity: 3 (the branch timing against the deletion is an inference)
+
+**Item 6**
+a. A single view with two levels. `items` is the list from `Itemizing.getItems()`. `learners` is one row per active student, in `rosterName` order, with `learner`, `rosterName`, `email`, `section`, and `cells`. Each `cells` list has one row per item, with `item`, `grade`, `score`, and `status`.
+b. The cell is still present, with `grade`, `score`, and `status` set to `none`. The "otherwise none" clause is my reading of the notation.
+c. No. The source is `Rostering.getActiveStudents()`, so only active students appear.
+Clarity: 3
+
+I answered directly from the snippets and did not write a plan file, since this is a read-only question.

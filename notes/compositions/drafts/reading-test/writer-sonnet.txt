@@ -1,0 +1,37 @@
+I haven't run or checked this against anything, since you said not to read files or run commands.
+
+## Task 1
+
+```text
+request editReview(session, review, rating, note)
+  user = signedInUser(session) otherwise NotSignedIn
+  existing = Reviewing.review(review) otherwise ReviewNotFound
+  check existing.reviewer is user otherwise Forbidden
+  Reviewing.edit(review, rating, note)
+  answer (review)
+```
+
+## Task 2
+
+```text
+reaction UnpinReviewsOfArchived
+  when Publishing.archive(item)
+  where
+    each r in Reviewing.reviews(item)
+    Reviewing.isPinned(review: r.review)
+  then Reviewing.unpin(review: r.review)
+
+reaction ArchiveNotifiesReviewers
+  when Publishing.archive(item)
+  where each r in Reviewing.reviews(item)
+  then Notifying.notify(recipient: r.reviewer, kind: PostArchived, subject: item)
+```
+
+## Unclear or awkward
+
+- **Signature-style names for several-column queries.** `Reviewing.reviews` returns `(Review, Reviewer, Rating)`. I assumed `each r in …` binds a row, so I wrote `r.review` and `r.reviewer`, with field names taken from the part names in lowercase. The draft doesn't say how a capitalised part name like `Review` becomes the lowerCamel field `review`.
+- **The pin check as a bare line.** `isPinned` returns a one-column `(pinned: Flag)`. I guessed that the value is a boolean, so it works as a bare condition line. I also guessed that `Flag` is a boolean type.
+- **One reaction or two.** I split the work into two reactions, one job each. A single reaction with both steps in `then` would also be valid. Each reaction's `where` is read before either `then` runs, so the split is safe.
+- **The `ReviewNotFound` code.** I wrote an explicit `otherwise ReviewNotFound` on the lookup. I assumed that matches the code the generated member check would produce, so the two don't conflict.
+- **Duplicate-looking check.** Is `existing.reviewer is user` safe when `reviewer` is never missing? I assumed yes: `Reviewing.review` is `optional`, but `otherwise` makes `existing` present.
+- **`answer (review)`.** I took this to answer the identity given as input. The task said "answer the review", and the draft has no way to answer the whole row, so this is a guess.

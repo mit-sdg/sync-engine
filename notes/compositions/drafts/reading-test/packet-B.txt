@@ -1,0 +1,156 @@
+You are reading code from a web application built from "concepts": independent components such as Posting (posts), Trashing (a trash bin), Roling (roles and permissions), Conversing (threads of replies), Subscribing, Notifying, Inviting, Authenticating, Profiling, Rostering and Grading. Each concept has actions, which change its data and may refuse with an error code, and queries, which read its data. Pieces of code called compositions connect concepts: some answer requests from clients, some react when an action happens, some are named reads. You will see compositions written in one of two notations (a TypeScript-based one and a plain-text one). Nobody has explained either notation to you; read the code and answer.
+
+Answer each question from the code alone. If unsure, give your best reading and say why in one line. Then rate how clear the code was to you, from 1 (could not follow) to 5 (completely clear). Do not read any files or run any commands: everything you need is below. Reply with, for each item: the item number, your answers (a, b, c), and the clarity rating.
+
+## Item 1
+
+```ts
+export const TrashItem = endpoint("/trash/trash", ({ session, item, user, at }) =>
+  receive({ session, item }).then(
+    where(
+      now(at),
+      activeUser({ session }).is({ user }),
+      mayModerate({ user }),
+      Posting._getPost({ post: item }),
+    )
+      .then(Trashing.trash({ item, by: user, at }))
+      .then(respond({ item }))
+      .named("success"),
+    where(activeUser({ session }).is({ user }), mayNotModerate({ user }))
+      .then(respond({ error: "FORBIDDEN" }))
+      .named("forbidden"),
+    where(
+      activeUser({ session }).is({ user }),
+      mayModerate({ user }),
+      no(Posting._getPost({ post: item })),
+    )
+      .then(respond({ error: "NOT_FOUND" }))
+      .named("missing"),
+  ),
+);
+```
+
+a. A signed-in user who is NOT a moderator asks to trash an id that is not a post. What does the request answer?
+b. A moderator asks to trash an id that is not a post. What does it answer?
+c. A moderator trashes an existing post. What is recorded, and what is answered?
+
+## Item 2
+
+```text
+request deletePost(session, post) at "/posts/delete"
+  user = activeUser(session) otherwise Unauthorized
+  existing = Posting.getPost(post) otherwise PostNotFound
+  check isIntact(item: post) otherwise NotFound
+  check existing.author is user otherwise Forbidden
+  node = Conversing.getNodeByItem(item: post) otherwise NotFound
+  check not Conversing.hasChildren(node) otherwise PostHasReplies
+  Posting.delete(post)
+  answer (post)
+```
+
+a. The author asks to delete their own post, which has replies. What is answered?
+b. A different user asks to delete a post that has no replies. What is answered?
+c. The author asks to delete their own post, which is currently in the trash. What is answered?
+
+## Item 3
+
+```ts
+export const AcceptInvitation = endpoint(
+  "/auth/accept-invitation",
+  ({ invitation, temporaryPassword, username, password, displayName, email, user }) =>
+    receive({ invitation, temporaryPassword, username, password, displayName })
+      .then(
+        Inviting.verify({ invitation, credential: temporaryPassword, channel: "email" }).responds({
+          address: email,
+        }),
+      )
+      .then(Authenticating.register({ username, password, email }).responds({ user }))
+      .then(Profiling.createProfile({ user, displayName, email }))
+      .then(Inviting.claim({ invitation, credential: temporaryPassword, user }))
+      .then(respond({ user })),
+);
+```
+
+a. Someone accepts an invitation with the wrong temporary password. What is answered?
+b. Someone accepts an invitation whose id does not exist. What is answered?
+c. On success, what is created or changed, and what is answered?
+
+## Item 4
+
+```text
+reaction ReplyNotifiesWatchers
+  when Conversing.reply(item, parent, at)
+  where
+    conversation = Conversing.getConversation(node: parent)
+    replyAuthor = Posting.getPost(post: item).author
+    parentAuthor = Posting.getPost(post: Conversing.getItem(node: parent)).author
+    each subscriber in Subscribing.getSubscribers(target: conversation)
+    username = Authenticating.getById(user: subscriber).username
+    subscriber is not replyAuthor and subscriber is not parentAuthor
+    not Posting.isMentioned(post: item, handle: username)
+  then Notifying.notify(recipient: subscriber, kind: "followed_reply", subject: item,
+                        link: item, at)
+```
+
+a. When someone replies in a conversation, who receives this notification?
+b. Does the author of the post being replied to receive this notification?
+c. Does a subscriber who is mentioned in the reply receive this notification?
+
+## Item 5
+
+```ts
+export const PurgeClearsCoreForumState = reaction(({ item, node, conversation }) =>
+  when(Trashing.purge({ item }).responds()).then(
+    where(Posting._getPost({ post: item }))
+      .then(Posting.delete({ post: item }))
+      .named("post"),
+    Formatting.clear({ target: item }).named("formatting"),
+    Linking.clearLinks({ source: item }).named("links"),
+    Linking.clearBacklinks({ target: item }).named("backlinks"),
+    Flagging.clearTarget({ target: item }).named("flags"),
+    where(Locking._isLocked({ target: item }).is({ locked: true }))
+      .then(Locking.unlock({ target: item }))
+      .named("item-lock"),
+    where(
+      Conversing._getNodeByItem({ item }).is({ node }),
+      no(Conversing._parentOf({ node })),
+      Conversing._getConversation({ node }).is({ conversation }),
+      Locking._isLocked({ target: conversation }).is({ locked: true }),
+    )
+      .then(Locking.unlock({ target: conversation }))
+      .named("conversation-lock"),
+    Tracking.unregister({ item }).named("tracking"),
+    where(
+      no(Posting._getPost({ post: item })),
+      Conversing._getNodeByItem({ item }).is({ node }),
+      Conversing._hasChildren({ node }).is({ present: false }),
+    )
+      .then(Conversing.remove({ node }))
+      .named("leaf-node"),
+  ),
+);
+```
+
+a. A trashed post is purged and its post record still exists. What happens to the post?
+b. The purged item is a thread's root post, and its conversation is locked. What happens to the conversation's lock?
+c. The post record no longer exists. What happens to its conversation node?
+
+## Item 6
+
+```text
+view theGradebook() : (items, learners)
+  items = Itemizing.getItems()
+  learners : many (learner, rosterName, email, section, cells)
+    each s in Rostering.getActiveStudents()
+    order by s.rosterName
+    learner = s.user
+    include rosterName, email, section from s
+    cells : many (item, grade, score, status)
+      each i in items
+      item = i.item
+      include grade, score, status from Grading.getGrade(learner, item) otherwise none
+```
+
+a. What does this read return? Describe its shape.
+b. A student has no grade for one grade item. What does that cell look like (or is it absent)?
+c. Are inactive students included?

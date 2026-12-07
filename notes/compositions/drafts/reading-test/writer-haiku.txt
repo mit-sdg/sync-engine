@@ -1,0 +1,45 @@
+Here is the `.sync` code, written from the draft and the concept list only. I read no files and ran no commands.
+
+**1. Request `editReview`**
+
+```text
+request editReview(session, review, rating, note)
+  user = signedInUser(session) otherwise NotSignedIn
+  existing = Reviewing.review(review) otherwise ReviewNotFound
+  check existing.reviewer is user otherwise Forbidden
+  Reviewing.edit(review, rating, note)
+  answer (review)
+```
+
+**2. Reactions for archived posts**
+
+I split this into two reactions. One reaction has one `where` section and one `then` section, and "unpin pinned reviews" and "notify every reviewer" select different sets of reviews.
+
+```text
+reaction UnpinReviewsOfArchived
+  when Publishing.archive(item)
+  where
+    each review in Reviewing.reviews(item)
+    Reviewing.isPinned(review)
+  then Reviewing.unpin(review)
+
+reaction NotifyReviewersOfArchived
+  when Publishing.archive(item)
+  where
+    each review in Reviewing.reviews(item)
+    reviewer = review.reviewer
+  then Notifying.notify(recipient: reviewer, kind: PostArchived, subject: item)
+```
+
+**What was unclear or awkward**
+
+- **Missing query in the draft.** The draft's own `UnpinReviewsOfArchived` example calls `Reviewing.pinned(item)`, which is not in the concept list. I used `Reviewing.reviews(item)` with `Reviewing.isPinned(review)` instead. The example in the draft should be fixed.
+- **Bare one-column query as a condition.** `isPinned` returns `(pinned: Flag)`, a one-column result. I assumed a bare `Reviewing.isPinned(review)` line in `where` works as a true/false condition. The draft does not say this for `where`, only for views.
+- **Two reactions versus one.** The draft does not say whether one reaction may have two `each` blocks. I assumed not, so I split it.
+- **Row fields in `where`.** `reviews(item)` returns a row, so I took `reviewer` out with a naming line, `reviewer = review.reviewer`. I assumed that a field of a found row is never missing.
+- **Non-member versus unknown review.** I assumed `Reviewing.review` is `optional`, so an unknown review finds nothing and `otherwise ReviewNotFound` handles it. The draft's member-check rule could also produce `ReviewNotFound`, and the two paths meet at the same code, but I did not verify that.
+- **Order of checks.** I put `NotSignedIn`, then `ReviewNotFound`, then `Forbidden`. The draft does not say whether the lookup must come before the check, so I assumed it.
+- **Bare names as arguments.** `Reviewing.edit(review, rating, note)` relies on the rule that a bare name passes to the part of the same name. `edit` declares no refusals or outputs in the list, so I answered with `review` itself.
+- **Kind value.** I took `PostArchived` as the `Kind` value, since it is in the concept list.
+
+I did not write any files, since the task was to answer in text.
