@@ -62,7 +62,28 @@ first milestone: the state engine. Advice from GPT-6.2 Astra
   when the state is created, so reads return the value and there is no
   startup-only read.
 
+## Storage and indexes for the first version (decided 2026-12-07)
+
+The lead designer's bar: a reasonable first in-memory store, done well and
+correct; no attempt to rebuild what databases do.
+
+- **Rows in dense vectors.** An identity is an origin and a number from that
+  origin's counter, so a table keeps its rows in a vector indexed by number
+  (one vector per origin for a set keyed by outside identities). Lookups are
+  array indexing; iteration stays deterministic (origin, then number).
+- **Every field that holds an identity is indexed,** automatically, with no
+  declaration in SSF: the reverse index the engine already keeps for its
+  promise checks is exposed to concept code as generated lookups
+  (`reviews.by_item(item)`), so the common queries ("reviews of this item",
+  "tasks in this list") cost the number of matches, not the table. Unique
+  keys and subset memberships stay indexed as today.
+- **Not now:** indexes on plain values (ranges, sorting), query planning, or
+  anything a measurement has not asked for. Commons' measured slow paths are
+  the benchmarks.
+- **Persistence, when it comes,** writes the committed changes down simply
+  (an append-only log of committed flows, replayed at start, with an
+  occasional snapshot); designed as its own piece.
+
 ## Later
 
-Persistence (a log or snapshots), the wire encoding of identities, and
-parallel flows.
+Persistence (above), the wire encoding of identities, and parallel flows.
