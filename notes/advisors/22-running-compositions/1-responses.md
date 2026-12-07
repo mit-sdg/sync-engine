@@ -1,0 +1,23 @@
+# Responses: running compositions
+
+## GPT-6.2 Astra
+
+**1. Static dispatch: yes; a mandatory struct name: no.** Keep the generated `Actions` and `Queries` traits. Let the application supply concrete implementation types through aliases (e.g. `type PostingImpl = posting::Posting`); generate ordinary fields and calls against those aliases. No second forwarding trait per concept is needed. `pub computations: Computations` is not a concrete field type if `Computations` is a trait; use an application-supplied `ComputationsImpl`. Allocate a distinct `State` per **instance**, and generate action wrappers per instance: two instances of the same concept can trigger different reactions.
+
+Split the store borrow from the execution context. `store.flow(..., |flow| run(&mut runtime, flow, input))` works with disjoint fields; calling a method on all of `self` inside that closure does not. Gate requests on successful startup: today `Store::startup` delegates to `flow`.
+
+**2. Dispatch and rollback: keep the order; specify the exits.** End the action’s `Tx` borrow, check for a sticky engine fault **before interpreting even a refusal**, then materialize owned cases for *all* sibling heads. Drop all read borrows before running the first body. Capture only used columns, in source iteration order. The debug sibling-write check needs each write attributed to its sibling branch, including descendant calls but excluding undone writes.
+
+There are three distinct exits: **the called action refused**, **a descendant explicitly failed the flow**, and **fault**. An `on Code` handler catches only the first, even if the descendant used the same code. View helpers also need an error channel: `Result<Vec<HomeFeedRow>, ReadError>`, not just `Vec`. An exactly-one query reached through a view can fail with `<Part>NotFound`; its caller determines request error versus reaction fault.
+
+Put savepoints inside an engine operation, not a public undo-log index. Undo the refused call’s rows and indexes; touched sets may remain conservative if commit checks read restored state. Never rewind allocated identities or erase a sticky fault. Current `Flow` exposes neither partial rollback nor fault inspection to generated code. `ignore` avoids copying the store; undoing writes still costs work. At request exit, distinguish transaction decision from client answer: `commit error E` returns **success to `Store::flow` carrying an error reply**, so promise checks still run and can supersede it.
+
+**3. Built-ins: yes as contracts.** Lower Requesting directly to typed request methods and registry adapters; no synthetic stored request or runtime event bus. For AfterRunning, generate an app-specific payload enum with one variant per `after` reaction. The generic engine cannot name application trigger types. Reserve trigger order **on action success before descending**: if A triggers B, appending A’s pending run only after B returns reverses delivery order. Queue insertion rolls back with the flow. A successful worker commits its effects and `Done` together; on failure discard *all* effects and durably record `Failed(trace)` without clearing a fault to force a commit. Persist stable reaction identifiers and payload versions, not Rust discriminants. Keep payloads out of ordinary traces.
+
+**4. Wire: yes to a transport-neutral boundary, not context-free identity decoding.** `Wire::decode(&Value)` suffices for normalized plain values. Identifiers need a registry for the particular app/store: decode kind and instance/set origin, reject malformed or reserved identities, **do not test membership**. Today `Ref` fields are private and runtime namespaces are process-local; define the mapping before promising portable tokens. Keep `Wire` at the boundary rather than requiring it for every internal field. Specify exact number ranges/decimal representation, absent key versus null, and canonical encoding. Keep secure session-token entropy separate from the flow’s seeded `random()`.
+
+**5. Flow tree: yes.** Generate it from the same checked representation as the Rust, with selection and execution phases and separate `after` branches. `OUT_DIR` alone is not reviewable: provide a deterministic export and a checked-in golden diff. Distinguish possible paths from observed traces.
+
+**First acceptance slice:** compile a generated app with two aliased instances. Replay a Commons request through the registry against its actual wire fixture; add cases for handled refusal after writes, commit-time fault overriding `commit error`, and parent/child `after` ordering. These test boundaries that a generated-source snapshot cannot.
+
+**Verdict: NOT HAPPY** until the execution exits, engine savepoint API, and ordered outbox contract are specified.
