@@ -112,9 +112,24 @@ fn generated_names_do_not_capture_fields_or_types() {
     let outputs = Origin::new(&mut store).unwrap();
     store
         .startup(0, 0, |flow| {
-            let output = Output::bind(outputs.allocate(flow)?);
+            let id = outputs.allocate(flow)?;
+            let output = Output::bind(id);
+            let user = User::bind(id);
             let mut tx = state.tx(flow)?;
             let entry = initialize(&mut tx);
+            let mut posts = tx.posts();
+            let post = posts.add(Post {
+                user,
+                state: StateType::bind(id),
+                tx: TxType::bind(id),
+                store: Store::bind(id),
+                visibility: PostVisibility::ByUser { delegate: user },
+            });
+            assert_eq!(posts.by_user().collect::<Vec<_>>(), [post]);
+            assert_eq!(posts.by_user_field(user).collect::<Vec<_>>(), [post]);
+            assert_eq!(posts.by_by_user_delegate(user).collect::<Vec<_>>(), [post]);
+            posts.set_visibility(post, PostVisibility::Everyone);
+            assert_eq!(posts.by_by_user_delegate(user).next(), None);
             let item = tx.option().add(Item {
                 code: Some(Code(9)),
             });
@@ -124,14 +139,36 @@ fn generated_names_do_not_capture_fields_or_types() {
             tx.outputs().set(output, OutputFields { code: Code(10) });
             {
                 let mut pairs = tx.entry_outputs(entry);
-                assert!(pairs.set(output, EntryOutput { label: Code(11) }));
-                assert!(!pairs.set(output, EntryOutput { label: Code(12) }));
+                assert!(pairs.set(
+                    output,
+                    EntryOutput {
+                        label: Code(11),
+                        owner: Some(user)
+                    }
+                ));
+            }
+            assert_eq!(tx.flow().by_outputs(output).collect::<Vec<_>>(), [entry]);
+            assert_eq!(
+                tx.flow().by_outputs_owner(user).collect::<Vec<_>>(),
+                [entry]
+            );
+            {
+                let mut pairs = tx.entry_outputs(entry);
+                assert!(!pairs.set(
+                    output,
+                    EntryOutput {
+                        label: Code(12),
+                        owner: None
+                    }
+                ));
                 assert_eq!(pairs.get(output).unwrap().label(), &Code(12));
                 assert_eq!(pairs.find_by_label(&Code(12)), Some(output));
                 assert_eq!(pairs.find_by_label(&Code(11)), None);
                 assert!(pairs.remove(output));
                 assert!(!pairs.remove(output));
             }
+            assert_eq!(tx.flow().by_outputs(output).next(), None);
+            assert_eq!(tx.flow().by_outputs_owner(user).next(), None);
             assert_eq!(tx.picked_output_badges().iter().count(), 0);
             tx.picked_output().set(
                 output,

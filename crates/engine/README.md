@@ -14,6 +14,12 @@ and writes fault. The flow cannot commit.
 
 Flows run one writer at a time with an undo log. A flow can change several concepts and keeps all its changes or none: a refusal, a fault, or a broken promise leaves no trace and is returned as a value, never a panic. A running flow cannot be replaced by a flow from another store. Concept code reads through views and writes through generated accessors. Top-level seqs and seq fields store their order in memory as vectors.
 
+Tables store rows in dense vectors indexed by identity number. Tables keyed by
+outside identities use one vector per origin; far-apart numbers can stay in
+sparse slots so they do not force large allocations. Removed and reserved
+slots are not readable as rows. Sets iterate by origin and number; seqs keep
+their explicit order.
+
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
 
 When a flow commits, the store checks the five promises of the state:
@@ -56,7 +62,9 @@ let published = store.flow(42, 0, |flow| {
 flow. Required singletons return their row view through both `Tx` and
 `ReadTx`. A required singleton subset reads as `None` when unset, but
 must be set by commit. A unique lookup with more than one match returns
-`None` on `ReadTx`; on writable `Tx` it records a fault.
+`None` on `ReadTx`; on writable `Tx` it records a fault. Identity-field
+lookups such as `read.reviews().by_item(item)` share the promise checks'
+reverse index. They reflect uncommitted edits and roll back with the rows.
 
 Concept code cannot construct or record a `Fault`. The store reports
 engine faults separately from declared refusals.
@@ -76,6 +84,7 @@ flows against those generated interfaces.
 ```sh
 cargo test -p engine    # transaction and promise tests
 cargo test -p examples  # actions against generated interfaces
+cargo run --release -p examples --example store  # store benchmark
 cargo clippy --all-targets
 cargo fmt
 ```

@@ -63,6 +63,11 @@ mod state_access {
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
                 move |row, _, _, facts| {
+                    facts.outside_reference(row.respondent.0, "Responses.respondent");
+                    facts.outside_reference(row.question.0, "Responses.question");
+                    for element in row.chosen.iter() {
+                        facts.outside_reference(element.0, "Responses.chosen");
+                    }
                     facts.unique_parts(
                         RESPONSES_UNIQUE_RESPONDENT_AND_QUESTION,
                         vec![
@@ -208,6 +213,21 @@ mod state_access {
                 )
                 .map(ResponseId)
         }
+        pub fn by_respondent(&self, value: Respondent) -> impl Iterator<Item = ResponseId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Responses.respondent", value.0)
+                .map(ResponseId)
+        }
+        pub fn by_question(&self, value: Question) -> impl Iterator<Item = ResponseId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Responses.question", value.0)
+                .map(ResponseId)
+        }
+        pub fn by_chosen(&self, value: Option) -> impl Iterator<Item = ResponseId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Responses.chosen", value.0)
+                .map(ResponseId)
+        }
     }
 
     pub struct ResponsesRead<'a>(engine::TableRead<'a, Response>);
@@ -235,6 +255,21 @@ mod state_access {
                         engine::KeyPart::new(question),
                     ],
                 )
+                .map(ResponseId)
+        }
+        pub fn by_respondent(&self, value: Respondent) -> impl Iterator<Item = ResponseId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Responses.respondent", value.0)
+                .map(ResponseId)
+        }
+        pub fn by_question(&self, value: Question) -> impl Iterator<Item = ResponseId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Responses.question", value.0)
+                .map(ResponseId)
+        }
+        pub fn by_chosen(&self, value: Option) -> impl Iterator<Item = ResponseId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Responses.chosen", value.0)
                 .map(ResponseId)
         }
     }

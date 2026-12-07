@@ -84,6 +84,63 @@ fn exhaustion_returns_an_unissued_identity_that_cannot_be_written() {
 }
 
 #[test]
+fn parameter_rows_keep_origins_apart_and_restore_removed_slots() {
+    let mut store = Store::new().unwrap();
+    let mut other = Store::new().unwrap();
+    let first = Origin::new(&mut store).unwrap();
+    let second = Origin::new(&mut store).unwrap();
+    let outside = Origin::new(&mut other).unwrap();
+    let foreign = other.flow(0, 0, |flow| outside.allocate(flow)).unwrap();
+    let relations = Relations::new(&mut store, &[THINGS]);
+    let table = Table::new(
+        &mut store,
+        relations,
+        THINGS,
+        TableOrder::Set,
+        TableSource::Parameter,
+        |_, _, _, _| {},
+    )
+    .unwrap();
+    let (a, b, c) = store
+        .flow(0, 0, |flow| {
+            let a = first.allocate(flow)?;
+            let b = first.allocate(flow)?;
+            let c = second.allocate(flow)?;
+            let mut rows = table.tx(flow);
+            for (id, row) in [(foreign, 4), (c, 3), (b, 2), (a, 1)] {
+                rows.set(id, row);
+            }
+            Ok::<_, Fault>((a, b, c))
+        })
+        .unwrap();
+    assert_eq!(
+        store.flow(0, 0, |flow| {
+            let mut rows = table.tx(flow);
+            assert_eq!(rows.iter().collect::<Vec<_>>(), [a, b, c, foreign]);
+            assert!(rows.remove(a));
+            rows.set(c, 30);
+            assert_eq!(rows.get(a), None);
+            assert_eq!(rows.get(foreign), Some(&4));
+            Err::<(), _>(())
+        }),
+        Err(Failure::Refused(()))
+    );
+    store
+        .flow(0, 0, |flow| {
+            let rows = table.read(flow);
+            assert_eq!(
+                rows.iter()
+                    .filter_map(|id| rows.get(id))
+                    .copied()
+                    .collect::<Vec<_>>(),
+                [1, 2, 3, 4]
+            );
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn allocation_defenses_return_an_unissued_identity() {
     let mut store = Store::new().unwrap();
     let mut other = Store::new().unwrap();

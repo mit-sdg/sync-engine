@@ -1,4 +1,6 @@
-use std::{collections::BTreeMap, ops::Deref, rc::Rc};
+use std::{ops::Deref, rc::Rc};
+
+use rows::{Entry, Rows};
 
 use crate::{
     Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Origin, Ref, Relations, RowRef, Store,
@@ -18,17 +20,13 @@ pub enum TableSource {
     Subset(Members),
 }
 
+mod rows;
 #[cfg(test)]
 mod tests;
 
-enum Entry<T> {
-    Reserved,
-    Filled(T),
-}
-
 /// A set or sequence of rows keyed by member identity.
 pub struct Table<T> {
-    rows: Slot<BTreeMap<Ref, Entry<T>>>,
+    rows: Slot<Rows<T>>,
     kind: Kind,
     order: Option<Order>,
     members: Members,
@@ -69,8 +67,12 @@ impl<T: 'static> Table<T> {
                 (kind, Members::new(store, relations, key, Some(key)))
             }
         };
+        let owned = match kind {
+            Kind::Owned(origin) => Some(origin.unissued()),
+            _ => None,
+        };
         let table = Self {
-            rows: store.slot(BTreeMap::new()),
+            rows: store.slot(Rows::new(owned)),
             kind,
             order: match order {
                 TableOrder::Set => None,
@@ -119,14 +121,11 @@ impl<T: 'static> Table<T> {
     }
 
     fn entry(self, flow: &Flow, id: Ref) -> Option<&Entry<T>> {
-        flow.slot(self.rows)?.get(&id)
+        flow.slot(self.rows)?.get(id)
     }
 
     fn put(self, flow: &mut Flow, id: Ref, entry: Option<Entry<T>>) {
-        flow.replace(self.rows, entry, move |rows, entry| match entry {
-            Some(entry) => rows.insert(id, entry),
-            None => rows.remove(&id),
-        });
+        flow.replace(self.rows, entry, move |rows, entry| rows.replace(id, entry));
     }
 
     fn erase(self, flow: &mut Flow, id: Ref) {
@@ -277,6 +276,18 @@ impl<T: 'static, F: Deref<Target = Flow>> TableAccess<T, F> {
 
     pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
         self.table.members.relations.members(&self.flow, key)
+    }
+
+    pub fn by_field(
+        &self,
+        target_set: Option<Key>,
+        declaration: &'static str,
+        id: Ref,
+    ) -> impl Iterator<Item = Ref> + '_ {
+        self.table
+            .members
+            .relations
+            .by_field(&self.flow, target_set, declaration, id)
     }
 }
 

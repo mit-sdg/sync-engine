@@ -25,6 +25,7 @@ state
     a facts Code
     a set of Outputs with
       a unique label Code
+      an optional owner User
 
   a set of Done Flow with
     unique code
@@ -41,6 +42,10 @@ state
     a State
     a Tx
     a Store
+    a Visibility is ByUser or Everyone
+
+  a set of ByUser Posts with
+    a delegate User
 
   a set of Tasks with
     a Status is Done or Todo

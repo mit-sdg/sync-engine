@@ -43,6 +43,9 @@ mod state_access {
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
                 move |row, _, _, facts| {
+                    for element in row.items.iter() {
+                        facts.outside_reference(element.0, "Categories.items");
+                    }
                     facts.unique(CATEGORIES_UNIQUE_NAME, &row.name);
                 },
             )?;
@@ -166,6 +169,11 @@ mod state_access {
                 .find_parts(CATEGORIES_UNIQUE_NAME, vec![engine::KeyPart::new(name)])
                 .map(CategoryId)
         }
+        pub fn by_items(&self, value: Item) -> impl Iterator<Item = CategoryId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Categories.items", value.0)
+                .map(CategoryId)
+        }
     }
 
     pub struct CategoriesRead<'a>(engine::TableRead<'a, Category>);
@@ -183,6 +191,11 @@ mod state_access {
         pub fn find_by_name(&self, name: &values::Name) -> ::std::option::Option<CategoryId> {
             self.0
                 .find_parts(CATEGORIES_UNIQUE_NAME, vec![engine::KeyPart::new(name)])
+                .map(CategoryId)
+        }
+        pub fn by_items(&self, value: Item) -> impl Iterator<Item = CategoryId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Categories.items", value.0)
                 .map(CategoryId)
         }
     }

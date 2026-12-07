@@ -5,7 +5,7 @@ use std::fmt::Write;
 use concept::{schema::SingletonCount, written::Collection};
 
 use crate::{
-    collections, facts,
+    collections, facts, identity_lookups,
     model::{BlockId, BlockKind, Model, OPTION, Storage, bare, field_setter},
     names::{Names, snake},
     state,
@@ -395,6 +395,9 @@ fn lookups(model: &Model<'_>, block: BlockId, mode: Mode, out: &mut String) {
                 &body,
             );
         }
+    }
+    if matches!(model.blocks[block].kind.storage(), Some(Storage::Table)) {
+        identity_lookups::render(model, block, identity, &mut names, out);
     }
 }
 

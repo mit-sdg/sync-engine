@@ -4,7 +4,7 @@
 
 ## Status
 
-Early test fixture in an unpublished workspace; it changes with the other crates. Three concepts implement the generated `Actions` and `Queries` traits. The other eight compile their interfaces without implementing them. Sessioning's tokens come from flow randomness and are not production credentials. The principle test supplies distinct seeds to flows that issue tokens.
+Early test fixture in an unpublished workspace; it changes with the other crates. Publishing, Flagging, and Sessioning implement both generated traits. Reviewing implements `Queries`; the remaining seven concepts compile their interfaces without implementing them. Sessioning's tokens come from flow randomness and are not production credentials. The principle test supplies distinct seeds to flows that issue tokens.
 
 ## Example
 
@@ -46,6 +46,8 @@ Sessioning supplies its limits at state creation with `sessioning::Initial`.
 Flagging returns no details for a missing flag and refuses to decide a flag
 that is not open. Sessioning refuses refresh for unknown or expired tokens.
 See [the principle tests](src/principles.rs) for setup and refusal checks.
+Reviewing uses `reviews.by_item(item)` for both the list of reviews and the
+average rating without scanning other items' reviews.
 
 ## How it fits
 
@@ -57,9 +59,14 @@ The tests run flows with [`engine`](../engine/README.md).
 
 ```sh
 cargo test -p examples  # compile all eleven examples and run flow tests
+cargo run --release -p examples --example store
 cargo clippy --all-targets
 cargo fmt
 ```
+
+The store benchmark times appending and committing 50,000 reviews, running
+2,000 item lookups (100,000 matches total), and running 10,000 flows that read
+and edit a review.
 
 ## Design notes
 
