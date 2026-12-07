@@ -34,7 +34,8 @@ impl Reads {
             Call(call) => self.expressions(call.arguments.iter().map(|arg| &arg.value)),
             Record(fields) => self.expressions(fields.iter().map(|arg| &arg.value)),
             List(items) | And(items) | Or(items) => self.expressions(items),
-            Fields { row, .. }
+            Aggregate(_, row)
+            | Fields { row, .. }
             | Not { operand: row, .. }
             | Presence(_, row)
             | Member(row, _)

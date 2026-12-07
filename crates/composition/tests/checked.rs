@@ -450,3 +450,150 @@ request separate() at "/other"
         [(1, 1), (1, 3)]
     );
 }
+
+#[test]
+fn invalid_builtin_defaults_and_sums_point_to_the_expression() {
+    for (source, line, column) in [
+        (
+            "request page(size: Count = \"many\")\n  answer (size)\n",
+            1,
+            28,
+        ),
+        ("request page(size: Count = -1)\n  answer (size)\n", 1, 28),
+        (
+            "request sumFlags()\n  answer (value: sum([true, false]))\n",
+            2,
+            18,
+        ),
+        (
+            "request invalidSum()\n  answer (total: sum([\"x\"]))\n",
+            2,
+            18,
+        ),
+    ] {
+        let result = checked(&[source], false);
+        assert!(result.composition.is_none(), "{source}");
+        let [diagnostic] = result.diagnostics.as_slice() else {
+            panic!("{:#?}", result.diagnostics)
+        };
+        assert_eq!(diagnostic.diagnostic.kind, Kind::TypeMismatch);
+        assert_eq!(
+            (
+                diagnostic.diagnostic.at.line,
+                diagnostic.diagnostic.at.column
+            ),
+            (line, column)
+        );
+    }
+}
+
+#[test]
+fn computation_result_can_continue_on_the_next_line() {
+    let result = checked(
+        &["computation twice(x: Count)\n  : (value: Count)\n"],
+        false,
+    );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    assert!(result.composition.is_some());
+}
+
+#[test]
+fn declaration_names_require_camel_case() {
+    let reading = composition::read("request wrong_name()\n  answer ()\n");
+    assert_eq!(reading.diagnostics[0].kind, Kind::Declaration);
+    assert!(reading.composition.declarations.is_empty());
+}
+
+#[test]
+fn unresolved_calls_suppress_dependent_diagnostics() {
+    for text in [
+        "reaction Cleanup\n  when Probing.tuoch(entry)\n  then Probing.remove(entry)\n",
+        "request remove(entry: Probing.Entry)\n  Probing.remvoe(entry)\n    on EntryNotFound: ignore\n  answer ()\n",
+        "request probe(entry)\n  found = Probing.isKnwon(entry)\n  answer (found)\n",
+    ] {
+        let result = checked(&[text], true);
+        assert!(result.composition.is_none(), "{text}");
+        assert_eq!(
+            result
+                .diagnostics
+                .iter()
+                .map(|d| d.diagnostic.kind)
+                .collect::<Vec<_>>(),
+            [Kind::UnknownCall],
+            "{:#?}",
+            result.diagnostics
+        );
+    }
+}
+
+#[test]
+fn independent_header_and_body_errors_stay_in_source_order() {
+    let result = checked(
+        &[
+            "request probe(entry, unused)\n  found = Probing.isKnwon(entry)\n  answer (found, another)\n\nrequest probe()\n  answer (absent)\n",
+            "request later()\n  answer (missing)\n",
+        ],
+        true,
+    );
+    assert_eq!(
+        result
+            .diagnostics
+            .iter()
+            .map(|d| (d.file, d.diagnostic.at.line, d.diagnostic.kind))
+            .collect::<Vec<_>>(),
+        [
+            (0, 1, Kind::CannotInfer),
+            (0, 2, Kind::UnknownCall),
+            (0, 3, Kind::UnknownName),
+            (0, 5, Kind::DuplicateDeclaration),
+            (0, 6, Kind::UnknownName),
+            (1, 2, Kind::UnknownName),
+        ],
+        "{:#?}",
+        result.diagnostics
+    );
+}
+
+#[test]
+fn an_aggregate_has_one_checked_operand() {
+    let result = checked(
+        &["request total()\n  total = sum(list: [1, 2])\n  answer (total)\n"],
+        false,
+    );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    let program = result.composition.unwrap();
+    let Body::Request(request) = &program.declarations[0].body else {
+        panic!()
+    };
+    let StepForm::Bind(binding) = &request.steps[0].form else {
+        panic!()
+    };
+    let Expression::Aggregate(composition::checked::Aggregate::Sum, operand) = &binding.value.form
+    else {
+        panic!()
+    };
+    let Expression::List(items) = &operand.form else {
+        panic!()
+    };
+    assert_eq!(items.len(), 2);
+}
+
+#[test]
+fn an_unresolved_call_keeps_independent_errors_in_its_handlers() {
+    let result = checked(
+        &[
+            "request probe(entry)\n  known = Probing.isKnwon(entry)\n    on Rejected: known = missing\n  answer (known)\n",
+        ],
+        true,
+    );
+    assert_eq!(
+        result
+            .diagnostics
+            .iter()
+            .map(|d| d.diagnostic.kind)
+            .collect::<Vec<_>>(),
+        [Kind::UnknownCall, Kind::UnknownName],
+        "{:#?}",
+        result.diagnostics
+    );
+}

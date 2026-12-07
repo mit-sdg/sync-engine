@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use super::{Checker, Context, Env, Event, Exit, Flow, Types};
+use super::{Checker, Context, Env, Exit, Flow, Types};
 use crate::check::{
     Match,
     calls::{CallUse, argument_name},
@@ -49,11 +49,11 @@ impl Checker<'_> {
                 }
             })
             .collect();
-        self.events.push(Event::Error(c::ErrorSource {
+        self.written_errors.push(c::ErrorSource {
             code: "BadInput".into(),
             site: self.site(request.name.at),
             origin: c::ErrorOrigin::BadInput,
-        }));
+        });
         let (steps, exit) = self.steps(&request.steps, &mut env, Flow::Request);
         if exit == Exit::FallsThrough {
             self.error(Kind::MissingExit, request.name.at);

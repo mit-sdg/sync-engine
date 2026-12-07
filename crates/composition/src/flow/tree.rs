@@ -3,13 +3,13 @@ use std::fmt::Write as _;
 
 use crate::checked::*;
 
-use super::{add_once, call_name, graph::Graph, identity::Hint, location, reads::Reads, walk};
+use super::{add_once, call_name, graph::Graph, location, reads::Reads, walk};
 
 pub(super) fn render(
     declarations: &[Declaration],
     graph: &Graph,
     reads: &Reads<'_>,
-    hints: &[Vec<Hint<'_>>],
+    hints: &[Vec<String>],
 ) -> String {
     let mut tree = Tree {
         declarations,
@@ -42,7 +42,7 @@ pub(super) fn render(
         if !hints[index].is_empty() {
             tree.line(1, "unchecked client identities");
             for hint in &hints[index] {
-                tree.line(2, &hint.description());
+                tree.line(2, hint);
             }
         }
         if !tree.after.is_empty() {
@@ -170,11 +170,7 @@ impl<'a> Tree<'a> {
                         &format!("{name} writes {} [{}]", action.instance, location(site)),
                     );
                     for error in errors {
-                        if *reaction
-                            && !handlers
-                                .iter()
-                                .any(|handler| handler.call == site && handler.code == error.code)
-                        {
+                        if *reaction {
                             self.line(
                                 indent + 1,
                                 &format!("fault {}: {}", error.code, origin(error)),
@@ -188,6 +184,16 @@ impl<'a> Tree<'a> {
                             .map(|&id| (id, trigger.clone())),
                     );
                     let siblings = self.graph.when(action);
+                    let reaction = *reaction;
+                    let path = path.clone();
+                    let caught: Vec<_> = handlers
+                        .iter()
+                        .filter(|handler| handler.call == site)
+                        .flat_map(|handler| handler_tasks(handler, indent + 1))
+                        .collect();
+                    if !caught.is_empty() {
+                        stack.push((caught.into_iter(), path, reaction));
+                    }
                     if !siblings.is_empty() {
                         self.line(indent + 1, "when");
                         let next: Vec<_> = siblings
@@ -334,25 +340,25 @@ fn tasks(steps: &[Step], indent: usize) -> Vec<Task<'_>> {
                     }) => parts.push(Task::Line(indent, format!("lookup otherwise {code}"))),
                     _ => {}
                 }
-                for handler in &step.handlers {
-                    let action = match &handler.action {
-                        HandlerAction::Ignore => "ignore".to_owned(),
-                        HandlerAction::Fail(code) => format!("fail {code}"),
-                        HandlerAction::CommitError(code) => format!("commit error {code}"),
-                        HandlerAction::Bind(_) => "bind instead".to_owned(),
-                    };
-                    parts.push(Task::Line(
-                        indent + 1,
-                        format!("on {}: {action}", handler.code),
-                    ));
-                    if let HandlerAction::Bind(bind) = &handler.action {
-                        parts.push(Task::Expr(indent + 2, &bind.value, &[]));
-                        if let Missing::Fail(code) = &bind.missing {
-                            parts.push(Task::Line(indent + 2, format!("lookup otherwise {code}")));
-                        }
-                    }
-                }
             }
+        }
+    }
+    parts
+}
+
+fn handler_tasks(handler: &Handler, indent: usize) -> Vec<Task<'_>> {
+    let mut parts = Vec::new();
+    let action = match &handler.action {
+        HandlerAction::Ignore => "ignore".to_owned(),
+        HandlerAction::Fail(code) => format!("fail {code}"),
+        HandlerAction::CommitError(code) => format!("commit error {code}"),
+        HandlerAction::Bind(_) => "bind instead".to_owned(),
+    };
+    parts.push(Task::Line(indent, format!("on {}: {action}", handler.code)));
+    if let HandlerAction::Bind(bind) = &handler.action {
+        parts.push(Task::Expr(indent + 1, &bind.value, &[]));
+        if let Missing::Fail(code) = &bind.missing {
+            parts.push(Task::Line(indent + 1, format!("lookup otherwise {code}")));
         }
     }
     parts

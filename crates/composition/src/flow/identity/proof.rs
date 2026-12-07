@@ -8,37 +8,7 @@ impl<'a> Proofs<'_, 'a> {
     pub fn assume(&self, condition: &'a Expr, holds: bool, scope: &mut Scope<'a>) {
         use Expression::*;
         match &condition.form {
-            And(parts) if holds => {
-                for part in parts {
-                    self.assume(part, true, scope);
-                }
-            }
-            Or(parts) if !holds => {
-                for part in parts {
-                    self.assume(part, false, scope);
-                }
-            }
-            And(parts) | Or(parts) => {
-                let mut remaining = scope.clone();
-                let mut joined: Option<Scope<'a>> = None;
-                for part in parts {
-                    let mut path = remaining.clone();
-                    self.assume(part, holds, &mut path);
-                    if let Some(joined) = &mut joined {
-                        joined.join(path);
-                    } else {
-                        joined = Some(path);
-                    }
-                    self.assume(part, !holds, &mut remaining);
-                }
-                if let Some(joined) = joined {
-                    *scope = joined;
-                }
-            }
-            Not { count, operand } => {
-                self.assume(operand, holds == count.is_multiple_of(2), scope);
-            }
-            Member(value, kind) if holds => scope.record_test(&place(value, scope).traces, kind),
+            Member(value, kind) if holds => record_member(scope, value, kind),
             IsKind(value, kind) => scope.restrict_kind(&place(value, scope).traces, kind, holds),
             Presence(test, value) if holds == (*test == PresenceTest::Exists) => {
                 self.present(value, scope);
@@ -46,18 +16,6 @@ impl<'a> Proofs<'_, 'a> {
             Call(call) if holds && matches!(call.target, Target::View(_)) => {
                 self.view(call, |arg, scope| place(&arg.value, scope), scope);
             }
-            Compare(_, left, right) => {
-                self.evaluated(left, scope);
-                self.evaluated(right, scope);
-            }
-            _ => self.evaluated(condition, scope),
-        }
-    }
-
-    fn evaluated(&self, value: &'a Expr, scope: &mut Scope<'a>) {
-        match &value.form {
-            Expression::Fields { row, .. } => self.evaluated(row, scope),
-            Expression::Call(call) if total_row(call) => self.present(value, scope),
             _ => {}
         }
     }
@@ -71,7 +29,7 @@ impl<'a> Proofs<'_, 'a> {
                     for check in &call.membership_checks {
                         if let Some(arg) = call.arguments.iter().find(|arg| arg.part == check.part)
                         {
-                            scope.record_test(&place(&arg.value, scope).traces, &check.identity);
+                            record_member(scope, &arg.value, &check.identity);
                         }
                     }
                 }
@@ -98,6 +56,10 @@ impl<'a> Proofs<'_, 'a> {
             if let Some(arg) = call.arguments.iter().find(|arg| arg.part == test.input) {
                 let value = test.path.iter().fold(argument(arg, scope), project);
                 scope.record_test(&value.traces, test.kind);
+                if let Some((id, mut path)) = binding_path(&arg.value) {
+                    path.extend(test.path.iter().cloned());
+                    scope.mark_member(id, path, test.kind);
+                }
             }
         }
         for test in &summary.excluded {
@@ -118,6 +80,25 @@ pub(super) fn total_row(call: &Invocation) -> bool {
                 ..
             }
         )
+}
+
+pub(super) fn record_member<'a>(scope: &mut Scope<'a>, value: &'a Expr, kind: &'a Identity) {
+    scope.record_test(&place(value, scope).traces, kind);
+    if let Some((id, path)) = binding_path(value) {
+        scope.mark_member(id, path, kind);
+    }
+}
+
+fn binding_path(expr: &Expr) -> Option<(BindingId, Vec<Part<'_>>)> {
+    match &expr.form {
+        Expression::Binding(id) => Some((*id, Vec::new())),
+        Expression::Fields { row, path } => {
+            let (id, mut parts) = binding_path(row)?;
+            parts.extend(path.iter().map(|field| Part::Field(&field.name)));
+            Some((id, parts))
+        }
+        _ => None,
+    }
 }
 
 fn place<'a>(value: &'a Expr, scope: &Scope<'a>) -> Value<'a> {

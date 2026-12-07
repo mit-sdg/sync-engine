@@ -7,7 +7,7 @@ use super::super::{
 };
 use super::Check;
 use super::proof;
-use super::value::{Part, Scope, Token, Value, leaves, project};
+use super::value::{Part, Scope, Token, Value, leaves};
 
 impl<'a> Check<'a, '_> {
     pub(super) fn call(
@@ -16,20 +16,13 @@ impl<'a> Check<'a, '_> {
         call: &'a c::Invocation,
         scope: &mut Scope<'a>,
     ) -> Value<'a> {
-        let mut parts: Vec<(&str, Value<'a>)> = Vec::new();
-        for arg in &call.arguments {
-            let value = self.expr(&arg.value, scope);
-            if !parts.is_empty() {
-                let writes = expression_writes(self.graph, self.footprints, &arg.value);
-                for (_, earlier) in &mut parts {
-                    earlier.forget_members(&writes);
-                }
-            }
-            parts.push((&arg.part, value));
-        }
-        if matches!(call.target, c::Target::Query(_))
-            && let Some(trusted) = &mut self.trusted
-        {
+        let parts = self.values(
+            call.arguments
+                .iter()
+                .map(|arg| (arg.part.as_str(), &arg.value)),
+            scope,
+        );
+        if let Some(trusted) = &mut self.trusted {
             for check in &call.membership_checks {
                 if parts
                     .iter()
@@ -43,22 +36,20 @@ impl<'a> Check<'a, '_> {
             self.proofs
                 .view(call, |arg, _| argument(&parts, &arg.part), scope);
             for check in &call.membership_checks {
-                scope.record_test(&argument(&parts, &check.part).traces, &check.identity);
+                if let Some(arg) = call.arguments.iter().find(|arg| arg.part == check.part) {
+                    proof::record_member(scope, &arg.value, &check.identity);
+                }
             }
         }
-        let mut result = self.result(expr.site, expr.value.ty, None, &parts);
+        let mut result = self
+            .view_result(expr, call, &parts)
+            .unwrap_or_else(|| self.result(expr.site, expr.value.ty, None, &parts));
         match &call.target {
             c::Target::Query(query) => {
                 result.members = leaves(&self.program.types, expr.value.ty)
                     .into_iter()
                     .filter(|(kind, _)| kind.instance == query.instance)
                     .collect();
-            }
-            c::Target::Aggregate(c::Aggregate::First) => {
-                result.members = project(argument(&parts, "list"), &Part::Item).members;
-            }
-            c::Target::Aggregate(c::Aggregate::Distinct) => {
-                result.members = argument(&parts, "list").members;
             }
             c::Target::Action(action) => self.action(expr.site, action, call, &parts, scope),
             _ => {}
@@ -139,7 +130,7 @@ impl<'a> Check<'a, '_> {
         let mut selected = scope.with_tests();
         for part in &trigger.inputs {
             let mut value = argument(parts, &part.part);
-            value.write(&action.instance);
+            value.forget_members(&[&action.instance]);
             selected.set(part.local, value);
         }
         if let c::ResultShape::Row { fields, .. } = &call.signature.result {
@@ -232,7 +223,7 @@ pub(super) fn expression_writes<'s>(
     found
 }
 
-fn argument<'a>(parts: &[(&str, Value<'a>)], part: &str) -> Value<'a> {
+pub(super) fn argument<'a>(parts: &[(&str, Value<'a>)], part: &str) -> Value<'a> {
     parts
         .iter()
         .find(|(name, _)| *name == part)

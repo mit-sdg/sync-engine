@@ -1,14 +1,18 @@
 use super::{Checker, Context, Env, Match, Types};
-use crate::{Kind, Position, checked as c, written as w};
+use crate::{Kind, Position, checked as c, evaluation, written as w};
 
 impl Checker<'_> {
     pub(super) fn condition(&mut self, expr: &w::Expr, env: &Env, context: Context) -> c::Expr {
-        let start = self.events.len();
-        let checked = self.expression(expr, env, context);
+        let prior = self.diagnostics.len();
+        let mut checked = self.expression(expr, env, context);
         self.require_condition(&checked);
-        let site = self.site(expr.at);
-        for event in &mut self.events[start..] {
-            event.condition(site);
+        if !super::has_errors(&self.diagnostics[prior..]) {
+            let site = self.site(expr.at);
+            crate::flow::walk::expr_mut(&mut checked, &mut |expr| {
+                if let c::Expression::Call(call) = &mut expr.form {
+                    call.condition.get_or_insert(site);
+                }
+            });
         }
         checked
     }
@@ -73,14 +77,10 @@ impl Checker<'_> {
         {
             self.error(Kind::PresenceTest, op.at);
         }
-        let op_kind = match op.value {
-            w::PresenceTest::Exists => c::PresenceTest::Exists,
-            w::PresenceTest::No => c::PresenceTest::No,
-        };
         self.boolean(
             op.at,
             false,
-            c::Expression::Presence(op_kind, Box::new(operand)),
+            c::Expression::Presence(op.value, Box::new(operand)),
         )
     }
 
@@ -92,19 +92,14 @@ impl Checker<'_> {
         env: &Env,
         context: Context,
     ) -> c::Expr {
-        use w::Comparison as Op;
-        let start = self.events.len();
+        use c::Comparison as Op;
         let left = self.expression(left, env, context);
         if op.value == Op::In
             && let w::Expression::ConceptMember(name) = ungroup(right)
         {
             return self.membership(left, name, op.at);
         }
-        let mut right_env = env.clone();
-        if self.events[start..].iter().any(super::Event::action) {
-            right_env.action();
-        }
-        let right = self.expression(right, &right_env, context);
+        let right = self.expression(right, env, context);
         let missing = left.value.missing() || right.value.missing();
         let ordered = matches!(
             op.value,
@@ -131,19 +126,10 @@ impl Checker<'_> {
                 self.order(left.value, op.at);
             }
         }
-        let comparison = match op.value {
-            Op::Is => c::Comparison::Is,
-            Op::IsNot => c::Comparison::IsNot,
-            Op::Less => c::Comparison::Less,
-            Op::LessOrEqual => c::Comparison::LessOrEqual,
-            Op::Greater => c::Comparison::Greater,
-            Op::GreaterOrEqual => c::Comparison::GreaterOrEqual,
-            Op::In => c::Comparison::In,
-        };
         self.boolean(
             op.at,
             missing,
-            c::Expression::Compare(comparison, Box::new(left), Box::new(right)),
+            c::Expression::Compare(op.value, Box::new(left), Box::new(right)),
         )
     }
 
@@ -207,22 +193,23 @@ impl Checker<'_> {
         env: &Env,
         context: Context,
     ) -> c::Expr {
-        let mut env = env.clone();
         let mut missing = false;
-        let operands = std::iter::once(junction.first.as_ref())
-            .chain(junction.rest.iter().map(|(_, operand)| operand))
-            .map(|operand| {
-                let start = self.events.len();
+        let mut operands = Vec::new();
+        evaluation::short_circuit(
+            std::iter::once(junction.first.as_ref())
+                .chain(junction.rest.iter().map(|(_, operand)| operand)),
+            and,
+            env.clone(),
+            |operand, env| {
                 let operand = self.expression(operand, &env, context);
-                if self.events[start..].iter().any(super::Event::action) {
-                    env.action();
-                }
                 self.require_condition(&operand);
                 missing |= operand.value.missing();
-                env.branch(&operand, and);
-                operand
-            })
-            .collect();
+                let paths = Env::branches(&operand, env);
+                operands.push(operand);
+                paths
+            },
+            |env, other| env.intersect(&other),
+        );
         self.boolean(
             junction.first.at,
             missing,

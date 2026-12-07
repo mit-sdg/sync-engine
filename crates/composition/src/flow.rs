@@ -1,35 +1,42 @@
+mod errors;
 mod graph;
 mod identity;
 mod order;
 mod reads;
 mod tree;
-mod walk;
+pub(crate) mod walk;
 
 use std::collections::{HashMap, HashSet};
 
 use crate::{CheckDiagnostic, Diagnostic, checked::*};
 
-pub(super) enum Effect<'a> {
-    Action(&'a ConceptCall, Site),
-    Error(&'a ErrorSource),
-}
+pub(crate) use errors::{condition_warnings, view_order};
 
 pub(super) fn analyze(
     program: &mut Composition,
     app: &app::App,
     concepts: &HashMap<String, concept::schema::Schema>,
-    effects: &[Vec<Effect<'_>>],
+    written: &[Vec<ErrorSource>],
     view_order: &[DeclarationId],
     diagnostics: &mut Vec<CheckDiagnostic>,
-) -> HashSet<(Site, String)> {
-    let graph = graph::Graph::new(&program.declarations, app, concepts, effects);
+) {
+    let graph = graph::Graph::new(&program.declarations, app, concepts);
     let Some(postorder) = graph.postorder(&program.declarations, diagnostics) else {
-        return HashSet::new();
+        condition_warnings(&program.declarations, view_order, written, diagnostics);
+        return;
     };
-    add_reaction_errors(&mut program.declarations, &graph, effects, &postorder);
-    let reads = reads::Reads::new(&program.declarations);
     let footprints = graph.footprints(program.declarations.len(), &postorder);
     let (hints, trusted) = identity::check(program, &graph, &footprints, view_order);
+    walk::declarations_mut(&mut program.declarations, &mut Trusted(&trusted));
+    errors::summarize_flows(
+        &mut program.declarations,
+        &graph,
+        &postorder,
+        view_order,
+        written,
+        diagnostics,
+    );
+    let reads = reads::Reads::new(&program.declarations);
     order::check(
         &program.declarations,
         &graph,
@@ -39,42 +46,15 @@ pub(super) fn analyze(
     );
     program.flow_tree = tree::render(&program.declarations, &graph, &reads, &hints);
     program.graph = graph.model;
-    trusted
 }
 
-fn add_reaction_errors(
-    declarations: &mut [Declaration],
-    graph: &graph::Graph,
-    effects: &[Vec<Effect<'_>>],
-    postorder: &[DeclarationId],
-) {
-    let mut errors = vec![Vec::new(); declarations.len()];
-    for id in postorder.iter().copied() {
-        let mut found = Vec::new();
-        for event in &effects[id.0] {
-            match event {
-                Effect::Error(error) => add_once(&mut found, *error),
-                Effect::Action(action, _) => {
-                    for next in graph.when(action) {
-                        for error in &errors[next.0] {
-                            add_once(&mut found, error);
-                        }
-                    }
-                }
-            }
-        }
-        errors[id.0] = found;
-    }
-    for (index, declaration) in declarations.iter_mut().enumerate() {
-        if let Body::Request(request) = &mut declaration.body {
-            for site in graph.calls(DeclarationId(index)) {
-                for next in graph.when(&site.action) {
-                    for error in &errors[next.0] {
-                        add_once(&mut request.errors, error);
-                    }
-                }
-            }
-        }
+struct Trusted<'a>(&'a HashSet<(Site, String)>);
+
+impl walk::VisitMut for Trusted<'_> {
+    fn call(&mut self, _: Site, call: &mut Invocation) {
+        call.errors.retain(|error| {
+            !matches!(&error.origin, ErrorOrigin::NotFound(_, part, _) if self.0.contains(&(error.site, part.clone())))
+        });
     }
 }
 

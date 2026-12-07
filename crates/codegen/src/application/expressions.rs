@@ -217,6 +217,7 @@ impl<'a, 'app> Body<'a, 'app> {
                 self.adapt(code, value, expr.value)
             }
             Call(call) => self.invoke(expr, call),
+            Aggregate(op, operand) => self.aggregate(expr, *op, operand),
             List(items) => {
                 let c::Type::List { element, .. } = self.ty(expr.value) else {
                     return "Vec::new()".into();

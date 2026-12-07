@@ -14,6 +14,7 @@ pub enum Expression {
     Literal(Literal),
     Now,
     Call(Box<Invocation>),
+    Aggregate(Aggregate, Box<Expr>),
     Fields { row: Box<Expr>, path: Vec<Field> },
     List(Vec<Expr>),
     Record(Vec<Argument>),
@@ -38,23 +39,6 @@ pub enum Literal {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PresenceTest {
-    Exists,
-    No,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison {
-    Is,
-    IsNot,
-    Less,
-    LessOrEqual,
-    Greater,
-    GreaterOrEqual,
-    In,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aggregate {
     Count,
     Sum,
@@ -76,7 +60,6 @@ pub enum Target {
     Query(ConceptCall),
     View(DeclarationId),
     Computation(DeclarationId),
-    Aggregate(Aggregate),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +70,16 @@ pub struct Invocation {
     pub membership_checks: Vec<MemberCheck>,
     pub skip_on_missing: Vec<String>,
     pub errors: Vec<ErrorSource>,
+    pub(crate) condition: Option<Site>,
+}
+
+impl Invocation {
+    pub(crate) fn action(&self) -> Option<&ConceptCall> {
+        match &self.target {
+            Target::Action(action) => Some(action),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

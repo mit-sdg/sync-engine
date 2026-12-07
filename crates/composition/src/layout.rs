@@ -101,7 +101,7 @@ fn suffix_joins(suffix: Option<Rule>, previous: &Line<'_>) -> bool {
         Some(Rule::output_suffix) => {
             previous.depth == 0
                 && !previous.handler
-                && grammar::starts(&previous.text, Rule::view_start)
+                && grammar::starts(&previous.text, Rule::result_header)
         }
         _ => false,
     }

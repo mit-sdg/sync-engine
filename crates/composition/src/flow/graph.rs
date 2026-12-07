@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::{CheckDiagnostic, checked::*, messages};
 
-use super::{Effect, add_once, call_name, report};
+use super::{add_once, call_name, report, walk};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Write<'a> {
@@ -21,7 +21,6 @@ impl Graph {
         declarations: &[Declaration],
         app: &app::App,
         concepts: &HashMap<String, concept::schema::Schema>,
-        effects: &[Vec<Effect<'_>>],
     ) -> Self {
         let mut model = TriggerGraph::default();
         let mut actions = HashMap::new();
@@ -48,14 +47,13 @@ impl Graph {
                 bodies.insert(id, model.bodies.len());
                 model.bodies.push(BodyCalls {
                     declaration: id,
-                    calls: effects[index]
-                        .iter()
-                        .filter_map(|event| match event {
-                            Effect::Action(action, site) => Some(ActionSite {
-                                action: (*action).clone(),
-                                site: *site,
-                            }),
-                            Effect::Error(_) => None,
+                    calls: walk::calls(declaration)
+                        .into_iter()
+                        .filter_map(|(site, call)| {
+                            Some(ActionSite {
+                                action: call.action()?.clone(),
+                                site,
+                            })
                         })
                         .collect(),
                 });

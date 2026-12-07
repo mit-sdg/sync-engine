@@ -1,43 +1,63 @@
 use std::collections::HashSet;
 
-use super::{Checker, Context, Env, Event, Flow};
+use super::{Checker, Context, Env, Flow};
 use crate::{Kind, checked as c, written as w};
 
 impl Checker<'_> {
-    pub(in crate::check::steps) fn handlers(
+    pub(super) fn handlers(
         &mut self,
         handlers: &[w::Handler],
-        form: &c::StepForm,
-        start: usize,
+        form: &mut c::StepForm,
+        unresolved: bool,
         before: &Env,
         env: &mut Env,
         flow: Flow,
     ) -> Vec<c::Handler> {
-        let mut actions = self.events[start..]
-            .iter()
-            .enumerate()
-            .filter(|(_, event)| event.action());
-        let Some((index, Event::Call(call))) = actions.next() else {
-            for handler in handlers {
-                self.error(Kind::HandlerCall, handler.at);
-            }
-            return Vec::new();
+        let (expr, outputs) = match form {
+            c::StepForm::Call(expr) => (Some(expr), &[][..]),
+            c::StepForm::Bind(binding) => (Some(&mut binding.value), binding.pattern.as_slice()),
+            _ => (None, &[][..]),
         };
-        if actions.next().is_some() || !matches!(form, c::StepForm::Call(_) | c::StepForm::Bind(_))
-        {
+        let mut sites = Vec::new();
+        if let Some(expr) = &expr {
+            crate::flow::walk::expr(expr, &mut |expr| {
+                if let c::Expression::Call(call) = &expr.form
+                    && call.action().is_some()
+                {
+                    sites.push((expr.site, call));
+                }
+            });
+        }
+        if unresolved && expr.is_some() && sites.len() < 2 {
             for handler in handlers {
-                self.error(Kind::HandlerCall, handler.at);
+                match &handler.value.action.value {
+                    w::HandlerAction::Name(binding) => {
+                        self.step_bind(binding, &mut before.clone(), flow, Context::Step);
+                    }
+                    w::HandlerAction::CommitError(_) => self.request_only(flow, handler.at),
+                    _ => {}
+                }
             }
             return Vec::new();
         }
-        let call_site = call.site;
-        let catches = call.catches.clone();
-        let mut handled = HashSet::new();
-        let outputs = if let c::StepForm::Bind(binding) = form {
-            binding.pattern.as_slice()
-        } else {
-            &[]
+        let [(call_site, call)] = sites.as_slice() else {
+            for handler in handlers {
+                self.error(Kind::HandlerCall, handler.at);
+            }
+            return Vec::new();
         };
+        let call_site = *call_site;
+        let catches: HashSet<_> = call
+            .errors
+            .iter()
+            .map(|error| error.code.clone())
+            .chain(
+                call.membership_checks
+                    .iter()
+                    .map(|check| check.code.clone()),
+            )
+            .collect();
+        let mut handled = HashSet::new();
         let checked = handlers
             .iter()
             .map(|handler| {
@@ -104,8 +124,14 @@ impl Checker<'_> {
                 }
             })
             .collect();
-        if let Event::Call(call) = &mut self.events[start + index] {
-            call.errors.retain(|error| !handled.contains(&error.code));
+        if let Some(expr) = expr {
+            crate::flow::walk::expr_mut(expr, &mut |expr| {
+                if expr.site == call_site
+                    && let c::Expression::Call(call) = &mut expr.form
+                {
+                    call.errors.retain(|error| !handled.contains(&error.code));
+                }
+            });
         }
         checked
     }

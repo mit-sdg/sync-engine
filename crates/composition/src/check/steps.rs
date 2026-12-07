@@ -1,7 +1,7 @@
 mod handlers;
 mod requests;
 
-use super::{Checker, Context, Env, Types, calls::CallUse, effects::Event};
+use super::{Checker, Context, Env, Types, calls::CallUse};
 use crate::{Kind, Position, checked as c, written as w};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,19 +30,19 @@ impl Checker<'_> {
                 self.error(Kind::AfterExit, step.at);
                 break;
             }
-            let before = env.clone();
-            let start = self.events.len();
-            let (form, outcome) = self.step_form(&step.value.action, step.at, env, flow);
-            let handlers = if step.value.handlers.is_empty() {
-                Vec::new()
-            } else {
-                self.handlers(&step.value.handlers, &form, start, &before, env, flow)
-            };
-            if matches!(form, c::StepForm::Call(_) | c::StepForm::Bind(_))
-                && self.events[start..].iter().any(Event::action)
-            {
-                env.action();
-            }
+            let before = (!step.value.handlers.is_empty()).then(|| env.clone());
+            let unresolved = self.unresolved_calls;
+            let (mut form, outcome) = self.step_form(&step.value.action, step.at, env, flow);
+            let handlers = before.map_or_else(Vec::new, |before| {
+                self.handlers(
+                    &step.value.handlers,
+                    &mut form,
+                    self.unresolved_calls != unresolved,
+                    &before,
+                    env,
+                    flow,
+                )
+            });
             checked.push(c::Step {
                 site: self.site(step.at),
                 form,
@@ -82,13 +82,7 @@ impl Checker<'_> {
             ForEach { each, body } => {
                 let mut loop_env = env.clone();
                 let each = self.each(each, &mut loop_env, Context::Read);
-                // A later iteration runs after the writes of earlier iterations.
-                loop_env.action();
-                let start = self.events.len();
                 let (body, _) = self.steps(body, &mut loop_env, flow);
-                if self.events[start..].iter().any(Event::action) {
-                    env.action();
-                }
                 c::StepForm::ForEach {
                     each: Box::new(each),
                     body,
@@ -238,11 +232,11 @@ impl Checker<'_> {
     }
 
     fn written_error(&mut self, code: &w::Name) -> String {
-        self.events.push(Event::Error(c::ErrorSource {
+        self.written_errors.push(c::ErrorSource {
             code: code.value.clone(),
             site: self.site(code.at),
             origin: c::ErrorOrigin::Written,
-        }));
+        });
         code.value.clone()
     }
 }

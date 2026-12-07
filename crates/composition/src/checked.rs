@@ -4,6 +4,7 @@ mod body;
 mod expression;
 mod graph;
 
+pub use crate::syntax::{Comparison, PresenceTest, RowCount};
 pub use body::*;
 pub use expression::*;
 pub use graph::*;
@@ -124,11 +125,4 @@ pub struct Signature {
 pub enum ResultShape {
     Predicate,
     Row { count: RowCount, fields: Vec<Field> },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowCount {
-    One,
-    Optional,
-    Many,
 }

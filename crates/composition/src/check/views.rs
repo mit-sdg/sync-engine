@@ -1,4 +1,4 @@
-use super::{Checker, Context, Env, Match, effects::Event, headers::RowValue};
+use super::{Checker, Context, Env, Match, headers::RowValue};
 use crate::{Kind, checked as c, written as w};
 
 impl Checker<'_> {
@@ -30,7 +30,7 @@ impl Checker<'_> {
                         let errors = self
                             .catalog
                             .reads_errors(&name.value, &mut self.types, site);
-                        self.events.extend(errors.into_iter().map(Event::Error));
+                        self.written_errors.extend(errors);
                     }
                 }
                 c::ViewBody::Code { reads: instances }

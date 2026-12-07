@@ -40,10 +40,6 @@ impl Body<'_, '_> {
         output: Output,
     ) -> String {
         use c::Target::*;
-        if let Aggregate(aggregate) = call.target {
-            return self.aggregate(expr, call, aggregate);
-        }
-
         self.context.set(true);
         self.flow |= matches!(call.target, Action(_) | Query(_) | View(_));
         let action = matches!(call.target, Action(_));
@@ -185,7 +181,6 @@ impl Body<'_, '_> {
                     self.app.name(*id)
                 )
             }
-            Aggregate(_) => String::new(),
         };
         let result = if self.discard_call == Some(expr.site)
             || matches!(output, Output::NamedRows | Output::NamedResult)
@@ -406,28 +401,25 @@ impl Body<'_, '_> {
         }
     }
 
-    fn aggregate(
+    pub(super) fn aggregate(
         &mut self,
         expr: &c::Expr,
-        call: &c::Invocation,
         aggregate: c::Aggregate,
+        operand: &c::Expr,
     ) -> String {
         use c::Aggregate::*;
-        let Some(arg) = call.arguments.first() else {
-            return "()".into();
-        };
         let list = if aggregate == Count {
-            let list = self.comparison_operand(&arg.value);
-            return if missing(arg.value.value) {
+            let list = self.comparison_operand(operand);
+            return if missing(operand.value) {
                 format!("({list}).as_ref().map(Vec::len)")
             } else {
                 format!("({list}).len()")
             };
         } else {
-            self.expr(&arg.value)
+            self.expr(operand)
         };
         if aggregate == Sum && self.app.types.value(present(expr.value)) == "usize" {
-            return if missing(arg.value.value) {
+            return if missing(operand.value) {
                 format!("({list}).map(runtime::sum_counts).transpose()?")
             } else {
                 format!("runtime::sum_counts({list})?")
@@ -440,12 +432,12 @@ impl Body<'_, '_> {
             Max => "items.into_iter().max()",
             First => "items.into_iter().next()",
             Distinct
-                if let c::Type::List { element, .. } = self.ty(arg.value.value)
+                if let c::Type::List { element, .. } = self.ty(operand.value)
                     && self.has_set(*element) =>
             {
                 let hash = self.semantic_hash(*element, "item");
                 let equal = self.equal(*element, *element, "old", "item");
-                return if missing(arg.value.value) {
+                return if missing(operand.value) {
                     format!(
                         "({list}).map(|items| runtime::distinct_by(items, |item| {hash}, |old, item| {equal}))"
                     )
@@ -457,7 +449,7 @@ impl Body<'_, '_> {
                 "{ let mut seen = ::std::collections::HashSet::new(); items.into_iter().filter(|item| seen.insert(runtime::owned(item))).collect::<Vec<_>>() }"
             }
         };
-        if missing(arg.value.value) {
+        if missing(operand.value) {
             let map = if matches!(aggregate, Min | Max | First) {
                 "and_then"
             } else {

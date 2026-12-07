@@ -3,10 +3,9 @@ use std::collections::HashSet;
 use super::{
     Checker, Context, Env, Header, Match, Types,
     catalog::{Callable, member_errors},
-    effects::{CallEvent, Event},
     headers::RowValue,
 };
-use crate::{Kind, Position, checked as c, written as w};
+use crate::{Kind, Position, checked as c, evaluation, written as w};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallUse {
@@ -38,9 +37,11 @@ impl Checker<'_> {
             w::CallTarget::Concept(name) => self.concept_call(name),
             w::CallTarget::Local(name) => {
                 if let Some(&id) = self.globals.get(&name.value) {
-                    let (target, signature) = match &self.headers[id.0] {
-                        Header::View(signature) => (c::Target::View(id), signature),
-                        Header::Computation(signature) => (c::Target::Computation(id), signature),
+                    let (target, signature) = match &self.headers[id.0].form {
+                        Header::View(_, signature) => (c::Target::View(id), signature),
+                        Header::Computation(_, signature) => {
+                            (c::Target::Computation(id), signature)
+                        }
                         _ => {
                             self.error(Kind::UnknownCall, name.at);
                             return None;
@@ -76,6 +77,13 @@ impl Checker<'_> {
             return self.aggregate(aggregate, &call.arguments, at, env, context);
         }
         let Some(callable) = self.callable(&call.target) else {
+            self.unresolved_calls += 1;
+            for arg in &call.arguments {
+                let arg = self.argument_expr(arg, env, context);
+                crate::flow::walk::expr(&arg, &mut |expr| {
+                    self.unresolved_arguments.push(expr.value.ty);
+                });
+            }
             return self.invalid(at);
         };
         let action = matches!(callable.target, c::Target::Action(_));
@@ -89,25 +97,19 @@ impl Checker<'_> {
             self.error(Kind::ActionInRead, at);
         }
         let site = self.site(at);
-        let mut arguments = Vec::new();
         let mut skip_on_missing = Vec::new();
         let mut supplied = HashSet::new();
         let mut argument_error = false;
-        let mut arg_env = env.clone();
-        for arg in &call.arguments {
+        let arguments: Vec<_> = evaluation::ordered(env, &call.arguments, |env, arg| {
             let Some(part) = self.argument_part(arg, &callable.signature.inputs) else {
                 argument_error = true;
-                continue;
+                return None;
             };
             if !supplied.insert(&part.name) {
                 self.error(Kind::DuplicatePart, arg.at);
-                continue;
+                return None;
             }
-            let start = self.events.len();
-            let value = self.argument_expr(arg, &arg_env, context);
-            if self.events[start..].iter().any(Event::action) {
-                arg_env.action();
-            }
+            let value = self.argument_expr(arg, env, context);
             if self.action_row(value.value.ty) {
                 self.error(Kind::ActionRow, value.site.at);
             } else {
@@ -120,11 +122,13 @@ impl Checker<'_> {
                     self.error(Kind::MissingArgument, value.site.at);
                 }
             }
-            arguments.push(c::Argument {
+            Some(c::Argument {
                 part: part.name.clone(),
                 value,
-            });
-        }
+            })
+        })
+        .flatten()
+        .collect();
         if !argument_error
             && callable
                 .signature
@@ -175,19 +179,11 @@ impl Checker<'_> {
                 arguments
                     .iter()
                     .find(|arg| arg.part == check.part)
-                    .is_some_and(|arg| {
-                        !arg_env.member(&arg.value, &check.identity) && !definitely_none(&arg.value)
-                    })
+                    .is_some_and(|arg| !definitely_none(&arg.value))
             })
             .cloned()
             .collect();
         let mut errors = member_errors(&callable, site, &checks);
-        let mut catches = callable.refusals.clone();
-        for check in &callable.checks {
-            if !catches.contains(&check.code) {
-                catches.push(check.code.clone());
-            }
-        }
         if let c::Target::Action(action) = &callable.target {
             errors.extend(callable.refusals.iter().map(|code| c::ErrorSource {
                 code: code.clone(),
@@ -195,13 +191,6 @@ impl Checker<'_> {
                 origin: c::ErrorOrigin::Refusal(action.clone()),
             }));
         }
-        self.events.push(Event::Call(CallEvent {
-            site,
-            target: callable.target.clone(),
-            errors: errors.clone(),
-            catches,
-            condition: None,
-        }));
         self.expr(
             at,
             value,
@@ -212,6 +201,7 @@ impl Checker<'_> {
                 membership_checks: callable.checks,
                 skip_on_missing,
                 errors,
+                condition: None,
             })),
         )
     }
@@ -290,24 +280,30 @@ impl Checker<'_> {
             );
             return self.invalid(at);
         };
-        let Some(part) = self
-            .argument_part(
-                arg,
-                &[c::Field {
-                    name: "list".into(),
-                    value: c::Value::present(Types::INVALID),
-                }],
-            )
-            .map(|part| part.name.clone())
-        else {
+        if let w::ArgumentForm::Labelled { name, .. } = &arg.value
+            && name.value != "list"
+        {
+            self.error(Kind::UnknownPart, name.at);
             return self.invalid(at);
-        };
+        }
         let list = self.argument_expr(arg, env, context);
         let element = self.element(list.value, list.site.at);
         use c::Aggregate::*;
         let value = match aggregate {
             Count => c::Value::present(self.types.builtin("Count")).maybe(list.value.missing()),
-            Sum => element.maybe(list.value.missing()),
+            Sum => {
+                let can_sum = match self.types.get(element.ty) {
+                    Some(c::Type::Value(name)) => {
+                        !matches!(name.as_str(), "Boolean" | "Text" | "Time")
+                    }
+                    None => true,
+                    _ => false,
+                };
+                if !can_sum || element.missing() {
+                    self.error(Kind::TypeMismatch, at);
+                }
+                element.maybe(list.value.missing())
+            }
             Min | Max => {
                 if element.missing() {
                     self.error(Kind::MissingComparison, at);
@@ -319,34 +315,10 @@ impl Checker<'_> {
             First => element.maybe(true),
             Distinct => list.value,
         };
-        let result = c::ResultShape::Row {
-            count: if value.missing() {
-                c::RowCount::Optional
-            } else {
-                c::RowCount::One
-            },
-            fields: vec![c::Field {
-                name: "value".into(),
-                value,
-            }],
-        };
         self.expr(
             at,
             value,
-            c::Expression::Call(Box::new(c::Invocation {
-                target: c::Target::Aggregate(aggregate),
-                signature: c::Signature {
-                    inputs: vec![c::Field {
-                        name: part.clone(),
-                        value: list.value,
-                    }],
-                    result,
-                },
-                arguments: vec![c::Argument { part, value: list }],
-                membership_checks: Vec::new(),
-                skip_on_missing: Vec::new(),
-                errors: Vec::new(),
-            })),
+            c::Expression::Aggregate(aggregate, Box::new(list)),
         )
     }
 }

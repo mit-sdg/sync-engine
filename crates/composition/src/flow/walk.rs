@@ -1,41 +1,80 @@
 use crate::checked::*;
 
-pub(super) fn expr<'a>(value: &'a Expr, visit: &mut impl FnMut(&'a Expr)) {
-    match &value.form {
-        Expression::Call(call) => args(&call.arguments, visit),
-        Expression::Record(fields) => args(fields, visit),
-        Expression::List(items) | Expression::And(items) | Expression::Or(items) => {
-            for item in items {
-                expr(item, visit);
+mod mutable;
+
+pub(crate) use mutable::{VisitMut, declarations_mut, expr_mut};
+
+macro_rules! children {
+    ($form:expr, $walk:expr, $each:expr $(, $mutability:tt)?) => {
+        match $form {
+            Expression::Call(call) => {
+                for arg in & $($mutability)? call.arguments {
+                    ($walk)(& $($mutability)? arg.value);
+                }
             }
-        }
-        Expression::Fields { row, .. }
-        | Expression::Not { operand: row, .. }
-        | Expression::Presence(_, row)
-        | Expression::Member(row, _)
-        | Expression::IsKind(row, _) => expr(row, visit),
-        Expression::Comprehension(items, select) => {
-            for part in each(items) {
-                expr(part, visit);
+            Expression::Record(fields) => {
+                for field in fields {
+                    ($walk)(& $($mutability)? field.value);
+                }
             }
-            expr(select, visit);
+            Expression::List(items) | Expression::And(items) | Expression::Or(items) => {
+                for item in items {
+                    ($walk)(item);
+                }
+            }
+            Expression::Aggregate(_, row)
+            | Expression::Fields { row, .. }
+            | Expression::Not { operand: row, .. }
+            | Expression::Presence(_, row)
+            | Expression::Member(row, _)
+            | Expression::IsKind(row, _) => ($walk)(row),
+            Expression::Comprehension(each, select) => {
+                ($each)(& $($mutability)? **each);
+                ($walk)(& $($mutability)? each.list);
+                if let Some(filter) = & $($mutability)? each.filter {
+                    ($walk)(filter);
+                }
+                ($walk)(select);
+            }
+            Expression::Compare(_, left, right) => {
+                ($walk)(left);
+                ($walk)(right);
+            }
+            Expression::Binding(_) | Expression::Constant(_) | Expression::Literal(_) | Expression::Now => {}
         }
-        Expression::Compare(_, left, right) => {
-            expr(left, visit);
-            expr(right, visit);
-        }
-        Expression::Binding(_)
-        | Expression::Constant(_)
-        | Expression::Literal(_)
-        | Expression::Now => {}
-    }
+    };
+}
+
+use children;
+
+pub(crate) fn expr<'a>(value: &'a Expr, visit: &mut impl FnMut(&'a Expr)) {
+    children!(&value.form, |child| expr(child, visit), |_| {});
     visit(value);
 }
 
-fn args<'a>(arguments: &'a [Argument], visit: &mut impl FnMut(&'a Expr)) {
-    for arg in arguments {
-        expr(&arg.value, visit);
+pub(super) fn calls<'a>(declaration: &'a Declaration) -> Vec<(Site, &'a Invocation)> {
+    let mut calls = Vec::new();
+    let mut visit = |expr: &'a Expr| {
+        if let Expression::Call(call) = &expr.form {
+            calls.push((expr.site, call.as_ref()));
+        }
+    };
+    match &declaration.body {
+        Body::Request(request) => steps(&request.steps, &mut |root| expr(root, &mut visit)),
+        Body::Reaction(reaction) => {
+            for root in reaction.where_.iter().flat_map(fact) {
+                expr(root, &mut visit);
+            }
+            steps(&reaction.then, &mut |root| expr(root, &mut visit));
+        }
+        Body::View(view_body) => {
+            if let ViewBody::Facts(rows) = &view_body.body {
+                view(rows, &mut visit);
+            }
+        }
+        Body::Computation(_) | Body::Constant(_) => {}
     }
+    calls
 }
 
 pub(super) fn each(items: &Each) -> impl Iterator<Item = &Expr> {
@@ -126,4 +165,43 @@ pub(super) fn steps<'a>(body: &'a [Step], visit: &mut impl FnMut(&'a Expr)) {
             }
         }
     }
+}
+
+pub(super) fn continuing_steps<'a>(steps: &'a [Step], roots: &mut Vec<&'a Expr>) -> bool {
+    let start = roots.len();
+    for step in steps {
+        match &step.form {
+            StepForm::If { branches, else_ } => {
+                let mut continues = false;
+                for branch in branches {
+                    let start = roots.len();
+                    roots.extend(test(&branch.test));
+                    if continuing_steps(&branch.body, roots) {
+                        continues = true;
+                    } else {
+                        roots.truncate(start);
+                    }
+                }
+                if !continuing_steps(else_, roots) && !continues {
+                    roots.truncate(start);
+                    return false;
+                }
+            }
+            StepForm::ForEach { each: items, body } => {
+                roots.extend(each(items));
+                continuing_steps(body, roots);
+            }
+            StepForm::Answer(_) | StepForm::Fail(_) | StepForm::CommitError(_) => {
+                roots.truncate(start);
+                return false;
+            }
+            form => roots.extend(simple(form)),
+        }
+        for handler in &step.handlers {
+            if let HandlerAction::Bind(bind) = &handler.action {
+                roots.push(&bind.value);
+            }
+        }
+    }
+    true
 }

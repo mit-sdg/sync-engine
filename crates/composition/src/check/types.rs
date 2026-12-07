@@ -9,8 +9,15 @@ use crate::checked::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LiteralType {
     Text,
-    Number,
+    Number(NumberRange),
     Classification(String, Vec<(String, String)>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NumberRange {
+    Count,
+    Time,
+    Other,
 }
 
 #[derive(Clone)]
@@ -161,7 +168,11 @@ impl Types {
                         kept.push(literal);
                     }
                 }
-                if kept.contains(&LiteralType::Text) && kept.contains(&LiteralType::Number) {
+                if kept.contains(&LiteralType::Text)
+                    && kept
+                        .iter()
+                        .any(|literal| matches!(literal, LiteralType::Number(_)))
+                {
                     return false;
                 }
                 if kept.len() > len {
@@ -204,7 +215,7 @@ impl Types {
         other: TypeId,
         ty: &Type,
     ) -> bool {
-        if !literals.iter().all(|literal| accepts(literal, ty)) || self.contains(other, id) {
+        if !literals.iter().all(|literal| literal.accepts(ty)) || self.contains(other, id) {
             return false;
         }
         self.update(id, Node::Link(other));
@@ -271,13 +282,31 @@ impl Types {
     }
 }
 
-fn accepts(literal: &LiteralType, ty: &Type) -> bool {
-    match (literal, ty) {
-        (LiteralType::Text | LiteralType::Number, Type::Value(name)) => name != "Boolean",
-        (LiteralType::Classification(_, choices), Type::Classification { concept, name }) => {
-            choices.iter().any(|(c, n)| c == concept && n == name)
+impl LiteralType {
+    pub fn number(spelling: &str) -> Self {
+        Self::Number(match spelling.parse::<u64>() {
+            Ok(value) if usize::try_from(value).is_ok() => NumberRange::Count,
+            Ok(_) => NumberRange::Time,
+            Err(_) => NumberRange::Other,
+        })
+    }
+
+    pub fn accepts(&self, ty: &Type) -> bool {
+        match (self, ty) {
+            (LiteralType::Text, Type::Value(name)) => {
+                !matches!(name.as_str(), "Boolean" | "Count" | "Time")
+            }
+            (LiteralType::Number(range), Type::Value(name)) => match name.as_str() {
+                "Boolean" | "Text" => false,
+                "Count" => *range == NumberRange::Count,
+                "Time" => *range != NumberRange::Other,
+                _ => true,
+            },
+            (LiteralType::Classification(_, choices), Type::Classification { concept, name }) => {
+                choices.iter().any(|(c, n)| c == concept && n == name)
+            }
+            _ => false,
         }
-        _ => false,
     }
 }
 
@@ -286,7 +315,11 @@ fn default_type(literals: &[LiteralType]) -> Option<Type> {
         LiteralType::Text if literals.iter().all(|lit| *lit == LiteralType::Text) => {
             Some(Type::Value("Text".into()))
         }
-        LiteralType::Number if literals.iter().all(|lit| *lit == LiteralType::Number) => {
+        LiteralType::Number(_)
+            if literals
+                .iter()
+                .all(|lit| matches!(lit, LiteralType::Number(_))) =>
+        {
             Some(Type::Value("Count".into()))
         }
         LiteralType::Classification(_, choices) => {
@@ -296,7 +329,7 @@ fn default_type(literals: &[LiteralType]) -> Option<Type> {
                     concept: concept.clone(),
                     name: name.clone(),
                 })
-                .filter(|ty| literals.iter().all(|lit| accepts(lit, ty)));
+                .filter(|ty| literals.iter().all(|lit| lit.accepts(ty)));
             let ty = candidates.next()?;
             candidates.next().is_none().then_some(ty)
         }

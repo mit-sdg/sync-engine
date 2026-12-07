@@ -26,12 +26,15 @@ impl Checker<'_> {
 
     fn triggers(&mut self, actions: &[w::ActionTrigger], env: &mut Env) -> Vec<c::ActionTrigger> {
         let mut triggers = Vec::new();
+        let mut unresolved = Vec::new();
         for trigger in actions {
             let Some(callable) = self.concept_call(&trigger.action) else {
+                unresolved.push(trigger);
                 continue;
             };
             let c::Target::Action(action) = callable.target else {
                 self.error(Kind::TriggerAction, trigger.action.item.at);
+                unresolved.push(trigger);
                 continue;
             };
             let c::ResultShape::Row {
@@ -78,6 +81,18 @@ impl Checker<'_> {
                 inputs,
                 outputs,
             });
+        }
+        for trigger in unresolved {
+            let outputs = trigger
+                .outputs
+                .as_ref()
+                .map_or(&[][..], |output| &output.value);
+            for part in trigger.inputs.iter().chain(outputs) {
+                let name = part.local.as_ref().unwrap_or(&part.part);
+                if env.find(&name.value).is_none() {
+                    self.local(env, name, c::Value::present(Types::INVALID));
+                }
+            }
         }
         triggers
     }

@@ -6,11 +6,13 @@
 )]
 
 mod check;
+mod evaluation;
 mod flow;
 mod grammar;
 mod layout;
 mod messages;
 mod reader;
+mod syntax;
 
 pub mod checked;
 pub mod written;
