@@ -80,7 +80,6 @@ pub enum Kind {
     SiblingThenRead,
     SiblingWhereRead,
     EarlierReactionWrite,
-    UncheckedClientIdentity,
     InvalidDefault,
     MissingComputationOutput,
 }
@@ -380,12 +379,6 @@ pub(super) fn error(kind: Kind, at: Position) -> Diagnostic {
             "This step reads where a reaction from an earlier step may write.",
             Some("Check that the read should see the effects of those reactions."),
         ),
-        Kind::UncheckedClientIdentity => (
-            "A client identity reaches another concept without a membership test.",
-            Some(
-                "Test membership in the identity's own concept if a non-member should be rejected.",
-            ),
-        ),
         Kind::InvalidDefault => (
             "This request default must be a literal or list of literals.",
             Some("Write a fixed value that can be decoded with the input."),
@@ -455,22 +448,6 @@ pub(super) fn order_read(
         ),
         _ => format!("`{read}` reads `{instance}` in `then`; its sibling {write}."),
     };
-    diagnostic
-}
-
-pub(super) fn unchecked_identity(
-    at: Position,
-    request: &str,
-    input: &str,
-    set: &str,
-    call: &str,
-    part: &str,
-) -> Diagnostic {
-    let mut diagnostic = error(Kind::UncheckedClientIdentity, at);
-    diagnostic.severity = Severity::Warning;
-    diagnostic.message = format!(
-        "Client input `{input}` of `{request}` can reach `{call}` as `{part}` without a membership test in `{set}`."
-    );
     diagnostic
 }
 

@@ -92,7 +92,7 @@ pub fn check(
             });
         }
     }
-    checker.check_effects(&mut checked);
+    let view_order = checker.check_effects(&mut checked);
     let mut composition = None;
     if !has_errors(&checker.diagnostics) {
         let mut program = finish::composition(&checker.types, checked, checker.ordering);
@@ -101,11 +101,19 @@ pub fn check(
             app,
             concepts,
             &checker.effects,
+            &view_order,
             &mut checker.diagnostics,
         );
         if !has_errors(&checker.diagnostics) {
             composition = Some(program);
         }
+    } else {
+        effects::warn_conditions(
+            &checked,
+            &checker.effects,
+            &effects::TrustedChecks::new(),
+            &mut checker.diagnostics,
+        );
     }
     checker
         .diagnostics

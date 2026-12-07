@@ -30,3 +30,30 @@ view searchable(optional email: Email) : many (entry)
 request unchecked(post: Posting.Post, category: Topics.Category)
   Topics.add(category, item: post)
   answer ()
+
+reaction DropsLabel
+  when Topics.add(category, item: post)
+  then Topics.remove(category, item: post)
+
+reaction ArchivesUnlabelled
+  when Topics.remove(item: post)
+  then Publishing.archive(post)
+
+view reviewable(target: Flagging.Target)
+  reviewablePost(target) or target is an Announcements.Post
+
+view reviewablePost(target: Flagging.Target)
+  target is a Posting.Post and readablePost(target)
+
+view readablePost(post: Posting.Post)
+  exists Posting.postDetails(post)
+
+request checkedThroughView(reporter: Accounting.User, post: Posting.Post)
+  check reporter in Accounting.Users and readablePost(post) otherwise UnknownInput
+  Flagging.flag(reporter, target: post, reason: "review")
+  answer ()
+
+request checkedForOneKind(reporter: Accounting.User, target: Flagging.Target)
+  check reporter in Accounting.Users and reviewable(target) otherwise UnknownInput
+  Flagging.flag(reporter, target, reason: "review")
+  answer ()

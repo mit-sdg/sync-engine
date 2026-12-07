@@ -33,12 +33,49 @@ pub(super) enum Token<'a> {
 
 type Test<'a> = (Origin<'a>, Token<'a>);
 
-pub(super) type Value<'a> = Vec<Trace<'a>>;
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct Value<'a> {
+    pub traces: Vec<Trace<'a>>,
+    pub members: Vec<(&'a Identity, Vec<Part<'a>>)>,
+}
+
+impl<'a> Value<'a> {
+    pub fn member(&self, kind: &Identity) -> bool {
+        self.members
+            .iter()
+            .any(|(found, path)| *found == kind && path.is_empty())
+    }
+
+    pub fn join(&mut self, other: Self) {
+        for trace in other.traces {
+            add_once(&mut self.traces, &trace);
+        }
+        self.members.retain(|member| other.members.contains(member));
+    }
+
+    pub fn extend(&mut self, fields: Self) {
+        for trace in fields.traces {
+            add_once(&mut self.traces, &trace);
+        }
+        self.members.extend(fields.members);
+    }
+
+    pub fn write(&mut self, instance: &str) {
+        self.members.retain(|(kind, _)| kind.instance != instance);
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Summary<'a> {
+    pub tested: Vec<Origin<'a>>,
+    pub excluded: Vec<Origin<'a>>,
+}
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Scope<'a> {
     values: BTreeMap<usize, Value<'a>>,
     tested: Vec<Test<'a>>,
+    excluded: Vec<Test<'a>>,
 }
 
 impl<'a> Scope<'a> {
@@ -51,77 +88,157 @@ impl<'a> Scope<'a> {
     }
 
     pub fn record_test(&mut self, value: &[Trace<'a>], kind: &Identity) {
-        let mut matching = value
-            .iter()
-            .filter(|trace| trace.path.is_empty() && trace.origin.kind == kind);
-        if let Some(trace) = matching.next()
-            && (trace.token != Token::Input || !trace.origin.path.contains(&Part::Item))
-        {
-            let mut tested = vec![trace];
-            for other in matching {
-                if trace.token == Token::Input || other.token != trace.token {
-                    return;
+        for trace in matching(value, kind) {
+            self.mark(trace);
+        }
+    }
+
+    pub fn restrict_kind(&mut self, value: &[Trace<'a>], kind: &Identity, holds: bool) {
+        for trace in value {
+            if (trace.origin.kind == kind) != holds {
+                for excluded in matching(value, trace.origin.kind) {
+                    add_once(&mut self.excluded, &test(excluded));
                 }
-                tested.push(other);
-            }
-            for trace in tested {
-                self.mark(trace);
             }
         }
     }
 
+    pub fn excluded(&self, trace: &Trace<'a>) -> bool {
+        self.excluded.contains(&test(trace))
+    }
+
+    pub fn summary(self) -> Summary<'a> {
+        Summary {
+            tested: input_origins(self.tested),
+            excluded: input_origins(self.excluded),
+        }
+    }
+
     pub fn tested(&self, trace: &Trace<'a>) -> bool {
-        self.tested
-            .contains(&(trace.origin.clone(), trace.token.clone()))
+        self.tested.contains(&test(trace))
             || self.tested.contains(&(trace.origin.clone(), Token::Input))
     }
 
     pub fn mark(&mut self, trace: &Trace<'a>) {
-        add_once(
-            &mut self.tested,
-            &(trace.origin.clone(), trace.token.clone()),
-        );
+        add_once(&mut self.tested, &test(trace));
+    }
+
+    pub fn write(&mut self, instance: &str) {
+        for value in self.values.values_mut() {
+            value.write(instance);
+        }
+    }
+
+    pub fn clear_members(&mut self) {
+        for value in self.values.values_mut() {
+            value.members.clear();
+        }
     }
 
     pub fn with_tests(&self) -> Self {
         Self {
             values: BTreeMap::new(),
             tested: self.tested.clone(),
+            excluded: self.excluded.clone(),
         }
     }
 
-    pub fn join(&mut self, additional: Self) {
-        for (id, values) in additional.values {
-            let joined = self.values.entry(id).or_default();
-            for value in values {
-                add_once(joined, &value);
+    pub fn join(&mut self, mut additional: Self) {
+        for (id, current) in &mut self.values {
+            current.join(additional.values.remove(id).unwrap_or_default());
+        }
+        for (id, mut value) in additional.values {
+            value.members.clear();
+            self.values.insert(id, value);
+        }
+        // An alternative that excludes a kind need not test that kind.
+        self.tested
+            .retain(|test| additional.tested.contains(test) || additional.excluded.contains(test));
+        for test in additional.tested {
+            if self.excluded.contains(&test) {
+                add_once(&mut self.tested, &test);
             }
         }
-        self.tested.retain(|test| additional.tested.contains(test));
+        self.excluded
+            .retain(|test| additional.excluded.contains(test));
     }
 }
 
-pub(super) fn project<'a>(value: Value<'a>, part: &Part<'_>) -> Value<'a> {
-    value
+fn input_origins(tests: Vec<Test<'_>>) -> Vec<Origin<'_>> {
+    tests
         .into_iter()
-        .filter_map(|mut trace| {
-            if trace.path.first() != Some(part) {
-                return None;
-            }
-            trace.path.remove(0);
-            Some(trace)
-        })
+        .filter_map(|(origin, token)| (token == Token::Input).then_some(origin))
         .collect()
 }
 
-pub(super) fn wrap<'a>(value: Value<'a>, part: Part<'a>) -> Value<'a> {
+fn test<'a>(trace: &Trace<'a>) -> Test<'a> {
+    (trace.origin.clone(), trace.token.clone())
+}
+
+fn matching<'a, 'v>(value: &'v [Trace<'a>], kind: &Identity) -> Vec<&'v Trace<'a>> {
+    let mut matching = value
+        .iter()
+        .filter(|trace| trace.path.is_empty() && trace.origin.kind == kind);
+    let Some(first) = matching.next() else {
+        return Vec::new();
+    };
+    if first.token == Token::Input && first.origin.path.contains(&Part::Item) {
+        return Vec::new();
+    }
+    let mut found = vec![first];
+    for trace in matching {
+        if first.token == Token::Input || trace.token != first.token {
+            return Vec::new();
+        }
+        found.push(trace);
+    }
+    found
+}
+
+pub(super) fn input<'a>(types: &'a [Type], name: &'a str, ty: TypeId) -> Value<'a> {
+    Value {
+        traces: leaves(types, ty)
+            .into_iter()
+            .map(|(kind, path)| Trace {
+                origin: Origin {
+                    input: name,
+                    kind,
+                    path: path.clone(),
+                },
+                path,
+                token: Token::Input,
+            })
+            .collect(),
+        members: Vec::new(),
+    }
+}
+
+pub(super) fn project<'a>(mut value: Value<'a>, part: &Part<'_>) -> Value<'a> {
     value
-        .into_iter()
-        .map(|mut trace| {
-            trace.path.insert(0, part.clone());
-            trace
-        })
-        .collect()
+        .traces
+        .retain_mut(|trace| project_path(&mut trace.path, part));
+    value
+        .members
+        .retain_mut(|(_, path)| project_path(path, part));
+    value
+}
+
+fn project_path(path: &mut Vec<Part<'_>>, part: &Part<'_>) -> bool {
+    if path.first() != Some(part) {
+        return false;
+    }
+    path.remove(0);
+    true
+}
+
+pub(super) fn wrap<'a>(mut value: Value<'a>, part: Part<'a>) -> Value<'a> {
+    for trace in &mut value.traces {
+        trace.path.insert(0, part.clone());
+    }
+    for (_, path) in &mut value.members {
+        path.insert(0, part.clone());
+    }
+    value
 }
 
 pub(super) fn leaves<'a>(types: &'a [Type], ty: TypeId) -> Vec<(&'a Identity, Vec<Part<'a>>)> {
