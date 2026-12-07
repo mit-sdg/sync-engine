@@ -1,0 +1,2 @@
+request literalWithAfterText()
+  answer (text: "before, after: &self.after")

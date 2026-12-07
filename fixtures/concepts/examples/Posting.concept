@@ -16,6 +16,7 @@ state
 actions
   create(Author, Body) : (Post)
   edit(Post, Body)
+  replaceBody(Post, tx: Body)
   delete(Post)
 
 queries

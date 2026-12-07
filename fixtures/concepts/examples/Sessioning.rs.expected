@@ -4,9 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Subject(engine::Ref);
-
+    ::engine::wire_identity!(pub Subject);
     impl Subject {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -14,9 +12,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct SessionId(engine::Ref);
-
+    ::engine::wire_identity!(pub SessionId);
     impl SessionId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -24,19 +20,21 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct Session {
-        pub subject: Subject,
-        pub token: values::Token,
-        pub started_at: values::Time,
-        pub expires_at: values::Time,
+    subject: Subject => required("subject"),
+    token: values::Token => required("token"),
+    started_at: values::Time => required("startedAt"),
+    expires_at: values::Time => required("expiresAt"),
     }
-
+    }
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct Limits {
-        pub session_lifetime: values::Duration,
+    session_lifetime: values::Duration => required("sessionLifetime"),
     }
-
+    }
     const SESSIONS: engine::Key = engine::Key::new("Sessions");
     const SESSIONS_UNIQUE_TOKEN: engine::Key = engine::Key::new("Sessions: unique token");
     const LIMITS: engine::Key = engine::Key::new("Limits");
@@ -285,6 +283,14 @@ mod state_access {
         Expired,
     }
 
+    impl RefreshRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::UnknownToken => "UnknownToken",
+                Self::Expired => "Expired",
+            }
+        }
+    }
     pub trait Actions {
         fn start(&self, tx: &mut Tx<'_>, subject: Subject) -> values::Token;
         fn refresh(
@@ -299,66 +305,6 @@ mod state_access {
 
     pub trait Queries {
         fn current(&self, tx: &ReadTx<'_>, token: values::Token) -> ::std::option::Option<Subject>;
-    }
-    mod wire_impls {
-        use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::Subject {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Subject> for ::engine::Ref {
-            fn from(id: super::Subject) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::SessionId {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::SessionId> for ::engine::Ref {
-            fn from(id: super::SessionId) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Session {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("subject".into(), Wire::encode(&self.subject, cx)),
-                    ("token".into(), Wire::encode(&self.token, cx)),
-                    ("startedAt".into(), Wire::encode(&self.started_at, cx)),
-                    ("expiresAt".into(), Wire::encode(&self.expires_at, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    subject: Wire::decode(value.required_field("subject")?, cx)?,
-                    token: Wire::decode(value.required_field("token")?, cx)?,
-                    started_at: Wire::decode(value.required_field("startedAt")?, cx)?,
-                    expires_at: Wire::decode(value.required_field("expiresAt")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::Limits {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![(
-                    "sessionLifetime".into(),
-                    Wire::encode(&self.session_lifetime, cx),
-                )])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    session_lifetime: Wire::decode(value.required_field("sessionLifetime")?, cx)?,
-                })
-            }
-        }
     }
 }
 

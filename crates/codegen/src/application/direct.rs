@@ -13,12 +13,13 @@ impl App<'_> {
                 stem(fragment(&i.name))
             );
         }
-        out.push_str("}\nimpl App {
-            pub fn without_reactions<T>(&mut self, now: u64, seed: u64, run: impl FnOnce(Direct<'_, '_>) -> Result<T, Code>) -> Result<T, Failure<Code>> {
-                let cx = Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after };
-                self.store.flow(now, seed, |flow| {
+        let context = self.context();
+        let _ = writeln!(out, "}}\nimpl App {{
+            pub fn without_reactions<T>(&mut self, now: u64, seed: u64, run: impl FnOnce(Direct<'_, '_>) -> Result<T, Code>) -> Result<T, Failure<Code>> {{
+                let cx = {context};
+                self.store.flow(now, seed, |flow| {{
                     let flow = ::std::cell::RefCell::new(flow);
-                    run(Direct {\n");
+                    run(Direct {{\n");
         for i in &self.instances {
             let _ = writeln!(
                 out,
@@ -93,7 +94,7 @@ impl App<'_> {
                 };
                 let invoke = format!("{invoke}(self.cx, {flow}{arguments})");
                 let body = if action {
-                    format!("direct_result({invoke})")
+                    format!("runtime::direct_result({invoke})")
                 } else {
                     calls::forward_query(call.shape, &invoke, flow, calls::QueryHandle::Direct)
                 };

@@ -21,21 +21,19 @@ pub(crate) struct CallNames {
     pub result: String,
     pub fields: Vec<String>,
     pub refusal: Option<String>,
-    pub variants: Vec<String>,
 }
 
 pub(crate) fn render(
     model: &mut Model<'_>,
     kinds: &[Kind<'_>],
     out: &mut String,
-    codecs: &mut String,
 ) -> (Vec<CallNames>, Vec<CallNames>) {
     let mut names = Names::default();
     let mut action_names = Vec::new();
     let mut actions = String::from("pub trait Actions {\n");
     for action in &model.schema.actions {
         let stem = type_stem(&action.name);
-        let output = output(model, kinds, &action.outputs, &stem, "Output", out, codecs);
+        let output = output(model, kinds, &action.outputs, &stem, "Output", out);
         let mut variant_names = Vec::new();
         let mut refusal_name = None;
         let returns = if action.refusals.is_empty() {
@@ -54,6 +52,14 @@ pub(crate) fn render(
                 variant_names.push(name);
             }
             out.push_str("}\n\n");
+            let _ = writeln!(
+                out,
+                "impl {refusal} {{\npub fn code(self) -> engine::Code {{\nmatch self {{"
+            );
+            for (rule, variant) in action.refusals.iter().zip(variant_names) {
+                let _ = writeln!(out, "Self::{variant} => {:?},", rule.code);
+            }
+            out.push_str("}\n}\n}\n");
             let returns = format!("Result<{output}, {refusal}>");
             refusal_name = Some(refusal);
             returns
@@ -65,7 +71,6 @@ pub(crate) fn render(
             result: output,
             fields: field_names(&action.outputs),
             refusal: refusal_name,
-            variants: variant_names,
         });
         doc(&mut actions, action.prose.first().map(String::as_str));
         let _ = writeln!(actions, "fn {name}(&self, {params}) -> {returns};");
@@ -78,7 +83,7 @@ pub(crate) fn render(
     let mut queries = String::from("pub trait Queries {\n");
     for query in &model.schema.queries {
         let stem = type_stem(&query.name);
-        let row = output(model, kinds, &query.outputs, &stem, "Row", out, codecs);
+        let row = output(model, kinds, &query.outputs, &stem, "Row", out);
         let returns = match query.shape {
             QueryShape::One => row.clone(),
             QueryShape::Optional => format!("{OPTION}<{row}>"),
@@ -91,7 +96,6 @@ pub(crate) fn render(
             result: row,
             fields: field_names(&query.outputs),
             refusal: None,
-            variants: Vec::new(),
         });
         doc(&mut queries, query.prose.first().map(String::as_str));
         let _ = writeln!(queries, "fn {name}(&self, {params}) -> {returns};");
@@ -137,31 +141,26 @@ fn output(
     stem: &str,
     suffix: &str,
     out: &mut String,
-    codecs: &mut String,
 ) -> String {
     match parts {
         [] => "()".into(),
         [part] => part_type(model, kinds, part),
         _ => {
             let name = model.names.claim(&format!("{stem}{suffix}"));
-            let _ = writeln!(out, "pub struct {name} {{");
             let fields = fields(model, kinds, parts, &mut Names::default());
-            for (field, ty) in &fields {
-                let _ = writeln!(out, "pub {field}: {ty},");
-            }
-            out.push_str("}\n\n");
-            let wire_fields: Vec<_> = parts
+            let fields: Vec<_> = parts
                 .iter()
-                .zip(&fields)
-                .map(|(part, (field, _))| {
-                    (
-                        part.name.as_str(),
-                        field.as_str(),
-                        part.count == Count::Optional,
-                    )
+                .zip(fields)
+                .map(|(part, (name, ty))| wire::Field {
+                    key: part.name.clone(),
+                    name,
+                    ty,
+                    optional: part.count == Count::Optional,
+                    set: false,
+                    default: None,
                 })
                 .collect();
-            wire::row_codec(codecs, &name, &wire_fields);
+            wire::row(out, &name, "", &fields);
             name
         }
     }

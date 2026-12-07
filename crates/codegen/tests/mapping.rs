@@ -35,8 +35,8 @@ actions
   act ()
 "#,
     );
-    assert!(rust.contains("pub prior: Status,"));
-    assert!(rust.contains("pub workflow: PostStatus,"));
+    assert!(rust.contains(r#"prior: Status => required("prior"),"#));
+    assert!(rust.contains(r#"workflow: PostStatus => required("workflow"),"#));
 }
 
 #[test]
@@ -66,14 +66,14 @@ actions
 "#,
     );
     for line in [
-        "pub struct _Self(engine::Ref);",
-        "pub _self: _Self,",
-        "pub r#type: values::Time,",
-        "pub r#abstract: values::Time,",
-        "pub r#final: values::Time,",
-        "pub r#override: values::Time,",
-        "pub nəşr_vaxtı: values::Time,",
-        "pub nəşr_vaxtı_field: values::Time,",
+        "::engine::wire_identity!(pub _Self);",
+        "_self: _Self => required(",
+        "r#type: values::Time => required(",
+        "r#abstract: values::Time => required(",
+        "r#final: values::Time => required(",
+        "r#override: values::Time => required(",
+        "nəşr_vaxtı: values::Time => required(",
+        "nəşr_vaxtı_field: values::Time => required(",
         "_37a_",
     ] {
         assert!(rust.contains(line), "missing {line:?} in {rust}");
@@ -202,9 +202,9 @@ queries
         "pub struct MoveOutput {",
         "pub struct MoveOutputType {",
         "pub struct ListOptionsOutput {",
-        "pub post: PostId,",
-        "pub noted_at: values::Stamp,",
-        "pub chosen: ::std::vec::Vec<Actor>,",
+        "post: PostId => required(",
+        "noted_at: values::Stamp => required(",
+        "chosen: ::std::vec::Vec<Actor> => required(",
         "pub enum MoveRefusal {\n/// the post is not ready\nNotReady,\nNotFound,",
         "/// Moves a post.\nfn r#move(&self, tx_field: &mut Tx<'_>, tx: Actor, r#type: ::std::option::Option<Status>, posts: ::std::vec::Vec<PostId>) -> Result<MoveOutputType, MoveRefusal>;",
         "pub struct SearchRow {",

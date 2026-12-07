@@ -4,9 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(engine::Ref);
-
+    ::engine::wire_identity!(pub Item);
     impl Item {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -14,11 +12,12 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct FeaturedItem {
-        pub featured_at: values::Time,
+    featured_at: values::Time => required("featuredAt"),
     }
-
+    }
     const ITEMS: engine::Key = engine::Key::new("Items");
     const FEATURED_ITEM: engine::Key = engine::Key::within("Featured Item", "Items");
 
@@ -150,56 +149,14 @@ mod state_access {
         fn unfeature(&self, tx: &mut Tx<'_>) -> ();
     }
 
+    ::engine::wire_fields! {
     pub struct FeaturedRow {
-        pub item: Item,
-        pub featured_at: values::Time,
+    item: Item => required("item"),
+    featured_at: values::Time => required("featuredAt"),
     }
-
+    }
     pub trait Queries {
         fn featured(&self, tx: &ReadTx<'_>) -> ::std::option::Option<FeaturedRow>;
-    }
-    mod wire_impls {
-        use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::Item {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Item> for ::engine::Ref {
-            fn from(id: super::Item) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::FeaturedItem {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![(
-                    "featuredAt".into(),
-                    Wire::encode(&self.featured_at, cx),
-                )])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    featured_at: Wire::decode(value.required_field("featuredAt")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::FeaturedRow {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("item".into(), Wire::encode(&self.item, cx)),
-                    ("featuredAt".into(), Wire::encode(&self.featured_at, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    item: Wire::decode(value.required_field("item")?, cx)?,
-                    featured_at: Wire::decode(value.required_field("featuredAt")?, cx)?,
-                })
-            }
-        }
     }
 }
 

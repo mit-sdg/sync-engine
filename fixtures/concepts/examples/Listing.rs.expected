@@ -5,9 +5,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Owner(engine::Ref);
-
+    ::engine::wire_identity!(pub Owner);
     impl Owner {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -15,9 +13,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(engine::Ref);
-
+    ::engine::wire_identity!(pub Item);
     impl Item {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -25,9 +21,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct ListId(engine::Ref);
-
+    ::engine::wire_identity!(pub ListId);
     impl ListId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -35,13 +29,14 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct List {
-        pub owner: Owner,
-        pub name: values::Name,
-        pub items: engine::Sequence<Item>,
+    owner: Owner => required("owner"),
+    name: values::Name => required("name"),
+    items: engine::Sequence<Item> => required("items"),
     }
-
+    }
     const LISTS: engine::Key = engine::Key::new("Lists");
 
     /// Listing's state.
@@ -259,64 +254,6 @@ mod state_access {
     pub trait Queries {
         /// in list order
         fn items(&self, tx: &ReadTx<'_>, list: ListId) -> ::std::vec::Vec<Item>;
-    }
-    mod wire_impls {
-        use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::Owner {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Owner> for ::engine::Ref {
-            fn from(id: super::Owner) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Item {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Item> for ::engine::Ref {
-            fn from(id: super::Item) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::ListId {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::ListId> for ::engine::Ref {
-            fn from(id: super::ListId) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::List {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("owner".into(), Wire::encode(&self.owner, cx)),
-                    ("name".into(), Wire::encode(&self.name, cx)),
-                    ("items".into(), Wire::encode(&self.items, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    owner: Wire::decode(value.required_field("owner")?, cx)?,
-                    name: Wire::decode(value.required_field("name")?, cx)?,
-                    items: Wire::decode(value.required_field("items")?, cx)?,
-                })
-            }
-        }
     }
 }
 

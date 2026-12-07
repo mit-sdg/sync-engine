@@ -1,0 +1,31 @@
+macro_rules! declare {
+    ($(
+        $method:ident ($input:ident, $answer:ident, $error:ident) => $body:ident {
+            $name:literal, $address:literal, [$($code:literal),*], [$($field:ident: $normalize:path),*]
+        }
+    ),* $(,)?) => {
+        impl App {
+            $(
+                pub fn $method(&mut self, now: u64, seed: u64, input: $input) -> Reply<$answer, $error> {
+                    self.run_request(now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body)
+                }
+            )*
+        }
+
+        pub static REQUESTS: &[Request] = &[
+            $(
+                Request::new($name, $address, &[$($code),*], |app, now, seed, input| {
+                    request_runtime::dispatch(app, now, seed, input, $body)
+                })
+            ),*
+        ];
+    };
+    (@normalize $input:ident []) => { $input };
+    (@normalize $input:ident [$($field:ident: $normalize:path),+]) => {{
+        let mut $input = $input;
+        $($input.$field = $normalize($input.$field);)+
+        $input
+    }};
+}
+
+pub(super) use declare;

@@ -9,12 +9,23 @@ use std::{
     sync::OnceLock,
 };
 
-use concept::{Reading, Severity};
+use concept::{Reading, Severity, schema::Schema};
 
-use crate::{errors, generate};
+use crate::{
+    errors,
+    render::{self, Interface},
+};
 
 /// Reads, checks, and formats a concept's includable Rust file.
-pub fn file(path: &Path, mut warn: impl FnMut(&str)) -> Result<String, String> {
+pub fn file(path: &Path, warn: impl FnMut(&str)) -> Result<String, String> {
+    let (schema, purpose) = read_concept(path, warn)?;
+    render_concept(path, &schema, &purpose).map(|(source, _)| source)
+}
+
+pub(crate) fn read_concept(
+    path: &Path,
+    mut warn: impl FnMut(&str),
+) -> Result<(Schema, String), String> {
     let source = fs::read_to_string(path).map_err(|error| errors::io(path, error))?;
     let Reading {
         concept,
@@ -39,14 +50,22 @@ pub fn file(path: &Path, mut warn: impl FnMut(&str)) -> Result<String, String> {
     {
         return Err(errors::concept_name(path, &schema.concept));
     }
+    let purpose = concept.map_or_else(String::new, |concept| concept.purpose.text);
+    Ok((schema, purpose))
+}
+
+pub(crate) fn render_concept(
+    path: &Path,
+    schema: &Schema,
+    purpose: &str,
+) -> Result<(String, Interface), String> {
     let mut output = String::new();
-    if let Some(concept) = concept {
-        for line in concept.purpose.text.lines() {
-            let _ = writeln!(output, "{}", format!("// {line}").trim_end());
-        }
+    for line in purpose.lines() {
+        let _ = writeln!(output, "{}", format!("// {line}").trim_end());
     }
-    output.push_str(&generate(&schema));
-    format_rust(path, output)
+    let (source, interface) = render::render(schema);
+    output.push_str(&source);
+    Ok((format_rust(path, output)?, interface))
 }
 
 pub(crate) fn format_rust(path: &Path, source: String) -> Result<String, String> {

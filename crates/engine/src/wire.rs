@@ -3,10 +3,15 @@
 use std::{error::Error, fmt};
 
 mod decimal;
+mod fields;
 mod identities;
 mod types;
 
 pub use decimal::Decimal;
+pub use fields::{
+    Object, defaulted, defaulted_optional_set, defaulted_set, object, optional, optional_set,
+    required, required_set,
+};
 pub use identities::WireCx;
 #[cfg(debug_assertions)]
 pub(crate) use identities::compare_value;
@@ -40,17 +45,11 @@ impl Value {
 
     /// Returns `None` for an absent key and `Some(Value::Null)` for a null.
     pub fn field(&self, key: &str) -> Result<Option<&Self>, BadInput> {
-        let mut matches = self.as_object()?.iter().filter(|(name, _)| name == key);
-        let found = matches.next().map(|(_, value)| value);
-        if matches.next().is_some() {
-            return Err(BadInput::DuplicateField(key.into()));
-        }
-        Ok(found)
+        Object::read(self)?.field(key)
     }
 
     pub fn required_field(&self, key: &str) -> Result<&Self, BadInput> {
-        self.field(key)?
-            .ok_or_else(|| BadInput::MissingField(key.into()))
+        Object::read(self)?.required(key)
     }
 }
 

@@ -21,6 +21,9 @@ impl App<'_> {
             match &d.body {
                 c::Body::View(view) => {
                     let mut body = Body::new(self);
+                    if let c::ViewBody::Facts(rows) = &view.body {
+                        body.used.view(rows);
+                    }
                     let params: Vec<_> = view
                         .inputs
                         .iter()
@@ -59,7 +62,7 @@ impl App<'_> {
                             let handle = format!("{}Reads", stem(function));
                             let _ = writeln!(
                                 statements,
-                                "read_result(flow, CodeViews::{name}(&cx.concepts.computing, {handle} {{ cx, flow }}{args}))?"
+                                "runtime::read_result(flow, CodeViews::{name}(&cx.concepts.computing, {handle} {{ cx, flow }}{args}))?"
                             );
                             let _ = writeln!(
                                 trait_code,
@@ -68,17 +71,9 @@ impl App<'_> {
                             self.code_reads(reads, &handle, out);
                         }
                     }
-                    body.mark_unused(&mut statements);
-                    let cx = super::source::parameter("cx", &statements);
-                    let flow = super::source::parameter("flow", &statements);
-                    let params: Vec<_> = params
-                        .iter()
-                        .map(|(name, ty)| (super::source::parameter(name, &statements), ty.clone()))
-                        .collect();
-                    let signature = calls::parameters(&params);
                     let _ = writeln!(
                         out,
-                        "fn view_{function}({cx}: &Cx<'_>, {flow}: &Flow{signature}) -> {returns} {{"
+                        "fn view_{function}(#[allow(unused_variables)] cx: &Cx<'_>, #[allow(unused_variables)] flow: &Flow{signature}) -> {returns} {{"
                     );
                     out.push_str(&statements);
                     out.push_str("}\n");
@@ -255,6 +250,37 @@ impl Body<'_, '_> {
                 }
             }
         }
+        let keys: Vec<_> = rows
+            .order_by
+            .iter()
+            .map(|key| {
+                let expr = self.expr(&key.key);
+                if !total && !predicate && key.direction == c::Direction::Descending {
+                    format!("::std::cmp::Reverse({expr})")
+                } else {
+                    expr
+                }
+            })
+            .collect();
+        if total || predicate {
+            for key in &keys {
+                let _ = writeln!(out, "let _ = {key};");
+            }
+        }
+        if has_bounds && !total {
+            let limit = rows
+                .limit
+                .as_ref()
+                .map_or_else(|| "usize::MAX".into(), |expr| self.expr(expr));
+            let offset = rows
+                .offset
+                .as_ref()
+                .map_or_else(|| "0".into(), |expr| self.expr(expr));
+            let _ = writeln!(
+                out,
+                "if {bounds}.is_none() {{ {bounds} = Some(({offset}, {limit})); }}"
+            );
+        }
         if let c::ResultShape::Row { fields, .. } = &rows.result {
             let mut row = format!("{} {{", self.app.types.row(fields));
             for (part, id) in fields.iter().zip(&rows.fields) {
@@ -273,41 +299,12 @@ impl Body<'_, '_> {
             }
             row.push('}');
             if total {
-                for key in &rows.order_by {
-                    let _ = writeln!(out, "{};", self.expr(&key.key));
-                }
                 let _ = writeln!(out, "{open}{row}{close}");
                 return;
             }
-            if has_bounds {
-                let limit = rows
-                    .limit
-                    .as_ref()
-                    .map_or_else(|| "usize::MAX".into(), |expr| self.expr(expr));
-                let offset = rows
-                    .offset
-                    .as_ref()
-                    .map_or_else(|| "0".into(), |expr| self.expr(expr));
-                let _ = writeln!(
-                    out,
-                    "if {bounds}.is_none() {{ {bounds} = Some(({offset}, {limit})); }}"
-                );
-            }
-            if rows.order_by.is_empty() {
+            if keys.is_empty() {
                 let _ = writeln!(out, "{selected}.push({row});");
             } else {
-                let keys: Vec<_> = rows
-                    .order_by
-                    .iter()
-                    .map(|key| {
-                        let expr = self.expr(&key.key);
-                        if key.direction == c::Direction::Descending {
-                            format!("::std::cmp::Reverse({expr})")
-                        } else {
-                            expr
-                        }
-                    })
-                    .collect();
                 let key = if keys.len() <= 12 {
                     format!("({},)", keys.join(", "))
                 } else {
@@ -318,25 +315,7 @@ impl Body<'_, '_> {
                 let _ = writeln!(out, "{selected}.push(({key}, {row}));");
             }
         } else if count_cases {
-            for key in &rows.order_by {
-                let _ = writeln!(out, "let _ = {};", self.expr(&key.key));
-            }
-            if !has_bounds {
-                let _ = writeln!(out, "{selected}.push(());");
-            } else {
-                let limit = rows
-                    .limit
-                    .as_ref()
-                    .map_or_else(|| "usize::MAX".into(), |expr| self.expr(expr));
-                let offset = rows
-                    .offset
-                    .as_ref()
-                    .map_or_else(|| "0".into(), |expr| self.expr(expr));
-                let _ = writeln!(
-                    out,
-                    "if {bounds}.is_none() {{ {bounds} = Some(({offset}, {limit})); }}\n{selected}.push(());"
-                );
-            }
+            let _ = writeln!(out, "{selected}.push(());");
         } else if !selection.can_skip && selection.levels == 0 {
             out.push_str("Ok(true)\n");
             return;

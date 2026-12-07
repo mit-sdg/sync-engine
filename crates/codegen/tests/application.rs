@@ -43,7 +43,7 @@ fn the_example_app_and_flow_tree_match_the_snapshots() {
 }
 
 #[test]
-fn after_failure_is_published_only_after_archiving() {
+fn generated_after_runs_use_the_engine_queue() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
     let source = codegen::app_file(
         &fixtures.join("concepts/examples"),
@@ -52,14 +52,35 @@ fn after_failure_is_published_only_after_archiving() {
         |_| {},
     )
     .unwrap();
-    let (_, archive) = source.split_once("let archived =").unwrap();
-    let (before_publish, _) = archive
-        .split_once("outcomes.push(AfterOutcome::Failed")
-        .unwrap();
-    assert!(before_publish.contains("if let Err(error) = archived"));
-    assert!(before_publish.contains("break;"));
-    assert_eq!(
-        source.matches("outcomes.push(AfterOutcome::Failed").count(),
-        1
-    );
+    assert!(source.contains("self.after.drain("));
+    assert!(source.contains("self.after.pending(&mut self.store)"));
+    assert!(!source.contains("let archived ="));
+}
+
+#[test]
+fn an_app_without_an_after_queue_preserves_literal_text() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let rust = codegen::app_file(
+        &fixtures.join("concepts/examples"),
+        &fixtures.join("apps/examples/Blog.app"),
+        &fixtures.join("compositions/examples/blog-no-after"),
+        |_| {},
+    )
+    .unwrap();
+    assert!(rust.contains(r#""before, after: &self.after""#));
+    assert!(!rust.contains("struct AfterQueue"));
+}
+
+#[test]
+fn a_request_declaration_connects_its_typed_method_to_the_registry() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let rust = codegen::app_file(
+        &fixtures.join("concepts/examples"),
+        &fixtures.join("apps/examples/Blog.app"),
+        &fixtures.join("compositions/examples/blog"),
+        |_| {},
+    )
+    .unwrap();
+    assert!(rust.contains("end(EndInput, EndAnswer, EndError) => request_end"));
+    assert_eq!(rust.matches("=> request_end {").count(), 1);
 }

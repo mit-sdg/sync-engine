@@ -4,9 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Item(engine::Ref);
-
+    ::engine::wire_identity!(pub Item);
     impl Item {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -14,11 +12,12 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct ItemFields {
-        pub status: ItemStatus,
+    status: ItemStatus => required("status"),
     }
-
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum Status {
         Draft,
@@ -215,18 +214,39 @@ mod state_access {
         AlreadyKnown,
     }
 
+    impl DraftRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::AlreadyKnown => "AlreadyKnown",
+            }
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum PublishRefusal {
         /// the item is not a draft
         NotADraft,
     }
 
+    impl PublishRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::NotADraft => "NotADraft",
+            }
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum ArchiveRefusal {
         /// the item is not published
         NotPublished,
     }
 
+    impl ArchiveRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::NotPublished => "NotPublished",
+            }
+        }
+    }
     pub trait Actions {
         /// the item becomes a draft
         fn draft(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), DraftRefusal>;
@@ -237,40 +257,18 @@ mod state_access {
         fn archive(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), ArchiveRefusal>;
     }
 
+    ::engine::wire_fields! {
     pub struct PublishedRow {
-        pub item: Item,
-        pub published_at: values::Time,
+    item: Item => required("item"),
+    published_at: values::Time => required("publishedAt"),
     }
-
+    }
     pub trait Queries {
         fn status(&self, tx: &ReadTx<'_>, item: Item) -> ::std::option::Option<Status>;
         fn published(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PublishedRow>;
     }
     mod wire_impls {
         use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::Item {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Item> for ::engine::Ref {
-            fn from(id: super::Item) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::ItemFields {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![("status".into(), Wire::encode(&self.status, cx))])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    status: Wire::decode(value.required_field("status")?, cx)?,
-                })
-            }
-        }
         impl Wire for super::Status {
             fn encode(&self, _: &WireCx) -> Value {
                 let name = match self {
@@ -316,20 +314,6 @@ mod state_access {
                     }),
                     super::Status::Archived => Ok(Self::Archived),
                 }
-            }
-        }
-        impl Wire for super::PublishedRow {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("item".into(), Wire::encode(&self.item, cx)),
-                    ("publishedAt".into(), Wire::encode(&self.published_at, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    item: Wire::decode(value.required_field("item")?, cx)?,
-                    published_at: Wire::decode(value.required_field("publishedAt")?, cx)?,
-                })
             }
         }
     }

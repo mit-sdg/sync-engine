@@ -95,3 +95,38 @@ fn build_and_print_reject_a_mismatched_file_stem() {
     assert!(!print.status.success());
     assert_eq!(String::from_utf8(print.stderr).unwrap().trim(), failure);
 }
+
+#[test]
+fn an_app_build_reuses_the_same_concept_interface_for_each_instance() {
+    let dir = Directory::new();
+    let concepts = dir.0.join("concepts");
+    let compositions = dir.0.join("compositions");
+    let out = dir.0.join("out");
+    fs::create_dir(&concepts).unwrap();
+    fs::create_dir(&compositions).unwrap();
+    let concept = concepts.join("Billing.concept");
+    fs::write(&concept, source("Billing")).unwrap();
+    let application = dir.0.join("Example.app");
+    fs::write(
+        &application,
+        "app Example\n\nconcepts\n  Billing\n  Billing as Invoices\n",
+    )
+    .unwrap();
+    fs::write(
+        compositions.join("requests.composition"),
+        "request tick()\n  Billing.act()\n  Invoices.act()\n  answer ()\n",
+    )
+    .unwrap();
+    codegen::build_app(&concepts, &application, &compositions, &out, |_| {}).unwrap();
+    let app = fs::read_to_string(out.join("app.rs")).unwrap();
+    assert_eq!(
+        app,
+        codegen::app_file(&concepts, &application, &compositions, |_| {}).unwrap()
+    );
+    assert_eq!(
+        fs::read_to_string(out.join("billing.rs")).unwrap(),
+        codegen::file(&concept, |_| {}).unwrap()
+    );
+    assert!(!out.join("invoices.rs").exists());
+    assert!(app.contains("fn billing_call_act(") && app.contains("fn invoices_call_act("));
+}

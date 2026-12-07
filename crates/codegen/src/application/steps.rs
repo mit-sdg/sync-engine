@@ -66,11 +66,17 @@ impl<'a> Body<'a, '_> {
                                 local
                             })
                             .collect();
-                    self.handled_bindings.push(self.step_outputs.clone());
                     let names = bind
                         .pattern
                         .iter()
-                        .map(|p| self.local(&p.local))
+                        .map(|p| {
+                            let name = self.local(&p.local);
+                            if self.used.contains(&p.local.id) {
+                                name
+                            } else {
+                                "_".into()
+                            }
+                        })
                         .collect::<Vec<_>>()
                         .join(", ");
                     let _ = writeln!(out, "let ({names},) = 'step: {{");
@@ -89,7 +95,7 @@ impl<'a> Body<'a, '_> {
                         value = if self.copy(bind.value.value) {
                             format!("*{cache}")
                         } else {
-                            format!("owned({cache})")
+                            format!("runtime::owned({cache})")
                         };
                     }
                     self.bind(bind, &value, None, out);

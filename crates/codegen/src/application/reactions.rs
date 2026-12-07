@@ -31,6 +31,10 @@ impl App<'_> {
             }
             let name = bare(&self.names[index]);
             let mut body = Body::new(self);
+            body.used.steps(&reaction.then);
+            for fact in &reaction.where_ {
+                body.used.fact(fact);
+            }
             let params: Vec<_> = reaction
                 .locals
                 .iter()
@@ -85,7 +89,6 @@ impl App<'_> {
             let mut then = String::new();
             let exits = always_exits(&reaction.then);
             body.steps(&reaction.then, exits, &mut then);
-            body.mark_unused(&mut then);
             captured.retain(|local| body.reads.contains(&local.id));
             let case = format!("{}Case", crate::names::identifier(&d.name));
             let invariants = format!("{}Inputs", crate::names::identifier(&d.name));
@@ -160,17 +163,10 @@ impl App<'_> {
             } else if selection.can_skip {
                 selected.push_str("Ok(cases)\n");
             }
-            body.mark_unused(&mut selected);
-            let cx = super::source::parameter("cx", &selected);
-            let flow = super::source::parameter("flow", &selected);
-            let params: Vec<_> = params
-                .iter()
-                .map(|(name, ty)| (super::source::parameter(name, &selected), ty.clone()))
-                .collect();
             let input = super::calls::parameters(&params);
             let _ = writeln!(
                 out,
-                "}}\nfn select_{name}({cx}: &Cx<'_>, {flow}: &Flow{input}) -> Result<{shape}, NotFound> {{"
+                "}}\nfn select_{name}(#[allow(unused_variables)] cx: &Cx<'_>, #[allow(unused_variables)] flow: &Flow{input}) -> Result<{shape}, NotFound> {{"
             );
             out.push_str(&selected);
             out.push_str("}\n");
@@ -189,11 +185,9 @@ impl App<'_> {
             } else {
                 format!(", computation_cache: &{cache}")
             };
-            let cx = super::source::parameter("cx", &then);
-            let flow = super::source::parameter("flow", &then);
             let _ = writeln!(
                 out,
-                "fn then_{name}({cx}: &Cx<'_>, {flow}: &mut Flow, {case} {{ {fields} }}: {case}{shared_param}{cache_param}) -> Result<(), Exit> {{"
+                "fn then_{name}(#[allow(unused_variables)] cx: &Cx<'_>, #[allow(unused_variables)] flow: &mut Flow, {case} {{ {fields} }}: {case}{shared_param}{cache_param}) -> Result<(), Exit> {{"
             );
             for local in shared {
                 let name = body.var(local.id);
@@ -229,7 +223,7 @@ impl App<'_> {
                 out,
                 "let _reaction_{name}_cases = flow.in_reaction({:?}, |flow| {{
                 let selected = select_{name}(cx, flow{arguments});
-                selected.map_err(|error| selection_fault(flow, error))
+                selected.map_err(|error| runtime::selection_fault(flow, error))
             }}){};",
                 d.name,
                 if context == "startup" {
@@ -306,7 +300,7 @@ impl App<'_> {
                             if super::calls::copy_part(part) {
                                 name.clone()
                             } else {
-                                format!("owned(&{name})")
+                                format!("runtime::owned(&{name})")
                             },
                         )
                     } else {
@@ -325,7 +319,7 @@ impl App<'_> {
                         let value = if super::calls::copy_part(part) {
                             access
                         } else {
-                            format!("owned(&{access})")
+                            format!("runtime::owned(&{access})")
                         };
                         (part, value)
                     };
@@ -365,7 +359,7 @@ pub(super) fn execute_cases(method: &str, selected: &str, reaction: &c::Reaction
         "{cache_decl}
         {dispatch} {{
             let result = then_{method}(cx, flow, case{shared}{cache_arg});
-            reaction_end(flow, result)?;
+            runtime::reaction_end(flow, result)?;
         }}
         Ok::<(), Exit>(())"
     )

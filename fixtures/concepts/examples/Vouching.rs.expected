@@ -4,9 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct User(engine::Ref);
-
+    ::engine::wire_identity!(pub User);
     impl User {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -14,14 +12,13 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct UserFields {
-        pub reputation: values::Reputation,
+    reputation: values::Reputation => required("reputation"),
     }
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct VouchId(engine::Ref);
-
+    }
+    ::engine::wire_identity!(pub VouchId);
     impl VouchId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -29,17 +26,19 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct Vouch {
-        pub sponsor: User,
-        pub candidate: User,
+    sponsor: User => required("sponsor"),
+    candidate: User => required("candidate"),
     }
-
+    }
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct VerifiedUser {
-        pub verified_on: values::Time,
+    verified_on: values::Time => required("verifiedOn"),
     }
-
+    }
     const USERS: engine::Key = engine::Key::new("Users");
     const VOUCHES: engine::Key = engine::Key::new("Vouches");
     const VOUCHES_UNIQUE_SPONSOR_AND_CANDIDATE: engine::Key =
@@ -459,18 +458,39 @@ mod state_access {
         SponsorNotVerified,
     }
 
+    impl VouchRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::SponsorNotVerified => "SponsorNotVerified",
+            }
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum TrustRefusal {
         /// the user is not verified
         NotVerified,
     }
 
+    impl TrustRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::NotVerified => "NotVerified",
+            }
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum RevokeRefusal {
         /// the user is still trusted
         StillTrusted,
     }
 
+    impl RevokeRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::StillTrusted => "StillTrusted",
+            }
+        }
+    }
     pub trait Actions {
         /// raises the candidate's reputation
         fn vouch(
@@ -486,11 +506,12 @@ mod state_access {
         fn revoke(&self, tx: &mut Tx<'_>, user: User) -> Result<(), RevokeRefusal>;
     }
 
+    ::engine::wire_fields! {
     pub struct VerifiedRow {
-        pub user: User,
-        pub verified_on: values::Time,
+    user: User => required("user"),
+    verified_on: values::Time => required("verifiedOn"),
     }
-
+    }
     pub trait Queries {
         fn reputation(
             &self,
@@ -498,89 +519,6 @@ mod state_access {
             user: User,
         ) -> ::std::option::Option<values::Reputation>;
         fn verified(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<VerifiedRow>;
-    }
-    mod wire_impls {
-        use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::User {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::User> for ::engine::Ref {
-            fn from(id: super::User) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::UserFields {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![(
-                    "reputation".into(),
-                    Wire::encode(&self.reputation, cx),
-                )])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    reputation: Wire::decode(value.required_field("reputation")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::VouchId {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::VouchId> for ::engine::Ref {
-            fn from(id: super::VouchId) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Vouch {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("sponsor".into(), Wire::encode(&self.sponsor, cx)),
-                    ("candidate".into(), Wire::encode(&self.candidate, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    sponsor: Wire::decode(value.required_field("sponsor")?, cx)?,
-                    candidate: Wire::decode(value.required_field("candidate")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::VerifiedUser {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![(
-                    "verifiedOn".into(),
-                    Wire::encode(&self.verified_on, cx),
-                )])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    verified_on: Wire::decode(value.required_field("verifiedOn")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::VerifiedRow {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("user".into(), Wire::encode(&self.user, cx)),
-                    ("verifiedOn".into(), Wire::encode(&self.verified_on, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    user: Wire::decode(value.required_field("user")?, cx)?,
-                    verified_on: Wire::decode(value.required_field("verifiedOn")?, cx)?,
-                })
-            }
-        }
     }
 }
 

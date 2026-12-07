@@ -2,11 +2,7 @@ use std::fmt::Write;
 
 use composition::checked as c;
 
-use super::{
-    App,
-    expressions::{Body, missing},
-    reactions::TriggerCall,
-};
+use super::{App, expressions::Body, reactions::TriggerCall};
 use crate::{model::bare, names::identifier};
 
 impl App<'_> {
@@ -23,11 +19,15 @@ impl App<'_> {
             };
             let variant = identifier(&declaration.name);
             let mut body = Body::new(self);
-            let _ = writeln!(out, "cx.after.pending.tx(flow).add(AfterRun::{variant} {{");
+            for local in &reaction.locals {
+                body.used.keep(local.id);
+            }
+
+            let _ = writeln!(out, "if !cx.after.enqueue(flow, AfterRun::{variant} {{");
             for (local, value) in reaction.locals.iter().zip(self.trigger_args(*id, trigger)) {
                 let _ = writeln!(out, "{}: {value},", body.local(local));
             }
-            out.push_str("});\nif flow.faulted() { return Call::Faulted; }\n");
+            out.push_str("}) { return Call::Faulted; }\n");
         }
     }
 
@@ -36,12 +36,12 @@ impl App<'_> {
         let mut encode = String::from("fn encode(&self, cx: &WireCx) -> Value { match self {\n");
         let mut decode = String::from(
             "fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-            if u64::decode(value.required_field(\"version\")?, cx)? != Self::PAYLOAD_VERSION {
+            let envelope = ::engine::wire::Object::read(value)?;
+            if ::engine::wire::required::<u64>(&envelope, cx, \"version\")? != Self::PAYLOAD_VERSION {
                 return Err(BadInput::Expected(\"supported after payload version\"));
             }
-            let payload = value.required_field(\"payload\")?;
-            payload.as_object()?;
-            match String::decode(value.required_field(\"reaction\")?, cx)?.as_str() {\n",
+            let payload = ::engine::wire::Object::read(envelope.required(\"payload\")?)?;
+            match envelope.required(\"reaction\")? {\n",
         );
         let mut run = String::from("fn run_after_payload(cx: &Cx<'_>, flow: &mut Flow, run: &AfterRun) -> Result<(), Exit> {
             match run {\n");
@@ -49,7 +49,6 @@ impl App<'_> {
             out,
             "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum AfterRun {{"
         );
-        let mut has_after = false;
         for (index, d) in self.program.declarations.iter().enumerate() {
             let c::Body::Reaction(reaction) = &d.body else {
                 continue;
@@ -57,10 +56,12 @@ impl App<'_> {
             if !matches!(reaction.trigger, c::Trigger::After(_)) {
                 continue;
             }
-            has_after = true;
             let variant = identifier(&d.name);
             let method = bare(&self.names[index]);
             let mut body = Body::new(self);
+            for local in &reaction.locals {
+                body.used.keep(local.id);
+            }
             let fields: Vec<_> = reaction
                 .locals
                 .iter()
@@ -71,22 +72,29 @@ impl App<'_> {
             let _ = writeln!(names, "Self::{variant} {{ .. }} => {:?},", d.name);
             let _ = writeln!(
                 encode,
-                "Self::{variant} {{ {pattern} }} => Value::Object(vec![
-                (\"reaction\".into(), Value::String(self.reaction().into())),
-                (\"version\".into(), Self::PAYLOAD_VERSION.encode(cx)),
-                (\"payload\".into(), Value::Object(vec!["
+                "Self::{variant} {{ {pattern} }} => ::engine::wire::object(vec![
+                (\"reaction\", Value::String(self.reaction().into())),
+                (\"version\", Self::PAYLOAD_VERSION.encode(cx)),
+                (\"payload\", ::engine::wire::object(vec!["
             );
-            let _ = writeln!(decode, "{:?} => Ok(Self::{variant} {{", d.name);
+            let _ = writeln!(
+                decode,
+                "Value::String(name) if name == {:?} => Ok(Self::{variant} {{",
+                d.name
+            );
             for (local, field) in reaction.locals.iter().zip(&fields) {
-                let part = &local.name;
-                let _ = writeln!(out, "{field}: {},", self.types.value(local.value));
-                let _ = writeln!(encode, "({part:?}.into(), {field}.encode(cx)),");
-                let value = if missing(local.value) {
-                    format!("payload.field({part:?})?.unwrap_or(&Value::Null)")
-                } else {
-                    format!("payload.required_field({part:?})?")
-                };
-                let _ = writeln!(decode, "{field}: Wire::decode({value}, cx)?,");
+                let field = self
+                    .types
+                    .wire_field(&local.name, field.clone(), local.value, None);
+                let key = &field.key;
+                let name = &field.name;
+                let _ = writeln!(out, "{name}: {},", field.ty);
+                let _ = writeln!(encode, "({key:?}, {name}.encode(cx)),");
+                let _ = writeln!(
+                    decode,
+                    "{name}: ::engine::wire::{}(&payload, cx, {key:?})?,",
+                    field.policy()
+                );
             }
             out.push_str("},\n");
             encode.push_str("])),\n]),\n");
@@ -98,17 +106,17 @@ impl App<'_> {
                     if body.copy(local.value) {
                         format!(", *{field}")
                     } else {
-                        format!(", owned({field})")
+                        format!(", runtime::owned({field})")
                     }
                 })
                 .collect();
             let dispatch = super::reactions::execute_cases(method, "cases", reaction);
             let _ = writeln!(run, "AfterRun::{variant} {{ {pattern} }} => flow.in_reaction({:?}, |flow| {{
-                let cases = select_{method}(cx, flow{args}).map_err(|error| selection_fault(flow, error))?;
+                let cases = select_{method}(cx, flow{args}).map_err(|error| runtime::selection_fault(flow, error))?;
                 {dispatch}
             }}),", d.name);
         }
-        if !has_after {
+        if !self.has_after {
             run.clear();
             encode = "fn encode(&self, _: &WireCx) -> Value { match *self {".into();
             decode = "fn decode(_: &Value, _: &WireCx) -> Result<Self, BadInput> {
@@ -116,7 +124,7 @@ impl App<'_> {
             }"
             .into();
         }
-        if has_after {
+        if self.has_after {
             decode.push_str("_ => Err(BadInput::Expected(\"known after reaction\")),\n}\n}\n");
         }
         let _ = writeln!(
@@ -132,15 +140,11 @@ impl App<'_> {
             }}
         "
         );
-        let state = include_str!("after_state.rs.txt");
-        if has_after {
-            out.push_str(state);
+        out.push_str("pub use runtime::AfterOutcome;\npub type FailedAfter = runtime::FailedAfter<AfterRun>;\n");
+        if self.has_after {
             let _ = writeln!(out, "{run}}}}}");
             out.push_str(include_str!("after_queue.rs.txt"));
         } else {
-            if let Some((outcomes, _)) = state.split_once("struct AfterQueue") {
-                out.push_str(outcomes);
-            }
             out.push_str("impl App {
                 pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> { Ok(Vec::new()) }
                 pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> { Ok(Vec::new()) }

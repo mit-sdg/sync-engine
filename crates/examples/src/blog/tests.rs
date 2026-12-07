@@ -792,3 +792,38 @@ fn direct_calls_reject_a_parameter_from_another_app() {
         Err(engine::Failure::Refused("BadInput"))
     );
 }
+
+#[test]
+fn a_request_named_end_is_distinct_from_runtime_request_completion() {
+    let mut app = app();
+    assert!(answered(app.end(0, 0, EndInput {})).ok);
+}
+
+#[test]
+fn an_action_part_named_tx_reaches_the_implementation() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "original");
+    let answer = answered(app.replace_body(
+        12,
+        3,
+        ReplaceBodyInput {
+            post,
+            body: posting::values::Body("replacement".into()),
+        },
+    ));
+    assert_eq!(answer.post, post);
+    assert_eq!(
+        answered(app.body_of(12, 3, BodyOfInput { post })).0,
+        "replacement"
+    );
+}
+
+#[test]
+fn a_view_sorts_cases_before_applying_offset_and_limit() {
+    let mut app = app();
+    let page = app.topic_page(13, 1, 1).unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].name.0, "Other");
+    assert!(app.topic_page(13, 1, 0).unwrap().is_empty());
+}
