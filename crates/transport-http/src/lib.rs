@@ -1,0 +1,94 @@
+//! Serve an engine app's request registry over HTTP/1.1.
+
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod contract;
+mod http;
+mod json;
+mod response;
+mod server;
+mod session;
+mod writer;
+
+use std::{
+    error::Error,
+    fmt, io,
+    net::SocketAddr,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+pub use contract::{Contract, ContractError, ContractIssue, SessionCookie};
+pub use server::serve;
+pub use writer::{RunError, WriterHandle};
+
+/// Deployment settings for one server.
+pub struct Settings<A: 'static> {
+    pub bind: SocketAddr,
+    pub public_origin: String,
+    pub allowed_origins: Vec<String>,
+    pub cross_origin_credentials: bool,
+    pub body_limit: usize,
+    pub queue_size: usize,
+    pub queue_timeout: Duration,
+    pub header_timeout: Duration,
+    pub body_timeout: Duration,
+    pub clock: Box<dyn FnMut() -> u64 + Send>,
+    pub seed: Box<dyn FnMut() -> Result<u64, io::Error> + Send>,
+    /// Receives the bound address and writer handle when the listener opens.
+    pub on_listening: Box<dyn FnOnce(SocketAddr, WriterHandle<A>) + Send>,
+}
+
+impl<A> Default for Settings<A> {
+    fn default() -> Self {
+        Self {
+            bind: ([127, 0, 0, 1], 8080).into(),
+            public_origin: "http://localhost:8080".into(),
+            allowed_origins: Vec::new(),
+            cross_origin_credentials: false,
+            body_limit: 1024 * 1024,
+            queue_size: 64,
+            queue_timeout: Duration::from_secs(30),
+            header_timeout: Duration::from_secs(5),
+            body_timeout: Duration::from_secs(10),
+            clock: Box::new(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |elapsed| {
+                        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+                    })
+            }),
+            seed: Box::new(|| getrandom::u64().map_err(io::Error::other)),
+            on_listening: Box::new(|_, _| {}),
+        }
+    }
+}
+
+/// A server setup or runtime failure.
+#[derive(Debug)]
+pub enum ServeError {
+    Contract(ContractError),
+    Settings(&'static str),
+    Io(io::Error),
+    Startup(String),
+    WriterStopped,
+}
+
+impl fmt::Display for ServeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Contract(error) => error.fmt(f),
+            Self::Settings(message) => f.write_str(message),
+            Self::Io(error) => error.fmt(f),
+            Self::Startup(fault) => write!(f, "Application startup failed: {fault}"),
+            Self::WriterStopped => f.write_str("Application writer stopped"),
+        }
+    }
+}
+
+impl Error for ServeError {}
+
+impl From<io::Error> for ServeError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}

@@ -1,0 +1,28 @@
+[package]
+name = "transport-http"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# Run requests through an application's wire registry.
+engine = { path = "../engine" }
+# Parse and serve HTTP/1.1, including keep-alive.
+hyper = { version = "1", features = ["http1", "server"] }
+# Adapt Tokio sockets and timers to Hyper.
+hyper-util = { version = "0.1", features = ["tokio"] }
+# Stream bounded request bodies and return JSON bodies.
+http-body-util = "0.1"
+# Drive connections, timers, shutdown signals and writer handoffs.
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "signal", "sync"] }
+# Decode JSON scalars and write JSON strings and exact numbers.
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+# Draw flow seeds and secret entropy from the OS.
+getrandom = "0.4"
+
+[dev-dependencies]
+# Exercise HTTP against the generated Blog app.
+codegen-tests = { path = "../codegen-tests" }
+# Drive real HTTP/1.1 client connections.
+hyper = { version = "1", features = ["client"] }

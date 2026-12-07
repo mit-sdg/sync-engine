@@ -52,7 +52,7 @@ fn generated_after_runs_use_the_engine_queue() {
         |_| {},
     )
     .unwrap();
-    assert!(source.contains("self.after.drain("));
+    assert!(source.contains("self.after.drain_with("));
     assert!(source.contains("self.after.pending(&mut self.store)"));
     assert!(!source.contains("let archived ="));
 }

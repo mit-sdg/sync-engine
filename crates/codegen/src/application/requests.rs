@@ -6,9 +6,18 @@ use super::{App, expressions::Body, stem, types::field_names};
 
 impl App<'_> {
     pub(super) fn render_requests(&self, out: &mut String) {
-        out.push_str("impl ::engine::Served for App {
+        let after = if self.has_after {
+            "self.run_after_with(next)"
+        } else {
+            "let _ = next; Vec::new()"
+        };
+        out.push_str("impl ::engine::Served for App {");
+        let _ = writeln!(
+            out,
+            "fn run_after_with(&mut self, next: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome> {{ {after} }}"
+        );
+        out.push_str("
             fn requests() -> &'static [::engine::Request<Self>] { &REQUESTS }
-            fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> { self.run_after(now, seed) }
             fn wire(&self) -> &WireCx { self.wire() }
             fn trace(&self, id: TraceId) -> Option<&Fault> { self.trace(id) }
         }

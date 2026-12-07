@@ -1,0 +1,587 @@
+use std::{
+    future::Future,
+    io,
+    net::SocketAddr,
+    sync::{Arc, Condvar, LazyLock, Mutex, mpsc},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use codegen_tests::{
+    Computing, accounting, blog, categorizing, flagging, posting, publishing, sessioning,
+};
+use engine::{
+    Code, EntropyUnavailable, Fault, Reply, Request, Served, TraceId,
+    application::AfterOutcome,
+    wire::{Shape, Value, Wire, WireCx, object_from},
+};
+use http_body_util::{BodyExt, Full};
+use hyper::{
+    HeaderMap, Method, Request as HttpRequest, StatusCode, body::Bytes, client::conn::http1,
+};
+use hyper_util::rt::TokioIo;
+use serde_json::{Value as Json, json};
+use tokio::{net::TcpStream, sync::oneshot};
+use transport_http::{Contract, ServeError, SessionCookie, Settings, WriterHandle, serve};
+
+pub const PUBLIC: &str = "https://app.example";
+pub const FRONTEND: &str = "https://frontend.example";
+pub const SESSION: &str = "__Host-blog";
+pub const WAIT: Duration = Duration::from_secs(10);
+const LIFETIME: u64 = 60_000;
+
+type Entropy = fn(&mut [u8]) -> Result<(), EntropyUnavailable>;
+
+pub fn blog(now: u64, seed: u64, entropy: Entropy) -> Result<blog::App, Fault> {
+    blog::App::start(
+        blog::Initial {
+            sessioning: sessioning::Initial {
+                limits: sessioning::Limits {
+                    session_lifetime: sessioning::values::Duration(LIFETIME),
+                },
+            },
+        },
+        blog::Concepts {
+            accounting: accounting::Accounting,
+            posting: posting::Posting,
+            announcements: posting::Posting,
+            publishing: publishing::Publishing,
+            flagging: flagging::Flagging,
+            sessioning: sessioning::Sessioning,
+            topics: categorizing::Categorizing,
+            computing: Computing,
+        },
+        now,
+        seed,
+        entropy,
+    )
+}
+
+pub fn contract() -> Contract {
+    Contract::new("/api/")
+        .session(SessionCookie {
+            name: SESSION,
+            input: "token",
+            issue: "beginSession",
+            token: "token",
+            expiry: "expiresAt",
+            clear: &["logout"],
+        })
+        .status("PostMissing", 404)
+}
+
+#[derive(Default)]
+pub struct Gate {
+    state: Mutex<(bool, bool)>,
+    changed: Condvar,
+}
+
+impl Gate {
+    pub fn hold(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.0 = true;
+        self.changed.notify_all();
+        let (_state, timeout) = self
+            .changed
+            .wait_timeout_while(state, WAIT, |state| !state.1)
+            .unwrap();
+        assert!(!timeout.timed_out(), "test never released writer");
+    }
+
+    pub fn entered(&self) {
+        let (_state, timeout) = self
+            .changed
+            .wait_timeout_while(self.state.lock().unwrap(), WAIT, |state| !state.0)
+            .unwrap();
+        assert!(!timeout.timed_out(), "writer never entered gate");
+    }
+
+    pub fn release(&self) {
+        self.state.lock().unwrap().1 = true;
+        self.changed.notify_all();
+    }
+}
+
+#[derive(Default)]
+pub struct Hooks {
+    pub startup: Option<Arc<Gate>>,
+    pub after_commit: Option<Arc<Gate>>,
+    pub after: Option<Arc<Gate>>,
+    pub panic: Option<Arc<Gate>>,
+}
+
+pub struct Fixture {
+    app: blog::App,
+    hooks: Hooks,
+    after_inputs: Vec<Value>,
+}
+
+impl Fixture {
+    pub fn blog(&mut self) -> &mut blog::App {
+        &mut self.app
+    }
+
+    pub fn start(hooks: Hooks, now: u64, seed: u64, entropy: Entropy) -> Result<Self, Fault> {
+        if let Some(gate) = &hooks.startup {
+            gate.hold();
+        }
+        Ok(Self {
+            app: blog(now, seed, entropy)?,
+            hooks,
+            after_inputs: Vec::new(),
+        })
+    }
+}
+
+fn request(name: &str) -> &'static Request<blog::App> {
+    blog::App::requests()
+        .iter()
+        .find(|request| request.name == name)
+        .unwrap()
+}
+
+type Answer = Reply<Value, Code>;
+
+macro_rules! request {
+    ($name:literal) => {
+        request!($name, |app: &mut Fixture, now, seed, input| request($name)
+            .run(&mut app.app, now, seed, input))
+    };
+    ($name:literal, $invoke:expr) => {{
+        let source = request($name);
+        Request::<Fixture>::new(
+            source.name,
+            source.address,
+            source.errors,
+            source.input.clone(),
+            source.answer.clone(),
+            source.writes,
+            $invoke,
+        )
+    }};
+}
+
+fn begin_session(app: &mut Fixture, now: u64, seed: u64, input: &Value) -> Answer {
+    match request("beginSession").run(&mut app.app, now, seed, input) {
+        Reply::Answered(Value::Object(mut fields)) => {
+            fields.push(("expiresAt".into(), Value::Integer((now + LIFETIME).into())));
+            fields.push(("active".into(), Value::Bool(true)));
+            Reply::Answered(Value::Object(fields))
+        }
+        other => other,
+    }
+}
+
+fn session_user(app: &mut Fixture, now: u64, seed: u64, input: &Value) -> Answer {
+    match request("current").run(&mut app.app, now, seed, input) {
+        Reply::Answered(value) if matches!(value.field("user"), Ok(None | Some(Value::Null))) => {
+            Reply::Failed("Unauthorized")
+        }
+        reply => reply,
+    }
+}
+
+fn logout(app: &mut Fixture, now: u64, seed: u64, input: &Value) -> Answer {
+    if let Reply::Failed(code) = session_user(app, now, seed, input) {
+        return Reply::Failed(code);
+    }
+    let token = input
+        .required_field("token")
+        .and_then(|v| sessioning::values::Token::decode(v, app.wire()))
+        .unwrap();
+    app.app
+        .without_reactions(now, seed, |direct| direct.sessioning.end(token))
+        .unwrap();
+    Reply::Answered(object_from([("ok", Value::Bool(true))]))
+}
+
+impl Served for Fixture {
+    fn requests() -> &'static [Request<Self>] {
+        static REQUESTS: LazyLock<Vec<Request<Fixture>>> = LazyLock::new(|| {
+            let empty = || Shape::Row(Vec::new());
+            let token = || sessioning::values::Token::shape();
+            let session = || Shape::Row(vec![("token", token())]);
+            vec![
+                request!("register"),
+                request!("createPost", |app: &mut Fixture, now, seed, input| {
+                    let reply = request("createPost").run(&mut app.app, now, seed, input);
+                    if let Some(gate) = app.hooks.after_commit.take() {
+                        gate.hold();
+                    }
+                    reply
+                }),
+                request!("renameAndReject"),
+                request!("rejectAfterEnqueue"),
+                request!("discardAfterEnqueue"),
+                request!("usingCode"),
+                request!("editPost"),
+                request!("bodyOf"),
+                request!("readPost"),
+                request!("publish"),
+                request!("feed"),
+                request!("announcements"),
+                request!("createAnnouncement"),
+                request!("current"),
+                request!("recordChoices"),
+                Request::<Fixture>::new(
+                    "beginSession",
+                    "beginSession",
+                    &[],
+                    request("beginSession").input.clone(),
+                    Shape::Row(vec![
+                        ("token", token()),
+                        ("expiresAt", Shape::Time),
+                        ("active", Shape::Boolean),
+                    ]),
+                    true,
+                    begin_session,
+                ),
+                Request::<Fixture>::new(
+                    "sessionUser",
+                    "sessionUser",
+                    &["Unauthorized"],
+                    session(),
+                    request("current").answer.clone(),
+                    false,
+                    session_user,
+                ),
+                Request::<Fixture>::new(
+                    "logout",
+                    "logout",
+                    &["Unauthorized"],
+                    session(),
+                    Shape::Row(vec![("ok", Shape::Boolean)]),
+                    true,
+                    logout,
+                ),
+                Request::<Fixture>::new(
+                    "issueText",
+                    "issueText",
+                    &[],
+                    Shape::Text,
+                    Shape::Row(vec![("session", Shape::Text), ("expiresAt", Shape::Time)]),
+                    false,
+                    |_, now, _, token| {
+                        Reply::Answered(object_from([
+                            ("session", token.clone()),
+                            ("expiresAt", Value::Integer((now + 1200).into())),
+                        ]))
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "optionalSession",
+                    "optionalSession",
+                    &[],
+                    Shape::Row(vec![("session", Shape::Nullable(Box::new(Shape::Text)))]),
+                    Shape::Boolean,
+                    false,
+                    |_, _, _, input| {
+                        Reply::Answered(Value::Bool(
+                            matches!(input.field("session"), Ok(Some(Value::String(token))) if token == "text-token"),
+                        ))
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "flowInputs",
+                    "flowInputs",
+                    &[],
+                    empty(),
+                    Shape::Any,
+                    false,
+                    |app, now, seed, _| {
+                        Reply::Answered(object_from([
+                            ("now", Value::Integer(now.into())),
+                            ("seed", Value::Integer(seed.into())),
+                            ("after", Value::List(app.after_inputs.clone())),
+                        ]))
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "traceExists",
+                    "traceExists",
+                    &[],
+                    Shape::Any,
+                    Shape::Boolean,
+                    false,
+                    |app, _, _, input| {
+                        let id = input
+                            .required_field("id")
+                            .ok()
+                            .and_then(|id| u64::decode(id, app.wire()).ok())
+                            .unwrap();
+                        Reply::Answered(Value::Bool(app.trace(TraceId(id)).is_some()))
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "unsafeInteger",
+                    "unsafeInteger",
+                    &[],
+                    empty(),
+                    Shape::Any,
+                    false,
+                    |_, _, _, _| {
+                        Reply::Answered(Value::List(vec![object_from([(
+                            "integer",
+                            Value::Integer(1 << 53),
+                        )])]))
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "echo",
+                    "echo",
+                    &[],
+                    Shape::Any,
+                    Shape::Any,
+                    false,
+                    |_, _, _, input| Reply::Answered(input.clone()),
+                ),
+                Request::<Fixture>::new(
+                    "panic",
+                    "panic",
+                    &[],
+                    empty(),
+                    Shape::Null,
+                    false,
+                    |app, _, _, _| {
+                        if let Some(gate) = app.hooks.panic.take() {
+                            gate.hold();
+                        }
+                        panic!("test writer bug")
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "topicNames",
+                    "topicNames",
+                    &[],
+                    empty(),
+                    Shape::Any,
+                    false,
+                    |app, now, _, _| {
+                        Reply::Answered(app.app.topic_names(now).unwrap().encode(app.wire()))
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "postCount",
+                    "postCount",
+                    &[],
+                    empty(),
+                    Shape::Integer,
+                    false,
+                    |app, now, seed, _| {
+                        let count = app
+                            .app
+                            .without_reactions(now, seed, |app| Ok(app.posting.posts().len()))
+                            .unwrap();
+                        Reply::Answered(Value::Integer(count as i128))
+                    },
+                ),
+            ]
+        });
+        &REQUESTS
+    }
+
+    fn wire(&self) -> &WireCx {
+        self.app.wire()
+    }
+
+    fn trace(&self, id: TraceId) -> Option<&Fault> {
+        self.app.trace(id)
+    }
+
+    fn run_after_with(
+        &mut self,
+        mut next: impl FnMut() -> Option<(u64, u64)>,
+    ) -> Vec<AfterOutcome> {
+        let gate = &mut self.hooks.after;
+        let inputs = &mut self.after_inputs;
+        self.app.run_after_with(|| {
+            if let Some(gate) = gate.take() {
+                gate.hold();
+            }
+            let (now, seed) = next()?;
+            inputs.push(Value::List(vec![
+                Value::Integer(now.into()),
+                Value::Integer(seed.into()),
+            ]));
+            Some((now, seed))
+        })
+    }
+}
+
+pub struct Server<A: Served> {
+    pub addr: SocketAddr,
+    pub writer: WriterHandle<A>,
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+    result: mpsc::Receiver<Result<(), ServeError>>,
+}
+
+impl Server<Fixture> {
+    pub fn start(settings: Settings<Fixture>, hooks: Hooks) -> Self {
+        Self::launch(settings, contract(), move |now, seed, entropy| {
+            Fixture::start(hooks, now, seed, entropy)
+        })
+    }
+}
+
+impl<A: Served> Server<A> {
+    pub fn launch(
+        mut settings: Settings<A>,
+        contract: Contract,
+        start: impl FnOnce(u64, u64, Entropy) -> Result<A, Fault> + Send + 'static,
+    ) -> Self {
+        let (listening, bound) = mpsc::sync_channel(1);
+        let (stop, shutdown) = oneshot::channel();
+        let (done, result) = mpsc::sync_channel(1);
+        settings.bind = ([127, 0, 0, 1], 0).into();
+        settings.on_listening =
+            Box::new(move |addr, writer| listening.send((addr, writer)).unwrap());
+        let thread = thread::spawn(move || {
+            let result = serve(start, contract, settings, async {
+                let _ = shutdown.await;
+            });
+            let _ = done.send(result);
+        });
+        let (addr, writer) = bound.recv_timeout(WAIT).unwrap();
+        Self {
+            addr,
+            writer,
+            stop: Some(stop),
+            thread: Some(thread),
+            result,
+        }
+    }
+
+    pub async fn ready(&self) {
+        tokio::time::timeout(WAIT, async {
+            while get(self.addr, "/health/ready").await.status != 200 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    pub fn stop_accepting(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+
+    pub fn finish(mut self) -> Result<(), ServeError> {
+        self.stop_accepting();
+        let result = self.result.recv_timeout(WAIT).unwrap();
+        self.thread.take().unwrap().join().unwrap();
+        result
+    }
+}
+
+impl<A: Served> Drop for Server<A> {
+    fn drop(&mut self) {
+        self.stop_accepting();
+    }
+}
+
+pub fn settings<A>() -> Settings<A> {
+    Settings {
+        public_origin: PUBLIC.into(),
+        allowed_origins: vec![FRONTEND.into()],
+        ..Settings::default()
+    }
+}
+
+pub fn run(test: impl Future<Output = ()>) {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            tokio::time::timeout(WAIT * 3, test).await.unwrap();
+        });
+}
+
+#[derive(Debug)]
+pub struct Answered {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Json,
+}
+
+impl Answered {
+    pub fn error(&self, status: u16, code: &str) {
+        assert_eq!(self.status, status, "{self:?}");
+        assert_eq!(self.body, json!({"error": code}), "{self:?}");
+    }
+}
+
+pub async fn send(
+    addr: SocketAddr,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: impl Into<Bytes>,
+) -> Answered {
+    let socket = TcpStream::connect(addr).await.unwrap();
+    let (mut client, conn) = http1::handshake(TokioIo::new(socket)).await.unwrap();
+    let connection = tokio::spawn(conn);
+    let mut request = HttpRequest::builder()
+        .method(method)
+        .uri(path)
+        .header("host", addr.to_string());
+    for &(name, value) in headers {
+        request = request.header(name, value);
+    }
+    let response = client
+        .send_request(request.body(Full::new(body.into())).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    let bytes = body.collect().await.unwrap().to_bytes();
+    assert_eq!(parts.headers["cache-control"], "private, no-store");
+    assert_eq!(parts.headers["vary"], "Origin");
+    connection.abort();
+    Answered {
+        status: parts.status,
+        headers: parts.headers,
+        body: if bytes.is_empty() {
+            Json::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        },
+    }
+}
+
+pub async fn get(addr: SocketAddr, path: &str) -> Answered {
+    send(addr, Method::GET, path, &[], "").await
+}
+
+pub async fn post(addr: SocketAddr, path: &str, body: Json) -> Answered {
+    send(
+        addr,
+        Method::POST,
+        &format!("/api/{path}"),
+        &[("content-type", "application/json")],
+        body.to_string(),
+    )
+    .await
+}
+
+pub async fn register(addr: SocketAddr, name: &str) -> Json {
+    let answer = post(addr, "register", json!({"name": name})).await;
+    assert_eq!(answer.status, 200, "{answer:?}");
+    answer.body["user"].clone()
+}
+
+pub async fn wait_closed(addr: SocketAddr) {
+    tokio::time::timeout(WAIT, async {
+        loop {
+            match TcpStream::connect(addr).await {
+                Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => break,
+                Err(e) if e.kind() != io::ErrorKind::ConnectionReset => panic!("{e}"),
+                _ => tokio::time::sleep(Duration::from_millis(5)).await,
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
