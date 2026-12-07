@@ -178,9 +178,10 @@ are decided.
 Plan: [07-http-transport.md](07-http-transport.md) (advisor rounds 24 and
 25; approved, `POST` only). Steps: 1, identity spelling `~`, wire shapes,
 and a generic registry (`engine::Request<A>`, `engine::Served`): done.
-2, the `transport-http` crate: running. 3, the generated `client.ts`; 4,
-the forum served, with commons' 411 fixture steps over real HTTP: briefs
-ready. Then fresh GPT reviews until happy. Also done: `crates/examples`
+2, the `transport-http` crate: done (about 1,560 lines; 21 HTTP tests and
+a 180-client soak test; two fresh reviewers reading it). 3, the generated
+`client.ts`: running. 4, the forum served, with commons' 411 fixture steps
+over real HTTP: brief ready. Then fresh GPT reviews until happy. Also done: `crates/examples`
 renamed to `crates/codegen-tests`.
 
 After it, for a forum a class can use: persistence; then accounts by
