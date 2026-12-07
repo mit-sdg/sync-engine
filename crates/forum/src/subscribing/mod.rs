@@ -1,0 +1,86 @@
+pub mod values;
+
+include!(concat!(env!("OUT_DIR"), "/subscribing.rs"));
+
+use values::{Flag, Time};
+
+/// The targets a person follows.
+pub struct Subscribing;
+
+impl Actions for Subscribing {
+    fn subscribe(
+        &self,
+        tx: &mut Tx<'_>,
+        user: Person,
+        target: Target,
+        at: Time,
+    ) -> Result<SubscriptionId, SubscribeRefusal> {
+        let mut subscriptions = tx.subscriptions();
+        if subscriptions
+            .find_by_user_and_target(&user, &target)
+            .is_some()
+        {
+            return Err(SubscribeRefusal::AlreadySubscribed);
+        }
+        Ok(subscriptions.add(Subscription {
+            user,
+            target,
+            subscribed_at: at,
+        }))
+    }
+
+    fn unsubscribe(
+        &self,
+        tx: &mut Tx<'_>,
+        user: Person,
+        target: Target,
+    ) -> Result<SubscriptionId, UnsubscribeRefusal> {
+        let mut subscriptions = tx.subscriptions();
+        let id = subscriptions
+            .find_by_user_and_target(&user, &target)
+            .ok_or(UnsubscribeRefusal::NotSubscribed)?;
+        let _ = subscriptions.remove(id);
+        Ok(id)
+    }
+
+    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {
+        let mut subscriptions = tx.subscriptions();
+        let ids: Vec<_> = subscriptions.by_target(target).collect();
+        for id in ids {
+            let _ = subscriptions.remove(id);
+        }
+        target
+    }
+}
+
+impl Queries for Subscribing {
+    fn get_subscribers(&self, tx: &ReadTx<'_>, target: Target) -> Vec<Person> {
+        let subscriptions = tx.subscriptions();
+        subscriptions
+            .by_target(target)
+            .filter_map(|id| subscriptions.get(id))
+            .map(|row| *row.user())
+            .collect()
+    }
+
+    fn get_subscriptions(&self, tx: &ReadTx<'_>, user: Person) -> Vec<GetSubscriptionsRow> {
+        let subscriptions = tx.subscriptions();
+        let mut rows: Vec<_> = subscriptions
+            .by_user(user)
+            .filter_map(|id| subscriptions.get(id))
+            .map(|row| GetSubscriptionsRow {
+                target: *row.target(),
+                subscribed_at: *row.subscribed_at(),
+            })
+            .collect();
+        rows.sort_by_key(|row| row.subscribed_at);
+        rows.reverse();
+        rows
+    }
+
+    fn is_subscribed(&self, tx: &ReadTx<'_>, user: Person, target: Target) -> Flag {
+        tx.subscriptions()
+            .find_by_user_and_target(&user, &target)
+            .is_some()
+    }
+}

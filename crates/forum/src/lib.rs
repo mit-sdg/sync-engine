@@ -26,7 +26,13 @@ macro_rules! text_values {
 }
 
 pub mod authenticating;
+pub mod bookmarking;
 pub mod hosting;
+pub mod mailing;
+pub mod notifying;
 pub mod profiling;
+pub mod reacting;
 pub mod roling;
 pub mod sessioning;
+pub mod subscribing;
+pub mod tracking;

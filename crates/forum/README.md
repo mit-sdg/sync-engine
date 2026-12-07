@@ -39,8 +39,16 @@ stores verifiers and fresh salts, not passwords. The PHC strings are not
 Commons' storage format. For textual user lookups, pass the application's
 `WireCx` with the user origins registered and the `UserId` kind bound.
 
+## Engagement
+
+Notifying keeps inboxes, Subscribing follows targets, and Tracking records
+what each reader has seen. Reacting and Bookmarking record named reactions
+and private saved lists. Mailing queues rendered messages in memory; it
+does not deliver them. Where Commons used sequence counters, these ports
+use allocation order within each concept's own set to order query results.
+
 ## Test
 
-Run `cargo test -p forum` to exercise the five concepts through their
+Run `cargo test -p forum` to exercise the concepts through their
 generated traits. See the [engine README](../engine/README.md) for flows
 and the [forum port plan](../../notes/engine/forum-port.md) for scope.

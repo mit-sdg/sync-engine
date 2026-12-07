@@ -1,0 +1,45 @@
+concept Mailing [Key]
+
+purpose
+  Keep an outbox of email messages the application has decided to send,
+  independently of the transport that delivers them.
+
+principle
+  An application queues an email it has already rendered. A host worker reads
+  queued messages, sends them through SMTP, and marks successful deliveries sent.
+  Failed messages remain queued for a later attempt.
+
+state
+  a set of Messages with
+    a unique Key
+    a Recipient
+    a Subject
+    a Text
+    an Html
+    a createdAt Time
+    an optional sentAt Time
+
+  Rule: one key identifies one logical message.
+  Rule: enqueuing the same key coalesces pending copies and queues it again after delivery.
+  Rule: email recipients are compared after trimming and lowercasing.
+
+actions
+  normalizeRecipient(Recipient) : (Recipient)
+    Returns the trimmed, lowercased recipient.
+    refuses MailRecipientInvalid when the recipient does not look like an email address
+
+  enqueue(Key, Recipient, Subject, Text, Html, at: Time) : (Message)
+    Queues the rendered message with a normalized recipient and creation time at.
+    If its key already exists, preserves the identity, replaces delivery content and creation time, and clears sentAt.
+    refuses MailRecipientInvalid when the recipient does not look like an email address
+
+  markSent(Message, at: Time) : (Message)
+    Sets the message's sent time to at.
+
+queries
+  getPending() : many (Message, Key, Recipient, Subject, Text, Html, createdAt: Time)
+    Answers every message not marked sent, oldest creation time first.
+
+  getStatus(Message) : optional (sentAt: optional Time)
+    Answers the message's sent time, or an empty sentAt while pending.
+    Answers no row when the message does not exist.
