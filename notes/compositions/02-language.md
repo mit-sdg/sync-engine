@@ -62,7 +62,8 @@ Blog.app          app Blog / concepts ...           (the application file)
   starts a comment. A line continues while a parenthesis or bracket is open,
   onto a next line that starts with `and` or `or`, onto a next line that is a
   suffix of the step above (`otherwise <Code | none>`, or a handler `on
-  <Code>: <step>`), and onto `at "address"` in a request header (indentation
+  <Code>: <step>`), and onto `at "address"` in a request header, onto the `: …` result part of a
+  long view or computation header (indentation
   of continued lines is free). Form decides, not position: `on = c.createdAt`
   and `answer = x` are naming lines; `answer (…)` ends a request.
 - Reaction names are `UpperCamel`; requests, views, computations, constants,
