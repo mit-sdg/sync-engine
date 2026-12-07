@@ -132,7 +132,7 @@ server.
 
 - [`fixtures/concepts/`](fixtures/concepts/): example concept specifications and specifications with mistakes, along with their expected diagnostics.
 - [`fixtures/apps/`](fixtures/apps/) and [`fixtures/compositions/`](fixtures/compositions/): app and composition examples and test cases.
-- [`crates/forum/app/`](crates/forum/app/): source specifications for the forum application.
+- [`example-apps/forum/app/`](example-apps/forum/app/): source specifications for the forum application.
 - [`notes/spec/01-concept-file.md`](notes/spec/01-concept-file.md): the `.concept` file format.
 - [`notes/spec/02-actions-and-queries.md`](notes/spec/02-actions-and-queries.md): how actions, refusals, and queries are written.
 - [`notes/ssf/`](notes/ssf/): what SSF means.

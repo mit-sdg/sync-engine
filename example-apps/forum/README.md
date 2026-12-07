@@ -112,5 +112,5 @@ use allocation order within each concept's own set to order query results.
 ## Test
 
 Run `cargo test -p forum` to exercise the concepts through their
-generated traits. See the [engine README](../engine/README.md) for flows
+generated traits. See the [engine README](../../crates/engine/README.md) for flows
 and the [forum port plan](../../notes/engine/forum-port.md) for scope.

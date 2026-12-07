@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 # Run generated state access, flows, and wire codecs.
-engine = { path = "../engine" }
+engine = { path = "../../crates/engine" }
 # Keep Commons' scrypt work factor and use RustCrypto's verifier and constant-time check.
 scrypt = { version = "0.12", features = ["alloc", "phc"] }
 # Render CommonMark and the available GitHub-flavored extensions used by Commons.
@@ -17,10 +17,10 @@ ammonia = "4.2"
 
 [build-dependencies]
 # Read and compile the forum's concept specifications.
-codegen = { path = "../codegen" }
+codegen = { path = "../../crates/codegen" }
 
 [dev-dependencies]
 # Read and check the forum application and its compositions.
-app = { path = "../app" }
-composition = { path = "../composition" }
-concept = { path = "../concept" }
+app = { path = "../../crates/app" }
+composition = { path = "../../crates/composition" }
+concept = { path = "../../crates/concept" }
