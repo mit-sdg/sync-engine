@@ -606,3 +606,66 @@ Now “`for each` opens an indented block” has **no exception**. Students can 
 I see no need for another composition form. The blocker is the missing-argument contract, not the section syntax or Commons coverage.
 
 **Verdict: NOT HAPPY**
+
+### Gemini 4 Neon
+
+v10 is a real improvement over v9: the `when` / `where` / `then` layout, `=` vs `is` / `is a`, `<Part>NotFound`, and code-backed `reads` views all read cleanly and hang together. One semantic trap and one self-contradiction in the draft still need fixing before freezing.
+
+---
+
+### Must change
+
+#### 1. Make `include ... from <lookup>` follow the same missing rule as `=`
+Today, binding `p = lookup` then `include a, b from p` **drops** the case when `lookup` finds nothing, while inlining `include a, b from lookup` **keeps** the case with all-`null` fields (F1 vs F2). Refactoring a temporary variable in or out silently flips "drop row" into "emit all-null row"—a classic student trap, and inconsistent with `otherwise none` everywhere else.
+
+Make `include ... from <lookup>` drop the case when `lookup` finds nothing, and require `otherwise none` to keep it with missing fields (while `include a, b from g` on an already-`otherwise none` variable still keeps missing fields):
+
+```text
+-- Before (v10): F1 omits `otherwise none` yet keeps missing grades; F2 needs dummy `p` to drop missing posts
+include grade, score, status from Grading.getGrade(learner, item)      -- keeps nulls!
+p = Posting.getPost(post: item)
+include author, content, createdAt, editedAt from p                    -- drops row!
+
+-- After: one rule matching `=`
+include grade, score, status from Grading.getGrade(learner, item) otherwise none  -- keeps nulls
+include author, content, createdAt, editedAt from Posting.getPost(post: item)     -- drops row
+```
+
+#### 2. Fix the self-contradictory `homeFeed` example in Section 7
+Section 7 states *"A nested `: (fields)` field must be total, like a `: (fields)` view"*, yet the `homeFeed` example directly above it puts an optional lookup (`p = Posting.post(c.item)`) inside a non-optional `post : (author, content, createdAt)` nested field. Either make it `optional` (giving `null`) or lift the lookup to the outer body (dropping the feed row):
+
+```text
+-- Before (v10): violates Section 7's own totality rule
+post : (author, content, createdAt)
+  p = Posting.post(c.item)
+  include author, content, createdAt from p
+
+-- After (to drop the feed row when missing, matching F2):
+p = Posting.post(c.item)
+post : (author, content, createdAt)
+  include author, content, createdAt from p
+```
+
+---
+
+### Should change
+
+1. **Inline list expressions should use `each`, not `for each`** (see Open Point 2 below): `count(each p in posts where ...)` removes the contradiction with Section 6's rule that `for each` always opens a block.
+2. **Nit in Section 8 spacing:** `view theForum () : (forum)` / `forum = Hosting.forum ()` still has spaces before `()`, contradicting Principle 5 (`view theForum() : (forum)` / `forum = Hosting.forum()`).
+
+---
+
+### Open points
+
+1. **Bare condition lines in view bodies (`intact(c.item)`): keep them bare.**
+   Once reactions have a `where` section containing names, `each`, and bare conditions, *"a view body is a `where` section without the keyword"* is one simple rule. Reintroducing `where` as a per-line prefix inside views would give `where` two different syntactic roles (section header vs. condition prefix) and break that symmetry. Teach students on day one that views never act—every line is a fact—and encourage predicate-style view names (`isIntact`, `mayModerate`) so bare calls obviously read as conditions.
+
+2. **`each` vs `for each`: option (d) — `each` for all declarative cases/lists, `for each` strictly for step loops.**
+   - **`each`** (never opens a block): `where` sections (`each watcher in ...`), view bodies (`each post in ...`), **and** inline list expressions (`count(each p in posts where exists Conversing.parent(p.node))`, `max(each p in posts select p.createdAt)`).
+   - **`for each`** (always opens an indented block): imperative loops in `request` and `then` steps only.
+
+   This beats (b) because using `each` for both flat clauses and indented blocks brings back the exact scope confusion the lead designer just fixed, and it beats (a) by removing v10's lone exception where `for each` appears without a block inside `count(...)`. Students get one zero-exception rule: **`each` describes items; `for each` loops over a block.**
+
+---
+
+### Verdict: **NOT HAPPY** (tiny gap—fix Must #1 and #2 and I am enthusiastically **HAPPY**)
