@@ -1,0 +1,4 @@
+IndentationUnit 3:1: error: The first instance is indented with 3 spaces.
+  Indent instances with two or four spaces.
+IndentationCharacter 4:1: error: Indentation may contain only spaces.
+  Indent the instance with 2 spaces.

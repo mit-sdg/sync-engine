@@ -1,0 +1,2 @@
+app Blog
+  Accounting

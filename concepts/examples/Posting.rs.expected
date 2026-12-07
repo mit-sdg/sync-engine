@@ -1,0 +1,177 @@
+// Keep posts written by authors.
+// Include next to the concept's handwritten `values` module.
+mod state_access {
+    use super::values;
+    use ::engine;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Author(engine::Ref);
+
+    impl Author {
+        /// Binds an outside identity to this parameter.
+        pub fn bind(identity: engine::Ref) -> Self {
+            Self(identity)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct PostId(engine::Ref);
+
+    #[derive(Clone)]
+    pub struct Post {
+        pub body: values::Body,
+        pub author: Author,
+    }
+
+    const POSTS: engine::Key = engine::Key::new("Posts");
+
+    /// Posting's state.
+    #[derive(Clone)]
+    pub struct State {
+        relations: engine::Relations,
+        posts: engine::Table<Post>,
+    }
+
+    impl State {
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[POSTS]);
+            let posts = engine::Table::<Post>::new(
+                store,
+                relations,
+                POSTS,
+                engine::TableOrder::Set,
+                engine::TableSource::Owned,
+                |_, _, _, _| {},
+            )?;
+            Ok(Self { relations, posts })
+        }
+
+        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+            self.relations.check_store(flow, "Posting")?;
+            Ok(Tx { state: self, flow })
+        }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Posting")?;
+            Ok(ReadTx { state: self, flow })
+        }
+    }
+
+    pub struct Tx<'a> {
+        state: &'a State,
+        flow: &'a mut engine::Flow,
+    }
+
+    impl Tx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn random(&mut self) -> u64 {
+            self.flow.random()
+        }
+        pub fn posts(&mut self) -> PostsTx<'_> {
+            PostsTx(self.state.posts.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn posts(&self) -> PostsRead<'_> {
+            PostsRead(self.state.posts.read(self.flow))
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct PostView<'a>(&'a Post);
+
+    impl<'a> PostView<'a> {
+        pub fn body(&self) -> &'a values::Body {
+            &self.0.body
+        }
+        pub fn author(&self) -> &'a Author {
+            &self.0.author
+        }
+    }
+
+    pub struct PostsTx<'a>(engine::TableTx<'a, Post>);
+
+    impl PostsTx<'_> {
+        pub fn add(&mut self, row: Post) -> PostId {
+            PostId(self.0.add(row))
+        }
+        pub fn reserve(&mut self) -> PostId {
+            PostId(self.0.reserve())
+        }
+        pub fn fill(&mut self, id: PostId, row: Post) {
+            self.0.fill(id.0, row);
+        }
+        pub fn get(&self, id: PostId) -> ::std::option::Option<PostView<'_>> {
+            self.0.get(id.0).map(PostView)
+        }
+        pub fn contains(&self, id: PostId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = PostId> + '_ {
+            self.0.iter().map(PostId)
+        }
+        #[must_use]
+        pub fn remove(&mut self, id: PostId) -> bool {
+            self.0.remove(id.0)
+        }
+        pub fn set_body(&mut self, id: PostId, value: values::Body) {
+            self.0.update(id.0, |row| row.body = value);
+        }
+        pub fn set_author(&mut self, id: PostId, value: Author) {
+            self.0.update(id.0, |row| row.author = value);
+        }
+    }
+
+    pub struct PostsRead<'a>(engine::TableRead<'a, Post>);
+
+    impl PostsRead<'_> {
+        pub fn get(&self, id: PostId) -> ::std::option::Option<PostView<'_>> {
+            self.0.get(id.0).map(PostView)
+        }
+        pub fn contains(&self, id: PostId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = PostId> + '_ {
+            self.0.iter().map(PostId)
+        }
+    }
+
+    pub trait Actions {
+        fn create(&self, tx: &mut Tx<'_>, author: Author, body: values::Body) -> PostId;
+        fn edit(&self, tx: &mut Tx<'_>, post: PostId, body: values::Body) -> ();
+    }
+
+    pub struct PostDetailsRow {
+        pub author: Author,
+        pub body: values::Body,
+    }
+
+    pub struct PostsRow {
+        pub post: PostId,
+        pub author: Author,
+        pub body: values::Body,
+    }
+
+    pub trait Queries {
+        fn post_details(
+            &self,
+            tx: &ReadTx<'_>,
+            post: PostId,
+        ) -> ::std::option::Option<PostDetailsRow>;
+        fn posts(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PostsRow>;
+    }
+}
+
+pub use state_access::*;

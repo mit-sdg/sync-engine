@@ -1,0 +1,16 @@
+IndentedFirstLine 1:1: error: The application header is indented.
+  Start the header at the left margin.
+MalformedHeader 1:3: error: This line is not an application header.
+  Write `app` followed by a name, as in `app Blog`.
+IndentedSection 2:1: error: The `concepts` heading is indented.
+  Start the heading at the left margin.
+IndentedTooFar 4:1: error: This instance is indented too far.
+  Indent each instance one level under `concepts`.
+IndentedTooLittle 5:1: error: This instance is not indented.
+  Indent each instance one level under `concepts`.
+OddIndentation 6:1: error: An indentation of 3 spaces is not a multiple of 2.
+  Indent the instance with 2 spaces.
+DuplicateSection 7:1: error: The `concepts` section appears more than once.
+  List all instances in one `concepts` section.
+MalformedInstance 8:29: error: This line is not a concept instance.
+  Write a concept name, optionally `as Instance`, then any bindings in brackets, as in `Posting as News [Author = Accounting.User]`.

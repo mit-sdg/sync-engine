@@ -1,0 +1,12 @@
+header       = { SOI ~ "app" ~ sp ~ name ~ EOI }
+section      = { SOI ~ "concepts" ~ EOI }
+instance     = { instance_head ~ bindings? ~ EOI }
+instance_head = { SOI ~ name ~ alias? }
+alias        = _{ sp ~ "as" ~ sp ~ name }
+bindings     = { sp? ~ "[" ~ sp? ~ binding ~ (sp? ~ "," ~ sp? ~ binding)* ~ sp? ~ "]" }
+binding      = { name ~ sp? ~ "=" ~ sp? ~ qualified ~ (sp ~ "or" ~ sp ~ qualified)* }
+qualified    = { name ~ "." ~ name }
+
+name      = @{ UPPERCASE_LETTER ~ name_char* }
+name_char = _{ LETTER | MARK | DECIMAL_NUMBER | "_" }
+sp        = _{ " "+ }

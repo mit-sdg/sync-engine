@@ -1,0 +1,21 @@
+-- Accounting.concept
+
+concept Accounting
+
+purpose
+  Register users under distinct names.
+
+principle
+  Ari registers "ari". Looking up "ari" finds her user. Another registration
+  under that name is refused.
+
+state
+  a set of Users with
+    a unique Name
+
+actions
+  register(Name) : (User)
+    refuses DuplicateName when the name is already registered
+
+queries
+  user(Name) : optional (User)

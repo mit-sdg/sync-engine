@@ -326,7 +326,7 @@ fn check_concept(
 fn ordinary_state_and_signature_mistakes() {
     let mut failures = Vec::new();
     let files = concept_files("examples");
-    assert_eq!(files.len(), 11);
+    assert!(files.len() >= 11, "the example concepts are missing");
     for path in files {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));

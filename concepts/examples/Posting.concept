@@ -1,0 +1,22 @@
+-- Posting.concept
+
+concept Posting [Author]
+
+purpose
+  Keep posts written by authors.
+
+principle
+  Ari creates a post. Editing its body keeps the same post and author.
+
+state
+  a set of Posts with
+    a Body
+    an Author
+
+actions
+  create(Author, Body) : (Post)
+  edit(Post, Body)
+
+queries
+  postDetails(Post) : optional (Author, Body)
+  posts() : many (Post, Author, Body)

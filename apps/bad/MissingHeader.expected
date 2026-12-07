@@ -1,0 +1,2 @@
+MissingHeader 1:1: error: The application header is missing.
+  Start the file with an application name, as in `app Blog`.

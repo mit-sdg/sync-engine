@@ -1,0 +1,162 @@
+// Register users under distinct names.
+// Include next to the concept's handwritten `values` module.
+mod state_access {
+    use super::values;
+    use ::engine;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct UserId(engine::Ref);
+
+    #[derive(Clone)]
+    pub struct User {
+        pub name: values::Name,
+    }
+
+    const USERS: engine::Key = engine::Key::new("Users");
+    const USERS_UNIQUE_NAME: engine::Key = engine::Key::new("Users: unique name");
+
+    /// Accounting's state.
+    #[derive(Clone)]
+    pub struct State {
+        relations: engine::Relations,
+        users: engine::Table<User>,
+    }
+
+    impl State {
+        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+            let relations = engine::Relations::new(store, &[USERS]);
+            let users = engine::Table::<User>::new(
+                store,
+                relations,
+                USERS,
+                engine::TableOrder::Set,
+                engine::TableSource::Owned,
+                move |row, _, _, facts| {
+                    facts.unique(USERS_UNIQUE_NAME, &row.name);
+                },
+            )?;
+            Ok(Self { relations, users })
+        }
+
+        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+            self.relations.check_store(flow, "Accounting")?;
+            Ok(Tx { state: self, flow })
+        }
+
+        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+            self.relations.check_read(flow, "Accounting")?;
+            Ok(ReadTx { state: self, flow })
+        }
+    }
+
+    pub struct Tx<'a> {
+        state: &'a State,
+        flow: &'a mut engine::Flow,
+    }
+
+    impl Tx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn random(&mut self) -> u64 {
+            self.flow.random()
+        }
+        pub fn users(&mut self) -> UsersTx<'_> {
+            UsersTx(self.state.users.tx(self.flow))
+        }
+    }
+
+    /// Read-only access to the concept's state.
+    pub struct ReadTx<'a> {
+        state: &'a State,
+        flow: &'a engine::Flow,
+    }
+
+    impl ReadTx<'_> {
+        pub fn now(&self) -> engine::Time {
+            self.flow.now()
+        }
+        pub fn users(&self) -> UsersRead<'_> {
+            UsersRead(self.state.users.read(self.flow))
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct UserView<'a>(&'a User);
+
+    impl<'a> UserView<'a> {
+        pub fn name(&self) -> &'a values::Name {
+            &self.0.name
+        }
+    }
+
+    pub struct UsersTx<'a>(engine::TableTx<'a, User>);
+
+    impl UsersTx<'_> {
+        pub fn add(&mut self, row: User) -> UserId {
+            UserId(self.0.add(row))
+        }
+        pub fn reserve(&mut self) -> UserId {
+            UserId(self.0.reserve())
+        }
+        pub fn fill(&mut self, id: UserId, row: User) {
+            self.0.fill(id.0, row);
+        }
+        pub fn get(&self, id: UserId) -> ::std::option::Option<UserView<'_>> {
+            self.0.get(id.0).map(UserView)
+        }
+        pub fn contains(&self, id: UserId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = UserId> + '_ {
+            self.0.iter().map(UserId)
+        }
+        #[must_use]
+        pub fn remove(&mut self, id: UserId) -> bool {
+            self.0.remove(id.0)
+        }
+        pub fn set_name(&mut self, id: UserId, value: values::Name) {
+            self.0.update(id.0, |row| row.name = value);
+        }
+        pub fn find_by_name(&mut self, name: &values::Name) -> ::std::option::Option<UserId> {
+            self.0
+                .find_parts(USERS_UNIQUE_NAME, vec![engine::KeyPart::new(name)])
+                .map(UserId)
+        }
+    }
+
+    pub struct UsersRead<'a>(engine::TableRead<'a, User>);
+
+    impl UsersRead<'_> {
+        pub fn get(&self, id: UserId) -> ::std::option::Option<UserView<'_>> {
+            self.0.get(id.0).map(UserView)
+        }
+        pub fn contains(&self, id: UserId) -> bool {
+            self.0.contains(id.0)
+        }
+        pub fn iter(&self) -> impl Iterator<Item = UserId> + '_ {
+            self.0.iter().map(UserId)
+        }
+        pub fn find_by_name(&self, name: &values::Name) -> ::std::option::Option<UserId> {
+            self.0
+                .find_parts(USERS_UNIQUE_NAME, vec![engine::KeyPart::new(name)])
+                .map(UserId)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RegisterRefusal {
+        /// the name is already registered
+        DuplicateName,
+    }
+
+    pub trait Actions {
+        fn register(&self, tx: &mut Tx<'_>, name: values::Name) -> Result<UserId, RegisterRefusal>;
+    }
+
+    pub trait Queries {
+        fn user(&self, tx: &ReadTx<'_>, name: values::Name) -> ::std::option::Option<UserId>;
+    }
+}
+
+pub use state_access::*;

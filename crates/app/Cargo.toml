@@ -1,0 +1,17 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Reads and checks .app files."
+readme = "README.md"
+
+[dependencies]
+# Shared layout, positions, and diagnostics.
+source = { path = "../source" }
+# The checked schemas that applications instantiate.
+concept = { path = "../concept" }
+# The grammar for .app line forms and its derive macro.
+pest = "2.9"
+pest_derive = "2.9"

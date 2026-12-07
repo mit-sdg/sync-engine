@@ -1,0 +1,16 @@
+UnknownConcept 6:3: error: There is no concept named `Ghost`.
+  Use the name in a checked concept's header.
+DuplicateInstance 7:17: error: The instance name `Readers` is already used.
+  Use `as` to give this instance a different name.
+MissingParameter 9:14: error: The instance `Missing` does not fill its `Author` parameter.
+  Fill it in brackets, as in `[Author = Accounting.User]`.
+UnknownParameter 10:52: error: `Posting` has no parameter named `Editor`.
+  Use a parameter from the concept's header.
+DuplicateParameter 11:47: error: The parameter `Author` is filled more than once.
+  Fill each parameter once. Join alternative types with `or`.
+UnknownInstance 12:32: error: There is no instance named `Absent` in this application.
+  Use a name from the `concepts` section, using its `as` name if it has one.
+NotOwnedType 13:41: error: `Posting.Author` does not name a member type that `Posting` owns.
+  Use the member type of a top-level set the instance owns, as in `Posting.Post`.
+DuplicateType 14:66: error: `Posting.Post` is listed more than once for this parameter.
+  List each type only once.
