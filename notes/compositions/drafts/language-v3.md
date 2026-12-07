@@ -1,8 +1,8 @@
-# The composition language, draft v2
+# The composition language, draft v3
 
 A draft for the advisory board. Nothing here is decided except where marked
-**(decided)**. v2 revises v1 after rewriting 32 commons compositions in it
-(`language-v1-examples.md`); section 12 lists what changed.
+**(decided)**. v3 revises v2 after rewriting 32 commons compositions in it
+(`language-v2-examples.md`); section 12 lists what changed.
 
 ## 1. What it is for
 
@@ -39,10 +39,14 @@ app.sync          app Blog / concepts ...           (decided: the application fi
 ```
 
 - Indentation is two or four spaces per level, as in `.concept` files; `--`
-  starts a comment. A line continues while a parenthesis or bracket is open.
+  starts a comment. A line continues while a parenthesis or bracket is open,
+  and onto a next line that starts with `and` or `or` (its indentation is
+  free).
 - Reaction names are `UpperCamel`; requests, views, computations, constants,
-  and variables are `lowerCamel` and share one namespace (no shadowing). Error
-  codes are `UpperCamel`, like refusal codes (`Forbidden`, `NotADraft`).
+  and variables are `lowerCamel` and share one namespace: a name cannot be
+  bound twice in one body. The variable of a `for each` inside a list or a
+  nested field is local to it. Error codes are `UpperCamel`, like refusal codes
+  (`Forbidden`, `NotADraft`).
 
 The examples use this application file:
 
@@ -71,13 +75,25 @@ concepts
 - **Results.** A one-column result is the value; a several-column result is a
   row (`p.author`), which may also be taken apart:
   `(conversation, node) = Conversing.start (item: post, at: now)`. A many-row
-  query or view is a list. The same holds for an action's outputs.
+  query or view is a list. The same holds for an action's outputs
+  (`Inviting.verify (code).address`).
 - **A lookup** is a call whose result may be missing: an `optional` query or
-  view, or a field reached through one. Where a lookup may find nothing, the
-  text always says what happens (sections 4–7). `otherwise none` keeps an
-  **absent** value: it may be answered (the client sees `null`, typed
-  `T | null`), passed to an optional part, or tested with `exists x` / `no x`;
-  using it anywhere else is a type error.
+  view, or a field reached through one. What happens when it finds nothing
+  depends on where it stands:
+  - bound in a reaction head or a view body: the case is left out;
+  - bound in a step: the line says (`otherwise Code` in a request,
+    `otherwise none` anywhere, or `if name = ...`);
+  - inside a condition (`where`, `check`, `if`, a list's `where`): the
+    condition is false, so `check Posting.post (post).author = user
+    otherwise Forbidden` also answers `Forbidden` when there is no post;
+  - as an argument: not allowed; bind it first.
+- **Absent values.** `otherwise none` keeps an **absent** value; an optional
+  column (a field that may be empty) is one too. A field of an absent row is
+  absent. An absent value may be answered (the client sees `null`, typed
+  `T | null`), passed to an optional part, or tested with `exists x` /
+  `no x`. In a comparison it equals nothing: `=`, `<`, `>`, and `in` are
+  false, `!=` is true. Passing it where a value is required is a type
+  error.
 - **Other expressions:** literals (`"text"`, `3`, `true`), lists
   (`[Grade, Roster]`), classification values (`Draft`, resolved by the
   expected type), constants, `now` (one instant per flow); comparisons `=`,
@@ -86,7 +102,9 @@ concepts
   `no <lookup>`; `x is Concept.Type` narrows a parameter filled by several
   types **(decided: the application file)**.
 - **Lists:** `(for each x in <list> where <condition> select <expression>)`
-  is a list; `count`, `sum`, `min`, `max`, `distinct`, `first` take a list.
+  is a list; `count`, `sum`, `min`, `max`, `distinct`, `first` take a list;
+  `min`, `max`, and `first` of an empty list are absent. Without `order by`,
+  rows keep the order of the list they come from.
 
 ## 4. Reactions
 
@@ -145,7 +163,11 @@ steps (section 6), run once per case.
 
 **After commit.** A reaction written with `after` instead of `when` runs in
 its own flow once the triggering flow has committed, so its failure cannot
-undo what triggered it. This is for work such as queuing an email:
+undo what triggered it. Its head reads the committed state, `now` is its own
+flow's instant, and it runs once per triggering call. If it fails, the
+failure is logged with a trace id and not retried (retrying, for example
+delivering mail, belongs to the concept doing it). This is for work such as
+queuing an email:
 
 ```text
 reaction NotificationQueuesEmail
@@ -200,7 +222,7 @@ request deletePost (session, post) at "/posts/delete"
 | `name = <lookup> otherwise none` | keep an absent value (section 3) |
 | `check condition otherwise Code` | request only: fail with `Code` unless it holds |
 | `if condition` / `else if` / `else` | blocks |
-| `if name = <lookup>` | a block that runs when the lookup finds something, with `name` bound inside it |
+| `if name = <lookup> [where condition]` | a block that runs when the lookup finds something (and the condition holds), with `name` bound inside it |
 | `for each x in <list> [where condition]` | a block run once per row |
 | `answer ...`, `fail Code`, `answer error Code` | request endings (section 5) |
 
@@ -235,7 +257,7 @@ view mayModerate (user)
 view feed () : many (post, author, title)
   for each post in Publishing.published ()
   p = Posting.post (post)
-  include p                              -- author, title, and p's other fields
+  include p                              -- binds author and title from p
   order by p.createdAt descending
 
 view threadStats (conversation) : (replies, lastActivity, participants)
@@ -259,22 +281,25 @@ view homeFeed () : many (conversation, category, tags, locked, post, replies,
 view gradebook (course) : many (student, cells)
   for each student in Rostering.students (course)
   order by student.name
-  cells =
+  cells : many (item, score, status)
     for each item in Grading.items (course)
-    grade = Grading.grade (student, item) otherwise none
-    select (item, grade)
+    g = Grading.grade (student, item) otherwise none
+    include g                                         -- score and status, absent if no grade
 ```
 
 - **The header** is a signature: no colon is a condition (true when the body
   yields a case); `: (fields)` exactly one row; `: optional (fields)`;
   `: many (fields)`. A `: (fields)` view that yields no row is a fault.
 - **The body** is declarative, like a reaction's head: bindings, `for each`,
-  `where`, and `order by` (ascending unless `descending`). It binds the
-  header's fields by name; `include <row or view call>` binds all of that
-  row's fields at once. A binding whose lookup finds nothing leaves the case
-  out; `otherwise none` keeps it with the field absent.
-- **A nested list** is a field whose value is an indented block: the same
-  body syntax, ending in `select`.
+  `where`, and `order by` (ascending unless `descending`). It must bind every
+  field the header names (an input of the same name counts).
+  `include <row or view call>` binds those header fields that the body does
+  not bind itself, from that row; its other fields stay reachable through the
+  row's name. A binding whose lookup finds nothing leaves the case out;
+  `otherwise none` keeps it with the field absent, and `include` of an absent
+  row makes its fields absent.
+- **A nested list** is a field declared like a small view, `cells : many
+  (item, score, status)`, with an indented body of the same kind.
 
 ## 8. Computations and constants
 
@@ -293,13 +318,22 @@ literals.
 ## 9. How a flow runs
 
 - A request starts one flow, one transaction.
-- When an action succeeds, its `when` reactions run at once, depth first,
-  before the caller's next step; each head reads the state as it is then.
-  Reactions on the same action run in the order of their names, so moving a
-  reaction between files changes nothing.
-- The build warns when two reactions on the same action call actions of the
-  same concept: their order would matter, so they belong in one reaction.
-- `after` reactions run once the flow commits, each in its own flow.
+- When an action succeeds, its `when` reactions run at once, before the
+  caller's next step. **All their heads are read first,** against the state
+  right after the action; then their bodies run, one reaction after another,
+  depth first. So a reaction's head never sees what a sibling did: "when a
+  post is purged, find its conversation" finds it even if a sibling deletes
+  the post.
+- Bodies run in the order of the reactions' names. The order is not meant to
+  matter: the build warns when two reactions on the same action write the
+  same concept (themselves or through what they set off), or when one's body
+  reads what another's writes; such work belongs in one reaction, where the
+  order of steps is visible.
+- Within a body, steps run in order. The build warns when a step reads a
+  concept that an earlier step's reactions write (for example, looking up a
+  post's node after deleting the post).
+- `after` reactions run once the flow commits, each in its own flow, in name
+  order.
 - The build knows statically what every action can set off. A cycle of `when`
   reactions is an error. For every request, the build writes its **flow
   tree**: each reaction and action it can set off, and each error code it can
@@ -324,7 +358,9 @@ literals.
 ## 11. Questions for the board
 
 1. Is the split right: declarative reaction heads and views; steps in
-   requests and reaction bodies?
+   requests and reaction bodies? And the order rule: sibling heads read
+   first, bodies in name order, with build warnings where order could
+   matter?
 2. Refusal defaults: let through in requests; fail the flow in reactions;
    listed in flow trees rather than warned about.
 3. `fail` (roll back) versus `answer error` (keep writes): needed, and named
@@ -336,7 +372,23 @@ literals.
 6. Anything commons does that v2 cannot express; anything that reads worse
    than it should.
 
-## 12. Changes from v1
+## 12. Changes from v2
+
+- **Order:** all sibling heads are read right after the action, before any
+  sibling body runs; the build warns about read/write overlaps between
+  siblings and between steps (R8, R11).
+- **Lookups and absence:** where a lookup may stand and what "nothing" means
+  there; a lookup in a condition makes it false; fields of an absent row are
+  absent; comparisons with an absent value (F1, F3, R13, R16).
+- **Views:** `include` fills only the header fields not bound otherwise;
+  nested lists are declared like small views (`cells : many (...)`) instead
+  of ending in `select` (F1, F2).
+- `if name = <lookup> where <condition>`; lines continue on `and` / `or`.
+- `after` reactions: what they read, `now`, failure (logged, not retried).
+- `min`, `max`, `first` of an empty list are absent; rows keep their list's
+  order without `order by`; local variables in lists and nested fields.
+
+## Changes from v1 to v2
 
 - `if name = <lookup>` blocks, so a branch can depend on a found value (R8 and
   R9 are one reaction again).
