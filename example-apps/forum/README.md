@@ -108,6 +108,15 @@ and private saved lists. Mailing queues rendered messages in memory; it
 does not deliver them. Where Commons used sequence counters, these ports
 use allocation order within each concept's own set to order query results.
 
+## TypeScript client
+
+[client.ts](client.ts) is generated from the forum's request registry and
+`forum::http()`. For a same-origin page, use
+`createClient().requests["/auth/me"]({})` to read the signed-in user. The
+request sends the session cookie with the browser's normal credentials.
+
+Refresh it with `UPDATE_EXPECTED=1 cargo test -p forum --test client`.
+
 ## Test
 
 Run `cargo test -p forum` to exercise the concepts through their

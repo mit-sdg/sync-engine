@@ -76,7 +76,6 @@ impl Contract {
         &self,
     ) -> Result<BTreeMap<String, &'static Request<A>>, ContractError> {
         let mut issues = Vec::new();
-        let base = self.base.strip_suffix('/').unwrap_or(self.base);
         if !self.base.is_empty() && !valid_path(self.base) {
             issues.push(ContractIssue::BasePath(self.base));
         }
@@ -84,7 +83,7 @@ impl Contract {
         let mut routes = BTreeMap::new();
         for request in requests {
             let address = request.address.strip_prefix('/').unwrap_or(request.address);
-            let path = format!("{base}/{address}");
+            let path = self.path(request.address);
             if address.is_empty() || address.starts_with('/') || !valid_path(&format!("/{address}"))
             {
                 issues.push(ContractIssue::Address(request.address));
@@ -118,6 +117,12 @@ impl Contract {
         } else {
             Err(ContractError(issues))
         }
+    }
+
+    pub(crate) fn path(&self, address: &str) -> String {
+        let base = self.base.strip_suffix('/').unwrap_or(self.base);
+        let address = address.strip_prefix('/').unwrap_or(address);
+        format!("{base}/{address}")
     }
 
     pub(crate) fn error_status(&self, code: Code) -> StatusCode {
