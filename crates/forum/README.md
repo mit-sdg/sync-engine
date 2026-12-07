@@ -1,0 +1,46 @@
+# forum
+
+`forum` ports Commons' forum identity and access concepts: Hosting,
+Authenticating, Sessioning, Profiling, and Roling. The build script reads
+[the forum specifications](../../apps/forum/concepts/) and generates the
+action and query traits implemented by this crate.
+
+This is an in-memory application crate, not a server. It does not yet run
+forum compositions or replay the HTTP fixtures. A caller must supply a
+secure entropy source via `Store::with_entropy` before registering users,
+changing passwords, or starting sessions.
+
+## Read the forum identity
+
+```rust
+use engine::{Failure, Fault, Store};
+use forum::hosting::{Hosting, Queries};
+
+fn main() -> Result<(), Failure<Fault>> {
+    let mut store = Store::new().map_err(Failure::Fault)?;
+    let (state, hosting) = Hosting::install(&mut store).map_err(Failure::Fault)?;
+    let forum = store.flow(0, 0, |flow| {
+        Ok(hosting.forum(&state.read_tx(flow)?))
+    })?;
+    println!("Forum: {forum:?}");
+    Ok(())
+}
+```
+
+This prints the forum identity created by startup. Calling `ensure_forum`
+again on that state leaves the same identity in place. Role policy can
+bind that identity as a Roling context.
+
+## Password verifiers
+
+RustCrypto's `scrypt` keeps Commons' scrypt work factor and provides a
+standard PHC verifier format and constant-time verification. Authenticating
+stores verifiers and fresh salts, not passwords. The PHC strings are not
+Commons' storage format. For textual user lookups, pass the application's
+`WireCx` with the user origins registered and the `UserId` kind bound.
+
+## Test
+
+Run `cargo test -p forum` to exercise the five concepts through their
+generated traits. See the [engine README](../engine/README.md) for flows
+and the [forum port plan](../../notes/engine/forum-port.md) for scope.

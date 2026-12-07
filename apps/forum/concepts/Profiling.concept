@@ -1,0 +1,47 @@
+concept Profiling [User]
+
+purpose
+  Keep a display name, bio, avatar, and contact email for each user, so the
+  user can be presented by profile details rather than only an identifier.
+
+principle
+  Priya's profile is created with her display name and email; her bio and
+  avatar start empty. A second profile for Priya is refused. She later
+  changes her bio and avatar. Updating a profile that was never created is
+  refused.
+
+state
+  a set of Users with
+    a DisplayName
+    a Bio
+    an Avatar
+    an Email
+
+  Rule: Each member of Users has one profile; other users have no profile.
+
+actions
+  createProfile(User, DisplayName, Email) : (User)
+    Creates the user's profile with an empty bio and avatar.
+    refuses ProfileAlreadyExists when the user already has a profile
+
+  setDisplayName(User, DisplayName) : (User)
+    Sets the display name, which may be empty.
+    refuses ProfileNotFound when the user has no profile
+
+  setBio(User, Bio) : (User)
+    Sets the bio.
+    refuses ProfileNotFound when the user has no profile
+
+  setAvatar(User, Avatar) : (User)
+    Sets the avatar.
+    refuses ProfileNotFound when the user has no profile
+
+queries
+  getProfile(User) : optional (profile: Profile)
+    Answers the complete profile nested under profile, or no row if absent.
+
+  getProfileFields(User) : optional (DisplayName, Bio, Avatar, Email)
+    Answers the fields of the profile, or no row if absent.
+
+  getProfilesOf(users: seq of User) : many (User, DisplayName, Bio, Avatar)
+    Answers public profile fields in request order, skipping repeats and users without profiles.
