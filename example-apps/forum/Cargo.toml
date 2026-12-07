@@ -28,3 +28,9 @@ composition = { path = "../../crates/composition" }
 concept = { path = "../../crates/concept" }
 # Read the Commons golden wire fixtures.
 serde_json = "1"
+# Drive real HTTP/1.1 requests and collect responses in the fixture replay.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+# Drive the replay client and signal server shutdown.
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }

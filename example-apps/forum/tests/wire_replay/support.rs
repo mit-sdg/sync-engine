@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use engine::{Reply, wire::Value};
+use engine::{
+    Reply,
+    wire::{Shape, Value},
+};
 use serde_json::Value as Json;
 
 #[path = "comparison.rs"]
@@ -8,6 +11,14 @@ mod comparison;
 pub(super) use comparison::Comparison;
 
 pub(super) fn wire(json: &Json) -> Value {
+    wire_shaped(json, &Shape::Any)
+}
+
+pub(super) fn wire_shaped(json: &Json, shape: &Shape) -> Value {
+    let shape = match shape {
+        Shape::Nullable(inner) | Shape::Optional(inner) => return wire_shaped(json, inner),
+        shape => shape,
+    };
     match json {
         Json::Null => Value::Null,
         Json::Bool(value) => Value::Bool(*value),
@@ -16,12 +27,33 @@ pub(super) fn wire(json: &Json) -> Value {
             .map(i128::from)
             .or_else(|| value.as_u64().map(i128::from))
             .map_or_else(|| Value::Decimal(value.to_string()), Value::Integer),
+        Json::String(value) if *shape == Shape::Decimal => Value::Decimal(value.clone()),
         Json::String(value) => Value::String(value.clone()),
-        Json::Array(values) => Value::List(values.iter().map(wire).collect()),
+        Json::Array(values) => {
+            let item_shape = match shape {
+                Shape::List(item) | Shape::Set(item) => item,
+                _ => &Shape::Any,
+            };
+            Value::List(
+                values
+                    .iter()
+                    .map(|value| wire_shaped(value, item_shape))
+                    .collect(),
+            )
+        }
         Json::Object(values) => Value::Object(
             values
                 .iter()
-                .map(|(key, value)| (key.clone(), wire(value)))
+                .map(|(key, value)| {
+                    let field = match shape {
+                        Shape::Row(fields) => fields
+                            .iter()
+                            .find_map(|(name, shape)| (*name == key).then_some(shape))
+                            .unwrap_or(&Shape::Any),
+                        _ => &Shape::Any,
+                    };
+                    (key.clone(), wire_shaped(value, field))
+                })
                 .collect(),
         ),
     }

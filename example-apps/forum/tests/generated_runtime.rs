@@ -5,41 +5,10 @@ use engine::{
 use forum::{generated::*, *};
 
 fn app() -> App {
-    App::start(
-        Initial {},
-        Concepts {
-            authenticating: authenticating::Authenticating,
-            bookmarking: bookmarking::Bookmarking,
-            categorizing: categorizing::Categorizing,
-            conversing: conversing::Conversing,
-            flagging: flagging::Flagging,
-            formatting: formatting::Formatting,
-            hosting: hosting::Hosting,
-            linking: linking::Linking,
-            locking: locking::Locking,
-            mailing: mailing::Mailing,
-            notifying: notifying::Notifying,
-            pinning: pinning::Pinning,
-            posting: posting::Posting,
-            profiling: profiling::Profiling,
-            reacting: reacting::Reacting,
-            resolving: resolving::Resolving,
-            revising: revising::Revising,
-            roling: roling::Roling,
-            sessioning: sessioning::Sessioning,
-            subscribing: subscribing::Subscribing,
-            tagging: tagging::Tagging,
-            tracking: tracking::Tracking,
-            trashing: trashing::Trashing,
-            computing: Computing::new(String::new(), None),
-        },
-        1,
-        0,
-        |bytes| {
-            bytes.fill(2);
-            Ok(())
-        },
-    )
+    forum::start(Computing::new(String::new(), None), 1, 0, |bytes| {
+        bytes.fill(2);
+        Ok(())
+    })
     .unwrap()
 }
 

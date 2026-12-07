@@ -260,9 +260,13 @@ dependencies = [
  "composition",
  "concept",
  "engine",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "pulldown-cmark",
  "scrypt",
  "serde_json",
+ "tokio",
  "transport-http",
 ]
 

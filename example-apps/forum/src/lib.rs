@@ -60,16 +60,60 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/app.rs"));
 }
 
+/// Starts the in-memory forum with the supplied configuration and entropy.
+pub fn start(
+    computing: Computing,
+    now: u64,
+    seed: u64,
+    entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + 'static,
+) -> Result<generated::App, engine::Fault> {
+    let concepts = generated::Concepts {
+        computing,
+        authenticating: authenticating::Authenticating,
+        bookmarking: bookmarking::Bookmarking,
+        categorizing: categorizing::Categorizing,
+        conversing: conversing::Conversing,
+        flagging: flagging::Flagging,
+        formatting: formatting::Formatting,
+        hosting: hosting::Hosting,
+        linking: linking::Linking,
+        locking: locking::Locking,
+        mailing: mailing::Mailing,
+        notifying: notifying::Notifying,
+        pinning: pinning::Pinning,
+        posting: posting::Posting,
+        profiling: profiling::Profiling,
+        reacting: reacting::Reacting,
+        resolving: resolving::Resolving,
+        revising: revising::Revising,
+        roling: roling::Roling,
+        sessioning: sessioning::Sessioning,
+        subscribing: subscribing::Subscribing,
+        tagging: tagging::Tagging,
+        tracking: tracking::Tracking,
+        trashing: trashing::Trashing,
+    };
+    generated::App::start(generated::Initial {}, concepts, now, seed, entropy)
+}
+
 /// The forum's HTTP contract.
 pub fn http() -> transport_http::Contract {
-    transport_http::Contract::new("/api").session(transport_http::SessionCookie {
-        name: "__Host-forum",
-        input: "session",
-        issue: "login",
-        token: "session",
-        expiry: "expiresAt",
-        clear: &["logout", "changePassword"],
-    })
+    transport_http::Contract::new("/api")
+        .session(transport_http::SessionCookie {
+            name: "__Host-forum",
+            input: "session",
+            issue: "login",
+            token: "session",
+            expiry: "expiresAt",
+            clear: &["logout", "changePassword"],
+        })
+        .status("InvalidBody", 400)
+        .status("PasswordInvalidLength", 400)
+        .status("UsernameInvalidChars", 400)
+        .status("UsernameInvalidLength", 400)
+        .status("ValidationFailed", 400)
+        .status("InvalidCredentials", 401)
+        .status("VerifierUnavailable", 500)
 }
 
 #[cfg(test)]
