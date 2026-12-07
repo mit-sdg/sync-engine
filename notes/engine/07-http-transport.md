@@ -76,9 +76,15 @@ networking lives in `transport-http`.
   renames). Known risk: the origin name has a dot, and some single-page-app
   history fallbacks treat a last path segment with a dot as a file (Vite's;
   not Next.js's).
-- **Times: integer milliseconds,** as decided for the wire. The transport
-  refuses to send an integer outside ±(2^53−1) (a fault), since JavaScript
-  would round it. TypeScript gets a branded `Millis` type.
+- **Times: integer milliseconds,** as decided for the wire. TypeScript gets
+  a branded `Millis` type.
+- **Numbers JavaScript can hold exactly** (decided 2026-12-07, after the
+  first review of `transport-http`): integers are JSON numbers within
+  ±(2^53−1); **decimals are JSON strings** (`"12.50"`; a decimal input also
+  accepts an integer), since a JSON number such as `9007199254740991.5`
+  rounds in JavaScript. The engine's wire encoding checks this inside the
+  flow, so an answer that cannot be represented faults and rolls back
+  instead of committing. TypeScript gets a branded `Decimal` string.
 
 ## Methods
 
@@ -112,6 +118,13 @@ language; no REST verbs or path templates.
   blindly (Opus, Astra). Neon would only log it, as an internal detail.
 - **Optional:** `BadInput` may carry `"at": "/title"` (where decoding
   failed); cheap and useful to developers.
+- **A transport failure after commit** (rendering the answer, issuing the
+  cookie) answers 500 `{"error": "InternalError", "trace": …, "committed":
+  true}`, so a client never retries a kept write blindly (decided
+  2026-12-07, after review).
+- **Status overrides** in the contract apply to application answers only;
+  the transport's own rejections (403 origin, 404 unknown address, 405,
+  413, 415) keep fixed statuses.
 
 ## Sessions
 
