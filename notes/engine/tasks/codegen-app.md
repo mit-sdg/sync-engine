@@ -38,8 +38,8 @@ like code a person would write.
 ## Proof: the first acceptance slice
 
 In `crates/examples`, an app over the example concepts
-(`apps/examples/Blog.app` and compositions under
-`compositions/examples/blog/`), with tests for every item of the note's
+(`fixtures/apps/examples/Blog.app` and compositions under
+`fixtures/compositions/examples/blog/`), with tests for every item of the note's
 "First acceptance slice": two instances of one concept; a request replayed
 through the registry; a handled refusal after writes; a commit-time fault
 overriding `commit error`; parent and child `after` runs in order; a

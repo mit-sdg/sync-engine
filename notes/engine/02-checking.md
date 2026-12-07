@@ -400,7 +400,7 @@ One test file per step (`tests/check_names.rs`, `tests/check_subsets.rs`,
 using real `.concept` text through `concept::read`, and matching on `Kind`. Each
 rule above gets at least one passing and one failing case. The eleven example
 concepts must check with no diagnostics, and new bad files go in
-`concepts/bad/` with expected messages.
+`fixtures/concepts/bad/` with expected messages.
 
 ## Code layout notes
 
