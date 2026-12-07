@@ -108,6 +108,52 @@ and private saved lists. Mailing queues rendered messages in memory; it
 does not deliver them. Where Commons used sequence counters, these ports
 use allocation order within each concept's own set to order query results.
 
+## Serve the forum
+
+```sh
+cargo run -p forum --bin serve
+```
+
+```sh
+curl --json '{}' http://localhost:8080/api/forum
+```
+
+On a fresh server this returns `{"forum":"Hosting.Forums~1"}`. The forum
+keeps its state in memory. SIGINT and SIGTERM stop the listener and drain
+the writer. Deploy behind a TLS-terminating reverse proxy.
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `FORUM_BIND` | `127.0.0.1:8080` | Socket address to listen on |
+| `FORUM_PUBLIC_ORIGIN` | `http://localhost:8080` | Browser-facing origin used for origin checks and notification links |
+| `FORUM_ALLOWED_ORIGINS` | Empty | Comma-separated additional browser origins. A distinct origin enables cross-origin credentials and `SameSite=None` cookies |
+| `FORUM_BODY_LIMIT` | `1048576` | Maximum request body in bytes |
+| `FORUM_QUEUE_SIZE` | `64` | Maximum number of queued requests |
+| `FORUM_SETUP_VERIFIER` | Unset | Optional scrypt PHC verifier for the setup secret. Omit it to disable initial admin registration |
+
+Origins are exact HTTP or HTTPS origins without a trailing slash. A port
+or hostname change can require updating both the bind address and the public
+origin. With a setup verifier configured, send the matching `setupSecret`,
+`username`, `password`, `displayName`, and `email` to
+`POST /api/setup/register-admin` on the empty forum. The verifier uses
+scrypt `ln=14,r=8,p=1`, a 16-byte salt, and a 32-byte output.
+
+`POST /api/auth/login` sets the `__Host-forum` cookie using the issued
+session and expiry. Use that cookie on authenticated requests. Logout,
+password changes, and `Unauthorized` responses clear it.
+
+The forum uses the transport's status convention with these overrides.
+
+| Code | Status | Reason |
+| --- | --- | --- |
+| `InvalidBody` | 400 | The registration email is malformed |
+| `PasswordInvalidLength` | 400 | The supplied password length is invalid |
+| `UsernameInvalidChars` | 400 | The supplied username contains invalid characters |
+| `UsernameInvalidLength` | 400 | The supplied username length is invalid |
+| `ValidationFailed` | 400 | The supplied flag resolution outcome is invalid |
+| `InvalidCredentials` | 401 | The credentials supplied for login or a password change failed verification |
+| `VerifierUnavailable` | 500 | The server failed to create a password verifier |
+
 ## TypeScript client
 
 [client.ts](client.ts) is generated from the forum's request registry and
@@ -119,6 +165,9 @@ Refresh it with `UPDATE_EXPECTED=1 cargo test -p forum --test client`.
 
 ## Test
 
-Run `cargo test -p forum` to exercise the concepts through their
-generated traits. See the [engine README](../../crates/engine/README.md) for flows
+Run `cargo test -p forum` to exercise the concepts through their generated
+traits and replay the 411 Commons fixture steps with a live loopback server.
+Every send step checks its HTTP status and response. If a fixture omits a
+required session, the HTTP replay expects `401 Unauthorized` for the missing
+cookie where Commons recorded `INVALID_INPUT` for the missing field. See the [engine README](../../crates/engine/README.md) for flows
 and the [forum port plan](../../notes/engine/forum-port.md) for scope.

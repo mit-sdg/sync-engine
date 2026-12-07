@@ -1,42 +1,10 @@
-use crate::{
-    self as f,
-    generated::{App, Concepts},
-};
+use crate::{self as f, generated::App};
 use engine::{
     Failure, Reply, Time,
     wire::{Value, Wire},
 };
 
 use super::support::reply;
-
-pub(super) fn concepts() -> Concepts {
-    Concepts {
-        computing: f::Computing::new("https://commons.example".into(), None),
-        authenticating: f::authenticating::Authenticating,
-        bookmarking: f::bookmarking::Bookmarking,
-        categorizing: f::categorizing::Categorizing,
-        conversing: f::conversing::Conversing,
-        flagging: f::flagging::Flagging,
-        formatting: f::formatting::Formatting,
-        hosting: f::hosting::Hosting,
-        linking: f::linking::Linking,
-        locking: f::locking::Locking,
-        mailing: f::mailing::Mailing,
-        notifying: f::notifying::Notifying,
-        pinning: f::pinning::Pinning,
-        posting: f::posting::Posting,
-        profiling: f::profiling::Profiling,
-        reacting: f::reacting::Reacting,
-        resolving: f::resolving::Resolving,
-        revising: f::revising::Revising,
-        roling: f::roling::Roling,
-        sessioning: f::sessioning::Sessioning,
-        subscribing: f::subscribing::Subscribing,
-        tagging: f::tagging::Tagging,
-        tracking: f::tracking::Tracking,
-        trashing: f::trashing::Trashing,
-    }
-}
 
 fn field(name: &str, value: Value) -> Value {
     Value::Object(vec![(name.into(), value)])

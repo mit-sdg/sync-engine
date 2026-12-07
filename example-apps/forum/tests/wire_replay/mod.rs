@@ -1,14 +1,16 @@
-//! Replays Commons fixtures through the generated forum.
+//! Replays Commons fixtures through a live forum server.
 //! The JSON copies are from Commons 78d716747dfba439d5ad15270bed5709306c0f4d.
 
 use std::collections::BTreeMap;
 
-use crate::generated::{AfterOutcome, App, Initial, REQUESTS};
-use engine::{EntropyUnavailable, Fault, Reply, Request, wire::Value};
+use crate::generated::{App, REQUESTS};
+use engine::{EntropyUnavailable, Fault, Request, wire::Value};
 use serde_json::Value as Json;
 
 #[path = "direct.rs"]
 mod direct;
+#[path = "http.rs"]
+mod http;
 #[path = "support.rs"]
 mod support;
 use support::{Comparison, adapt_input, resolve, wire};
@@ -99,58 +101,16 @@ fn replay(
 }
 
 /// Starts a replay with deterministic entropy, clock, and random seed.
-fn start_replay_app() -> Result<App, Fault> {
-    let concepts = direct::concepts();
+fn start_replay_app(now: u64, seed: u64) -> Result<App, Fault> {
+    let computing = crate::Computing::new("https://commons.example".into(), None);
     let mut draw = 0_u64;
-    App::start(Initial {}, concepts, START, SEED, move |bytes| {
+    crate::start(computing, now, seed, move |bytes| {
         for chunk in bytes.chunks_mut(8) {
             draw = draw.checked_add(1).ok_or(EntropyUnavailable)?;
             chunk.copy_from_slice(&draw.to_le_bytes()[..chunk.len()]);
         }
         Ok(())
     })
-}
-
-fn replay_app(
-    app: &mut App,
-    fixture: &str,
-    unordered: &[(&str, &str)],
-) -> Result<Vec<String>, String> {
-    let fixture: Json = serde_json::from_str(fixture).map_err(|error| error.to_string())?;
-    let steps = steps(&fixture)?;
-    let lookup = app
-        .dispatch("/forum", START, SEED, &Value::Object(Vec::new()))
-        .ok_or_else(|| "missing /forum request".to_string())?;
-    let lookup = support::reply(lookup)?;
-    let Value::String(forum) = lookup
-        .required_field("forum")
-        .map_err(|error| error.to_string())?
-    else {
-        return Err("the /forum request did not return an identity".into());
-    };
-    Ok(replay(
-        &steps,
-        forum,
-        unordered,
-        |step, now, seed, input| {
-            let response = match step.operation {
-                Operation::Request(request) => match request.run(app, now, seed, input) {
-                    Reply::Faulted(id) => Err(format!("app fault {id:?}: {:?}", app.trace(id))),
-                    reply => support::reply(reply),
-                },
-                _ => direct::execute(app, step.target(), now, seed, input),
-            }?;
-            for outcome in app.run_after(now, seed) {
-                if let AfterOutcome::Failed { reaction, trace } = outcome {
-                    return Err(format!(
-                        "after reaction {reaction} faulted: {:?}",
-                        app.trace(trace)
-                    ));
-                }
-            }
-            Ok(response)
-        },
-    ))
 }
 
 fn steps(fixture: &Json) -> Result<Vec<Step<'_>>, String> {
@@ -162,9 +122,7 @@ fn steps(fixture: &Json) -> Result<Vec<Step<'_>>, String> {
         .collect()
 }
 
-fn check_fixture(text: &str, count: usize) {
-    let fixture: Json = serde_json::from_str(text).unwrap();
-    let steps = steps(&fixture).unwrap();
+fn check_fixture(steps: &[Step<'_>], count: usize) {
     assert_eq!(steps.len(), count);
     // Check the fixture references and registry addresses before running real requests.
     let mut responses = BTreeMap::new();
@@ -313,9 +271,10 @@ fn threads_ghost_parent_decodes_as_a_node_without_allocating_it() {
 }
 
 fn check_replay(fixture: &str, count: usize, known: &[&str]) {
-    check_fixture(fixture, count);
-    let mut app = start_replay_app().unwrap();
-    let differences = replay_app(&mut app, fixture, &[]).unwrap();
+    let fixture = serde_json::from_str(fixture).unwrap();
+    let steps = steps(&fixture).unwrap();
+    check_fixture(&steps, count);
+    let differences = http::replay(&steps).unwrap();
     assert_eq!(differences, known, "\n{}", differences.join("\n"));
 }
 
