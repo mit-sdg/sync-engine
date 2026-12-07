@@ -17,16 +17,18 @@ pub(super) fn flow_use(expr: &Expr) -> FlowUse {
             let access = match call.target {
                 Target::Action(_) => Write,
                 Target::Query(_) | Target::View(_) => Read,
-                Target::Aggregate(_) | Target::Computation(_) => None,
+                Target::Computation(_) => None,
             };
             call.arguments
                 .iter()
                 .map(|arg| flow_use(&arg.value))
                 .fold(access, FlowUse::max)
         }
-        Fields { row, .. } | Not { operand: row, .. } | Presence(_, row) | IsKind(row, _) => {
-            flow_use(row)
-        }
+        Aggregate(_, row)
+        | Fields { row, .. }
+        | Not { operand: row, .. }
+        | Presence(_, row)
+        | IsKind(row, _) => flow_use(row),
         List(items) | And(items) | Or(items) => items.iter().map(flow_use).max().unwrap_or(None),
         Record(fields) => fields
             .iter()

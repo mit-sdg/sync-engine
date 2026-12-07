@@ -2,6 +2,7 @@
 
 mod expression;
 
+pub use crate::syntax::{Comparison, PresenceTest, RowCount};
 pub use expression::*;
 
 use crate::Position;
@@ -112,13 +113,6 @@ pub struct Row {
     pub at: Position,
     pub count: RowCount,
     pub fields: Vec<Parameter>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowCount {
-    One,
-    Optional,
-    Many,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

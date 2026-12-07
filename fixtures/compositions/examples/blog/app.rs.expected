@@ -5201,7 +5201,7 @@ mod generated_app {
         body_from_lookup(BodyFromLookupInput, BodyFromLookupAnswer, BodyFromLookupError) => request_body_from_lookup {
             name: "bodyFromLookup",
             address: "bodyFromLookup",
-            errors: ["BadInput", "PostNotFound"],
+            errors: ["BadInput"],
             normalize: [],
         },
         body_when_present(BodyWhenPresentInput, BodyWhenPresentAnswer, BodyWhenPresentError) => request_body_when_present {

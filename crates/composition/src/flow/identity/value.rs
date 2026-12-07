@@ -33,11 +33,19 @@ pub(super) enum Token<'a> {
 
 type Test<'a> = (Origin<'a>, Token<'a>);
 
+#[derive(Clone, PartialEq, Eq)]
+struct Membership<'a> {
+    binding: BindingId,
+    kind: &'a Identity,
+    path: Vec<Part<'a>>,
+}
+
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Value<'a> {
     pub traces: Vec<Trace<'a>>,
     pub members: Vec<(&'a Identity, Vec<Part<'a>>)>,
     when_present: Vec<Test<'a>>,
+    members_when_present: Vec<Membership<'a>>,
 }
 
 impl<'a> Value<'a> {
@@ -54,6 +62,8 @@ impl<'a> Value<'a> {
         self.members.retain(|member| other.members.contains(member));
         self.when_present
             .retain(|test| other.when_present.contains(test));
+        self.members_when_present
+            .retain(|proof| other.members_when_present.contains(proof));
     }
 
     pub fn extend(&mut self, fields: Self) {
@@ -66,10 +76,8 @@ impl<'a> Value<'a> {
     pub fn forget_members(&mut self, writes: &[&str]) {
         self.members
             .retain(|(kind, _)| !writes.contains(&kind.instance.as_str()));
-    }
-
-    pub fn write(&mut self, instance: &str) {
-        self.members.retain(|(kind, _)| kind.instance != instance);
+        self.members_when_present
+            .retain(|proof| !writes.contains(&proof.kind.instance.as_str()));
     }
 }
 
@@ -77,6 +85,7 @@ impl<'a> Value<'a> {
 pub(super) struct Summary<'a> {
     pub tested: Vec<Origin<'a>>,
     pub excluded: Vec<Origin<'a>>,
+    pub fields: Option<Vec<(&'a str, Value<'a>)>>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -95,6 +104,13 @@ impl<'a> Scope<'a> {
         self.values.insert(id.0, value);
     }
 
+    pub fn mark_member(&mut self, id: BindingId, path: Vec<Part<'a>>, identity: &'a Identity) {
+        add_once(
+            &mut self.values.entry(id.0).or_default().members,
+            &(identity, path),
+        );
+    }
+
     pub fn record_test(&mut self, value: &[Trace<'a>], kind: &Identity) {
         for trace in matching(value, kind) {
             self.mark(trace);
@@ -107,13 +123,30 @@ impl<'a> Scope<'a> {
             .into_iter()
             .filter(|test| !self.tested.contains(test))
             .collect();
+        for (id, selected) in selected.values {
+            let binding = BindingId(id);
+            let previous = self.get(binding);
+            for (kind, path) in selected
+                .members
+                .into_iter()
+                .filter(|member| !previous.members.contains(member))
+            {
+                value.members_when_present.push(Membership {
+                    binding,
+                    kind,
+                    path,
+                });
+            }
+        }
     }
 
     pub fn assume_present(&mut self, id: BindingId) {
-        if let Some(value) = self.values.get(&id.0) {
-            for test in &value.when_present {
-                add_once(&mut self.tested, test);
-            }
+        let value = self.get(id);
+        for test in value.when_present {
+            add_once(&mut self.tested, &test);
+        }
+        for proof in value.members_when_present {
+            self.mark_member(proof.binding, proof.path, proof.kind);
         }
     }
 
@@ -135,6 +168,7 @@ impl<'a> Scope<'a> {
         Summary {
             tested: input_origins(self.tested),
             excluded: input_origins(self.excluded),
+            fields: None,
         }
     }
 
@@ -149,13 +183,14 @@ impl<'a> Scope<'a> {
 
     pub fn write(&mut self, instance: &str) {
         for value in self.values.values_mut() {
-            value.write(instance);
+            value.forget_members(&[instance]);
         }
     }
 
     pub fn clear_members(&mut self) {
         for value in self.values.values_mut() {
             value.members.clear();
+            value.members_when_present.clear();
         }
     }
 
@@ -173,6 +208,7 @@ impl<'a> Scope<'a> {
         }
         for (id, mut value) in additional.values {
             value.members.clear();
+            value.members_when_present.clear();
             value.when_present.clear();
             self.values.insert(id, value);
         }

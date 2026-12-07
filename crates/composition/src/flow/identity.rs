@@ -2,14 +2,15 @@ mod calls;
 mod proof;
 mod reaches;
 mod value;
+mod views;
 
 use std::collections::HashSet;
 
-use crate::checked as c;
+use crate::{checked as c, evaluation};
 
 use self::calls::expression_writes;
 use self::proof::Proofs;
-pub(super) use self::reaches::Hint;
+use self::reaches::Hint;
 use self::reaches::Reaches;
 use self::value::{Part, Scope, Summary, Token, Value, input, leaves, project, wrap};
 use super::{
@@ -17,12 +18,12 @@ use super::{
     walk,
 };
 
-pub(super) fn check<'a>(
-    program: &'a c::Composition,
+pub(super) fn check(
+    program: &c::Composition,
     graph: &Graph,
     footprints: &[Vec<Write<'_>>],
     view_order: &[c::DeclarationId],
-) -> (Vec<Vec<Hint<'a>>>, HashSet<(c::Site, String)>) {
+) -> (Vec<Vec<String>>, HashSet<(c::Site, String)>) {
     let mut views = vec![Summary::default(); program.declarations.len()];
     let mut trusted = HashSet::new();
     for id in view_order {
@@ -34,9 +35,11 @@ pub(super) fn check<'a>(
                 scope.set(local.id, input(&program.types, &local.name, local.value.ty));
             }
             let mut check = Check::new(program, graph, footprints, &views);
-            check.view(rows, &mut scope);
+            let fields = check.view(rows, &mut scope);
             trusted.extend(check.trusted.into_iter().flatten());
-            views[id.0] = scope.summary();
+            let mut summary = scope.summary();
+            summary.fields = Some(fields);
+            views[id.0] = summary;
         }
     }
 
@@ -55,7 +58,7 @@ pub(super) fn check<'a>(
                 check.reaches = Some(Reaches::default());
                 check.steps(&request.steps, scope);
                 trusted.extend(check.trusted.take().into_iter().flatten());
-                hints.push(check.after());
+                hints.push(check.after().iter().map(Hint::description).collect());
             }
             c::Body::Reaction(reaction) => {
                 check.reaction(c::DeclarationId(index), reaction, scope, None);
@@ -77,7 +80,7 @@ struct Check<'a, 'p> {
     trusted: Option<HashSet<(c::Site, String)>>,
 }
 
-impl<'a, 'p> Check<'a, 'p> {
+impl<'a: 'p, 'p> Check<'a, 'p> {
     fn new(
         program: &'a c::Composition,
         graph: &'p Graph,
@@ -91,15 +94,6 @@ impl<'a, 'p> Check<'a, 'p> {
             proofs: Proofs(views),
             reaches: None,
             trusted: Some(HashSet::new()),
-        }
-    }
-
-    fn view(&mut self, rows: &'a c::ViewRows, scope: &mut Scope<'a>) {
-        for line in &rows.lines {
-            match line {
-                c::ViewLine::Fact(fact) => self.fact(fact, scope),
-                c::ViewLine::Nested { rows, .. } => self.view(rows, &mut scope.clone()),
-            }
         }
     }
 
@@ -130,8 +124,8 @@ impl<'a, 'p> Check<'a, 'p> {
             .iter()
             .any(|fact| matches!(fact.form, c::FactForm::Each(_)))
         {
-            for write in &self.footprints[id.0] {
-                scope.write(&write.site.action.instance);
+            for instance in self.continuing_writes(&reaction.then) {
+                scope.write(instance);
             }
         }
         self.steps(&reaction.then, scope);
@@ -165,8 +159,7 @@ impl<'a, 'p> Check<'a, 'p> {
                 }
                 Bind(bind) => self.bind(bind, &mut scope),
                 Check { condition, .. } => {
-                    self.expr(condition, &mut scope);
-                    self.proofs.assume(condition, true, &mut scope);
+                    scope = self.condition(condition, scope).0;
                 }
                 If { branches, else_ } => {
                     let mut joined = None;
@@ -179,12 +172,7 @@ impl<'a, 'p> Check<'a, 'p> {
                 }
                 ForEach { each, body } => {
                     let mut selected = scope.clone();
-                    let mut writes = Vec::new();
-                    walk::steps(body, &mut |expr| {
-                        for instance in expression_writes(self.graph, self.footprints, expr) {
-                            super::add_once(&mut writes, &instance);
-                        }
-                    });
+                    let writes = self.continuing_writes(body);
                     self.each(each, &mut selected);
                     for instance in &writes {
                         selected.write(instance);
@@ -215,13 +203,23 @@ impl<'a, 'p> Check<'a, 'p> {
         Some(scope)
     }
 
+    fn continuing_writes(&self, steps: &'a [c::Step]) -> Vec<&'p str> {
+        let mut roots = Vec::new();
+        walk::continuing_steps(steps, &mut roots);
+        let mut writes = Vec::new();
+        for expr in roots {
+            for instance in expression_writes(self.graph, self.footprints, expr) {
+                super::add_once(&mut writes, &instance);
+            }
+        }
+        writes
+    }
+
     fn test(&mut self, test: &'a c::Test, remaining: &mut Scope<'a>) -> Scope<'a> {
         match test {
             c::Test::Condition(condition) => {
-                self.expr(condition, remaining);
-                let mut selected = remaining.clone();
-                self.proofs.assume(condition, true, &mut selected);
-                self.proofs.assume(condition, false, remaining);
+                let (selected, rejected) = self.condition(condition, remaining.clone());
+                *remaining = rejected;
                 selected
             }
             c::Test::Lookup {
@@ -234,8 +232,7 @@ impl<'a, 'p> Check<'a, 'p> {
                 self.proofs.present(value, &mut selected);
                 selected.set(local.id, result);
                 if let Some(filter) = filter {
-                    self.expr(filter, &mut selected);
-                    self.proofs.assume(filter, true, &mut selected);
+                    selected = self.condition(filter, selected).0;
                 }
                 selected
             }
@@ -270,14 +267,18 @@ impl<'a, 'p> Check<'a, 'p> {
             c::FactForm::Bind(bind) => self.bind(bind, scope),
             c::FactForm::Each(each) => self.each(each, scope),
             c::FactForm::Condition(condition) => {
-                self.expr(condition, scope);
-                self.proofs.assume(condition, true, scope);
+                *scope = self.condition(condition, scope.clone()).0;
             }
         }
     }
 
     fn each(&mut self, each: &'a c::Each, scope: &mut Scope<'a>) {
-        let mut list = project(self.expr(&each.list, scope), &Part::Item);
+        let list = self.expr(&each.list, scope);
+        self.select_each(each, list, scope);
+    }
+
+    fn select_each(&mut self, each: &'a c::Each, list: Value<'a>, scope: &mut Scope<'a>) {
+        let mut list = project(list, &Part::Item);
         self.proofs.present(&each.list, scope);
         for trace in &mut list.traces {
             let tested = scope.tested(trace);
@@ -288,8 +289,7 @@ impl<'a, 'p> Check<'a, 'p> {
         }
         scope.set(each.local.id, list);
         if let Some(filter) = &each.filter {
-            self.expr(filter, scope);
-            self.proofs.assume(filter, true, scope);
+            *scope = self.condition(filter, scope.clone()).0;
         }
     }
 
@@ -304,60 +304,108 @@ impl<'a, 'p> Check<'a, 'p> {
                 self.narrow(value, expr.value.ty, scope)
             }
             List(items) => {
-                let mut list = None::<Value<'a>>;
-                for item in items {
-                    let value = self.expr(item, scope);
-                    if let Some(earlier) = &mut list {
-                        let writes = expression_writes(self.graph, self.footprints, item);
-                        earlier.forget_members(&writes);
-                        earlier.join(value);
-                    } else {
-                        list = Some(value);
-                    }
+                let mut values = self
+                    .values(items.iter().map(|item| ((), item)), scope)
+                    .into_iter()
+                    .map(|(_, value)| value);
+                let mut list = values.next().unwrap_or_default();
+                for value in values {
+                    list.join(value);
                 }
-                wrap(list.unwrap_or_default(), Part::Item)
+                wrap(list, Part::Item)
             }
             Record(fields) => {
                 let mut row = Value::default();
-                for field in fields {
-                    row.extend(wrap(
-                        self.expr(&field.value, scope),
-                        Part::Field(&field.part),
-                    ));
+                for (field, value) in self.values(
+                    fields
+                        .iter()
+                        .map(|field| (field.part.as_str(), &field.value)),
+                    scope,
+                ) {
+                    row.extend(wrap(value, Part::Field(field)));
                 }
                 row
             }
             Comprehension(each, select) => {
+                let list = self.expr(&each.list, scope);
                 let mut selected = scope.clone();
-                self.each(each, &mut selected);
+                self.select_each(each, list, &mut selected);
                 wrap(self.expr(select, &mut selected), Part::Item)
             }
             Call(call) => self.call(expr, call, scope),
-            And(items) | Or(items) => {
-                let holds = matches!(expr.form, And(_));
-                let mut path = scope.clone();
-                let mut joined = None;
-                for item in items {
-                    self.expr(item, &mut path);
-                    join(&mut joined, Some(path.clone()));
-                    self.proofs.assume(item, holds, &mut path);
+            Aggregate(op, operand) => {
+                let value = self.expr(operand, scope);
+                match op {
+                    c::Aggregate::First => {
+                        let mut first = project(value, &Part::Item);
+                        for trace in &mut first.traces {
+                            trace.token = Token::Call(expr.site, trace.path.clone());
+                        }
+                        first
+                    }
+                    c::Aggregate::Distinct => value,
+                    c::Aggregate::Count
+                    | c::Aggregate::Sum
+                    | c::Aggregate::Min
+                    | c::Aggregate::Max => Value::default(),
                 }
-                if let Some(joined) = joined {
-                    *scope = joined;
-                }
+            }
+            And(_) | Or(_) | Not { .. } => {
+                let (mut yes, no) = self.condition(expr, scope.clone());
+                yes.join(no);
+                *scope = yes;
                 Value::default()
             }
             Compare(_, left, right) => {
-                self.expr(left, scope);
-                self.expr(right, scope);
+                evaluation::ordered(scope, [left.as_ref(), right.as_ref()], |scope, operand| {
+                    self.expr(operand, scope)
+                })
+                .for_each(drop);
                 Value::default()
             }
-            Member(expr, _) | IsKind(expr, _) | Not { operand: expr, .. } | Presence(_, expr) => {
+            Member(expr, _) | IsKind(expr, _) | Presence(_, expr) => {
                 self.expr(expr, scope);
                 Value::default()
             }
             Constant(_) | Literal(_) | Now => Value::default(),
         }
+    }
+
+    fn condition(&mut self, expr: &'a c::Expr, scope: Scope<'a>) -> (Scope<'a>, Scope<'a>) {
+        evaluation::branches(
+            expr,
+            scope,
+            &mut |expr, mut no| {
+                self.expr(expr, &mut no);
+                let mut yes = no.clone();
+                self.proofs.assume(expr, true, &mut yes);
+                self.proofs.assume(expr, false, &mut no);
+                (yes, no)
+            },
+            Scope::join,
+        )
+    }
+
+    fn values<T>(
+        &mut self,
+        parts: impl IntoIterator<Item = (T, &'a c::Expr)>,
+        scope: &mut Scope<'a>,
+    ) -> Vec<(T, Value<'a>)> {
+        let graph = self.graph;
+        let footprints = self.footprints;
+        let mut evaluated: Vec<(T, Value<'a>)> = Vec::new();
+        for (key, value, expr) in evaluation::ordered(scope, parts, |scope, (key, expr)| {
+            (key, self.expr(expr, scope), expr)
+        }) {
+            if !evaluated.is_empty() {
+                let writes = expression_writes(graph, footprints, expr);
+                for (_, previous) in &mut evaluated {
+                    previous.forget_members(&writes);
+                }
+            }
+            evaluated.push((key, value));
+        }
+        evaluated
     }
 
     fn narrow(&self, mut value: Value<'a>, ty: c::TypeId, scope: &Scope<'a>) -> Value<'a> {

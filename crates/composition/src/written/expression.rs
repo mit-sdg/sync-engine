@@ -1,4 +1,4 @@
-use super::{Located, Name, TypeName};
+use super::{Comparison, Located, Name, PresenceTest, TypeName};
 
 pub type Expr = Located<Expression>;
 
@@ -92,23 +92,6 @@ pub struct Comprehension {
 pub struct Junction {
     pub first: Box<Expr>,
     pub rest: Vec<(crate::Position, Expr)>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison {
-    Is,
-    IsNot,
-    Less,
-    LessOrEqual,
-    Greater,
-    GreaterOrEqual,
-    In,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PresenceTest {
-    Exists,
-    No,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

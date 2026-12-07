@@ -1,5 +1,5 @@
 use super::{Checker, Context, Env, Match, Types, calls::CallUse, types::LiteralType};
-use crate::{Kind, Position, checked as c, written as w};
+use crate::{Kind, Position, checked as c, evaluation, written as w};
 
 impl Checker<'_> {
     pub(super) fn expression(&mut self, expr: &w::Expr, env: &Env, context: Context) -> c::Expr {
@@ -26,21 +26,19 @@ impl Checker<'_> {
             }
             List(items) => {
                 let mut element = c::Value::present(self.types.variable());
-                let items = items
-                    .iter()
-                    .map(|item| {
-                        let item = self.expression(item, env, context);
-                        self.compatible(
-                            item.value.ty,
-                            element.ty,
-                            Match::Pass,
-                            Kind::TypeMismatch,
-                            item.site.at,
-                        );
-                        element = element.maybe(element.missing() || item.value.missing());
-                        item
-                    })
-                    .collect();
+                let items = evaluation::ordered(env, items, |env, item| {
+                    let item = self.expression(item, env, context);
+                    self.compatible(
+                        item.value.ty,
+                        element.ty,
+                        Match::Pass,
+                        Kind::TypeMismatch,
+                        item.site.at,
+                    );
+                    element = element.maybe(element.missing() || item.value.missing());
+                    item
+                })
+                .collect();
                 self.list(at, element, c::Expression::List(items))
             }
             Parenthesized(inner) => self.expression(inner, env, context),
@@ -103,10 +101,14 @@ impl Checker<'_> {
                 c::Literal::Text(text.clone()),
                 self.literal_type(at, LiteralType::Text),
             ),
-            w::Literal::Number(number) => (
-                c::Literal::Number(number.clone()),
-                self.literal_type(at, LiteralType::Number),
-            ),
+            w::Literal::Number(number) => {
+                let literal = LiteralType::number(number);
+                let ty = self.literal_type(at, literal.clone());
+                if self.types.get(ty).is_some_and(|ty| !literal.accepts(ty)) {
+                    self.error(Kind::TypeMismatch, at);
+                }
+                (c::Literal::Number(number.clone()), ty)
+            }
             w::Literal::Flag(flag) => (c::Literal::Flag(*flag), self.types.builtin("Boolean")),
             w::Literal::Classification(name) => {
                 let choices = self.catalog.classifications(&name.value);
@@ -155,9 +157,9 @@ impl Checker<'_> {
             return self.refined(expr, env);
         }
         if let Some(&id) = self.globals.get(&name.value)
-            && let super::Header::Constant(value) = &self.headers[id.0]
+            && let super::Header::Constant(_, value) = self.headers[id.0].form
         {
-            return self.expr(name.at, *value, c::Expression::Constant(id));
+            return self.expr(name.at, value, c::Expression::Constant(id));
         }
         self.error(Kind::UnknownName, name.at);
         self.invalid(name.at)
@@ -165,9 +167,6 @@ impl Checker<'_> {
 
     pub(super) fn project(&mut self, row: c::Expr, field: &w::Name, env: &Env) -> c::Expr {
         let value = self.field_value(row.value, field);
-        if self.types.invalid(value.ty) {
-            return self.invalid(field.at);
-        }
         let (row, mut path) = match row.form {
             c::Expression::Fields { row, path } => (row, path),
             _ => (Box::new(row), Vec::new()),

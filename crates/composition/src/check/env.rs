@@ -1,4 +1,4 @@
-use crate::checked as c;
+use crate::{checked as c, evaluation};
 
 #[derive(Clone, Default)]
 pub(super) struct Env {
@@ -15,7 +15,6 @@ enum Proof {
     Present,
     Kind(c::Identity),
     NotKind(c::Identity),
-    Member(c::Identity),
 }
 
 impl Place {
@@ -39,10 +38,6 @@ impl Env {
 
     pub fn present(&self, expr: &c::Expr) -> bool {
         self.has(expr, &Proof::Present)
-    }
-
-    pub fn member(&self, expr: &c::Expr, identity: &c::Identity) -> bool {
-        self.has(expr, &Proof::Member(identity.clone()))
     }
 
     fn has(&self, expr: &c::Expr, proof: &Proof) -> bool {
@@ -76,7 +71,7 @@ impl Env {
             if !self.proofs.contains(&fact) {
                 self.proofs.push(fact);
             }
-            if matches!(proof, Proof::Present | Proof::Kind(_) | Proof::Member(_)) {
+            if matches!(proof, Proof::Present | Proof::Kind(_)) {
                 loop {
                     let fact = (place.clone(), Proof::Present);
                     if !self.proofs.contains(&fact) {
@@ -91,36 +86,27 @@ impl Env {
     }
 
     pub fn branch(&mut self, condition: &c::Expr, holds: bool) {
+        let (yes, no) = Self::branches(condition, self.clone());
+        self.proofs = if holds { yes.proofs } else { no.proofs };
+    }
+
+    pub fn branches(condition: &c::Expr, env: Self) -> (Self, Self) {
+        evaluation::branches(
+            condition,
+            env,
+            &mut |condition, mut no| {
+                let mut yes = no.clone();
+                yes.assume(condition, true);
+                no.assume(condition, false);
+                (yes, no)
+            },
+            |env, other| env.intersect(&other),
+        )
+    }
+
+    fn assume(&mut self, condition: &c::Expr, holds: bool) {
         use c::Expression::*;
         match &condition.form {
-            And(parts) if holds => {
-                for part in parts {
-                    self.branch(part, true);
-                }
-            }
-            Or(parts) if !holds => {
-                for part in parts {
-                    self.branch(part, false);
-                }
-            }
-            And(parts) | Or(parts) => {
-                let mut path = self.clone();
-                let mut joined: Option<Self> = None;
-                for part in parts {
-                    let mut branch = path.clone();
-                    branch.branch(part, holds);
-                    if let Some(joined) = &mut joined {
-                        joined.intersect(&branch);
-                    } else {
-                        joined = Some(branch);
-                    }
-                    path.branch(part, !holds);
-                }
-                if let Some(joined) = joined {
-                    self.proofs = joined.proofs;
-                }
-            }
-            Not { count, operand } => self.branch(operand, holds == count.is_multiple_of(2)),
             Presence(op, operand) if holds == (*op == c::PresenceTest::Exists) => {
                 self.add(operand, Proof::Present)
             }
@@ -128,7 +114,7 @@ impl Env {
                 self.add(left, Proof::Present);
                 self.add(right, Proof::Present);
             }
-            Member(value, identity) if holds => self.add(value, Proof::Member(identity.clone())),
+            Member(value, _) if holds => self.add(value, Proof::Present),
             IsKind(value, kind) if holds => self.add(value, Proof::Kind(kind.clone())),
             IsKind(value, kind) => self.add(value, Proof::NotKind(kind.clone())),
             Binding(_) | Fields { .. } if holds => self.add(condition, Proof::Present),
@@ -142,11 +128,5 @@ impl Env {
 
     pub fn retain_proofs_from(&mut self, other: &Self) {
         self.proofs = other.proofs.clone();
-    }
-
-    pub fn action(&mut self) {
-        // An action and its reactions may change any membership fact.
-        self.proofs
-            .retain(|(_, proof)| !matches!(proof, Proof::Member(_)));
     }
 }

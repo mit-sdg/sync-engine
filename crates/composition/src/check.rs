@@ -1,7 +1,6 @@
 mod calls;
 mod catalog;
 mod conditions;
-mod effects;
 mod env;
 mod expressions;
 mod facts;
@@ -18,7 +17,6 @@ use concept::schema::Schema;
 
 use self::{
     catalog::Catalog,
-    effects::Event,
     env::Env,
     types::{Match, Types},
 };
@@ -50,19 +48,20 @@ pub fn check(
         })
         .collect();
     let mut checker = Checker::new(app, concepts);
-    checker.headers(&declarations);
+    let headers = checker.headers(&declarations);
+    checker.headers = &headers;
     let header_diagnostics = std::mem::take(&mut checker.diagnostics);
 
     // A later body can supply a type used by an earlier body.
     loop {
-        checker.pass(&declarations);
+        checker.pass();
         if !checker.types.changed {
             break;
         }
     }
     checker.types.solve_literals();
-    let mut checked = loop {
-        let checked = checker.pass(&declarations);
+    let checked = loop {
+        let checked = checker.pass();
         checker.types.solve_literals();
         if !checker.types.changed {
             break checked;
@@ -78,38 +77,38 @@ pub fn check(
         }
     }
     for requirement in &checker.ordering {
-        if checker.types.unresolved(requirement.ty) {
+        if checker.types.unresolved(requirement.ty)
+            && !checker.depends_on_unresolved_call(requirement.ty)
+        {
             checker.diagnostics.push(CheckDiagnostic {
                 file: requirement.site.file,
                 diagnostic: messages::error(Kind::CannotInfer, requirement.site.at),
             });
         }
     }
-    let view_order = checker.check_effects(&mut checked);
-    let candidates = effects::condition_warnings(&checked, &checker.effects);
+    let view_order = crate::flow::view_order(&checked, &mut checker.diagnostics);
     let mut composition = None;
-    let mut trusted = Default::default();
-    let mut flow_diagnostics = Vec::new();
-    if !has_errors(&checker.diagnostics) {
+    if has_errors(&checker.diagnostics) {
+        crate::flow::condition_warnings(
+            &checked,
+            &view_order,
+            &checker.body_errors,
+            &mut checker.diagnostics,
+        );
+    } else {
         let mut program = finish::composition(&checker.types, checked, checker.ordering);
-        trusted = crate::flow::analyze(
+        crate::flow::analyze(
             &mut program,
             app,
             concepts,
-            &effects::flow_effects(&checker.effects),
+            &checker.body_errors,
             &view_order,
-            &mut flow_diagnostics,
+            &mut checker.diagnostics,
         );
-        if !has_errors(&flow_diagnostics) {
+        if !has_errors(&checker.diagnostics) {
             composition = Some(program);
         }
     }
-    checker.diagnostics.extend(
-        candidates
-            .into_iter()
-            .filter_map(|(key, warning)| (!trusted.contains(&key)).then_some(warning)),
-    );
-    checker.diagnostics.extend(flow_diagnostics);
     checker
         .diagnostics
         .sort_by_key(|d| (d.file, d.diagnostic.at));
@@ -126,25 +125,31 @@ fn has_errors(diagnostics: &[CheckDiagnostic]) -> bool {
         .any(|d| d.diagnostic.severity == Severity::Error)
 }
 
-#[derive(Clone)]
-enum Header {
-    Reaction,
-    Request(Vec<c::Field>),
-    View(c::Signature),
-    Computation(c::Signature),
-    Constant(c::Value),
+struct Declaration<'w> {
+    site: c::Site,
+    form: Header<'w>,
+}
+
+enum Header<'w> {
+    Reaction(&'w w::Reaction),
+    Request(&'w w::Request, Vec<c::Field>),
+    View(&'w w::View, c::Signature),
+    Computation(&'w w::Computation, c::Signature),
+    Constant(&'w w::Constant, c::Value),
 }
 
 struct Checker<'a> {
     catalog: Catalog<'a>,
     types: Types,
-    headers: Vec<Header>,
+    headers: &'a [Declaration<'a>],
     globals: HashMap<String, c::DeclarationId>,
     literal_types: HashMap<c::Site, c::TypeId>,
     diagnostics: Vec<CheckDiagnostic>,
     ordering: Vec<c::Ordering>,
-    events: Vec<Event>,
-    effects: Vec<Vec<Event>>,
+    written_errors: Vec<c::ErrorSource>,
+    unresolved_calls: usize,
+    unresolved_arguments: Vec<c::TypeId>,
+    body_errors: Vec<Vec<c::ErrorSource>>,
     answer: Option<c::Value>,
     file: usize,
     next_binding: usize,
@@ -170,44 +175,47 @@ impl<'a> Checker<'a> {
         Self {
             catalog: Catalog::new(app, concepts),
             types: Types::new(),
-            headers: Vec::new(),
+            headers: &[],
             globals: HashMap::new(),
             literal_types: HashMap::new(),
             diagnostics: Vec::new(),
             ordering: Vec::new(),
-            events: Vec::new(),
-            effects: Vec::new(),
+            written_errors: Vec::new(),
+            unresolved_calls: 0,
+            unresolved_arguments: Vec::new(),
+            body_errors: Vec::new(),
             answer: None,
             file: 0,
             next_binding: 0,
         }
     }
 
-    fn pass(&mut self, declarations: &[(usize, &w::Declaration)]) -> Vec<c::Declaration> {
+    fn pass(&mut self) -> Vec<c::Declaration> {
         self.types.begin_pass();
         self.next_binding = 0;
         self.diagnostics.clear();
         self.ordering.clear();
-        self.effects.clear();
-        declarations
+        self.body_errors.clear();
+        self.unresolved_arguments.clear();
+        self.headers
             .iter()
-            .enumerate()
-            .map(|(index, &(file, declaration))| {
-                self.file = file;
+            .map(|declaration| {
+                self.file = declaration.site.file;
                 self.answer = None;
-                let header = self.headers[index].clone();
-                let (name, body) = match (&declaration.value, header) {
-                    (w::Form::Request(request), Header::Request(fields)) => (
+                self.unresolved_calls = 0;
+                let (name, body) = match &declaration.form {
+                    Header::Request(request, fields) => (
                         &request.name,
-                        c::Body::Request(self.request(request, &fields)),
+                        c::Body::Request(self.request(request, fields)),
                     ),
-                    (w::Form::View(view), Header::View(signature)) => {
-                        (&view.name, c::Body::View(self.view(view, signature)))
+                    Header::View(view, signature) => (
+                        &view.name,
+                        c::Body::View(self.view(view, signature.clone())),
+                    ),
+                    Header::Computation(computation, signature) => {
+                        (&computation.name, c::Body::Computation(signature.clone()))
                     }
-                    (w::Form::Computation(computation), Header::Computation(signature)) => {
-                        (&computation.name, c::Body::Computation(signature))
-                    }
-                    (w::Form::Constant(constant), Header::Constant(expected)) => {
+                    Header::Constant(constant, expected) => {
                         let value =
                             self.expression(&constant.value, &Env::default(), Context::Literal);
                         self.compatible(
@@ -220,15 +228,15 @@ impl<'a> Checker<'a> {
                         self.inferred(value.value.ty, value.site.at);
                         (&constant.name, c::Body::Constant(value))
                     }
-                    (w::Form::Reaction(reaction), _) => {
+                    Header::Reaction(reaction) => {
                         (&reaction.name, c::Body::Reaction(self.reaction(reaction)))
                     }
-                    _ => unreachable_header(&declaration.value),
                 };
-                self.effects.push(std::mem::take(&mut self.events));
+                self.body_errors
+                    .push(std::mem::take(&mut self.written_errors));
                 c::Declaration {
                     name: name.value.clone(),
-                    site: self.site(declaration.at),
+                    site: declaration.site,
                     body,
                 }
             })
@@ -250,8 +258,21 @@ impl<'a> Checker<'a> {
     }
 
     fn inferred(&mut self, ty: c::TypeId, at: Position) {
-        if self.types.unresolved(ty) {
+        if self.types.unresolved(ty) && !self.depends_on_unresolved_call(ty) {
             self.error(Kind::CannotInfer, at);
+        }
+    }
+
+    fn depends_on_unresolved_call(&self, ty: c::TypeId) -> bool {
+        match self.types.get(ty) {
+            Some(c::Type::List { element, .. }) => self.depends_on_unresolved_call(element.ty),
+            Some(c::Type::Row { fields, .. }) => fields
+                .iter()
+                .any(|field| self.depends_on_unresolved_call(field.value.ty)),
+            _ => self
+                .unresolved_arguments
+                .iter()
+                .any(|&arg| self.types.root(arg) == self.types.root(ty)),
         }
     }
 
@@ -292,21 +313,4 @@ impl<'a> Checker<'a> {
         }
         local
     }
-}
-
-fn unreachable_header(form: &w::Form) -> (&w::Name, c::Body) {
-    let name = match form {
-        w::Form::Reaction(form) => &form.name,
-        w::Form::Request(form) => &form.name,
-        w::Form::View(form) => &form.name,
-        w::Form::Computation(form) => &form.name,
-        w::Form::Constant(form) => &form.name,
-    };
-    (
-        name,
-        c::Body::Computation(c::Signature {
-            inputs: Vec::new(),
-            result: c::ResultShape::Predicate,
-        }),
-    )
 }

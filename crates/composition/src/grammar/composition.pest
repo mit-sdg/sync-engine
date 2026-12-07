@@ -2,8 +2,10 @@ declaration = { SOI ~ (reaction | request | view | computation | constant) ~ EOI
 declaration_start = _{ SOI ~ (("reaction" ~ gap ~ upper) | (("request" | "view" | "computation" | "constant") ~ gap ~ lower)) }
 reaction    = { "reaction" ~ gap ~ upper }
 request     = { "request" ~ gap ~ lower ~ "(" ~ space ~ (input ~ (comma ~ input)*)? ~ space ~ ")" ~ (gap ~ address)? }
-view        = { "view" ~ gap ~ lower ~ parameters ~ output? }
-computation = { "computation" ~ gap ~ lower ~ typed_parameters ~ colon ~ computation_row }
+view        = { view_header ~ output? }
+computation = { computation_header ~ colon ~ computation_row }
+view_header        = _{ "view" ~ gap ~ lower ~ parameters }
+computation_header = _{ "computation" ~ gap ~ lower ~ typed_parameters }
 constant    = { "constant" ~ gap ~ lower ~ equals ~ constant_value }
 
 address          = { "at" ~ gap ~ text }
@@ -130,7 +132,7 @@ now     = @{ "now" ~ end ~ !"." }
 special = _{ flag | none | now }
 upper   = @{ UPPERCASE_LETTER ~ name_char* }
 lower   = @{ LOWERCASE_LETTER ~ name_char* }
-name_char = _{ LETTER | MARK | DECIMAL_NUMBER | "_" }
+name_char = _{ LETTER | MARK | DECIMAL_NUMBER }
 end     = _{ !name_char }
 space   = _{ (" " | "\t")* }
 gap     = _{ (" " | "\t")+ }
@@ -145,4 +147,4 @@ address_suffix   = { "at" ~ gap ~ "\"" }
 output_suffix    = { ":" }
 boolean_suffix   = { ("and" | "or") ~ gap ~ !("=" | ":" | "<" | ">" | "is" ~ gap ~ ANY | "in" ~ gap ~ ANY) }
 request_start = _{ SOI ~ "request" ~ gap ~ lower ~ "(" }
-view_start    = _{ SOI ~ "view" ~ gap ~ lower ~ parameters ~ EOI }
+result_header = _{ SOI ~ (view_header | computation_header) ~ EOI }

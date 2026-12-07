@@ -108,11 +108,12 @@ impl<'a> Order<'a, '_> {
                     for expr in walk::each(each) {
                         self.earlier_reads(expr, &earlier);
                     }
-                    if let Some(writes) = self.steps(body, earlier.clone()) {
-                        for write in writes {
-                            add_once(&mut earlier, &write);
-                        }
+                    let mut continuing = Vec::new();
+                    walk::continuing_steps(body, &mut continuing);
+                    for expr in continuing {
+                        self.reaction_writes(expr, &mut earlier);
                     }
+                    self.steps(body, earlier.clone());
                 }
                 form => {
                     if let Some(expr) = walk::simple(form) {

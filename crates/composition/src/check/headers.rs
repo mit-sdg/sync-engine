@@ -1,78 +1,92 @@
 use std::collections::{HashSet, hash_map::Entry};
 
-use super::{Checker, Header, Types};
+use super::{Checker, Declaration, Header, Types};
 use crate::{Kind, Position, checked as c, written as w};
 
 impl Checker<'_> {
-    pub(super) fn headers(&mut self, declarations: &[(usize, &w::Declaration)]) {
+    pub(super) fn headers<'w>(
+        &mut self,
+        declarations: &[(usize, &'w w::Declaration)],
+    ) -> Vec<Declaration<'w>> {
         let mut addresses = HashSet::new();
         let mut requests = HashSet::new();
         let mut reactions = HashSet::new();
-        for (index, &(file, declaration)) in declarations.iter().enumerate() {
-            self.file = file;
-            let (name, header) = match &declaration.value {
-                w::Form::Reaction(reaction) => {
-                    if !reactions.insert(&reaction.name.value) {
-                        self.error(Kind::DuplicateDeclaration, reaction.name.at);
-                    }
-                    (&reaction.name, Header::Reaction)
-                }
-                w::Form::Request(request) => {
-                    let address = request.address.as_ref().map_or_else(
-                        || request.name.value.clone(),
-                        |address| crate::decode_text(&address.value),
-                    );
-                    let unique_address = addresses.insert(address);
-                    if !requests.insert(&request.name.value) {
-                        self.error(Kind::DuplicateDeclaration, request.name.at);
-                    } else if !unique_address {
-                        let at = request
-                            .address
-                            .as_ref()
-                            .map_or(request.name.at, |address| address.at);
-                        self.error(Kind::DuplicateAddress, at);
-                    }
-                    (
-                        &request.name,
-                        Header::Request(self.fields(request.inputs.iter().map(|i| &i.parameter))),
-                    )
-                }
-                w::Form::View(view) => {
-                    let signature = c::Signature {
-                        inputs: self.fields(&view.inputs),
-                        result: self.result(view.output.as_ref()),
-                    };
-                    (&view.name, Header::View(signature))
-                }
-                w::Form::Computation(computation) => {
-                    for output in &computation.output.fields {
-                        if output.presence == w::Presence::Optional {
-                            self.error(Kind::MissingComputationOutput, output.name.at);
+        declarations
+            .iter()
+            .enumerate()
+            .map(|(index, &(file, declaration))| {
+                self.file = file;
+                let form = match &declaration.value {
+                    w::Form::Reaction(reaction) => {
+                        if !reactions.insert(&reaction.name.value) {
+                            self.error(Kind::DuplicateDeclaration, reaction.name.at);
                         }
+                        Header::Reaction(reaction)
                     }
-                    let signature = c::Signature {
-                        inputs: self.fields(&computation.inputs),
-                        result: self.result(Some(&computation.output)),
-                    };
-                    (&computation.name, Header::Computation(signature))
-                }
-                w::Form::Constant(constant) => {
-                    let value = c::Value::present(self.types.variable()).maybe(matches!(
-                        constant.value.value,
-                        w::Expression::Literal(w::Literal::None)
-                    ));
-                    (&constant.name, Header::Constant(value))
-                }
-            };
-            if !matches!(header, Header::Request(_) | Header::Reaction) {
-                match self.globals.entry(name.value.clone()) {
-                    Entry::Vacant(slot) => {
-                        slot.insert(c::DeclarationId(index));
+                    w::Form::Request(request) => {
+                        let address = request.address.as_ref().map_or_else(
+                            || request.name.value.clone(),
+                            |address| crate::decode_text(&address.value),
+                        );
+                        let unique_address = addresses.insert(address);
+                        if !requests.insert(&request.name.value) {
+                            self.error(Kind::DuplicateDeclaration, request.name.at);
+                        } else if !unique_address {
+                            let at = request
+                                .address
+                                .as_ref()
+                                .map_or(request.name.at, |address| address.at);
+                            self.error(Kind::DuplicateAddress, at);
+                        }
+                        Header::Request(
+                            request,
+                            self.fields(request.inputs.iter().map(|i| &i.parameter)),
+                        )
                     }
-                    Entry::Occupied(_) => self.error(Kind::DuplicateDeclaration, name.at),
+                    w::Form::View(view) => {
+                        let signature = c::Signature {
+                            inputs: self.fields(&view.inputs),
+                            result: self.result(view.output.as_ref()),
+                        };
+                        self.global(&view.name, index);
+                        Header::View(view, signature)
+                    }
+                    w::Form::Computation(computation) => {
+                        for output in &computation.output.fields {
+                            if output.presence == w::Presence::Optional {
+                                self.error(Kind::MissingComputationOutput, output.name.at);
+                            }
+                        }
+                        let signature = c::Signature {
+                            inputs: self.fields(&computation.inputs),
+                            result: self.result(Some(&computation.output)),
+                        };
+                        self.global(&computation.name, index);
+                        Header::Computation(computation, signature)
+                    }
+                    w::Form::Constant(constant) => {
+                        let value = c::Value::present(self.types.variable()).maybe(matches!(
+                            constant.value.value,
+                            w::Expression::Literal(w::Literal::None)
+                        ));
+                        self.global(&constant.name, index);
+                        Header::Constant(constant, value)
+                    }
+                };
+                Declaration {
+                    site: self.site(declaration.at),
+                    form,
                 }
+            })
+            .collect()
+    }
+
+    fn global(&mut self, name: &w::Name, index: usize) {
+        match self.globals.entry(name.value.clone()) {
+            Entry::Vacant(slot) => {
+                slot.insert(c::DeclarationId(index));
             }
-            self.headers.push(header);
+            Entry::Occupied(_) => self.error(Kind::DuplicateDeclaration, name.at),
         }
     }
 
@@ -80,11 +94,7 @@ impl Checker<'_> {
         match output {
             None => c::ResultShape::Predicate,
             Some(row) => c::ResultShape::Row {
-                count: match row.count {
-                    w::RowCount::One => c::RowCount::One,
-                    w::RowCount::Optional => c::RowCount::Optional,
-                    w::RowCount::Many => c::RowCount::Many,
-                },
+                count: row.count,
                 fields: self.fields(&row.fields),
             },
         }

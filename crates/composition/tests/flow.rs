@@ -372,3 +372,71 @@ request guardedInReaction(author: Accounting.User)
         ["author reaches Posting.create (author) without a test of Accounting.Users [1:16:3]"]
     );
 }
+
+#[test]
+fn a_reaction_write_in_one_iteration_can_affect_the_next_iteration() {
+    let result = check(
+        r#"request touch(entries: seq of Probing.Entry)
+  for each entry in entries where Probing.isKnown(entry)
+    check Probing.isKnown(entry) otherwise Unknown
+    Pairing.pair(item: entry)
+  answer ()
+
+reaction RemovePaired
+  when Pairing.pair(item: entry)
+  then Probing.remove(entry)
+"#,
+    );
+    assert!(result.composition.is_some(), "{:#?}", result.diagnostics);
+    let writes: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|entry| entry.diagnostic.kind == Kind::EarlierReactionWrite)
+        .map(|entry| entry.diagnostic.at.line)
+        .collect();
+    assert_eq!(writes, [3]);
+}
+
+#[test]
+fn an_embedded_actions_handler_stays_with_the_action() {
+    let result = check(
+        r#"request inspect()
+  known = Probing.isKnown(entry: Probing.add(email: none).entry)
+    on Rejected: known = false
+  answer (known)
+"#,
+    );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    let tree = result.composition.unwrap().flow_tree;
+    assert!(tree.contains("Probing.add writes Probing [1:2:34]\n      on Rejected: bind instead\n    read Probing.isKnown"), "{tree}");
+}
+
+#[test]
+fn loop_selection_runs_once_and_only_continuing_iterations_carry_writes() {
+    let result = check(
+        r#"reaction WritesProbe
+  when Posting.create()
+  then Probing.add(email: none)
+
+request loopReads(author: Accounting.User)
+  for each label in ["first", "second"] where no Probing.entries()
+    rows = Probing.entries()
+    Posting.create(author, body: label)
+  answer ()
+
+request stopsAfterWrite(author: Accounting.User)
+  for each label in ["first", "second"]
+    rows = Probing.entries()
+    Posting.create(author, body: label)
+    fail Stop
+  answer ()
+"#,
+    );
+    assert!(result.composition.is_some(), "{:#?}", result.diagnostics);
+    let warnings: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|entry| (entry.diagnostic.kind, entry.diagnostic.at.line))
+        .collect();
+    assert_eq!(warnings, [(Kind::EarlierReactionWrite, 7)]);
+}
