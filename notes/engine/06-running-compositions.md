@@ -1,107 +1,150 @@
-# Running compositions (draft, for the board)
+# Running compositions
 
 How a checked app (`.app`) and its compositions (`.composition`) become Rust
 and run on the engine. The language is decided
-(`../compositions/02-language.md`); this note proposes the implementation.
-Draft until the board and the lead designer agree.
+(`../compositions/02-language.md`). This note is revision 2, after advisor
+round 22 (`../advisors/22-running-compositions/`: Opus 5.5, GPT-6.2 Astra,
+Gemini 4 Neon); it is the plan the implementation follows unless the board's
+confirmation changes it.
 
 ## What the build produces
 
-The build script (decided: codegen through a build script, one module per
-concept) reads every `.concept`, the `.app` file, and every `.composition`,
-and writes, besides each concept's module (as today):
+The build script reads every `.concept`, the `.app` file, and every
+`.composition`, and writes, besides each concept's module (as today), an
+`app.rs` included into the application crate:
 
-1. **`app.rs`**, included into the application crate:
-   - `pub struct Concepts { pub posting: posting::Posting, pub topics:
-     categorizing::Categorizing, …, pub computations: Computations }`: one
-     field per instance in the `.app` file. By convention each concept module
-     defines the implementing struct named after the concept (`posting::Posting`
-     implements `posting::Actions` and `posting::Queries`); an instance made
-     with `as` uses the same struct, with its own state. The application
-     constructs `Concepts` (implementations may hold configuration).
-   - `pub struct App { store, states (one per instance), concepts: Concepts }`
-     with `App::new(initial values, Concepts) -> Result<App, Fault>` and
-     `App::start(now, seed)` (runs the startup flow and `when started`
-     reactions).
-   - One method per request: `app.delete_post(now, seed, DeletePostInput) ->
-     Answer<DeletePostAnswer, DeletePostError>`, where `Answer` is answered,
-     failed with a code, or faulted with a trace id. One flow per call.
-   - One function per view (`views::home_feed(&reads, …) -> Vec<HomeFeedRow>`),
-     usable from requests, reactions, and tests.
-   - `pub trait Computations` (one method per declared computation), and a
-     trait for views written in code.
-   - A request registry for transports: each request's name, address, input
-     and answer shapes, and a function that decodes wire input, runs the
-     request, and encodes the answer (section "Wire").
-2. **The flow tree**, a text file per app (every request: what it can set
-   off, in order; refusals that would fault; error codes; unchecked client
-   identities; `after` runs), written next to the generated code and diffed in
-   review.
+- **Concept implementations by convention.** Each concept module defines the
+  struct named after the concept (`posting::Posting`), implementing the
+  generated `posting::Actions` and `posting::Queries`; a generated
+  compile-time assertion names the convention when it is missing. The
+  application's computations are `crate::Computing`, implementing the
+  generated `Computations` trait (views written in code likewise). These may
+  hold configuration; tests construct them with test values.
+- **Instances.** Every instance in the `.app` file gets its own `State` and
+  its own generated action-call functions (an `as` instance of the same
+  concept can set off different reactions).
+- **`App`.** `App::start(initial, Concepts, now, seed, entropy) -> Result<App,
+  Fault>` builds the state and runs the startup flow (`when started`
+  reactions); there is no `App` before startup has committed. One method per
+  request, `app.delete_post(now, seed, input) -> Reply<Answer, Error>`, runs one
+  flow; one function per view; a registry of requests for transports.
+- **Entropy.** Secure randomness (session tokens) comes from an entropy source
+  given to `App::start`: fixed bytes in tests, the operating system in
+  production. It is separate from the flow's replayable `random()`. The core
+  still does no input or output itself.
+- **The flow tree** comes from the same checked model as the Rust, through
+  `cargo run -p codegen -- flow-tree <app dir>`, into a tracked
+  `flow-tree.txt`; a test fails when it is stale (`UPDATE_EXPECTED=1`
+  refreshes it), as with the code snapshots. Deterministic: declaration and
+  name order; selection and execution phases; `after` runs apart.
 
-Static dispatch throughout: generated code calls the concept structs
-directly; no trait objects, no lookups by name at run time except in the
-transport registry.
+Static dispatch throughout: generated code calls the concept structs directly.
+Names are looked up only in the transport registry.
 
 ## Calling an action
 
-Every action call in generated code goes through one generated function per
-action, which:
+One generated function per action and instance:
 
-1. checks each input that is a member of the action's own concept's sets, and
-   refuses with the generated `<Part>NotFound` for a non-member (decided);
-2. marks a savepoint in the flow's undo log;
-3. calls the implementation;
-4. on a refusal: undoes to the savepoint and returns `Refused(code)`; on a
-   recorded fault: returns `Faulted`; on success: runs the action's `when`
-   reactions (all `where` sections first, against the state right after the
-   action; then their `then` sections in name order, depth first), records
-   its `after` runs, and returns the output.
+```rust
+fn posting_delete(cx: &Cx, flow: &mut Flow, post: PostId) -> Call<(), DeleteRefusal>;
+// Cx: & to every instance's State and the Concepts; Call::{Done(T), Refused(R), Aborted(Code), Faulted}
+```
 
-The caller turns these into the language's meaning: in a request, a refusal
-answers its code unless a handler says otherwise; in a reaction, an unhandled
-refusal is a fault. Savepoints are marks in the existing undo log, so
-`ignore` costs nothing extra.
+1. Inputs that are members of the action's own concept's sets are checked;
+   a non-member refuses with the generated `<Part>NotFound`. Generated
+   wrappers for `: (…)` queries check their inputs the same way.
+2. `flow.savepoint()` marks the undo log.
+3. The implementation runs on the instance's `Tx`; the borrow ends there.
+4. If the flow has recorded a fault (`flow.faulted()`), the result is
+   `Faulted`, even if the call also refused; the first fault stops the flow.
+5. A refusal: `flow.undo_to(mark)` restores rows and indexes (allocated
+   identities and a recorded fault are never rewound; touched rows may stay
+   touched, since checking them again is harmless) and the result is
+   `Refused(code)`. A refused action sets off nothing.
+6. Success: the action's `after` runs are recorded first, in the order of
+   successful calls; then its `when` reactions run. Every sibling's `where`
+   section reads through `&*flow` and gathers owned cases (identities are
+   `Copy`; values are cloned); with the read borrows dropped, their `then`
+   sections run in name order, depth first. A reaction's `fail` returns
+   `Aborted(code)` up the stack; an unhandled refusal inside a reaction
+   becomes a fault. Recursion depth is bounded by the acyclic reaction graph
+   checked at build time; `each` is a loop.
 
-## `after` runs and startup: built-in concepts
+The four results keep the language's three exits apart: an `on Code:`
+handler catches only `Refused` (this call's own refusal), never an `Aborted`
+code from a reaction below, even when the codes are equal.
 
-The engine's own runtime state is written as concepts, with `.concept`
-specifications inside the engine (decided: crates as concepts):
+**Views** return owned rows and can fail: `Result<Rows, NotFound>`, since a
+`: (…)` query inside them can meet a non-member; the caller decides (a
+request's error code, or a fault in a reaction).
 
-- **AfterRunning:** each pending `after` run (which reaction, its trigger's
-  inputs and outputs) with `a Status is Pending, Done, or Failed` and a trace
-  id when failed. Recorded in the triggering flow; the engine runs pending
-  runs after commit, each in its own flow, marking it done or failed. With
-  persistence, recovery reruns what is still pending.
-- **Requesting:** the model behind `request` (a request arrives, an answer
-  leaves). It needs no stored state now; it is the hook transports attach to.
+**Ending a request.** `answer` and `commit error` both commit: the flow
+returns success to the engine carrying the reply, so the commit-time promise
+checks still run and a broken promise turns the reply into a fault.
+`commit error` also keeps the `after` runs its writes recorded. `fail`
+rolls back.
+
+**Engine additions** the generated code needs: `flow.savepoint() -> Mark`,
+`flow.undo_to(Mark)`, `flow.faulted() -> bool`, and `State::tx(&self, …)`
+(shared, not `&mut self`, so the generated context does not fight the
+borrow checker when reactions reach into other concepts). In tests and debug
+builds, each sibling's writes are attributed by undo-log ranges (excluding
+undone ones) for the sibling-write check.
+
+## `after` runs
+
+Pending `after` runs are app state, so they commit or roll back with the flow
+that recorded them. Their payload differs per reaction, so the build
+generates it per app:
+
+```rust
+pub enum AfterRun { NotificationQueuesEmail { recipient: UserId, kind: Kind, subject: Subject, at: Time, notification: NotificationId }, … }
+```
+
+stored in a generated seq of pending runs (`a seq of AfterRuns with an
+AfterRun value`, with failed runs kept apart with their trace ids). Stored
+runs name their reaction by a stable identifier and payload version, never
+by enum position. `app.run_after(now, seed) -> Vec<AfterOutcome>` runs
+pending runs in order, each in its own flow: on success its writes and the
+removal of the run commit together; on failure its writes are discarded and
+the failure, with its trace id, is committed. Effects therefore happen at most
+once; after a crash, a run whose outcome never committed runs again. A
+transport calls `run_after` after sending its answer; the fixture harness
+calls it explicitly, so tests stay deterministic.
+
+There is no stored Requesting concept (all three advisors): requests are the
+generated methods and the registry; Requesting is the model, not state.
 
 ## Wire
 
-Transports (HTTP, a command line, tests replaying commons' fixtures) need to
-turn input into typed values and answers back. Proposal, with no new
-dependency in the engine:
+- `engine::wire::Value`: null, bool, integer, decimal (held as text, never
+  a float), string, list, object (an ordered list of pairs, never a hash
+  map). A request input distinguishes an absent key from `null`.
+- `trait Wire { fn encode(&self, cx: &WireCx) -> Value; fn decode(&Value, cx:
+  &WireCx) -> Result<Self, BadInput>; }`. Value types implement it (most
+  ignore `cx`; decoding normalizes, as SSF requires; a decimal accepts an
+  integer). Generated code implements it for identities, classifications,
+  rows, answers, and inputs.
+- **Identities** encode with a stable origin name and their number
+  (`"Topics.Categories/17"`); `WireCx` maps stable origin names to the
+  store's origins and back. The process-local namespace never reaches the
+  wire. Decoding checks the kind (the allowed origins of a type or an `or`
+  list) and rejects malformed or reserved identities, never membership.
+- JSON text to `Value` and back lives in transports; the test harness may use
+  `serde_json`.
+- **Decision 7 (value types), first version:** `Clone + Eq + Hash + Debug +
+  Wire`, plus `Ord` where the language orders them.
 
-- `engine::wire::Value`: a small tree (null, bool, integer, decimal, string,
-  list, object).
-- A `Wire` trait: `encode(&self) -> Value` and `decode(&Value) -> Result<Self,
-  BadInput>`. Generated for identities (an opaque string), classifications
-  (their value names), rows, answers, and request inputs; written by the
-  application for its value types (decoding normalizes, as SSF requires).
-- JSON text to `Value` and back lives in the transport (the test harness may
-  use `serde_json`, a justified dependency there, not in the engine).
+## The fixture harness
 
-This settles roadmap decision 7 (value types: the traits they need, and
-normalized decoding) for the first version: `Clone + Eq + Hash + Debug` and
-`Wire`, plus `Ord` where the language orders them.
+Replays commons' wire fixtures through the registry: a fixed clock and
+seed, fixed entropy, and identities mapped to placeholders by order of first
+appearance (commons' Mongo ids and the port's identities both become
+`uuid#1`, `uuid#2`, …) before comparing answers field by field.
 
-## Questions for the board
+## First acceptance slice
 
-1. Static dispatch by naming convention (`posting::Posting`) versus a
-   generated trait the application implements.
-2. Running sibling reactions: `where` sections first, then bodies in name
-   order, depth first, inside the action-call function. Anything missing
-   (reaction cycles are rejected at build time)?
-3. Built-in concepts for `after` runs and Requesting, with `.concept` specs
-   inside the engine.
-4. The wire design and decision 7.
-5. The flow tree as a build artifact.
+Before the forum: a generated app with two instances of one concept; one
+commons request replayed through the registry against its real fixture; a
+handled refusal after writes; a commit-time fault overriding `commit error`;
+parent and child `after` runs in order.
