@@ -1,0 +1,17 @@
+concept Example
+
+purpose
+  Show names that cannot be used as value types.
+
+principle
+  Each name suggests a member type.
+
+state
+  a set of Items with
+    a Status is Draft or Published
+  a set of Featured Items
+
+actions
+  submit (Draft)
+  promote (Featured)
+  pick (chosen: set of Items)

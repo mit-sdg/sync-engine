@@ -40,13 +40,6 @@ impl Check<'_> {
     }
 
     pub(super) fn warn_value_type(&mut self, at: Position, name: &str) {
-        if let Some(&index) = self.resolver.sets.get(name)
-            && let Some(member) = &self.schema.sets[index].member
-        {
-            self.problems
-                .push(ValueTypeIsSetName(name.into(), member.clone()).at(at));
-            return;
-        }
         if let Some((set, member)) = self.schema.sets.iter().find_map(|set| {
             let member = set.member.as_deref()?;
             (set.declared == Declared::Written

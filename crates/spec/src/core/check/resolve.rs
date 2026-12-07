@@ -35,6 +35,7 @@ pub(super) struct Resolver {
     pub members: HashMap<String, usize>,
     pub singletons: HashMap<String, usize>,
     pub classifications: HashMap<String, ClassificationBinding>,
+    pub classification_values: HashSet<String>,
     qualifiers: HashMap<usize, HashMap<String, usize>>,
     fields: HashMap<BlockId, HashMap<String, FieldBinding>>,
     within: HashMap<BlockId, BlockId>,

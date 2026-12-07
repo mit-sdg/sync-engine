@@ -22,7 +22,7 @@ ImplicitSetSingular 31:5: warning: `Class` is read as a value type. The member t
   If you meant a member of `Classes`, write `a set of Classes (Class)`.
 ImplicitSetSingular 32:5: warning: `Box` is read as a value type. The member type of `Boxes` is `Boxe`.
   If you meant a member of `Boxes`, write `a set of Boxes (Box)`.
-ValueTypeIsSetName 33:5: warning: `Notes` is read as a value type and is also the name of a set.
+ValueTypeNameInUse 33:5: error: `Notes` is a set name, not a value type.
   Write `Note` for a member of `Notes`.
 NearValueType 37:5: warning: `Pesron` is read as a value type.
   Did you mean `Person`?

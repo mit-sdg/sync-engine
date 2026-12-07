@@ -2,8 +2,8 @@
 
 use crate::{
     Position,
-    problem::{MissingSubset, Problem, ProblemKind::*},
-    schema::Type,
+    problem::{MissingSubset, Problem, ProblemKind::*, ValueTypeNameUse, ValueTypeSite},
+    schema::{SubsetKind, Type},
     written::{Field, Name},
 };
 
@@ -21,6 +21,67 @@ impl Check<'_> {
             Some(Type::Classification(name.into()))
         } else {
             Some(Type::Value(name.into()))
+        }
+    }
+
+    pub(super) fn check_value_type(
+        &mut self,
+        ty: Type,
+        at: Position,
+        site: ValueTypeSite,
+    ) -> Option<Type> {
+        let Type::Value(name) = &ty else {
+            return Some(ty);
+        };
+        let mut owners = self
+            .schema
+            .sets
+            .iter()
+            .enumerate()
+            .filter_map(|(index, set)| {
+                let usage = if set.name == *name {
+                    ValueTypeNameUse::Set
+                } else {
+                    let subset = self.resolver.qualifier(index, name)?;
+                    match self.schema.subsets[subset].kind {
+                        SubsetKind::Stage { .. } => ValueTypeNameUse::ClassificationValue,
+                        _ => ValueTypeNameUse::SubsetQualifier,
+                    }
+                };
+                Some((set, usage))
+            });
+        let (usage, replacement) = match owners.next() {
+            Some((set, usage)) => (
+                usage,
+                set.member
+                    .as_ref()
+                    .filter(|_| owners.next().is_none())
+                    .map(|member| Box::new((set.name.clone(), member.clone()))),
+            ),
+            None if self.resolver.classification_values.contains(name) => {
+                (ValueTypeNameUse::ClassificationValue, None)
+            }
+            None => return Some(ty),
+        };
+        let repaired = replacement
+            .as_deref()
+            .map(|(set, _)| Type::Member { set: set.clone() });
+        self.problems
+            .push(ValueTypeNameInUse(name.clone(), usage, replacement, site).at(at));
+        repaired
+    }
+
+    pub(super) fn register_value_type(&mut self, name: &str, at: Position, warned: bool) {
+        if !self
+            .schema
+            .value_types
+            .iter()
+            .any(|existing| existing == name)
+        {
+            if !warned {
+                self.warn_value_type(at, name);
+            }
+            self.schema.value_types.push(name.into());
         }
     }
 

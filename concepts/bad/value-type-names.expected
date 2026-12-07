@@ -1,0 +1,6 @@
+ValueTypeNameInUse 15:11: error: `Draft` is a classification value, not a value type.
+  Take `Item` and refuse when it is not in `Draft Items`.
+ValueTypeNameInUse 16:12: error: `Featured` is a subset qualifier, not a value type.
+  Take `Item` and refuse when it is not in `Featured Items`.
+ValueTypeNameInUse 17:24: error: `Items` is a set name, not a value type.
+  Write `Item` for a member of `Items`.

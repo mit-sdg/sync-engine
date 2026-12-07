@@ -70,17 +70,6 @@ fn pair_fields_survive_shadowing_fields_on_the_element_and_its_ancestors() {
 }
 
 #[test]
-fn misleading_collection_names_warn_and_keep_the_resolved_types() {
-    let (schema, _) = check(&[
-        "a set of Pins with",
-        "  a pinned set of Notes",
-        "  an items set of Items",
-        "a set of Notes",
-    ]);
-    assert_eq!(schema.value_types, ["Notes", "Items"]);
-}
-
-#[test]
 fn a_set_name_ending_in_ss_also_infers_its_singular() {
     for (declaration, member) in [
         ("a set of Address", "Addres"),

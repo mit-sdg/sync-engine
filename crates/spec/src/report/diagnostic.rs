@@ -95,7 +95,7 @@ pub enum Kind {
     SingularLookingSetName,
     ImplicitParameterSingular,
     PairFieldShadowsElementField,
-    ValueTypeIsSetName,
+    ValueTypeNameInUse,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

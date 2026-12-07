@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use crate::{
     Position,
-    problem::{Problem, ProblemKind::*},
+    problem::{Problem, ProblemKind::*, ValueTypeSite},
     schema::{Action, Part, Query, Refusal, Type},
     written::{self, Collection, Concept, Count, QueryShape, Text},
 };
@@ -68,11 +68,16 @@ impl Check<'_> {
             };
             let retained = rejection.is_none();
             self.problems.extend(rejection);
-            let inputs = self.check_parts(&signature.inputs);
-            let outputs = self.check_parts(parts);
+            let input_site = match kind {
+                SignatureKind::Action => ValueTypeSite::ActionInput,
+                SignatureKind::Query => ValueTypeSite::QueryInput,
+            };
+            let inputs = self.check_parts(&signature.inputs, input_site);
+            let outputs = self.check_parts(parts, ValueTypeSite::Output);
             if !retained || (matches!(kind, SignatureKind::Query) && outputs.is_empty()) {
                 continue;
             }
+            // Register types only once the signature has enough parts to keep it.
             let inputs = self.keep_parts(inputs);
             let outputs = self.keep_parts(outputs);
             let name = name.text.clone();
@@ -96,12 +101,21 @@ impl Check<'_> {
         }
     }
 
-    fn check_parts(&mut self, parts: &[written::Part]) -> Vec<(Part, Position)> {
+    fn check_parts(
+        &mut self,
+        parts: &[written::Part],
+        site: ValueTypeSite,
+    ) -> Vec<(Part, Position)> {
         let mut names = HashSet::new();
         let mut checked = Vec::new();
         for part in parts {
             match self.check_part(part) {
-                Ok((part, at)) if names.insert(part.name.clone()) => checked.push((part, at)),
+                Ok((mut part, at)) if names.insert(part.name.clone()) => {
+                    if let Some(ty) = self.check_value_type(part.ty, at, site) {
+                        part.ty = ty;
+                        checked.push((part, at));
+                    }
+                }
                 Ok((duplicate, _)) => self
                     .problems
                     .push(DuplicatePart(duplicate.name).at(part.at)),
@@ -115,11 +129,8 @@ impl Check<'_> {
         parts
             .into_iter()
             .map(|(part, at)| {
-                if let Type::Value(name) = &part.ty
-                    && !self.schema.value_types.contains(name)
-                {
-                    self.warn_value_type(at, name);
-                    self.schema.value_types.push(name.clone());
+                if let Type::Value(name) = &part.ty {
+                    self.register_value_type(name, at, false);
                 }
                 part
             })

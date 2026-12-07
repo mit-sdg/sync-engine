@@ -101,7 +101,27 @@ pub(crate) enum ProblemKind {
     SingularLookingSetName(String, String, Collection),
     ImplicitParameterSingular(String, String),
     PairFieldShadowsElementField(String, Box<(String, Option<String>)>),
-    ValueTypeIsSetName(String, String),
+    ValueTypeNameInUse(
+        String,
+        ValueTypeNameUse,
+        Option<Box<(String, String)>>,
+        ValueTypeSite,
+    ),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ValueTypeNameUse {
+    Set,
+    ClassificationValue,
+    SubsetQualifier,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ValueTypeSite {
+    Field,
+    ActionInput,
+    QueryInput,
+    Output,
 }
 
 #[derive(Debug)]

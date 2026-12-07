@@ -1,6 +1,8 @@
 //! Diagnostic kinds, severity, and wording.
 
-use crate::problem::{ContainmentSpelling, Edit, ProblemKind, SubsetSpelling};
+use crate::problem::{
+    ContainmentSpelling, Edit, ProblemKind, SubsetSpelling, ValueTypeNameUse, ValueTypeSite,
+};
 use crate::schema::Owner;
 use crate::written::Collection;
 use crate::{Diagnostic, Kind, Position, Severity};
@@ -412,10 +414,27 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
                 Some("Give the pair field a different name to distinguish the two fields.".into()),
             )
         },
-        ValueTypeIsSetName(set, member) => warning(
-            format!("`{set}` is read as a value type and is also the name of a set."),
-            Some(format!("Write `{member}` for a member of `{set}`.")),
-        ),
+        ValueTypeNameInUse(name, usage, replacement, site) => {
+            let role = match usage {
+                ValueTypeNameUse::Set => "a set name",
+                ValueTypeNameUse::ClassificationValue => "a classification value",
+                ValueTypeNameUse::SubsetQualifier => "a subset qualifier",
+            };
+            let hint = match replacement.as_deref() {
+                None => "Use an existing type or choose a different name for the value type.".into(),
+                Some((set, member)) => match (usage, site) {
+                    (ValueTypeNameUse::Set, _) | (_, ValueTypeSite::Field) =>
+                        format!("Write `{member}` for a member of `{set}`."),
+                    (_, ValueTypeSite::ActionInput) =>
+                        format!("Take `{member}` and refuse when it is not in `{name} {set}`."),
+                    (_, ValueTypeSite::QueryInput) =>
+                        format!("Take `{member}`. If membership in `{name} {set}` is required, use optional or many results and return no row for other members."),
+                    (_, ValueTypeSite::Output) =>
+                        format!("Return `{member}`. To limit the result to `{name} {set}`, check membership before returning it."),
+                },
+            };
+            error(format!("`{name}` is {role}, not a value type."), hint)
+        },
     }
 }
 

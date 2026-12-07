@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::Position;
-use crate::problem::{Problem, ProblemKind::*};
+use crate::problem::{Problem, ProblemKind::*, ValueTypeSite};
 use crate::schema::{Field, Type, Unique};
 use crate::written::{self, Collection, FieldKind, Member, Name, UniqueLine};
 
@@ -167,8 +167,7 @@ impl Check<'_> {
             }
             FieldKind::Value { words } => {
                 let ty = self.value(line, words)?;
-                self.note_value(line, &ty, usage);
-                Ok(Some(ty))
+                Ok(self.check_field_type(line, ty, usage))
             }
             FieldKind::Collection {
                 collection,
@@ -176,10 +175,12 @@ impl Check<'_> {
                 singular,
             } => {
                 collection_problems(line, singular.as_ref(), self.problems);
-                let Some(element) = self.element(line, words, singular.as_ref())? else {
+                let Some(element) = self
+                    .element(line, words, singular.as_ref())?
+                    .and_then(|ty| self.check_field_type(line, ty, usage))
+                else {
                     return Ok(None);
                 };
-                self.note_value(line, &element, usage);
                 let mut nested = CheckedBlock::default();
                 if *collection == Collection::Set && matches!(usage, BlockUse::Retained(_)) {
                     nested = self.check_block(
@@ -202,8 +203,16 @@ impl Check<'_> {
         }
     }
 
-    fn note_value(&mut self, line: &written::Field, ty: &Type, usage: BlockUse) {
-        let Type::Value(name) = ty else { return };
+    fn check_field_type(
+        &mut self,
+        line: &written::Field,
+        ty: Type,
+        usage: BlockUse,
+    ) -> Option<Type> {
+        let ty = self.check_value_type(ty, line.at, ValueTypeSite::Field)?;
+        let Type::Value(name) = &ty else {
+            return Some(ty);
+        };
         let warned = if let FieldKind::Collection {
             words,
             singular: None,
@@ -217,12 +226,10 @@ impl Check<'_> {
         } else {
             false
         };
-        if matches!(usage, BlockUse::Retained(_)) && !self.schema.value_types.contains(name) {
-            if !warned {
-                self.warn_value_type(line.at, name);
-            }
-            self.schema.value_types.push(name.clone());
+        if matches!(usage, BlockUse::Retained(_)) {
+            self.register_value_type(name, line.at, warned);
         }
+        Some(ty)
     }
 
     fn unique_line(&mut self, line: &UniqueLine, id: &BlockId, uniques: &mut Vec<Unique>) {

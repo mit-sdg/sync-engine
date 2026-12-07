@@ -32,7 +32,7 @@ SignatureNameCase 30:3: error: The action or query name `Bad` must start with a 
   Start the name with a lowercase letter, as in `publish`.
 NearValueType 31:11: warning: `Targte` is read as a value type.
   Did you mean `Target`?
-ValueTypeIsSetName 32:11: warning: `Items` is read as a value type and is also the name of a set.
+ValueTypeNameInUse 32:11: error: `Items` is a set name, not a value type.
   Write `Item` for a member of `Items`.
 ActionOutputShape 33:17: error: An action has one success shape.
   Remove `optional` or `many` before the outputs. An individual output can be optional or a named collection.

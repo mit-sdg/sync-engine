@@ -68,6 +68,10 @@ impl Check<'_> {
     }
 
     fn export_classification(&mut self, name: &Name, values: &[Name], duplicate: bool) {
+        // Singleton and pair classifications do not create stages.
+        self.resolver
+            .classification_values
+            .extend(values.iter().map(|value| value.text.clone()));
         let binding = || ClassificationBinding {
             at: name.at,
             values: values.iter().map(|value| value.text.clone()).collect(),
