@@ -92,10 +92,12 @@ impl App<'_> {
             encode.push_str("])),\n]),\n");
             decode.push_str("}),\n");
             let args: String = fields.iter().map(|f| format!(", {f}")).collect();
+            let (cache_decl, cache_arg) = super::reactions::cache_arguments(reaction);
             let _ = writeln!(run, "AfterRun::{variant} {{ {pattern} }} => flow.in_reaction({:?}, |flow| {{
                 let cases = select_{method}(cx, flow{args}).map_err(|error| selection_fault(flow, error))?;
+                {cache_decl}
                 for case in cases {{
-                    let result = then_{method}(cx, flow, case);
+                    let result = then_{method}(cx, flow, case{cache_arg});
                     reaction_end(flow, result)?;
                 }}
                 Ok(())

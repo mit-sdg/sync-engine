@@ -48,7 +48,31 @@ impl App<'_> {
                     c::FactForm::Condition(_) => (),
                 }
             }
+            let cached = cached_computations(reaction);
+            let cache = format!("{}Computations", crate::names::identifier(&d.name));
+            if !cached.is_empty() {
+                let _ = writeln!(out, "#[derive(Default)]\nstruct {cache} {{");
+                for (i, expr) in cached.iter().enumerate() {
+                    body.cached.insert(expr.site, i);
+                    let _ = writeln!(
+                        out,
+                        "result_{i}: ::std::cell::OnceCell<{}>,",
+                        self.types.value(expr.value)
+                    );
+                }
+                out.push_str("}\n");
+            }
+            body.reads.clear();
+            let mut then = String::new();
+            let exits = always_exits(&reaction.then);
+            body.steps(&reaction.then, exits, &mut then);
+            captured.retain(|local| body.reads.contains(&local.id));
             let case = format!("{}Case", crate::names::identifier(&d.name));
+            let shape = if reaction.where_.is_empty() {
+                format!("[{case}; 1]")
+            } else {
+                format!("Vec<{case}>")
+            };
             let _ = writeln!(out, "struct {case} {{");
             for local in &captured {
                 let _ = writeln!(
@@ -60,10 +84,10 @@ impl App<'_> {
             }
             let _ = writeln!(
                 out,
-                "}}\nfn select_{name}(cx: &Cx<'_>, flow: &Flow{input}) -> Result<Vec<{case}>, NotFound> {{"
+                "}}\nfn select_{name}(cx: &Cx<'_>, flow: &Flow{input}) -> Result<{shape}, NotFound> {{"
             );
             if reaction.where_.is_empty() {
-                let _ = write!(out, "Ok(vec![{case} {{");
+                let _ = write!(out, "Ok([{case} {{");
                 for local in &captured {
                     let _ = write!(out, "{},", body.var(local.id));
                 }
@@ -92,7 +116,8 @@ impl App<'_> {
                 let _ = writeln!(out, "cases.push({case} {{");
                 for local in &captured {
                     let name = body.var(local.id);
-                    let _ = writeln!(out, "{name}: owned(&{name}),");
+                    let value = body.use_value(name, local.value, levels == 0);
+                    let _ = writeln!(out, "{},", super::types::initialize(name, &value));
                 }
                 out.push_str("});\n");
                 for _ in 0..levels + usize::from(has_skip) {
@@ -105,12 +130,16 @@ impl App<'_> {
                 .map(|local| body.var(local.id))
                 .collect::<Vec<_>>()
                 .join(", ");
+            let cache_param = if cached.is_empty() {
+                String::new()
+            } else {
+                format!(", computation_cache: &{cache}")
+            };
             let _ = writeln!(
                 out,
-                "fn then_{name}(cx: &Cx<'_>, flow: &mut Flow, {case} {{ {fields} }}: {case}) -> Result<(), Exit> {{"
+                "fn then_{name}(cx: &Cx<'_>, flow: &mut Flow, {case} {{ {fields} }}: {case}{cache_param}) -> Result<(), Exit> {{"
             );
-            let exits = always_exits(&reaction.then);
-            body.steps(&reaction.then, exits, out);
+            out.push_str(&then);
             if !exits {
                 out.push_str("Ok(())\n");
             }
@@ -136,7 +165,7 @@ impl App<'_> {
             });
             let _ = writeln!(
                 out,
-                "let {name}_cases = flow.in_reaction({:?}, |flow| {{
+                "let _reaction_{name}_cases = flow.in_reaction({:?}, |flow| {{
                 let selected = select_{name}(cx, flow{arguments});
                 selected.map_err(|error| selection_fault(flow, error))
             }}){};",
@@ -157,11 +186,18 @@ impl App<'_> {
             if ids.len() > 1 {
                 out.push_str("#[cfg(debug_assertions)]\nlet before = flow.savepoint();\n");
             }
+            let cache_args = if let c::Body::Reaction(reaction) = &d.body {
+                cache_arguments(reaction)
+            } else {
+                ("", "")
+            };
+            let (cache_decl, cache_arg) = cache_args;
             let _ = writeln!(
                 out,
                 "flow.in_reaction({:?}, |flow| {{
-                for case in {name}_cases {{
-                    let result = then_{name}(cx, flow, case);
+                {cache_decl}
+                for case in _reaction_{name}_cases {{
+                    let result = then_{name}(cx, flow, case{cache_arg});
                     reaction_end(flow, result)?;
                 }}
                 Ok::<(), Exit>(())
@@ -210,7 +246,15 @@ impl App<'_> {
                             .iter()
                             .enumerate()
                             .find(|(_, part)| part.name == input.part)?;
-                        (part, format!("owned(&{})", call.params[index].0))
+                        let name = &call.params[index].0;
+                        (
+                            part,
+                            if super::calls::copy_part(part) {
+                                name.clone()
+                            } else {
+                                format!("owned(&{name})")
+                            },
+                        )
                     } else {
                         let output = trigger.outputs.iter().find(|p| p.local == local.id)?;
                         let (index, part) = call
@@ -219,10 +263,15 @@ impl App<'_> {
                             .iter()
                             .enumerate()
                             .find(|(_, part)| part.name == output.part)?;
-                        let value = if call.call.outputs.len() == 1 {
-                            "owned(&output)".into()
+                        let access = if call.call.outputs.len() == 1 {
+                            "output".into()
                         } else {
-                            format!("owned(&output.{})", call.call.names.fields[index])
+                            format!("output.{}", call.call.names.fields[index])
+                        };
+                        let value = if super::calls::copy_part(part) {
+                            access
+                        } else {
+                            format!("owned(&{access})")
                         };
                         (part, value)
                     };
@@ -238,6 +287,54 @@ impl App<'_> {
                 }
             })
             .collect()
+    }
+}
+
+fn cached_computations(reaction: &c::Reaction) -> Vec<&c::Expr> {
+    if !reaction
+        .where_
+        .iter()
+        .any(|fact| matches!(fact.form, c::FactForm::Each(_)))
+    {
+        return Vec::new();
+    }
+    reaction
+        .then
+        .iter()
+        .filter_map(|step| {
+            let c::StepForm::Bind(bind) = &step.form else {
+                return None;
+            };
+            let c::Expression::Call(call) = &bind.value.form else {
+                return None;
+            };
+            if !matches!(call.target, c::Target::Computation(_)) {
+                return None;
+            }
+            // A trigger binding or the flow's time has the same value for every case.
+            call.arguments
+                .iter()
+                .all(|arg| match arg.value.form {
+                    c::Expression::Binding(id) => reaction
+                        .locals
+                        .iter()
+                        .any(|local| local.id == id && local.value == arg.value.value),
+                    c::Expression::Now => true,
+                    _ => false,
+                })
+                .then_some(&bind.value)
+        })
+        .collect()
+}
+
+pub(super) fn cache_arguments(reaction: &c::Reaction) -> (&'static str, &'static str) {
+    if cached_computations(reaction).is_empty() {
+        ("", "")
+    } else {
+        (
+            "let computation_cache = Default::default();",
+            ", &computation_cache",
+        )
     }
 }
 

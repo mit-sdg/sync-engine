@@ -28,13 +28,13 @@ impl Actions for Pinning {
         }))
     }
 
-    fn unpin(&self, tx: &mut Tx<'_>, item: Item, scope: Scope) -> Result<PinId, UnpinRefusal> {
+    fn unpin(&self, tx: &mut Tx<'_>, item: Item, scope: Scope) -> Result<(), UnpinRefusal> {
         let mut pins = tx.pins();
         let pin = pins
             .find_by_item_and_scope(&item, &scope)
             .ok_or(UnpinRefusal::ItemNotPinned)?;
         let _ = pins.remove(pin);
-        Ok(pin)
+        Ok(())
     }
 
     fn set_priority(
@@ -79,6 +79,10 @@ impl Queries for Pinning {
         rows.reverse();
         rows.sort_by(|a, b| compare_priorities(&b.priority, &a.priority));
         rows
+    }
+
+    fn pin_for(&self, tx: &ReadTx<'_>, item: Item, scope: Scope) -> Option<PinId> {
+        tx.pins().find_by_item_and_scope(&item, &scope)
     }
 
     fn is_pinned(&self, tx: &ReadTx<'_>, item: Item, scope: Scope) -> Boolean {

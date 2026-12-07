@@ -212,6 +212,7 @@ mod state_access {
             post: PostId,
         ) -> ::std::option::Option<PostDetailsRow>;
         fn body_of(&self, tx: &ReadTx<'_>, post: PostId) -> values::Body;
+        fn broken_optional(&self, tx: &ReadTx<'_>, post: PostId) -> ::std::option::Option<PostId>;
         fn posts(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PostsRow>;
     }
     mod wire_impls {

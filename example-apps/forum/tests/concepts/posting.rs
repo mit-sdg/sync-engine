@@ -47,7 +47,7 @@ fn create_edit_and_delete_keep_the_authored_fields() {
         assert_eq!(row.edited_at, Some(Time(3)));
     });
     run(&mut store, 103, |flow| {
-        assert_eq!(Posting.delete(&mut state.tx(flow).unwrap(), post), post);
+        Posting.delete(&mut state.tx(flow).unwrap(), post);
         assert!(
             Posting
                 .get_post(&state.read_tx(flow).unwrap(), post)
@@ -63,9 +63,10 @@ fn create_edit_and_delete_keep_the_authored_fields() {
         ))
     });
     let delete = store.flow(105, 0, |flow| {
-        Ok::<_, ()>(Posting.delete(&mut state.tx(flow).unwrap(), post))
+        Posting.delete(&mut state.tx(flow).unwrap(), post);
+        Ok::<_, ()>(())
     });
-    for result in [edit, delete] {
+    for result in [edit.map(|_| ()), delete] {
         assert!(
             matches!(result, Err(Failure::Fault(fault)) if fault.kind == FaultKind::MissingMember)
         );

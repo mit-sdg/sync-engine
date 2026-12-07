@@ -35,6 +35,14 @@ pub(super) fn field_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<S
         .collect()
 }
 
+pub(super) fn initialize(field: &str, value: &str) -> String {
+    if field == value {
+        field.into()
+    } else {
+        format!("{field}: {value}")
+    }
+}
+
 pub(super) fn field(fields: &[c::Field], name: &str) -> String {
     fields
         .iter()
@@ -269,6 +277,18 @@ pub(super) fn counted(count: c::RowCount, ty: &str) -> String {
         c::RowCount::Optional => format!("Option<{ty}>"),
         c::RowCount::Many => format!("Vec<{ty}>"),
     }
+}
+
+pub(super) fn identity_result(program: &c::Composition, shape: &c::ResultShape) -> bool {
+    fn holds(program: &c::Composition, value: c::Value) -> bool {
+        match &program.types[value.ty.0] {
+            c::Type::Identity(_) => true,
+            c::Type::List { element, .. } => holds(program, *element),
+            c::Type::Row { fields, .. } => fields.iter().any(|field| holds(program, field.value)),
+            _ => false,
+        }
+    }
+    matches!(shape, c::ResultShape::Row { fields, .. } if fields.iter().any(|field| holds(program, field.value)))
 }
 
 impl App<'_> {

@@ -57,14 +57,13 @@ impl Actions for Tagging {
         Ok(target)
     }
 
-    fn delete_tag(&self, tx: &mut Tx<'_>, tag: TagId) -> TagId {
+    fn delete_tag(&self, tx: &mut Tx<'_>, tag: TagId) {
         let mut lists = tx.tag_lists();
         let ids: Vec<_> = lists.by_applied(tag).collect();
         for id in ids {
             remove_application(&mut lists, id, tag);
         }
         let _ = tx.tags().remove(tag);
-        tag
     }
 
     fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {

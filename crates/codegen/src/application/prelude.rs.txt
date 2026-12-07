@@ -103,3 +103,101 @@ fn sum_counts(items: Vec<usize>) -> Result<usize, NotFound> {
     items.into_iter().try_fold(0usize, usize::checked_add)
         .ok_or_else(|| Fault::execution("sum of counts overflowed").into())
 }
+
+fn read_result<T>(flow: &Flow, value: T) -> Result<T, NotFound> {
+    flow.first_fault().map_or(Ok(value), |fault| Err(fault.into()))
+}
+
+fn decode_set<T: Wire + Eq + Clone>(value: &Value, wire: &WireCx) -> Result<Vec<T>, BadInput> {
+    let set = ::engine::Set::<T>::decode(value, wire)?;
+    Ok(set.iter().cloned().collect())
+}
+
+fn decode_optional_set<T: Wire + Eq + Clone>(value: &Value, wire: &WireCx) -> Result<Option<Vec<T>>, BadInput> {
+    match value {
+        Value::Null => Ok(None),
+        value => decode_set(value, wire).map(Some),
+    }
+}
+
+fn normalize_set<T: Clone + Eq + ::std::hash::Hash>(mut items: Vec<T>) -> Vec<T> {
+    let mut seen = ::std::collections::HashSet::new();
+    items.retain(|item| seen.insert(item.clone()));
+    items
+}
+
+fn same_set<A, B>(left: &[A], right: &[B], equal: impl Fn(&A, &B) -> bool) -> bool {
+    left.iter().all(|a| right.iter().any(|b| equal(a, b)))
+        && right.iter().all(|b| left.iter().any(|a| equal(a, b)))
+}
+
+type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
+
+impl App {
+    fn run_request<I, A>(
+        &mut self,
+        now: u64,
+        seed: u64,
+        input: I,
+        run: RunRequest<I, A>,
+    ) -> Reply<A, Code> {
+        let cx = Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after };
+        let result = self.store.flow(now, seed, |flow| {
+            let result = run(&cx, flow, input);
+            request_end(flow, result)
+        });
+        Reply::from_flow(result, |fault| record_trace(&mut self.traces, fault))
+    }
+}
+
+fn dispatch_request<I: Wire, A: Wire>(
+    app: &mut App,
+    now: u64,
+    seed: u64,
+    input: &Value,
+    run: fn(&mut App, u64, u64, I) -> Reply<A, Code>,
+) -> Reply<Value, Code> {
+    let Ok(input) = I::decode(input, app.wire()) else { return Reply::Failed("BadInput") };
+    match run(app, now, seed, input) {
+        Reply::Answered(answer) => Reply::Answered(answer.encode(app.wire())),
+        Reply::Failed(code) => Reply::Failed(code),
+        Reply::CommittedError(code) => Reply::CommittedError(code),
+        Reply::Faulted(trace) => Reply::Faulted(trace),
+    }
+}
+
+fn direct_result<T>(call: Call<T, Code>) -> Result<T, Code> {
+    match call {
+        Call::Done(output) => Ok(output),
+        Call::Refused(code) | Call::Aborted(code) => Err(code),
+        Call::Faulted => Err("InternalError"),
+    }
+}
+
+fn direct_read<T>(flow: &Flow, result: Result<T, NotFound>) -> Result<T, Code> {
+    result.map_err(|error| match error {
+        NotFound::Member { code, .. } => code,
+        NotFound::Fault(fault) => {
+            flow.record_fault(fault);
+            "InternalError"
+        }
+    })
+}
+
+fn check_output(flow: &Flow, declaration: &'static str, member: bool) -> Result<(), Fault> {
+    if member { return Ok(()) }
+    let fault = Fault::invalid_output(declaration);
+    flow.record_fault(fault.clone());
+    Err(fault)
+}
+
+
+impl App {
+    fn read_view<T>(&mut self, now: u64, read: impl FnOnce(&Cx<'_>, &Flow) -> Result<T, NotFound>) -> Result<T, NotFound> {
+        let cx = Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after };
+        self.store.read(now, |flow| read(&cx, flow)).map_err(|error| match error {
+            Failure::Refused(error) => error,
+            Failure::Fault(fault) => fault.into(),
+        })
+    }
+}

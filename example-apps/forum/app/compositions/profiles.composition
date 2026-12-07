@@ -45,6 +45,11 @@ request searchUsers(session, query: Authenticating.Username) at "/users/search"
   -- The forum has no active course seats.
   fail NotFound
 
+computation userReference(ref: Authenticating.Ref) : (users: seq of Authenticating.User)
+
 request resolvePublicUser(ref) at "/users/resolve"
+  if user = first(userReference(ref)) where user in Authenticating.Users
+    account = Authenticating.getById(user) otherwise NotFound
+    answer (user, username: account.username)
   account = Authenticating.resolveIdentity(ref) otherwise none
   answer (account.user, account.username)

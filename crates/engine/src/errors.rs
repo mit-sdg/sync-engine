@@ -23,6 +23,8 @@ pub enum FaultKind {
     UnhandledRefusal,
     Execution,
     SiblingWrite,
+    UnsetAtStartup,
+    InvalidOutput,
 }
 
 /// A fault that prevents a flow from committing.
@@ -44,6 +46,10 @@ impl Fault {
     /// An execution failure in an application composition.
     pub fn execution(declaration: &'static str) -> Self {
         Self::at(FaultKind::Execution, declaration)
+    }
+
+    pub fn invalid_output(part: &'static str) -> Self {
+        Self::at(FaultKind::InvalidOutput, part)
     }
 
     pub(crate) fn at(kind: FaultKind, declaration: &'static str) -> Self {
@@ -88,6 +94,8 @@ impl fmt::Display for Fault {
             FaultKind::EntropyUnavailable => "Secure entropy unavailable",
             FaultKind::UnhandledRefusal => "Unhandled action refusal",
             FaultKind::Execution => "Composition execution failed",
+            FaultKind::InvalidOutput => "Concept returned a non-member",
+            FaultKind::UnsetAtStartup => "Identity singleton not yet set by startup",
             FaultKind::SiblingWrite => "Sibling reactions wrote different values",
         };
         write!(f, "{reason} ({})", self.declaration)?;

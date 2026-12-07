@@ -12,7 +12,8 @@ use super::{outside, run};
 
 fn setup() -> (Store, State, [User; 2], [Context; 4]) {
     let mut store = Store::new().unwrap();
-    let (hosting_state, hosting) = Hosting::install(&mut store).unwrap();
+    let hosting_state = super::hosting::started(&mut store);
+    let hosting = Hosting;
     let forum = run(&mut store, 0, |flow| {
         hosting.forum(&hosting_state.read_tx(flow).unwrap())
     });

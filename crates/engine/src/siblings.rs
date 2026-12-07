@@ -79,6 +79,31 @@ impl Flow {
         self.journal.note(Write(target, Some(value)));
     }
 
+    pub(crate) fn assign_row(
+        &mut self,
+        relations: Relations,
+        key: Key,
+        row: Option<Ref>,
+        value: &(Value, &'static [&'static str]),
+    ) {
+        if let Value::Object(fields) = &value.0 {
+            for (name, value_to_write) in fields {
+                if value.1.contains(&name.as_str()) {
+                    continue;
+                }
+                let target = Target {
+                    relation: relations.index(),
+                    key,
+                    row,
+                    path: vec![name.clone()],
+                    element: None,
+                };
+                self.journal
+                    .note(Write(target, Some(value_to_write.clone())));
+            }
+        }
+    }
+
     pub(crate) fn row_writes(
         &mut self,
         relations: Relations,

@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use crate::{Flow, Ref, Relations, Store, flow::Slot};
 
 /// A seq field with positional edits.
@@ -47,11 +49,11 @@ impl<T> Sequence<T> {
 
 // Spaced tags return with persistence.
 #[derive(Clone, Copy)]
-pub(crate) struct Order(Slot<Vec<Ref>>, Relations);
+pub(crate) struct Order(Slot<VecDeque<Ref>>, Relations);
 
 impl Order {
     pub fn new(store: &mut Store, relations: Relations) -> Self {
-        Self(store.slot(vec![]), relations)
+        Self(store.slot(VecDeque::new()), relations)
     }
 
     pub fn iter(self, flow: &Flow) -> impl Iterator<Item = Ref> {

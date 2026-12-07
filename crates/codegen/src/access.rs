@@ -310,7 +310,14 @@ fn singleton(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
     } else {
         ("()".into(), ".copied()".into(), String::new(), "()".into())
     };
-    if required {
+    if block.base.is_some() && block.kind.count() == Some(&SingletonCount::Exactly) {
+        method(out, "is_set(&self) -> bool", "self.0.get().is_some()");
+        method(
+            out,
+            &format!("get(&self) -> {ty}"),
+            &format!("{ty}(self.0.required_identity())"),
+        );
+    } else if required {
         let body = block
             .view
             .as_ref()

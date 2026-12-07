@@ -14,7 +14,8 @@ use super::{outside, run};
 
 fn setup() -> (Store, State, [Item; 3], [Scope; 2]) {
     let mut store = Store::new().unwrap();
-    let (hosting_state, hosting) = Hosting::install(&mut store).unwrap();
+    let hosting_state = super::hosting::started(&mut store);
+    let hosting = Hosting;
     let forum = run(&mut store, 0, |flow| {
         hosting.forum(&hosting_state.read_tx(flow).unwrap())
     });
@@ -95,7 +96,7 @@ fn duplicate_pins_are_refused_but_scopes_are_independent() {
 fn reprioritizing_reorders_and_unpin_returns_exactly_the_removed_pin() {
     let (mut store, state, [post, reply, _], [forum, ..]) = setup();
     let id = pin(&mut store, &state, post, forum, "1", 20);
-    let removed = pin(&mut store, &state, reply, forum, "5", 30);
+    let _removed = pin(&mut store, &state, reply, forum, "5", 30);
     assert_eq!(
         store.flow(0, 0, |flow| Pinning.set_priority(
             &mut state.tx(flow).unwrap(),
@@ -115,7 +116,7 @@ fn reprioritizing_reorders_and_unpin_returns_exactly_the_removed_pin() {
             reply,
             forum
         )),
-        Ok(removed)
+        Ok(())
     );
     assert_eq!(pinned(&mut store, &state, forum), [(post, priority("10"))]);
     assert_eq!(

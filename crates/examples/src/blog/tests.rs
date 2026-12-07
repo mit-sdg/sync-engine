@@ -467,3 +467,191 @@ fn sibling_checks_include_an_explicit_assignment_of_the_existing_value() {
     };
     assert_eq!(app.trace(trace).unwrap().kind, FaultKind::SiblingWrite);
 }
+
+#[test]
+fn generated_names_leave_inputs_visible_in_comprehensions_and_membership() {
+    let mut app = app();
+    assert_eq!(
+        answered(app.echo_items(11, 3, EchoItemsInput { items: vec![3, 4] })).copied,
+        [3, 4]
+    );
+    assert!(
+        answered(app.contains_number(
+            11,
+            3,
+            ContainsNumberInput {
+                a: vec![3, 4],
+                number: 4
+            }
+        ))
+        .found
+    );
+}
+
+#[test]
+fn set_inputs_reject_duplicates_and_compare_without_order() {
+    let mut app = app();
+    let input = Value::Object(vec![(
+        "choices".into(),
+        Value::List(vec![Value::Integer(1), Value::Integer(1)]),
+    )]);
+    assert_eq!(
+        app.dispatch("countChoices", 12, 3, &input),
+        Some(Reply::Failed("BadInput"))
+    );
+    let out = answered(app.same_choices(
+        12,
+        3,
+        SameChoicesInput {
+            left: vec![1, 2],
+            right: vec![2, 1],
+        },
+    ));
+    let counted = answered(app.count_choices(
+        12,
+        3,
+        CountChoicesInput {
+            choices: vec![1, 1, 2],
+        },
+    ));
+    assert_eq!(counted.n, 2);
+    assert!(out.same);
+}
+
+#[test]
+fn an_optional_argument_skips_a_total_single_column_view() {
+    let mut app = app();
+    assert!(
+        answered(app.skipped_total(11, 3, SkippedTotalInput { post: None }))
+            .body
+            .is_none()
+    );
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "A body");
+    assert_eq!(
+        answered(app.skipped_total(11, 3, SkippedTotalInput { post: Some(post) }))
+            .body
+            .unwrap()
+            .0,
+        "A body"
+    );
+}
+
+#[test]
+fn predicate_sort_keys_still_surface_query_errors() {
+    let mut app = app();
+    let post =
+        PostingPostId::decode(&Value::String("Posting.Posts/999".into()), app.wire()).unwrap();
+    assert_eq!(
+        app.ranked_probe(12, 3, RankedProbeInput { post }),
+        Reply::Failed("PostNotFound")
+    );
+}
+
+#[test]
+fn non_member_outputs_fault_before_any_reaction_and_in_optional_and_many_queries() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let Reply::Faulted(trace) = app.create_post(
+        12,
+        3,
+        CreatePostInput {
+            author,
+            body: posting::values::Body("ghost".into()),
+        },
+    ) else {
+        panic!("expected boundary fault")
+    };
+    assert_eq!(app.trace(trace).unwrap().kind, FaultKind::InvalidOutput);
+    assert_eq!(app.trace(trace).unwrap().declaration, "Posting.create.post");
+    assert!(app.pending_after().unwrap().is_empty());
+    let post = create(&mut app, author, "broken rows");
+    let Reply::Faulted(trace) = app.broken_query(12, 3, BrokenQueryInput { post }) else {
+        panic!("expected optional query fault")
+    };
+    assert_eq!(app.trace(trace).unwrap().kind, FaultKind::InvalidOutput);
+    let Reply::Faulted(trace) = app.count_posts(12, 3, CountPostsInput {}) else {
+        panic!("expected many-row query fault")
+    };
+    assert_eq!(app.trace(trace).unwrap().declaration, "Posting.posts.post");
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn sibling_assignments_include_an_existing_singleton_value() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "ok");
+    let Reply::Faulted(trace) = app.edit_post(
+        12,
+        3,
+        EditPostInput {
+            post,
+            body: posting::values::Body("limits".into()),
+        },
+    ) else {
+        panic!("expected sibling conflict")
+    };
+    assert_eq!(app.trace(trace).unwrap().kind, FaultKind::SiblingWrite);
+}
+
+#[test]
+fn direct_calls_keep_checks_and_transactions_and_skip_both_kinds_of_reactions() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = app
+        .without_reactions(12, 3, |d| {
+            let post = d.posting.create(
+                posting::Author::bind(author.into()),
+                posting::values::Body("direct".into()),
+            )?;
+            assert!(d.posting.post_details(post).is_some());
+            Ok(post)
+        })
+        .unwrap();
+    assert!(app.pending_after().unwrap().is_empty());
+    let decoded = PostingPostId::from_ref(post.into());
+    assert!(!app.is_draft(12, decoded).unwrap());
+    assert_eq!(
+        app.without_reactions(13, 3, |d| {
+            d.posting
+                .edit(post, posting::values::Body("rolled back".into()))?;
+            Err::<(), _>("Stop")
+        }),
+        Err(engine::Failure::Refused("Stop"))
+    );
+    assert_eq!(
+        answered(app.body_of(14, 3, BodyOfInput { post: decoded }))
+            .body
+            .0,
+        "direct"
+    );
+    let ghost =
+        PostingPostId::decode(&Value::String("Posting.Posts/999".into()), app.wire()).unwrap();
+    assert_eq!(
+        app.without_reactions(14, 3, |d| d.posting.edit(
+            posting::PostId::from_ref(ghost.into()),
+            posting::values::Body("invalid".into())
+        )),
+        Err(engine::Failure::Refused("PostNotFound"))
+    );
+}
+
+#[test]
+fn invariant_computation_in_a_reaction_serves_every_case() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "original");
+    assert!(matches!(
+        app.edit_post(
+            12,
+            3,
+            EditPostInput {
+                post,
+                body: posting::values::Body("cached label".into()),
+            }
+        ),
+        Reply::Answered(_)
+    ));
+    assert_eq!(app.categories_for(12, post).unwrap().len(), 2);
+}

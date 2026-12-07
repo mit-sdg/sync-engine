@@ -35,7 +35,7 @@ actions
     Places the item in the parent's conversation, one level beneath the parent.
     refuses ItemAlreadyInConversation when a node already places the item
 
-  remove(Node) : (Node)
+  remove(Node)
     Removes the node and also removes its conversation if no nodes remain.
     refuses NodeHasChildren when another node has this node as its parent
 

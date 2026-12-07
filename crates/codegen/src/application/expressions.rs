@@ -1,4 +1,7 @@
-use std::{collections::HashMap, fmt::Write};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 
 use composition::checked as c;
 
@@ -11,6 +14,9 @@ use crate::names::{Names, snake};
 pub(super) struct Body<'a, 'app> {
     pub app: &'a App<'app>,
     locals: HashMap<c::BindingId, (String, c::Value)>,
+    pub reads: HashSet<c::BindingId>,
+    pub cached: HashMap<c::Site, usize>,
+    movable: HashSet<c::BindingId>,
     names: Names,
     pub handlers: &'a [c::Handler],
     pub step_outputs: Vec<c::Local>,
@@ -24,12 +30,19 @@ pub(super) struct Body<'a, 'app> {
 impl<'a, 'app> Body<'a, 'app> {
     pub(super) fn new(app: &'a App<'app>) -> Self {
         let mut names = Names::default();
-        for name in ["cx", "flow", "cases", "rows", "keys", "input", "wire"] {
+        for name in [
+            "cx", "flow", "cases", "rows", "keys", "input", "wire", "items", "a", "b", "row",
+            "value", "item", "id", "selected", "seen", "offset", "limit", "left", "right",
+            "output", "code",
+        ] {
             names.claim(name);
         }
         Self {
             app,
             locals: HashMap::new(),
+            reads: HashSet::new(),
+            cached: HashMap::new(),
+            movable: HashSet::new(),
             names,
             handlers: &[],
             step_outputs: Vec::new(),
@@ -66,7 +79,25 @@ impl<'a, 'app> Body<'a, 'app> {
     pub(super) fn temp(&mut self, purpose: &str) -> String {
         let n = self.next;
         self.next += 1;
-        format!("_{purpose}_{n}")
+        self.names.claim(&format!("{purpose}_{n}"))
+    }
+
+    pub(super) fn use_value(&self, name: &str, value: c::Value, move_value: bool) -> String {
+        if move_value || self.copy(value) {
+            name.into()
+        } else if matches!(self.ty(value), c::Type::Value(name) if name != "Text") {
+            format!("owned(&{name})")
+        } else {
+            format!("({name}).clone()")
+        }
+    }
+
+    pub(super) fn copy(&self, value: c::Value) -> bool {
+        match self.ty(value) {
+            c::Type::Unit | c::Type::Identity(_) | c::Type::Classification { .. } => true,
+            c::Type::Value(name) => matches!(name.as_str(), "Boolean" | "Count" | "Time"),
+            _ => false,
+        }
     }
 
     pub(super) fn ty(&self, value: c::Value) -> &c::Type {
@@ -79,9 +110,14 @@ impl<'a, 'app> Body<'a, 'app> {
             Literal(literal) => self.literal(literal, expr.value),
             Now => "flow.now()".into(),
             Binding(id) => {
+                self.reads.insert(*id);
                 let name = self.var(*id);
                 let original = self.locals.get(id).map_or(expr.value, |(_, value)| *value);
-                self.adapt(format!("owned(&{name})"), original, expr.value)
+                self.adapt(
+                    self.use_value(name, original, self.movable.contains(id)),
+                    original,
+                    expr.value,
+                )
             }
             Constant(id) => {
                 let c::Body::Constant(value) = &self.app.program.declarations[id.0].body else {
@@ -90,6 +126,22 @@ impl<'a, 'app> Body<'a, 'app> {
                 self.adapt(self.expr_literal(value), value.value, expr.value)
             }
             Fields { row, path } => {
+                if let (c::Expression::Binding(id), [part]) = (&row.form, path.as_slice())
+                    && let Some((name, actual)) = self.locals.get(id)
+                    && *actual == row.value
+                    && !missing(*actual)
+                    && let c::Type::Row { fields, .. } = self.ty(*actual)
+                    && let Some(column) = fields.iter().find(|column| column.name == part.name)
+                {
+                    let code = self.use_value(
+                        &format!("{name}.{}", field(fields, &part.name)),
+                        column.value,
+                        self.movable.contains(id),
+                    );
+                    let actual = column.value;
+                    self.reads.insert(*id);
+                    return self.adapt(code, actual, expr.value);
+                }
                 let mut code = self.expr(row);
                 let mut value = row.value;
                 for part in path {
@@ -142,12 +194,9 @@ impl<'a, 'app> Body<'a, 'app> {
                 let mut code = format!("{name} {{");
                 for arg in fields {
                     if let Some(part) = shape.iter().find(|part| part.name == arg.part) {
-                        let _ = write!(
-                            code,
-                            "{}: {},",
-                            field(&shape, &arg.part),
-                            self.as_value(&arg.value, part.value)
-                        );
+                        let name = field(&shape, &arg.part);
+                        let value = self.as_value(&arg.value, part.value);
+                        let _ = write!(code, "{},", types::initialize(&name, &value));
                     }
                 }
                 code.push('}');
@@ -226,6 +275,30 @@ impl<'a, 'app> Body<'a, 'app> {
                 self.flag(operands, expr.value)
             }
         }
+    }
+
+    pub(super) fn answer_value(&mut self, expr: &c::Expr, expected: c::Value) -> String {
+        if let c::Expression::Record(parts) = &expr.form
+            && parts.iter().all(|part| {
+                matches!(
+                    part.value.form,
+                    c::Expression::Binding(_) | c::Expression::Literal(_)
+                )
+            })
+        {
+            let mut repeated = HashSet::new();
+            for part in parts {
+                if let c::Expression::Binding(id) = part.value.form
+                    && !self.movable.insert(id)
+                {
+                    repeated.insert(id);
+                }
+            }
+            self.movable.retain(|id| !repeated.contains(id));
+        }
+        let result = self.as_value(expr, expected);
+        self.movable.clear();
+        result
     }
 
     pub(super) fn condition(&mut self, expr: &c::Expr) -> String {
@@ -373,6 +446,17 @@ impl<'a, 'app> Body<'a, 'app> {
         self.flag(code, value)
     }
 
+    fn comparison_operand(&mut self, expr: &c::Expr) -> String {
+        if let c::Expression::Binding(id) = expr.form
+            && let Some((name, actual)) = self.locals.get(&id)
+            && self.app.types.value(*actual) == self.app.types.value(expr.value)
+        {
+            self.reads.insert(id);
+            return name.clone();
+        }
+        self.expr(expr)
+    }
+
     fn compare(
         &mut self,
         value: c::Value,
@@ -381,11 +465,40 @@ impl<'a, 'app> Body<'a, 'app> {
         right: &c::Expr,
     ) -> String {
         use c::Comparison::*;
-        let a = self.expr(left);
-        let b = self.expr(right);
+        let same_types =
+            self.app.types.value(present(left.value)) == self.app.types.value(present(right.value));
+        let direct =
+            same_types && !self.is_set(left.value) && !self.is_set(right.value) && op != In;
+        let borrow = direct
+            && (!missing(left.value) && !missing(right.value)
+                || op == Is && missing(left.value) != missing(right.value));
+        let a = if borrow && (missing(left.value) || !missing(right.value)) {
+            self.comparison_operand(left)
+        } else {
+            self.expr(left)
+        };
+        let b = if borrow && (missing(right.value) || !missing(left.value)) {
+            self.comparison_operand(right)
+        } else {
+            self.expr(right)
+        };
+        if direct && op == Is && missing(left.value) != missing(right.value) {
+            let a = if missing(left.value) {
+                a
+            } else {
+                format!("Some({a})")
+            };
+            let b = if missing(right.value) {
+                b
+            } else {
+                format!("Some({b})")
+            };
+            return self.flag(format!("({a}) == ({b})"), value);
+        }
         if !missing(left.value)
             && !missing(right.value)
             && self.app.types.value(left.value) == self.app.types.value(right.value)
+            && !self.is_set(left.value)
             && op != In
         {
             let op = match op {
@@ -401,8 +514,10 @@ impl<'a, 'app> Body<'a, 'app> {
         }
         let test = match op {
             Is | IsNot => {
-                let equal = if self.app.types.value(present(left.value))
-                    == self.app.types.value(present(right.value))
+                let equal = if !self.is_set(left.value)
+                    && !self.is_set(right.value)
+                    && self.app.types.value(present(left.value))
+                        == self.app.types.value(present(right.value))
                 {
                     "a == b".into()
                 } else {
@@ -439,8 +554,21 @@ impl<'a, 'app> Body<'a, 'app> {
         self.flag(code, value)
     }
 
+    pub(super) fn is_set(&self, value: c::Value) -> bool {
+        matches!(
+            self.ty(value),
+            c::Type::List {
+                order: c::ListOrder::Set,
+                ..
+            }
+        )
+    }
+
     fn equal(&self, left: c::Value, right: c::Value, a: &str, b: &str) -> String {
-        if self.app.types.value(left) == self.app.types.value(right) {
+        if !self.is_set(left)
+            && !self.is_set(right)
+            && self.app.types.value(left) == self.app.types.value(right)
+        {
             return format!("{a} == {b}");
         }
         if missing(left) || missing(right) {
@@ -463,8 +591,20 @@ impl<'a, 'app> Body<'a, 'app> {
             (c::Type::Identity(_), c::Type::Identity(_)) => {
                 format!("Ref::from(*({a})) == Ref::from(*({b}))")
             }
-            (c::Type::List { element: left, .. }, c::Type::List { element: right, .. }) => {
+            (
+                c::Type::List {
+                    element: left,
+                    order: left_order,
+                },
+                c::Type::List {
+                    element: right,
+                    order: right_order,
+                },
+            ) => {
                 let equal = self.equal(*left, *right, "left", "right");
+                if *left_order == c::ListOrder::Set || *right_order == c::ListOrder::Set {
+                    return format!("same_set({a}, {b}, |left, right| {equal})");
+                }
                 format!(
                     "({a}).len() == ({b}).len() && ({a}).iter().zip(({b}).iter()).all(|(left, right)| {equal})"
                 )

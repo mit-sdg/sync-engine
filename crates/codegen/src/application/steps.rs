@@ -32,7 +32,12 @@ impl<'a> Body<'a, '_> {
                 if ignoring {
                     let _ = writeln!(out, "'step: {{ {value}; }}");
                 } else {
-                    let _ = writeln!(out, "{value};");
+                    let suffix = if value.starts_with('{') || value.starts_with("match ") {
+                        ""
+                    } else {
+                        ";"
+                    };
+                    let _ = writeln!(out, "{value}{suffix}");
                 }
             }
             Bind(bind) => {
@@ -76,7 +81,16 @@ impl<'a> Body<'a, '_> {
                         self.set_local_value(&local);
                     }
                 } else {
-                    let value = self.expr(&bind.value);
+                    let mut value = self.expr(&bind.value);
+                    if let Some(index) = self.cached.get(&bind.value.site) {
+                        let cache =
+                            format!("computation_cache.result_{index}.get_or_init(|| {value})");
+                        value = if self.copy(bind.value.value) {
+                            format!("*{cache}")
+                        } else {
+                            format!("owned({cache})")
+                        };
+                    }
                     self.bind(bind, &value, None, out);
                 }
             }
@@ -132,7 +146,7 @@ impl<'a> Body<'a, '_> {
                 out.push_str("}\n");
             }
             Answer(expr) => {
-                let value = self.as_value(expr, self.answer.unwrap_or(expr.value));
+                let value = self.answer_value(expr, self.answer.unwrap_or(expr.value));
                 let _ = writeln!(out, "{prefix}Ok(RequestEnd::Answer({value})){suffix}");
             }
             Fail(code) => {
@@ -214,7 +228,10 @@ impl<'a> Body<'a, '_> {
             let (expr, value) = if missing(row_value) {
                 let map = if missing(input) { "and_then" } else { "map" };
                 (
-                    format!("{row}.as_ref().{map}(|row| owned(&row.{accessor}))"),
+                    format!(
+                        "{row}.as_ref().{map}(|row| {})",
+                        self.use_value(&format!("row.{accessor}"), input, false)
+                    ),
                     c::Value {
                         presence: c::Presence::MaybeMissing,
                         ..input

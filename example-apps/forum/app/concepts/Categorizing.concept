@@ -42,7 +42,7 @@ actions
     Removes the item's membership.
     refuses ItemNotCategorized when the item has no home
 
-  deleteCategory(Category) : (Category)
+  deleteCategory(Category)
     Removes every membership in the category, then deletes the category.
 
 queries

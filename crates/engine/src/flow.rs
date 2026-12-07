@@ -1,4 +1,4 @@
-use std::{any::Any, collections::BTreeMap, marker::PhantomData};
+use std::{any::Any, cell::RefCell, collections::BTreeMap, marker::PhantomData};
 
 use crate::{
     DispatchTrace, Fault, FaultKind, Key, Mark, Ref, RowRef,
@@ -48,7 +48,7 @@ impl Store {
                 },
                 journal: Journal::default(),
                 touched: BTreeMap::new(),
-                fault: None,
+                fault: RefCell::new(None),
                 reaction_path: Vec::new(),
                 #[cfg(debug_assertions)]
                 watch_writes: false,
@@ -72,6 +72,21 @@ impl Store {
         self.flow(now, seed, action)
     }
 
+    /// Reads at the supplied time without starting a write flow.
+    pub fn read<T, E>(
+        &mut self,
+        now: u64,
+        read: impl FnOnce(&Flow) -> Result<T, E>,
+    ) -> Result<T, Failure<E>> {
+        let reading = Reading(&mut self.transaction);
+        reading.0.now = Time(now);
+        let result = read(reading.0);
+        if let Some(fault) = reading.0.fault.get_mut().take() {
+            return Err(Failure::Fault(fault));
+        }
+        result.map_err(Failure::Refused)
+    }
+
     pub fn flow<T, E>(
         &mut self,
         now: u64,
@@ -85,7 +100,7 @@ impl Store {
         flow.random = seed;
         flow.journal.begin();
         let result = action(flow);
-        if let Some(fault) = flow.fault.take() {
+        if let Some(fault) = flow.fault.get_mut().take() {
             return Err(Failure::Fault(fault));
         }
         let value = result.map_err(Failure::Refused)?;
@@ -174,7 +189,7 @@ pub struct Transaction<Tail: ?Sized> {
     pub(crate) slots: Slots,
     pub(crate) journal: Journal,
     touched: BTreeMap<usize, (Relations, Touched)>,
-    fault: Option<Fault>,
+    fault: RefCell<Option<Fault>>,
     reaction_path: Vec<&'static str>,
     #[cfg(debug_assertions)]
     pub(crate) watch_writes: bool,
@@ -196,8 +211,12 @@ impl Flow {
         self.journal.undo_to(&mut self.slots, namespace, mark);
     }
 
+    pub fn first_fault(&self) -> Option<Fault> {
+        self.fault.borrow().clone()
+    }
+
     pub fn faulted(&self) -> bool {
-        self.fault.is_some()
+        self.fault.borrow().is_some()
     }
 
     /// Records an unhandled refusal without replacing an earlier fault.
@@ -223,7 +242,7 @@ impl Flow {
     }
 
     /// Stops the flow with a fault raised by generated code.
-    pub fn record_fault(&mut self, fault: Fault) {
+    pub fn record_fault(&self, fault: Fault) {
         self.fault(fault);
     }
 
@@ -258,9 +277,10 @@ impl Flow {
         bytes
     }
 
-    pub(crate) fn fault(&mut self, fault: Fault) {
-        if self.fault.is_none() {
-            self.fault = Some(fault);
+    pub(crate) fn fault(&self, fault: Fault) {
+        let mut first = self.fault.borrow_mut();
+        if first.is_none() {
+            *first = Some(fault);
         }
     }
 
@@ -318,13 +338,21 @@ fn touched(
         .1
 }
 
+struct Reading<'a>(&'a mut Flow);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        *self.0.fault.get_mut() = None;
+    }
+}
+
 struct Running<'a>(&'a mut Flow);
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.0.journal.rollback(&mut self.0.slots, 0);
         self.0.touched.clear();
-        self.0.fault = None;
+        *self.0.fault.get_mut() = None;
         self.0.reaction_path.clear();
         #[cfg(debug_assertions)]
         {

@@ -26,11 +26,11 @@ impl<R: 'static> RowSource<R> {
     fn set(&self, flow: &mut Flow, row: R) {
         match *self {
             Self::Table(table, id) => table.tx(flow).set(id, row),
-            Self::Single(single) => single.tx(flow).set(row),
-            Self::Required(ref single) => single.tx(flow).set(row),
+            Self::Single(single) => single.tx(flow).update_row(row),
+            Self::Required(ref single) => single.tx(flow).update_row(row),
             Self::Subset(subset) => {
                 if let Some(&(id, _)) = subset.get(flow) {
-                    subset.tx(flow).set((id, row));
+                    subset.tx(flow).update_row((id, row));
                 }
             }
         }

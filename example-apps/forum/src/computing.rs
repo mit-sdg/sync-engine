@@ -57,9 +57,47 @@ impl crate::generated::Computations for Computing {
         ))
     }
 
+    fn linked_posts(
+        &self,
+        wire: &engine::wire::WireCx,
+        content: Content,
+    ) -> Vec<crate::generated::PostingPostId> {
+        references(&content.0)
+            .filter_map(|text| decode_identity(wire, text))
+            .collect()
+    }
+
+    fn user_reference(
+        &self,
+        wire: &engine::wire::WireCx,
+        reference: crate::authenticating::values::Ref,
+    ) -> Vec<crate::generated::AuthenticatingUserId> {
+        decode_identity(wire, &reference.0).into_iter().collect()
+    }
+
     fn formatting_source(&self, content: Content) -> Source {
         Source(content.0)
     }
 }
 
 impl crate::generated::CodeViews for Computing {}
+
+fn decode_identity<T: engine::wire::Wire>(wire: &engine::wire::WireCx, text: &str) -> Option<T> {
+    T::decode(&engine::wire::Value::String(text.into()), wire).ok()
+}
+
+fn references(mut text: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        loop {
+            let (before, after) = text.split_once(']')?;
+            text = after;
+            if let Some((_, reference)) = before.split_once("[[")
+                && !reference.is_empty()
+                && let Some(rest) = after.strip_prefix(']')
+            {
+                text = rest;
+                return Some(reference);
+            }
+        }
+    })
+}

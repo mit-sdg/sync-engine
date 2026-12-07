@@ -60,11 +60,11 @@ impl Actions for Conversing {
         }))
     }
 
-    fn remove(&self, tx: &mut Tx<'_>, node: NodeId) -> Result<NodeId, RemoveRefusal> {
+    fn remove(&self, tx: &mut Tx<'_>, node: NodeId) -> Result<(), RemoveRefusal> {
         let mut nodes = tx.nodes();
         let Some(row) = nodes.get(node) else {
             nodes.set_parent(node, None);
-            return Ok(node);
+            return Ok(());
         };
         let conversation = *row.conversation();
         if nodes.by_parent(node).next().is_some() {
@@ -74,7 +74,7 @@ impl Actions for Conversing {
         if nodes.by_conversation(conversation).next().is_none() {
             let _ = tx.conversations().remove(conversation);
         }
-        Ok(node)
+        Ok(())
     }
 }
 

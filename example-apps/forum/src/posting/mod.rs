@@ -27,13 +27,12 @@ impl Actions for Posting {
         post
     }
 
-    fn delete(&self, tx: &mut Tx<'_>, post: PostId) -> PostId {
+    fn delete(&self, tx: &mut Tx<'_>, post: PostId) {
         let mut posts = tx.posts();
         if !posts.remove(post) {
             // Raw trait calls do not yet have the composition membership check.
             posts.set_edited_at(post, None);
         }
-        post
     }
 }
 

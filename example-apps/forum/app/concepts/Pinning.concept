@@ -27,8 +27,8 @@ actions
     Appends a pin for the item in the scope, with the given priority and time.
     refuses ItemAlreadyPinned when the item is already pinned in the scope
 
-  unpin(Item, Scope) : (Pin)
-    Removes and returns the pin in the scope.
+  unpin(Item, Scope)
+    Removes the pin in the scope.
     refuses ItemNotPinned when the item has no pin in the scope
 
   setPriority(Item, Scope, Priority) : (Pin)
@@ -41,6 +41,9 @@ actions
 queries
   getPinned(Scope) : many (Item, Priority)
     Answers the scope's pinned items, highest priority first, with later pins breaking ties.
+
+  pinFor(Item, Scope) : optional (Pin)
+    Answers the item's pin in the scope, if it is pinned there.
 
   isPinned(Item, Scope) : (pinned: Boolean)
     Answers whether the item is pinned in the scope.

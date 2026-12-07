@@ -27,6 +27,8 @@ actions
     refuses UnknownToken when no session has the token
     refuses Expired when the session has expired
   end(Token)
+  resetLimits()
+  extendLimits()
 
 queries
   current(Token) : optional (Subject)

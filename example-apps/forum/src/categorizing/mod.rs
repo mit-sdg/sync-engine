@@ -67,14 +67,13 @@ impl Actions for Categorizing {
         Ok(item)
     }
 
-    fn delete_category(&self, tx: &mut Tx<'_>, category: CategoryId) -> CategoryId {
+    fn delete_category(&self, tx: &mut Tx<'_>, category: CategoryId) {
         let mut memberships = tx.memberships();
         let ids: Vec<_> = memberships.by_home(category).collect();
         for id in ids {
             let _ = memberships.remove(id);
         }
         let _ = tx.categories().remove(category);
-        category
     }
 }
 
