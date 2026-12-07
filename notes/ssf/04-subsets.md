@@ -130,11 +130,11 @@ The cost is a few membership lookups per changed member.
 
 ## Subsets are not types in action signatures
 
-An action takes the set's type and states membership as a condition:
+An action takes the set's type and refuses when the member is not in the subset:
 
 ```text
 vouch (sponsor: User, candidate: User)
-  where sponsor is in Verified Users
+  refuses UnverifiedSponsor when the sponsor is not a Verified User
 ```
 
 `vouch (sponsor: Verified User, ...)` is not allowed. This keeps the existing

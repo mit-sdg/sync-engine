@@ -41,8 +41,6 @@ These go into the SSF proposal as open questions.
 - **Names in scripts without letter case** (Chinese, Arabic, and others): the
   rule that types start uppercase and fields lowercase does not work there.
   Cased scripts are fine. See [spec/01-concept-file.md](spec/01-concept-file.md).
-- **How actions and queries are written.** The container is decided
-  ([spec/01-concept-file.md](spec/01-concept-file.md)).
 - **The Rust interface:** how concept implementations are written.
 - **Configuration values.** Some singletons are really deployment
   configuration, closer to a concept parameter than to state. This belongs with

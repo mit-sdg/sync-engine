@@ -438,11 +438,11 @@ a set of Notes with
 a set of Resolved Notes with
   a resolvedAt Time
 
-write (learner: Learner, body: Body) : returns (note: Note)
-resolve (note: Note) : returns (note: Note)
-setVisibility (note: Note, to: Visibility) : returns (note: Note)
+write (Learner, Body) : (Note)
+resolve (Note)
+setVisibility (Note, to: Visibility)
 
-_notes (learner: Learner) : many (note: Note, body: Body, status: Status, visibility: Visibility)
+notes (Learner) : many (Note, Body, Status, Visibility)
 ```
 
 A client receives:
@@ -454,8 +454,8 @@ A client receives:
 - **Reporting** a member's stage is just an output of its classification type.
   This covers most of commons' `status: String` outputs.
 - **Choosing** is an input of that type. It accepts every value of the type.
-  To rule a value out, write a condition with a refusal, such as `where to is
-  not Open`.
+  To rule a value out, add a refusal, such as `refuses AlreadyOpen when to is
+  Open`.
 - **This does not contradict "subsets are not types in signatures"** (see [Sets, subsets, and containment](04-subsets.md)).
   `"resolved"` is a value naming a stage, not a member with a hidden membership
   check, and it brings in no subtypes.

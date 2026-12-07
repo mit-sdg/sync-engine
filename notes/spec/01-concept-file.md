@@ -47,7 +47,7 @@ queries
 | Prose | Purpose and principle are plain text. Blank lines separate paragraphs; nothing in them is interpreted. |
 | Files | One concept per file; the file name matches the concept. |
 | Names | Letters, digits, and `_`, in any cased script. Types and sets start uppercase; fields start lowercase. |
-| Actions and queries | Kept as raw text with line numbers until their syntax is designed. |
+| Actions and queries | Signatures, refusals, and prose: [02-actions-and-queries.md](02-actions-and-queries.md). |
 
 ## Why a dedicated file
 
