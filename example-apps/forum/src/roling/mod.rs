@@ -70,13 +70,13 @@ impl Actions for Roling {
         user: User,
         context: Context,
         role: RoleId,
-    ) -> Result<GrantId, RevokeRefusal> {
+    ) -> Result<(), RevokeRefusal> {
         let mut grants = tx.grants();
         let grant = grants
             .find_by_user_and_context_and_role(&user, &context, &role)
             .ok_or(RevokeRefusal::GrantNotFound)?;
         let _ = grants.remove(grant);
-        Ok(grant)
+        Ok(())
     }
 
     fn require_capability(
@@ -109,6 +109,17 @@ impl Actions for Roling {
 }
 
 impl Queries for Roling {
+    fn get_grant(
+        &self,
+        tx: &ReadTx<'_>,
+        user: User,
+        context: Context,
+        role: RoleId,
+    ) -> Option<GrantId> {
+        tx.grants()
+            .find_by_user_and_context_and_role(&user, &context, &role)
+    }
+
     fn has_capability(
         &self,
         tx: &ReadTx<'_>,

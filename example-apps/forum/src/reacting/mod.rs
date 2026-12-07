@@ -39,13 +39,13 @@ impl Actions for Reacting {
         reactor: Person,
         target: Target,
         kind: Kind,
-    ) -> Result<ReactionId, UnreactRefusal> {
+    ) -> Result<(), UnreactRefusal> {
         let mut reactions = tx.reactions();
         let id = reactions
             .find_by_reactor_and_target_and_kind(&reactor, &target, &kind)
             .ok_or(UnreactRefusal::ReactionNotFound)?;
         let _ = reactions.remove(id);
-        Ok(id)
+        Ok(())
     }
 
     fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {

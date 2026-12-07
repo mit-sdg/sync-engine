@@ -31,7 +31,8 @@ request subscribe(session, target) at "/subscriptions/subscribe"
 request unsubscribe(session, target) at "/subscriptions/unsubscribe"
   user = activeUser(session) otherwise Unauthorized
   check readableConversation(target) otherwise NotFound
-  subscription = Subscribing.unsubscribe(user, target)
+  subscription = Subscribing.getSubscription(user, target) otherwise NotSubscribed
+  Subscribing.unsubscribe(user, target)
   answer (subscription)
 
 request mySubscriptions(session) at "/subscriptions/mine"

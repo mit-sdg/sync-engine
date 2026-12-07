@@ -137,7 +137,7 @@ fn dismiss_removes_the_notification_and_a_second_dismissal_finds_nothing() {
     let id = run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
         let id = Notifying.notify(&mut tx, mara, kind("reply"), post, None, Time(10));
-        assert_eq!(Notifying.dismiss(&mut tx, id, mara), Ok(id));
+        assert_eq!(Notifying.dismiss(&mut tx, id, mara), Ok(()));
         id
     });
     run(&mut store, 0, |flow| {

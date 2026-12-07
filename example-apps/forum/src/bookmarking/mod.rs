@@ -26,13 +26,13 @@ impl Actions for Bookmarking {
         }))
     }
 
-    fn unsave(&self, tx: &mut Tx<'_>, user: User, item: Item) -> Result<BookmarkId, UnsaveRefusal> {
+    fn unsave(&self, tx: &mut Tx<'_>, user: User, item: Item) -> Result<(), UnsaveRefusal> {
         let mut bookmarks = tx.bookmarks();
         let id = bookmarks
             .find_by_user_and_item(&user, &item)
             .ok_or(UnsaveRefusal::BookmarkNotFound)?;
         let _ = bookmarks.remove(id);
-        Ok(id)
+        Ok(())
     }
 
     fn clear_item(&self, tx: &mut Tx<'_>, item: Item) -> Item {
@@ -46,6 +46,10 @@ impl Actions for Bookmarking {
 }
 
 impl Queries for Bookmarking {
+    fn get_bookmark(&self, tx: &ReadTx<'_>, user: User, item: Item) -> Option<BookmarkId> {
+        tx.bookmarks().find_by_user_and_item(&user, &item)
+    }
+
     fn get_saved(&self, tx: &ReadTx<'_>, user: User) -> Vec<GetSavedRow> {
         let bookmarks = tx.bookmarks();
         let mut rows: Vec<_> = bookmarks

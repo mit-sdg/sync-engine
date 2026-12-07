@@ -179,7 +179,7 @@ fn ensure_grant_returns_the_existing_grant_or_creates_one() {
 }
 
 #[test]
-fn capabilities_follow_grants_and_revoking_returns_the_removed_grant() {
+fn capabilities_follow_grants_and_revoking_removes_the_grant() {
     let (mut store, state, [maya, _], [forum, other, ..]) = setup();
     let (role, grant) = action_ok(&mut store, &state, |tx| {
         let role = Roling
@@ -196,6 +196,7 @@ fn capabilities_follow_grants_and_revoking_returns_the_removed_grant() {
         let read = state.read_tx(flow).unwrap();
         assert!(Roling.has_capability(&read, maya, forum, capability("grade")));
         assert!(!Roling.has_capability(&read, maya, other, capability("grade")));
+        assert_eq!(Roling.get_grant(&read, maya, forum, role), Some(grant));
         assert!(Roling.has_capability_holder(&read, forum, capability("grade")));
         assert!(!Roling.has_capability_holder(&read, forum, capability("publish")));
         assert!(!Roling.has_capability_holder(&read, other, capability("grade")));
@@ -207,11 +208,12 @@ fn capabilities_follow_grants_and_revoking_returns_the_removed_grant() {
             forum,
             role
         )),
-        Ok(grant)
+        Ok(())
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         assert!(!Roling.has_capability(&read, maya, forum, capability("grade")));
+        assert!(Roling.get_grant(&read, maya, forum, role).is_none());
         assert!(!Roling.has_capability_holder(&read, forum, capability("grade")));
     });
     assert_eq!(

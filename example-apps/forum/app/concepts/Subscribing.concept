@@ -24,14 +24,17 @@ actions
     Adds the subscription with the supplied time.
     refuses AlreadySubscribed when the user already follows the target
 
-  unsubscribe(user: Person, Target) : (Subscription)
-    Deletes and returns the subscription.
+  unsubscribe(user: Person, Target)
+    Deletes the subscription.
     refuses NotSubscribed when the user does not follow the target
 
   clearTarget(Target) : (Target)
     Deletes every subscription to the target, if any.
 
 queries
+  getSubscription(user: Person, Target) : optional (Subscription)
+    Answers the matching subscription, or no row if the person is not subscribed.
+
   getSubscribers(Target) : many (user: Person)
     Answers the target's subscribers in subscription order.
 

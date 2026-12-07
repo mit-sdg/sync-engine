@@ -146,7 +146,9 @@ pub(super) fn adapt_input(body: Value, forum: &str) -> Result<Value, String> {
                         "user" => "Authenticating.Users",
                         "parent" => "Conversing.Nodes",
                         "scope" => "Conversing.Conversations",
-                        "post" | "item" | "target" => "Posting.Posts",
+                        "post" | "item" | "target" | "question" | "answer" => "Posting.Posts",
+                        "category" => "Categorizing.Categories",
+                        "tag" => "Tagging.Tags",
                         _ => return Err(format!("no ghost identity kind for {field}")),
                     };
                     let id = ghost_number(text).unwrap();
@@ -167,6 +169,10 @@ fn ghost_number(text: &str) -> Option<u64> {
         "x-none" => 3,
         "x-bare" => 4,
         "x-recovery" => 5,
+        "x1" => 6,
+        "no-such-category" => 7,
+        "no-such-tag" => 8,
+        "no-such-post" => 9,
         _ => return None,
     };
     Some(u64::MAX - offset)

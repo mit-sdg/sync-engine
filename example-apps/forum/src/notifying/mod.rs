@@ -55,12 +55,12 @@ impl Actions for Notifying {
         tx: &mut Tx<'_>,
         notification: NotificationId,
         recipient: Person,
-    ) -> Result<NotificationId, DismissRefusal> {
+    ) -> Result<(), DismissRefusal> {
         if !belongs_to(tx, notification, recipient) {
             return Err(DismissRefusal::NotificationNotFound);
         }
         let _ = tx.notifications().remove(notification);
-        Ok(notification)
+        Ok(())
     }
 
     fn clear_subject(&self, tx: &mut Tx<'_>, subject: Subject) -> Subject {

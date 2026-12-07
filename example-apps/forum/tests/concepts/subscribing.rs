@@ -55,13 +55,13 @@ fn unsubscribe_removes_only_that_subscription_and_a_second_drop_is_refused() {
     let (mut store, state, [mara, _], [first, second, ..]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let id = Subscribing
+        Subscribing
             .subscribe(&mut tx, mara, first, Time(10))
             .unwrap();
         Subscribing
             .subscribe(&mut tx, mara, second, Time(20))
             .unwrap();
-        assert_eq!(Subscribing.unsubscribe(&mut tx, mara, first), Ok(id));
+        assert_eq!(Subscribing.unsubscribe(&mut tx, mara, first), Ok(()));
         let read = state.read_tx(flow).unwrap();
         let rows: Vec<_> = Subscribing
             .get_subscriptions(&read, mara)

@@ -1,3 +1,5 @@
+computation roleReference(ref: Roling.Name) : (roles: seq of Roling.Role)
+
 view theDefinedRoles() : many (role, name, capabilities)
   each entry in Roling.listRoles()
   include role, name, capabilities from entry
@@ -17,11 +19,16 @@ request grantRole(session, user as subject, context, role) at "/roles/grant"
   grant = Roling.grant(user: subject, context, role)
   answer (grant)
 
-request revokeRole(session, user as subject, context, role) at "/roles/revoke"
+request revokeRole(session, user as subject, context, role as reference) at "/roles/revoke"
   user = activeUser(session) otherwise Unauthorized
   check mayAdminister(user) otherwise Forbidden
-  grant = Roling.revoke(user: subject, context, role)
-    on RoleNotFound: fail GrantNotFound
+  if role = first(roleReference(ref: reference)) where role in Roling.Roles
+    grant = Roling.getGrant(user: subject, context, role) otherwise GrantNotFound
+    Roling.revoke(user: subject, context, role)
+    answer (grant)
+  role = Roling.getRoleByName(name: reference) otherwise GrantNotFound
+  grant = Roling.getGrant(user: subject, context, role) otherwise GrantNotFound
+  Roling.revoke(user: subject, context, role)
   answer (grant)
 
 request rolesForUser(user, context) at "/roles/forUser"

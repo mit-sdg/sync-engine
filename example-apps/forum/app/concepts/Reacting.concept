@@ -25,8 +25,8 @@ actions
     Adds the reaction with the supplied time.
     refuses ReactionAlreadyExists when the person already reacted with that kind on the target
 
-  unreact(reactor: Person, Target, Kind) : (Reaction)
-    Deletes and returns the reaction.
+  unreact(reactor: Person, Target, Kind)
+    Deletes the reaction.
     refuses ReactionNotFound when the person has no reaction of that kind on the target
 
   clearTarget(Target) : (Target)
