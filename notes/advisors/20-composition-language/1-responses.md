@@ -669,3 +669,68 @@ post : (author, content, createdAt)
 ---
 
 ### Verdict: **NOT HAPPY** (tiny gap—fix Must #1 and #2 and I am enthusiastically **HAPPY**)
+
+### Opus 5.5
+
+## Round 5 review: composition language v10
+
+**Verdict: HAPPY.** Nothing must change. The new layout (`when` / `where` / `then`, `is` / `is not` / `is a`, `if post = …`) fixes the two student complaints, and nothing in the 32 examples or the commons sweep shows a regression in meaning. I'd gladly teach and build this, with S1 and S2 below as the two edits I care about.
+
+### What reads better in v10
+
+- **One place decides whether a reaction applies.** A reader looks for the `where` section and finds everything there.
+- **`is` reads as English:** `t.assignee is user and t.state is Open`.
+- **`=` only names a value.** That removes the last hint of v4's implicit equality.
+
+### Should change
+
+**S1. Inline lists should use `each`, not `for each`** (see open point 2 below):
+
+```text
+-- before
+replyCount = count(for each p in posts where exists Conversing.parentOf(node: p.node))
+-- after
+replyCount = count(each p in posts where exists Conversing.parentOf(node: p.node))
+lastActivityAt = max(each p in posts select p.createdAt) otherwise none
+```
+
+**S2. Pin down how a view written in code returns a generated `NotFound`.** "A generated `NotFound` inside it follows its caller's context" is the right meaning. But code can't fail a request without returning something, and round 16's made-up values must not come back. State the generated shape now, even though building it waits:
+
+```text
+fn relay_legs(&self, reads: RelayLegsReads<'_>, relay: Relay) -> Result<Vec<RelayLegsRow>, NotFound>;
+// a `: (…)` query on the handle returns Result<Row, NotFound>; the code uses `?`.
+// optional and many queries return Option / Vec, as in views.
+```
+
+The caller then turns `NotFound` into the request's code, or into a fault in a reaction, exactly as for a written view.
+
+**S3. The forum's identity.** The examples confirm that the `theForum()` view is no shorter than `Hosting.forum()` (ten call sites). Allow `constant forum = Hosting.forum()`, limited to `: (…)` queries with no inputs and read fresh in each flow. If that's still declined, drop the view suggestion from section 8; it doesn't help.
+
+### Nits
+
+- **Codes named after the part.** Within one concept, a post passed as `post` gives `PostNotFound` and as `target` gives `TargetNotFound`. That's acceptable, since naming the part is the point, but the generated client error list should show each code's type so clients can group them.
+- **R6's rule.** "Only facts that decide go in `where`" (R6 moved its rendering into `then`) should be stated as style, not as a build rule. The build can't tell a deciding computation from one that doesn't decide, and an author may name a computed value that a condition then uses.
+- **`where` has a second job** as the guard in `if … where` and `for each … where`. It means the same thing there (keep the cases where it holds), so keep it, and give it one sentence in section 6.
+
+### Open point 1: bare condition lines in view bodies
+
+**Keep them bare.**
+- In a reaction's `where` block, conditions are already bare lines (`kind is Staff`, `not Roling.holdsRoleNamed(...)`). A marker only in views would give one idea two spellings.
+- A view body is a `where` section by definition, and the build rejects an action call there, so a bare call can only be a query or view used as a fact.
+- What actually misleads is the name, not the missing keyword. `intact(c.item)` reads like a function call; `isIntact(c.item)`, `mayModerate(user)`, and `hasChildren(node)` read as facts.
+
+Teach "in a `where` section and in a view body, every line is a fact." Add a naming guideline that condition views and boolean queries read as predicates (`is…`, `has…`, `may…`), and have the build hint when a condition view's name doesn't. Renaming commons' `intact` to `isIntact` is a one-word change.
+
+### Open point 2: `each` and `for each`
+
+**Option (d): `each` wherever something describes a set, `for each` only where steps run.**
+
+- **`each`** goes in `where` sections, in view bodies, and in list expressions: `count(each p in posts where …)`, `max(each p in posts select p.createdAt)`. All three describe a set of cases or rows, and none of them acts.
+- **`for each`** goes only in steps (request bodies and `then`), where it opens a block of actions that runs once per row.
+
+That gives one rule a student can state: "**each** describes, **for each** does." The visible difference earns its place because the meanings really differ. A `where` line multiplies the cases, while a step loop repeats actions in order, writes state, and can fail midway.
+
+The other options:
+- **(b), one word everywhere,** hides that difference in exactly the place where order and failure matter.
+- **(c), `for each` everywhere,** is v9's form, which the lead designer already found confusing in declarative sections.
+- **(a), as v10 stands,** is right apart from list expressions. They're declarative, yet use the loop word; S1 fixes that.
