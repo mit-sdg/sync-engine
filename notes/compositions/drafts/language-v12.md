@@ -474,11 +474,10 @@ view gradebook(course) : many (student, cells)
   rules of section 3. Inputs
   take types as request inputs do and are checked for kind only.
 - **A `: (fields)` view is total:** its top level may not use `each`, a
-  condition, `limit`, `offset`, or a lookup (including `min`, `max`, `first`)
-  that could drop its row: a lookup is allowed only if it fills `optional`
-  header fields, or has
-  without `otherwise none`; otherwise declare it `optional`. Its nested fields
-  may. An `optional` view that yields a second row is a fault; to take the
+  condition, `limit`, `offset`, or a lookup that could drop its row
+  (including `min`, `max`, `first`); a lookup that fills only `optional`
+  header fields, or has `otherwise none`, cannot. Otherwise declare the view
+  `optional`. Its nested fields may. An `optional` view that yields a second row is a fault; to take the
   first matching row, write `limit 1`.
 - **The body** lists facts like a reaction's `where`: every line is a fact
   (names, `each`, conditions), never an action. A bare line must be true or
