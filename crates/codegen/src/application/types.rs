@@ -23,6 +23,14 @@ struct Row {
     fields: Vec<(String, String, String, bool)>,
 }
 
+fn identity_name(identities: &[c::Identity]) -> String {
+    let parts = identities
+        .iter()
+        .map(|id| format!("{}{}", id.instance, id.member))
+        .collect::<Vec<_>>();
+    format!("{}Id", parts.join("Or"))
+}
+
 pub(super) fn origin(identity: &c::Identity) -> String {
     format!("{}.{}", identity.instance, identity.set)
 }
@@ -82,24 +90,7 @@ impl Types {
                 c::Type::Value(name) => app.value_type(name),
                 c::Type::Classification { concept, name } => app.classification(concept, name).0,
                 c::Type::Identity(identities) => {
-                    let mut origins = identities.iter().map(origin).collect::<Vec<_>>();
-                    origins.sort();
-                    if let Some((name, _)) = types
-                        .identities
-                        .iter()
-                        .find(|(_, existing)| *existing == origins)
-                    {
-                        name.clone()
-                    } else {
-                        let name = identities
-                            .iter()
-                            .map(|id| format!("{}{}", id.instance, id.member))
-                            .collect::<Vec<_>>()
-                            .join("Or");
-                        let name = types.names.claim(&format!("{name}Id"));
-                        types.identities.push((name.clone(), origins));
-                        name
-                    }
+                    types.add_identity(identities.iter().map(origin), &identity_name(identities))
                 }
                 c::Type::List { element, .. } => format!("Vec<{}>", types.value(*element)),
                 c::Type::Row { fields, .. } => {
@@ -115,6 +106,31 @@ impl Types {
                 }
             };
             types.rust.push(rust);
+        }
+        for i in &app.instances {
+            for set in &i.schema.sets {
+                if set.owner != schema::Owner::Concept {
+                    continue;
+                }
+                let member = crate::model::member(set);
+                let name = format!("{}{}Id", i.ssf.name.text, member);
+                types.add_identity([format!("{}.{}", i.ssf.name.text, set.name)], &name);
+            }
+            for binding in &i.ssf.bindings {
+                let name = binding
+                    .types
+                    .iter()
+                    .map(|ty| format!("{}{}", ty.instance.text, ty.member.text))
+                    .collect::<Vec<_>>()
+                    .join("Or");
+                types.add_identity(
+                    binding
+                        .types
+                        .iter()
+                        .map(|ty| format!("{}.{}", ty.instance.text, ty.set)),
+                    &format!("{name}Id"),
+                );
+            }
         }
         for (i, declaration) in app.program.declarations.iter().enumerate() {
             let name = stem(bare(&app.names[i]));
@@ -136,6 +152,52 @@ impl Types {
             }
         }
         types
+    }
+
+    fn add_identity(
+        &mut self,
+        origins: impl IntoIterator<Item = String>,
+        preferred: &str,
+    ) -> String {
+        let mut origins = origins.into_iter().collect::<Vec<_>>();
+        origins.sort();
+        if let Some((name, _)) = self
+            .identities
+            .iter()
+            .find(|(_, existing)| *existing == origins)
+        {
+            return name.clone();
+        }
+        let name = self.names.claim(preferred);
+        self.identities.push((name.clone(), origins));
+        name
+    }
+
+    pub(super) fn part_identity(
+        &self,
+        instance: &Instance<'_>,
+        part: &schema::Part,
+    ) -> Option<&str> {
+        let (_, set, _) = instance.identity_part(part)?;
+        let mut origins = if set.owner == schema::Owner::Concept {
+            vec![format!("{}.{}", instance.ssf.name.text, set.name)]
+        } else {
+            let member = crate::model::member(set);
+            instance
+                .ssf
+                .bindings
+                .iter()
+                .find(|binding| binding.parameter.text == member)?
+                .types
+                .iter()
+                .map(|ty| format!("{}.{}", ty.instance.text, ty.set))
+                .collect()
+        };
+        origins.sort();
+        self.identities
+            .iter()
+            .find(|(_, found)| *found == origins)
+            .map(|(name, _)| name.as_str())
     }
 
     fn add_nested(&mut self, rows: &c::ViewRows, name: &str) {
@@ -212,7 +274,7 @@ impl Types {
 
     pub(super) fn render(&self, app: &App<'_>, out: &mut String) {
         for (name, _) in &self.identities {
-            let _ = writeln!(out, "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(Ref);\nimpl From<{name}> for Ref {{ fn from(id: {name}) -> Self {{ id.0 }} }}\nimpl {name} {{ pub(crate) fn from_ref(id: Ref) -> Self {{ Self(id) }} }}\nimpl Wire for {name} {{
+            let _ = writeln!(out, "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(Ref);\nimpl From<{name}> for Ref {{ fn from(id: {name}) -> Self {{ id.0 }} }}\nimpl {name} {{ #[allow(dead_code)] pub(crate) fn from_ref(id: Ref) -> Self {{ Self(id) }} }}\nimpl Wire for {name} {{
                 fn encode(&self, cx: &WireCx) -> Value {{ cx.encode_identity(self.0) }}
                 fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {{ cx.decode_kind::<Self>(value).map(Self) }}
             }}");

@@ -43,7 +43,7 @@ impl App<'_> {
             payload.as_object()?;
             match String::decode(value.required_field(\"reaction\")?, cx)?.as_str() {\n",
         );
-        let mut run = String::from("fn run_after_payload(cx: &Cx<'_>, flow: &mut Flow, run: AfterRun) -> Result<(), Exit> {
+        let mut run = String::from("fn run_after_payload(cx: &Cx<'_>, flow: &mut Flow, run: &AfterRun) -> Result<(), Exit> {
             match run {\n");
         let _ = writeln!(
             out,
@@ -91,19 +91,25 @@ impl App<'_> {
             out.push_str("},\n");
             encode.push_str("])),\n]),\n");
             decode.push_str("}),\n");
-            let args: String = fields.iter().map(|f| format!(", {f}")).collect();
-            let (cache_decl, cache_arg) = super::reactions::cache_arguments(reaction);
+            let args: String = fields
+                .iter()
+                .zip(&reaction.locals)
+                .map(|(field, local)| {
+                    if body.copy(local.value) {
+                        format!(", *{field}")
+                    } else {
+                        format!(", owned({field})")
+                    }
+                })
+                .collect();
+            let dispatch = super::reactions::execute_cases(method, "cases", reaction);
             let _ = writeln!(run, "AfterRun::{variant} {{ {pattern} }} => flow.in_reaction({:?}, |flow| {{
                 let cases = select_{method}(cx, flow{args}).map_err(|error| selection_fault(flow, error))?;
-                {cache_decl}
-                for case in cases {{
-                    let result = then_{method}(cx, flow, case{cache_arg});
-                    reaction_end(flow, result)?;
-                }}
-                Ok(())
+                {dispatch}
             }}),", d.name);
         }
         if !has_after {
+            run.clear();
             encode = "fn encode(&self, _: &WireCx) -> Value { match *self {".into();
             decode = "fn decode(_: &Value, _: &WireCx) -> Result<Self, BadInput> {
                 Err(BadInput::Expected(\"known after reaction\"))
@@ -124,13 +130,17 @@ impl App<'_> {
                 {encode}}}}}
                 {decode}
             }}
-            {run}}}}}
         "
         );
-        out.push_str(include_str!("after_state.rs.txt"));
+        let state = include_str!("after_state.rs.txt");
         if has_after {
+            out.push_str(state);
+            let _ = writeln!(out, "{run}}}}}");
             out.push_str(include_str!("after_queue.rs.txt"));
         } else {
+            if let Some((outcomes, _)) = state.split_once("struct AfterQueue") {
+                out.push_str(outcomes);
+            }
             out.push_str("impl App {
                 pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> { Ok(Vec::new()) }
                 pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> { Ok(Vec::new()) }

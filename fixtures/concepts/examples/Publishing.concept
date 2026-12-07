@@ -22,6 +22,7 @@ actions
   draft(Item)
     the item becomes a draft
     refuses AlreadyKnown when the item is already in the concept
+  resetDraft(Item)
   publish(Item) : (publishedAt: Time)
     the draft becomes published, and publishedAt is now
     refuses NotADraft when the item is not a draft

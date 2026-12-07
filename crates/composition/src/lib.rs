@@ -47,3 +47,23 @@ pub fn read(text: &str) -> Reading {
         diagnostics,
     }
 }
+
+/// Decodes the spelling inside a quoted composition string.
+pub fn decode_text(text: &str) -> String {
+    let mut result = String::new();
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            result.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => result.push('\n'),
+            Some('t') => result.push('\t'),
+            Some('r') => result.push('\r'),
+            Some(ch) => result.push(ch),
+            None => result.push('\\'),
+        }
+    }
+    result
+}

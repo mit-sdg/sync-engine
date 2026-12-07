@@ -16,6 +16,7 @@ state
 actions
   create(Author, Body) : (Post)
   edit(Post, Body)
+  delete(Post)
 
 queries
   postDetails(Post) : optional (Author, Body)

@@ -115,8 +115,10 @@ impl<T: 'static> RequiredTx<'_, T> {
             {
                 let before = crate::siblings::Observe::row(Some(observe), single.get(self.flow));
                 let after = crate::siblings::Observe::row(Some(observe), &row);
-                self.flow
-                    .assign_row(single.relations, single.key, None, &after);
+                if _assigned {
+                    self.flow
+                        .assign_row(single.relations, single.key, None, &after);
+                }
                 self.flow.row_writes(
                     single.relations,
                     single.key,
@@ -133,5 +135,62 @@ impl<T: 'static> RequiredTx<'_, T> {
             );
             single.relations.replace(self.flow, facts);
         }
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+    use crate::{
+        SiblingWrites,
+        wire::{BadInput, Value, Wire, WireCx},
+    };
+
+    struct Collections(Vec<usize>, Vec<usize>);
+
+    impl Wire for Collections {
+        fn encode(&self, cx: &WireCx) -> Value {
+            Value::Object(vec![
+                ("first".into(), self.0.encode(cx)),
+                ("second".into(), self.1.encode(cx)),
+            ])
+        }
+
+        fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+            Ok(Self(
+                Vec::decode(value.required_field("first")?, cx)?,
+                Vec::decode(value.required_field("second")?, cx)?,
+            ))
+        }
+    }
+
+    #[test]
+    fn projected_edits_of_disjoint_required_fields_do_not_conflict() {
+        let mut store = Store::new().unwrap();
+        const KEY: Key = Key::new("Collections");
+        let relations = Relations::new(&mut store, &[KEY]);
+        let cell = Required::new(
+            &mut store,
+            relations,
+            KEY,
+            Collections(vec![], vec![]),
+            |_, _| {},
+        )
+        .observe_wire(&[]);
+        store
+            .flow(0, 0, |flow| {
+                flow.watch_siblings();
+                let mut siblings = SiblingWrites::default();
+                let first = flow.savepoint();
+                cell.tx(flow).update_row(Collections(vec![1], vec![]));
+                assert!(flow.check_siblings(&mut siblings, first, "First"));
+                let second = flow.savepoint();
+                cell.tx(flow).update_row(Collections(vec![1], vec![2]));
+                assert!(flow.check_siblings(&mut siblings, second, "Second"));
+                assert_eq!(cell.read(flow).get().0, [1]);
+                assert_eq!(cell.read(flow).get().1, [2]);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
     }
 }

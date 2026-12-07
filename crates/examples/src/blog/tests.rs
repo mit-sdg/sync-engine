@@ -601,16 +601,15 @@ fn direct_calls_keep_checks_and_transactions_and_skip_both_kinds_of_reactions() 
     let author = register(&mut app, "ari");
     let post = app
         .without_reactions(12, 3, |d| {
-            let post = d.posting.create(
-                posting::Author::bind(author.into()),
-                posting::values::Body("direct".into()),
-            )?;
+            let post = d
+                .posting
+                .create(author, posting::values::Body("direct".into()))?;
             assert!(d.posting.post_details(post).is_some());
             Ok(post)
         })
         .unwrap();
     assert!(app.pending_after().unwrap().is_empty());
-    let decoded = PostingPostId::from_ref(post.into());
+    let decoded = post;
     assert!(!app.is_draft(12, decoded).unwrap());
     assert_eq!(
         app.without_reactions(13, 3, |d| {
@@ -621,18 +620,15 @@ fn direct_calls_keep_checks_and_transactions_and_skip_both_kinds_of_reactions() 
         Err(engine::Failure::Refused("Stop"))
     );
     assert_eq!(
-        answered(app.body_of(14, 3, BodyOfInput { post: decoded }))
-            .body
-            .0,
+        answered(app.body_of(14, 3, BodyOfInput { post: decoded })).0,
         "direct"
     );
     let ghost =
         PostingPostId::decode(&Value::String("Posting.Posts/999".into()), app.wire()).unwrap();
     assert_eq!(
-        app.without_reactions(14, 3, |d| d.posting.edit(
-            posting::PostId::from_ref(ghost.into()),
-            posting::values::Body("invalid".into())
-        )),
+        app.without_reactions(14, 3, |d| d
+            .posting
+            .edit(ghost, posting::values::Body("invalid".into()))),
         Err(engine::Failure::Refused("PostNotFound"))
     );
 }
@@ -654,4 +650,145 @@ fn invariant_computation_in_a_reaction_serves_every_case() {
         Reply::Answered(_)
     ));
     assert_eq!(app.categories_for(12, post).unwrap().len(), 2);
+}
+
+#[test]
+fn a_nested_total_row_can_read_the_same_outer_value_for_every_case() {
+    let mut app = app();
+    let rows = app
+        .repeated_body(0, posting::values::Body("repeat me".into()))
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.details.body.0 == "repeat me"));
+}
+
+#[test]
+fn reserved_app_methods_and_same_named_requests_both_compile() {
+    let mut app = app();
+    for (address, number) in [
+        ("withoutReactions", 1),
+        ("readView", 2),
+        ("runRequest", 3),
+        ("runAfter", 4),
+    ] {
+        let answer = answered(app.dispatch(address, 0, 0, &Value::Object(vec![])).unwrap());
+        assert_eq!(
+            answer.field("number").unwrap(),
+            Some(&Value::Integer(number))
+        );
+    }
+    assert!(app.run_after(0, 0).is_empty());
+    assert_eq!(app.without_reactions(0, 0, |_| Ok(())), Ok(()));
+}
+
+#[test]
+fn set_equality_and_distinct_are_recursive() {
+    let mut app = app();
+    let same = answered(app.compare_wrapped(
+        0,
+        0,
+        CompareWrappedInput {
+            left: vec![1, 2],
+            right: vec![2, 1],
+        },
+    ));
+    assert!(same.rows_match && same.lists_match);
+    assert_eq!(same.remaining, 1);
+    let different = answered(app.compare_wrapped(
+        0,
+        0,
+        CompareWrappedInput {
+            left: vec![1, 2],
+            right: vec![1, 3],
+        },
+    ));
+    assert!(!different.rows_match && !different.lists_match);
+    assert_eq!(different.remaining, 2);
+}
+
+#[test]
+fn direct_parameter_calls_allow_a_deleted_member_of_the_right_kind() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "a draft");
+    app.without_reactions(12, 0, |d| {
+        d.posting.delete(post)?;
+        assert!(d.posting.post_details(post).is_none());
+        d.publishing.reset_draft(post)
+    })
+    .unwrap();
+    assert!(app.is_draft(13, post).unwrap());
+}
+
+#[test]
+fn a_later_query_does_not_answer_after_a_direct_query_faults() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "valid");
+    let result = app.without_reactions(12, 0, |d| {
+        assert!(d.posting.broken_optional(post).is_none());
+        assert_eq!(d.posting.body_of(post), Err("InternalError"));
+        assert!(d.posting.post_details(post).is_none());
+        Ok(())
+    });
+    assert!(
+        matches!(result, Err(engine::Failure::Fault(fault)) if fault.kind == FaultKind::InvalidOutput)
+    );
+    assert!(
+        matches!(app.broken_code_read(12, post), Err(NotFound::Fault(fault)) if fault.kind == FaultKind::InvalidOutput)
+    );
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn assigning_the_existing_table_row_conflicts_with_a_later_sibling() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "original");
+    let Reply::Faulted(id) = app.edit_post(
+        12,
+        0,
+        EditPostInput {
+            post,
+            body: posting::values::Body("rewrite draft".into()),
+        },
+    ) else {
+        panic!("expected conflicting assignments of the publication status");
+    };
+    assert_eq!(app.trace(id).unwrap().kind, FaultKind::SiblingWrite);
+    assert!(app.is_draft(13, post).unwrap());
+}
+
+#[test]
+fn answer_wire_names_view_rows_and_leaves_query_and_expression_values_flat() {
+    let mut app = app();
+    let category = topic(&mut app, "Featured");
+    let empty = Value::Object(vec![]);
+    let named = answered(app.dispatch("namedViewRows", 11, 0, &empty).unwrap());
+    let flat = answered(app.dispatch("flatExpressionRows", 11, 0, &empty).unwrap());
+    let rows = named.required_field("topics").unwrap().as_list().unwrap();
+    let identities = flat.required_field("topics").unwrap().as_list().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, id) in rows.iter().zip(identities) {
+        assert_eq!(row.required_field("category").unwrap(), id);
+    }
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "A labeled post");
+    app.without_reactions(12, 0, |d| d.topics.add(category, post))
+        .unwrap();
+    let input = Value::Object(vec![("category".into(), category.encode(app.wire()))]);
+    let values = answered(app.dispatch("unnamedQueryValues", 13, 0, &input).unwrap());
+    assert_eq!(values, Value::List(vec![post.encode(app.wire())]));
+}
+
+#[test]
+fn direct_calls_reject_a_parameter_from_another_app() {
+    let mut other = app();
+    let author = register(&mut other, "other");
+    let post = create(&mut other, author, "other app");
+    let mut blog = app();
+    assert_eq!(
+        blog.without_reactions(12, 0, |d| d.publishing.draft(post)),
+        Err(engine::Failure::Refused("BadInput"))
+    );
 }

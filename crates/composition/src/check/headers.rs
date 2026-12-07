@@ -5,6 +5,7 @@ use crate::{Kind, Position, checked as c, written as w};
 
 impl Checker<'_> {
     pub(super) fn headers(&mut self, declarations: &[(usize, &w::Declaration)]) {
+        let mut addresses = HashSet::new();
         let mut requests = HashSet::new();
         let mut reactions = HashSet::new();
         for (index, &(file, declaration)) in declarations.iter().enumerate() {
@@ -17,8 +18,19 @@ impl Checker<'_> {
                     (&reaction.name, Header::Reaction)
                 }
                 w::Form::Request(request) => {
+                    let address = request.address.as_ref().map_or_else(
+                        || request.name.value.clone(),
+                        |address| crate::decode_text(&address.value),
+                    );
+                    let unique_address = addresses.insert(address);
                     if !requests.insert(&request.name.value) {
                         self.error(Kind::DuplicateDeclaration, request.name.at);
+                    } else if !unique_address {
+                        let at = request
+                            .address
+                            .as_ref()
+                            .map_or(request.name.at, |address| address.at);
+                        self.error(Kind::DuplicateAddress, at);
                     }
                     (
                         &request.name,

@@ -192,6 +192,7 @@ mod state_access {
     pub trait Actions {
         fn create(&self, tx: &mut Tx<'_>, author: Author, body: values::Body) -> PostId;
         fn edit(&self, tx: &mut Tx<'_>, post: PostId, body: values::Body) -> ();
+        fn delete(&self, tx: &mut Tx<'_>, post: PostId) -> ();
     }
 
     pub struct PostDetailsRow {

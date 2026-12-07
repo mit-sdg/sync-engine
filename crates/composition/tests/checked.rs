@@ -416,3 +416,37 @@ fn answer_field_shorthand_uses_the_last_field_name() {
         ["email", "entry", "requested"]
     );
 }
+
+#[test]
+fn request_addresses_are_unique_after_decoding_and_defaulting() {
+    let result = checked(
+        &[
+            "request first() at \"/same\"\n  answer ()\nrequest ordinary()\n  answer ()\n",
+            r#"request second() at "/\same"
+  answer ()
+request third() at "ordinary"
+  answer ()
+request separate() at "/other"
+  answer ()
+"#,
+        ],
+        false,
+    );
+    assert!(result.composition.is_none());
+    assert_eq!(
+        result
+            .diagnostics
+            .iter()
+            .map(|item| item.diagnostic.kind)
+            .collect::<Vec<_>>(),
+        [Kind::DuplicateAddress, Kind::DuplicateAddress]
+    );
+    assert_eq!(
+        result
+            .diagnostics
+            .iter()
+            .map(|item| (item.file, item.diagnostic.at.line))
+            .collect::<Vec<_>>(),
+        [(1, 1), (1, 3)]
+    );
+}

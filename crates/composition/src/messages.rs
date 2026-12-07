@@ -25,6 +25,7 @@ pub enum Kind {
     Handler,
     HandlerWithoutStep,
     DuplicateDeclaration,
+    DuplicateAddress,
     DuplicateBinding,
     UnknownName,
     UnknownInstance,
@@ -154,6 +155,10 @@ pub(super) fn error(kind: Kind, at: Position) -> Diagnostic {
             Some("After `on Code:`, write `ignore`, `fail`, `commit error`, or a naming step."),
         ),
         Kind::HandlerWithoutStep => ("This refusal handler does not follow a step.", None),
+        Kind::DuplicateAddress => (
+            "This request address is already used.",
+            Some("Give the request a different address."),
+        ),
         Kind::DuplicateDeclaration => (
             "This declaration name is already used.",
             Some("Use a different name in this namespace."),

@@ -334,22 +334,13 @@ fn notifications_mentions() {
     check_replay(
         include_str!("../fixtures/notifications-mentions.json"),
         60,
-        // A named one-column view must serialize as rows (02-language.md §3).
-        &[
-            r#"subscribersT1 (/subscriptions/subscribers): subscribers.0: expected {"user":"uuid#7"}, got String("Authenticating.Users/4")"#,
-        ],
+        &[],
     );
 }
 
 #[test]
 fn profiles_userpages() {
-    check_replay(
-        include_str!("../fixtures/profiles-userpages.json"),
-        37,
-        &[
-            r#"pageByAuthor (/posts/byAuthor): posts.0: expected {"post":"uuid#13"}, got String("Posting.Posts/3")"#,
-        ],
-    );
+    check_replay(include_str!("../fixtures/profiles-userpages.json"), 37, &[]);
 }
 
 #[test]
@@ -366,28 +357,12 @@ fn reactions_bookmarks() {
 
 #[test]
 fn revisions_posts() {
-    check_replay(
-        include_str!("../fixtures/revisions-posts.json"),
-        44,
-        &[
-            r#"linksP1AfterEdit (/links/forward): targets.0: expected {"target":"uuid#12"}, got String("Posting.Posts/3")"#,
-            r#"byAuthorNoah (/posts/byAuthor): posts.0: expected {"post":"uuid#12"}, got String("Posting.Posts/3")"#,
-            r#"byAuthorNoahAfterTrash (/posts/byAuthor): posts.0: expected {"post":"uuid#12"}, got String("Posting.Posts/3")"#,
-        ],
-    );
+    check_replay(include_str!("../fixtures/revisions-posts.json"), 44, &[]);
 }
 
 #[test]
 fn feed_satellites() {
-    check_replay(
-        include_str!("../fixtures/feed-satellites.json"),
-        76,
-        &[
-            r#"catItemsLogistics (/categories/items): items.0: expected {"item":"uuid#10"}, got String("Posting.Posts/1")"#,
-            r#"tagTargetsUrgent (/tags/targets): targets.0: expected {"target":"uuid#10"}, got String("Posting.Posts/1")"#,
-            r#"catItemsAfterPurge (/categories/items): items.0: expected {"item":"uuid#10"}, got String("Posting.Posts/1")"#,
-        ],
-    );
+    check_replay(include_str!("../fixtures/feed-satellites.json"), 76, &[]);
 }
 
 #[test]
@@ -395,11 +370,6 @@ fn forum_links_pins_unread_account() {
     check_replay(
         include_str!("../fixtures/forum-links-pins-unread-account.json"),
         64,
-        &[
-            r#"unreadListBob (/unread/list): items.0: expected {"item":"uuid#7"}, got String("Posting.Posts/1")"#,
-            r#"backlinksP1 (/links/backlinks): sources.0: expected {"source":"uuid#12"}, got String("Posting.Posts/3")"#,
-            r#"forwardR2 (/links/forward): targets.0: expected {"target":"uuid#7"}, got String("Posting.Posts/1")"#,
-            r#"backlinksAfterDelete (/links/backlinks): sources.0: expected {"source":"uuid#14"}, got String("Posting.Posts/4")"#,
-        ],
+        &[],
     );
 }

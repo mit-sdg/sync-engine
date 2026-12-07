@@ -40,6 +40,16 @@ impl WireCx {
         !id.is_unissued() && self.names.get(name) == Some(&Ref::unissued(id.namespace, id.origin))
     }
 
+    /// Checks a typed identity against this app's allowed origins.
+    pub fn is_kind<T: Into<Ref> + 'static>(&self, id: T) -> bool {
+        let id = id.into();
+        !id.is_unissued()
+            && self
+                .kinds
+                .get(&TypeId::of::<T>())
+                .is_some_and(|origins| origins.contains(&Ref::unissued(id.namespace, id.origin)))
+    }
+
     /// Sets the allowed origins for an identity type in this context.
     pub fn set_kind<T: 'static>(&mut self, origins: &[Origin]) {
         self.kinds.insert(

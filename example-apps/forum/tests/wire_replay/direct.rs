@@ -57,12 +57,6 @@ pub(super) fn execute(
                 .map_err(|_| "BadInput")?
         };
     }
-    macro_rules! identity {
-        ($field:literal, $kind:ident, $raw:path, $convert:ident) => {{
-            let id: f::generated::$kind = input!($field);
-            <$raw>::$convert(id.into())
-        }};
-    }
     macro_rules! column {
         ($name:literal, $value:expr) => {
             field($name, $value.encode(&wire))
@@ -83,20 +77,20 @@ pub(super) fn execute(
             "register-user" => {
                 let email: f::authenticating::values::Email = input!("email");
                 let user = d.authenticating.register(input!("username"), input!("password"), email.clone())?;
-                d.profiling.create_profile(f::profiling::User::bind(user.into()), input!("displayName"), email)?;
+                d.profiling.create_profile(user, input!("displayName"), email)?;
                 column!("user", user)
             }
             "Trashing.trash" => column!("item", d.trashing.trash(
-                identity!("item", PostingPostId, f::trashing::Item, bind),
-                identity!("by", AuthenticatingUserId, f::trashing::User, bind),
+                input!("item"),
+                input!("by"),
                 Time(now),
             )?),
             "Locking.lock" => column!("target", d.locking.lock(
-                identity!("target", PostingPostOrConversingConversationId, f::locking::Target, bind),
+                input!("target"),
                 Time(now),
             )?),
             "Profiling._getProfile" => rows!(
-                d.profiling.get_profile(identity!("user", AuthenticatingUserId, f::profiling::User, bind)),
+                d.profiling.get_profile(input!("user")),
                 |profile| column!("profile", profile)
             ),
             "Authenticating._search" => rows!(
@@ -104,60 +98,60 @@ pub(super) fn execute(
                 |account| row!("user": account.user, "username": account.username)
             ),
             "Reacting._countByKind" => rows!(
-                d.reacting.count_by_kind(identity!("target", PostingPostId, f::reacting::Target, bind)),
+                d.reacting.count_by_kind(input!("target")),
                 |entry| row!("kind": entry.kind, "count": entry.count)
             ),
             "Reacting._hasReacted" => column!("hasReacted", d.reacting.has_reacted(
-                identity!("user", AuthenticatingUserId, f::reacting::Person, bind),
-                identity!("target", PostingPostId, f::reacting::Target, bind),
+                input!("user"),
+                input!("target"),
                 input!("kind"),
             )?),
             "Reacting._getReactionsByUser" => rows!(
-                d.reacting.get_reactions_by_user(identity!("user", AuthenticatingUserId, f::reacting::Person, bind)),
+                d.reacting.get_reactions_by_user(input!("user")),
                 |entry| row!("reaction": entry.reaction, "target": entry.target, "kind": entry.kind)
             ),
             "Bookmarking._getSaved" => rows!(
-                d.bookmarking.get_saved(identity!("user", AuthenticatingUserId, f::bookmarking::User, bind)),
+                d.bookmarking.get_saved(input!("user")),
                 |entry| row!("item": entry.item, "savedAt": entry.saved_at)
             ),
             "Revising._getLatest" => rows!(
-                d.revising.get_latest(identity!("item", PostingPostId, f::revising::Item, bind)),
+                d.revising.get_latest(input!("item")),
                 |entry| row!("revision": entry.revision, "number": entry.number, "content": entry.content, "savedAt": entry.saved_at)
             ),
             "Posting._getByAuthor" => rows!(
-                d.posting.get_by_author(identity!("author", AuthenticatingUserId, f::posting::Author, bind)),
+                d.posting.get_by_author(input!("author")),
                 |post| column!("post", post)
             ),
             "Formatting._getRendered" => rows!(
-                d.formatting.get_rendered(identity!("target", PostingPostId, f::formatting::Target, bind)),
+                d.formatting.get_rendered(input!("target")),
                 |rendered| column!("rendered", rendered)
             ),
             "Linking._getLinks" => rows!(
-                d.linking.get_links(identity!("source", PostingPostId, f::linking::Source, bind)),
+                d.linking.get_links(input!("source")),
                 |target| column!("target", target)
             ),
             "Tagging.deleteTag" => {
-                let tag = identity!("tag", TaggingTagId, f::tagging::TagId, from_ref);
+                let tag = input!("tag");
                 d.tagging.delete_tag(tag)?;
                 column!("tag", tag)
             }
             "Pinning._getPinned" => rows!(
-                d.pinning.get_pinned(identity!("scope", HostingForumOrConversingConversationId, f::pinning::Scope, bind)),
+                d.pinning.get_pinned(input!("scope")),
                 |pin| row!("item": pin.item, "priority": pin.priority)
             ),
             "Tracking._getUnread" => rows!(
                 d.tracking.get_unread(
-                    identity!("user", AuthenticatingUserId, f::tracking::User, bind),
-                    identity!("scope", ConversingConversationId, f::tracking::Scope, bind),
+                    input!("user"),
+                    input!("scope"),
                 ),
                 |item| column!("item", item)
             ),
             "Linking._getBacklinks" => rows!(
-                d.linking.get_backlinks(identity!("target", PostingPostId, f::linking::Target, bind)),
+                d.linking.get_backlinks(input!("target")),
                 |source| column!("source", source)
             ),
             "Conversing._getThread" => rows!(
-                d.conversing.get_thread(identity!("conversation", ConversingConversationId, f::conversing::ConversationId, from_ref)),
+                d.conversing.get_thread(input!("conversation")),
                 |entry| row!("node": entry.node, "item": entry.item, "parent": entry.parent, "depth": entry.depth)
             ),
             _ => return Err("UnknownDirectOperation"),

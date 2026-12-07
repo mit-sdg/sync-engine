@@ -44,6 +44,15 @@ impl Actions for Publishing {
         Ok(())
     }
 
+    fn reset_draft(&self, tx: &mut Tx<'_>, item: Item) {
+        tx.items().set(
+            item,
+            ItemFields {
+                status: ItemStatus::Draft,
+            },
+        );
+    }
+
     fn publish(&self, tx: &mut Tx<'_>, item: Item) -> Result<values::Time, PublishRefusal> {
         let published_at = tx.now();
         let mut items = tx.items();

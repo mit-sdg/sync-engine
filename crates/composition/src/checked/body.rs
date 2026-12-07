@@ -16,7 +16,7 @@ pub struct Each {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
-    /// The request name, or the address spelling inside the quotes.
+    /// The request name, or the decoded address.
     pub address: String,
     pub inputs: Vec<Input>,
     pub steps: Vec<Step>,

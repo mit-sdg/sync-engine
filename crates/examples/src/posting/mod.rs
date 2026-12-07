@@ -15,6 +15,10 @@ impl Actions for Posting {
     fn edit(&self, tx: &mut Tx<'_>, post: PostId, body: values::Body) {
         tx.posts().set_body(post, body);
     }
+
+    fn delete(&self, tx: &mut Tx<'_>, post: PostId) {
+        let _ = tx.posts().remove(post);
+    }
 }
 
 impl Queries for Posting {

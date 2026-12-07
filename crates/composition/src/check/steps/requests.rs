@@ -65,11 +65,10 @@ impl Checker<'_> {
             self.inferred(answer.ty, request.name.at);
         }
         c::Request {
-            address: request
-                .address
-                .as_ref()
-                .map_or(&request.name.value, |address| &address.value)
-                .clone(),
+            address: request.address.as_ref().map_or_else(
+                || request.name.value.clone(),
+                |address| crate::decode_text(&address.value),
+            ),
             inputs,
             steps,
             answer: self.answer,
@@ -92,7 +91,12 @@ impl Checker<'_> {
                         if !seen.insert(&name.value) {
                             self.error(Kind::DuplicatePart, name.at);
                         }
-                        let mut value = self.argument_expr(field, env, Context::Read);
+                        let mut value = match &field.value {
+                            w::ArgumentForm::Labelled { value, .. } => {
+                                self.answer_field(value, env)
+                            }
+                            _ => self.argument_expr(field, env, Context::Read),
+                        };
                         if self.action_row(value.value.ty) {
                             self.error(Kind::ActionRow, value.site.at);
                             value.value.ty = Types::INVALID;
@@ -116,6 +120,16 @@ impl Checker<'_> {
                 });
                 self.expr(at, c::Value::present(ty), c::Expression::Record(arguments))
             }
+        }
+    }
+
+    fn answer_field(&mut self, value: &w::Expr, env: &Env) -> c::Expr {
+        match &value.value {
+            w::Expression::Call(call) => {
+                self.call_expr(call, value.at, env, Context::Read, CallUse::AnswerField)
+            }
+            w::Expression::Parenthesized(inner) => self.answer_field(inner, env),
+            _ => self.expression(value, env, Context::Read),
         }
     }
 
