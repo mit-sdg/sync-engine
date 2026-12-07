@@ -31,6 +31,21 @@ This prints the forum identity created by startup. Calling `ensure_forum`
 again on that state leaves the same identity in place. Role policy can
 bind that identity as a Roling context.
 
+## Content concepts
+
+Posting, Conversing, Trashing, Revising, Formatting, and Linking store
+posts, threads, trash records, revision history, renderings, and links.
+
+Formatting renders paragraphs, standalone mentions, single-backtick spans,
+and fenced code without adding dependencies. It escapes raw HTML rather than
+passing it through Commons' sanitizer. It does not implement the rest of
+Commons' Markdown support, such as headings, emphasis, and lists.
+
+For `Linking::new`, supply a `WireCx` with the target origins registered and
+bound to `linking::Target`. `setLinksFrom` reads `[[origin/number]]` references
+of that kind, preserves repeats, and ignores other bracketed text. It checks
+the identity kind, not whether the target is still present.
+
 ## Password verifiers
 
 RustCrypto's `scrypt` keeps Commons' scrypt work factor and provides a
@@ -41,6 +56,6 @@ Commons' storage format. For textual user lookups, pass the application's
 
 ## Test
 
-Run `cargo test -p forum` to exercise the five concepts through their
+Run `cargo test -p forum` to exercise the concepts through their
 generated traits. See the [engine README](../engine/README.md) for flows
 and the [forum port plan](../../notes/engine/forum-port.md) for scope.

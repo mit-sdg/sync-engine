@@ -1,0 +1,40 @@
+concept Linking [Source, Target]
+
+purpose
+  Record the ordered targets that a source links to, and support reading or
+  removing those links from either direction.
+
+principle
+  Noor's guide links to two worksheets, which are returned in the order she
+  named them. After she edits the guide to link to one worksheet, setting the
+  links replaces the previous list. Clearing a discarded worksheet's
+  backlinks removes it from every source. Clearing links that do not exist
+  still succeeds.
+
+state
+  a set of LinkLists with
+    a unique Source
+    a links seq of Target
+
+actions
+  setLinks(Source, targets: seq of Target) : (Source)
+    Replaces the source's links with the supplied targets in order.
+
+  setLinksFrom(Source, Content) : (Source)
+    Reads each nonempty reference between `[[` and `]]` from left to right.
+    Replaces the source's links with the references of the target kind,
+    preserving repeats. Text that does not name a target identity is ignored.
+
+  clearLinks(Source) : (Source)
+    Removes the source's list of links, if any.
+
+  clearBacklinks(Target) : (Target)
+    Removes every occurrence of the target from each source's links.
+
+queries
+  getLinks(Source) : many (Target)
+    Answers the source's targets in the order stated.
+
+  getBacklinks(Target) : many (Source)
+    Answers each source linking to the target once, in the order its list
+    was first recorded.
