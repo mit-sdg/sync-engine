@@ -40,7 +40,7 @@ reaction ArchivesUnlabelled
   then Publishing.archive(post)
 
 view reviewable(target: Flagging.Target)
-  reviewablePost(target) or target is an Announcements.Post
+  target is an Announcements.Post or reviewablePost(target)
 
 view reviewablePost(target: Flagging.Target)
   target is a Posting.Post and readablePost(target)

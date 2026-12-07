@@ -502,7 +502,7 @@ request purgeItem at "/trash/purge"
     Forbidden: written at 8:50:37
     ItemNotTrashed: Trashing.purge refusal at 8:51:3
   unchecked client identities
-    item reaches Trashing.purge (item) without a test of Posting.Posts [8:51:3], and 14 calls in the reactions it sets off
+    item reaches Trashing.purge (item) without a test of Posting.Posts [8:51:3], and 15 calls in the reactions it sets off
 
 request trashList at "/trash/list"
   execute

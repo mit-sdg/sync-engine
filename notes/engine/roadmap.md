@@ -102,18 +102,21 @@ and has no known bugs before anything is optimized or extended.
   format); dense rows and identity lookups; all 23 forum concepts
   implemented, with 114 tests ported from commons; Formatting on
   `pulldown-cmark` and `ammonia`.
-- Done: the fixtures move (`fixtures/`, the forum's source in
-  `example-apps/forum/app/`); the forum's app file and compositions (97 requests,
-  27 reactions, 77 views; branch `rust-engine-forum-compositions`, merged
-  once app generation lands).
+- Done: the fixtures move (`fixtures/`); the forum moved to
+  `example-apps/forum/` (`crates/` holds only the engine's own crates); the
+  forum's app file and compositions (97 requests, 27 reactions, 77 views; no
+  diagnostics); generating the app (requests, reactions, views, `after`
+  runs, the registry; the Blog acceptance slice, 15 tests); unchecked client
+  identities as flow-tree entries.
 - Decided on the way: true/false query results are `Boolean` and are
-  conditions directly; value types are known by name across the app;
-  unchecked client identities are flow-tree entries, not warnings; a
+  conditions directly; value types are known by name across the app; a
   concept's own members answered by it count as members; `answer
   (account.username)` answers `username`.
-- Running: generating the app (with the first acceptance slice); the
-  identity analysis and the two language refinements.
-- Next: the fixture replay (brief ready), then the before/after comparison.
+- Running: the fixture replay; reviews of the generated app and of the
+  identity analysis (Astra asked for fixes: two wrongly quieted
+  `ConditionNotFound` cases, an undercount, missed proofs).
+- Next: the review fixes (the generated app's readability and size among
+  them), then the before/after comparison.
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 

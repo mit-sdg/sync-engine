@@ -1,7 +1,10 @@
 use std::collections::HashSet;
 
 use super::{Checker, Context, Env, Event, Exit, Flow, Types};
-use crate::check::{Match, calls::CallUse};
+use crate::check::{
+    Match,
+    calls::{CallUse, argument_name},
+};
 use crate::{Kind, Position, checked as c, written as w};
 
 impl Checker<'_> {
@@ -81,23 +84,23 @@ impl Checker<'_> {
                 let mut seen = HashSet::new();
                 let arguments: Vec<_> = fields
                     .iter()
-                    .map(|field| {
-                        if !seen.insert(&field.name.value) {
-                            self.error(Kind::DuplicatePart, field.name.at);
-                        }
-                        let mut value = if let Some(expr) = &field.value {
-                            self.expression(expr, env, Context::Read)
-                        } else {
-                            self.name(&field.name, env)
+                    .filter_map(|field| {
+                        let Some(name) = argument_name(field) else {
+                            self.error(Kind::UnnamedAnswerField, field.at);
+                            return None;
                         };
+                        if !seen.insert(&name.value) {
+                            self.error(Kind::DuplicatePart, name.at);
+                        }
+                        let mut value = self.argument_expr(field, env, Context::Read);
                         if self.action_row(value.value.ty) {
                             self.error(Kind::ActionRow, value.site.at);
                             value.value.ty = Types::INVALID;
                         }
-                        c::Argument {
-                            part: field.name.value.clone(),
+                        Some(c::Argument {
+                            part: name.value.clone(),
                             value,
-                        }
+                        })
                     })
                     .collect();
                 let fields = arguments

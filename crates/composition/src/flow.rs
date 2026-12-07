@@ -5,37 +5,31 @@ mod reads;
 mod tree;
 mod walk;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::{
-    CheckDiagnostic, Diagnostic,
-    check::effects::{Event, TrustedChecks, warn_conditions},
-    checked::*,
-};
+use crate::{CheckDiagnostic, Diagnostic, checked::*};
+
+pub(super) enum Effect<'a> {
+    Action(&'a ConceptCall, Site),
+    Error(&'a ErrorSource),
+}
 
 pub(super) fn analyze(
     program: &mut Composition,
     app: &app::App,
     concepts: &HashMap<String, concept::schema::Schema>,
-    effects: &[Vec<Event>],
+    effects: &[Vec<Effect<'_>>],
     view_order: &[DeclarationId],
     diagnostics: &mut Vec<CheckDiagnostic>,
-) {
+) -> HashSet<(Site, String)> {
     let graph = graph::Graph::new(&program.declarations, app, concepts, effects);
     let Some(postorder) = graph.postorder(&program.declarations, diagnostics) else {
-        warn_conditions(
-            &program.declarations,
-            effects,
-            &TrustedChecks::new(),
-            diagnostics,
-        );
-        return;
+        return HashSet::new();
     };
     add_reaction_errors(&mut program.declarations, &graph, effects, &postorder);
     let reads = reads::Reads::new(&program.declarations);
     let footprints = graph.footprints(program.declarations.len(), &postorder);
     let (hints, trusted) = identity::check(program, &graph, &footprints, view_order);
-    warn_conditions(&program.declarations, effects, &trusted, diagnostics);
     order::check(
         &program.declarations,
         &graph,
@@ -45,12 +39,13 @@ pub(super) fn analyze(
     );
     program.flow_tree = tree::render(&program.declarations, &graph, &reads, &hints);
     program.graph = graph.model;
+    trusted
 }
 
 fn add_reaction_errors(
     declarations: &mut [Declaration],
     graph: &graph::Graph,
-    effects: &[Vec<Event>],
+    effects: &[Vec<Effect<'_>>],
     postorder: &[DeclarationId],
 ) {
     let mut errors = vec![Vec::new(); declarations.len()];
@@ -58,13 +53,11 @@ fn add_reaction_errors(
         let mut found = Vec::new();
         for event in &effects[id.0] {
             match event {
-                Event::Error(error) => add_once(&mut found, error),
-                Event::Call(call) => {
-                    if let Target::Action(action) = &call.target {
-                        for next in graph.when(action) {
-                            for error in &errors[next.0] {
-                                add_once(&mut found, error);
-                            }
+                Effect::Error(error) => add_once(&mut found, *error),
+                Effect::Action(action, _) => {
+                    for next in graph.when(action) {
+                        for error in &errors[next.0] {
+                            add_once(&mut found, error);
                         }
                     }
                 }

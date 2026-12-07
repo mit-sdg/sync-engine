@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use crate::{CheckDiagnostic, check::effects::Event, checked::*, messages};
+use crate::{CheckDiagnostic, checked::*, messages};
 
-use super::{add_once, call_name, report};
+use super::{Effect, add_once, call_name, report};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Write<'a> {
@@ -21,7 +21,7 @@ impl Graph {
         declarations: &[Declaration],
         app: &app::App,
         concepts: &HashMap<String, concept::schema::Schema>,
-        effects: &[Vec<Event>],
+        effects: &[Vec<Effect<'_>>],
     ) -> Self {
         let mut model = TriggerGraph::default();
         let mut actions = HashMap::new();
@@ -51,14 +51,11 @@ impl Graph {
                     calls: effects[index]
                         .iter()
                         .filter_map(|event| match event {
-                            Event::Call(call) => match &call.target {
-                                Target::Action(action) => Some(ActionSite {
-                                    action: action.clone(),
-                                    site: call.site,
-                                }),
-                                _ => None,
-                            },
-                            _ => None,
+                            Effect::Action(action, site) => Some(ActionSite {
+                                action: (*action).clone(),
+                                site: *site,
+                            }),
+                            Effect::Error(_) => None,
                         })
                         .collect(),
                 });

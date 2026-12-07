@@ -91,6 +91,23 @@ borrow checker when reactions reach into other concepts). In tests and debug
 builds, each sibling's writes are attributed by undo-log ranges (excluding
 undone ones) for the sibling-write check.
 
+## Calling concepts without reactions
+
+Setup steps, seeding, admin tools, and tests sometimes call concepts
+directly, as commons' fixtures do (`register-user` registers and creates a
+profile; other steps call `Trashing.trash` or `Tracking.getUnread`).
+`app.without_reactions(now, seed, |d| …)` runs one flow in which
+`d.<instance>.<action>(…)` and `d.<instance>.<query>(…)` call the concepts'
+code with the generated member checks and savepoints, and set off no
+reactions. The closure returns `Result<T, Code>`; an `Err`, a refusal it
+passes on, or a fault rolls the whole flow back, and commit checks run as
+usual. Each per-instance action function is split in two, the checked call
+and the dispatch of its `when` reactions; compositions call both, this flow
+only the first. The name says what it skips: cross-concept consistency that
+reactions keep is the caller's job here. It is an in-process API, never in
+the transport registry. If you want reactions, write a request (decided
+2026-12-07 after advisor round 23, unanimous).
+
 ## `after` runs
 
 Pending `after` runs are app state, so they commit or roll back with the flow
@@ -141,6 +158,16 @@ generated methods and the registry; Requesting is the model, not state.
   like a built-in must be its Rust type (`Boolean` is `bool`, `Count` is
   `usize`, `Text` is `String`, `Time` is `engine::Time`); the generated app
   asserts both at compile time, naming the concepts **(decided 2026-12-07)**.
+
+**Text into identities** (decided 2026-12-07 after advisor round 23,
+unanimous). Concept code never decodes identity text: how an app spells
+identities belongs to the app. Where text names identities (links in a
+post's content, a user given by id or by name), a computation reads them,
+and a computation whose outputs hold identities receives the app's `WireCx`
+(fixed startup configuration) from the generated code; decoding through the
+generated identity type checks the origin. A computation has no state, so
+the composition keeps only current members before passing them on (a link
+to a deleted post is dropped, not a fault). Concepts never hold a `WireCx`.
 
 ## The fixture harness
 

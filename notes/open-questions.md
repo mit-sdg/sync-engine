@@ -69,11 +69,6 @@ These go into the SSF proposal as open questions.
 
 ## Engine and operations
 
-- **A required singleton that is one of the concept's own members** (`a Root
-  Task`): it cannot be given when the state is created, before any member
-  exists. For now its read returns an `Option` and a missing one fails at
-  commit; decide when a real concept needs it (see
-  [Faults never reach concept code](spec/02-actions-and-queries.md#faults-never-reach-concept-code)).
 - **Subset membership layout** in the engine: a column on the parent row, or a
   separate table. An engine choice; it does not change SSF.
 - **Schema migrations,** including a required field added to an existing
