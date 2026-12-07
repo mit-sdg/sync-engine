@@ -69,6 +69,11 @@ These go into the SSF proposal as open questions.
 
 ## Engine and operations
 
+- **`after` runs across a restart** (with persistence): restoring pending
+  and failed runs and their traces, and how a payload's version changes
+  when a trigger's fields are renamed (today a renamed field keeps version
+  1 and an old payload no longer decodes). Found by the second review of
+  the generated app, 2026-12-07.
 - **Subset membership layout** in the engine: a column on the parent row, or a
   separate table. An engine choice; it does not change SSF.
 - **Schema migrations,** including a required field added to an existing
