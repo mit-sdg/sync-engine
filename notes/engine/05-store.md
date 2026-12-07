@@ -83,6 +83,14 @@ correct; no attempt to rebuild what databases do.
 - **Persistence, when it comes,** writes the committed changes down simply
   (an append-only log of committed flows, replayed at start, with an
   occasional snapshot); designed as its own piece.
+- **Crates** (decided 2026-12-07): persistence is its own crate (it does
+  file input and output, which stays out of the engine's core), and is the
+  part expected to change (a file now, perhaps a database-backed log later).
+  The in-memory store stays inside `engine` behind a clean `store` module
+  boundary, not as a swappable backend: a real database would change reads
+  (owned rows, input and output, perhaps async, pushed-down queries), so an
+  interface designed now would not fit it. Concept code is shielded either
+  way (read views and generated setters).
 
 ## Later
 
