@@ -1,12 +1,12 @@
 use super::{Checker, Header};
 use crate::{CheckDiagnostic, Kind, checked as c, messages};
 
-pub(super) enum Event {
+pub(crate) enum Event {
     Call(CallEvent),
     Error(c::ErrorSource),
 }
 
-pub(super) struct CallEvent {
+pub(crate) struct CallEvent {
     pub site: c::Site,
     pub target: c::Target,
     pub errors: Vec<c::ErrorSource>,

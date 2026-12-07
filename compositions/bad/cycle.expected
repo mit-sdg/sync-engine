@@ -1,0 +1,4 @@
+ReactionCycle 7:8: error: Reaction cycle: First -> Second -> First (closed by `Probing.touch`).
+  Break a `when` or `after` edge in this cycle.
+ReactionCycle 11:8: error: Reaction cycle: Same -> Same (closed by `Topics.create`).
+  Break a `when` or `after` edge in this cycle.

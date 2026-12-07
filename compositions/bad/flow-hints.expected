@@ -1,0 +1,12 @@
+SiblingThenRead 12:15: warning: `topicIndex (view written in code)` reads `Topics` in `then`; its sibling `SetsEntry` sets off `CreatesTopic`, which writes it with `Topics.create`.
+  Do not rely on the names of siblings to order reads and writes.
+ConditionNotFound 17:9: warning: `Probing.isKnown` can raise `EntryNotFound` in this condition.
+  Test membership first if a non-member should make the condition false.
+SiblingWhereRead 17:9: warning: `Probing.isKnown` reads `Probing` in `where` before its sibling `SetsEntry` can write it with `Probing.set`.
+  Check that acting on this case still makes sense after the sibling runs.
+EarlierReactionWrite 25:3: warning: `topicIndex (view written in code)` reads `Topics` after an earlier step can set off `CreatesTopic`, which writes it with `Topics.create`.
+  Check that the read should see the effects of those reactions.
+SkippedManyCall 28:17: warning: This many-row call can be skipped if a required argument is missing: email.
+  Bind the lookup first if the case should be left out instead.
+UncheckedClientIdentity 31:3: warning: Client input `post` of `unchecked` can reach `Topics.add` as `item` without a membership test in `Posting.Posts`.
+  Test membership in the identity's own concept if a non-member should be rejected.

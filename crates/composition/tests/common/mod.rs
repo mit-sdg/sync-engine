@@ -57,6 +57,8 @@ actions
   add(email: optional Email) : (Entry, email: optional Email)
     refuses Rejected
   touch(Entry)
+  hide(Entry)
+    refuses EntryNotFound
   set(Entry, email: optional Email)
 
 queries

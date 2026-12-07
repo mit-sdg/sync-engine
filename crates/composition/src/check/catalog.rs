@@ -331,7 +331,11 @@ pub(super) fn member_errors(
         .map(|check| c::ErrorSource {
             code: check.code.clone(),
             site,
-            origin: c::ErrorOrigin::NotFound(action.clone(), check.part.clone()),
+            origin: c::ErrorOrigin::NotFound(
+                action.clone(),
+                check.part.clone(),
+                check.identity.clone(),
+            ),
         })
         .collect()
 }

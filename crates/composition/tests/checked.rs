@@ -17,12 +17,21 @@ fn checked(files: &[&str], extra_schema: bool) -> composition::Checking {
     composition::check(&written, &app, &schemas)
 }
 
+fn kinds(result: &composition::Checking) -> Vec<Kind> {
+    result
+        .diagnostics
+        .iter()
+        .map(|d| d.diagnostic.kind)
+        .collect()
+}
+
 #[test]
 fn blog_files_check_together() {
     let dir = common::root().join("compositions/examples/blog");
-    let mut files: Vec<_> = fs::read_dir(dir)
+    let mut files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "composition"))
         .collect();
     files.sort();
     let texts: Vec<_> = files
@@ -31,10 +40,16 @@ fn blog_files_check_together() {
         .collect();
     let texts: Vec<_> = texts.iter().map(String::as_str).collect();
     let result = checked(&texts, false);
-    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    assert_eq!(kinds(&result), [Kind::UncheckedClientIdentity; 2]);
     let program = result.composition.unwrap();
+    let snapshot = dir.join("flow-tree.expected");
+    if std::env::var_os("UPDATE_EXPECTED").is_some() {
+        fs::write(&snapshot, &program.flow_tree).unwrap();
+    } else {
+        assert_eq!(program.flow_tree, fs::read_to_string(&snapshot).unwrap());
+    }
     assert!(!program.ordering.is_empty());
-    assert_eq!(program.declarations.len(), 23);
+    assert_eq!(program.declarations.len(), 24);
     let declaration = program
         .declarations
         .iter()
@@ -177,7 +192,7 @@ request flagAndEdit(post, reporter)
 "],
         false,
     );
-    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    assert_eq!(kinds(&result), [Kind::UncheckedClientIdentity; 2]);
     let program = result.composition.unwrap();
     let Body::Request(request) = &program.declarations[0].body else {
         panic!()
@@ -201,7 +216,7 @@ request flagAndMaybeEdit(target, reporter)
 "#],
         false,
     );
-    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    assert_eq!(kinds(&result), [Kind::UncheckedClientIdentity; 3]);
     let program = result.composition.unwrap();
     let Body::Request(request) = &program.declarations[0].body else {
         panic!()

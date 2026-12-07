@@ -1,7 +1,7 @@
 mod calls;
 mod catalog;
 mod conditions;
-mod effects;
+pub(crate) mod effects;
 mod env;
 mod expressions;
 mod facts;
@@ -93,27 +93,34 @@ pub fn check(
         }
     }
     checker.check_effects(&mut checked);
+    let mut composition = None;
+    if !has_errors(&checker.diagnostics) {
+        let mut program = finish::composition(&checker.types, checked, checker.ordering);
+        crate::flow::analyze(
+            &mut program,
+            app,
+            concepts,
+            &checker.effects,
+            &mut checker.diagnostics,
+        );
+        if !has_errors(&checker.diagnostics) {
+            composition = Some(program);
+        }
+    }
     checker
         .diagnostics
         .sort_by_key(|d| (d.file, d.diagnostic.at));
     checker.diagnostics.dedup();
-    let composition = if checker
-        .diagnostics
-        .iter()
-        .any(|d| d.diagnostic.severity == Severity::Error)
-    {
-        None
-    } else {
-        Some(finish::composition(
-            &checker.types,
-            checked,
-            checker.ordering,
-        ))
-    };
     Checking {
         composition,
         diagnostics: checker.diagnostics,
     }
+}
+
+fn has_errors(diagnostics: &[CheckDiagnostic]) -> bool {
+    diagnostics
+        .iter()
+        .any(|d| d.diagnostic.severity == Severity::Error)
 }
 
 #[derive(Clone)]

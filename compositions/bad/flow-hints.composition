@@ -1,0 +1,32 @@
+reaction SetsEntry
+  when Probing.add() : (entry)
+  then Probing.set(entry, email: none)
+
+reaction CreatesTopic
+  when Probing.set()
+  then Topics.create("auto")
+
+reaction ReadsTopics
+  when Probing.add()
+  then
+    if exists topicIndex()
+      fail TopicsExist
+
+reaction KeepsEntry
+  when Probing.add() : (entry)
+  where Probing.isKnown(entry)
+  then Probing.touch(entry)
+
+view topicIndex() : many (category: Topics.Category)
+  reads Topics
+
+request probe(optional email: Email)
+  Probing.add(email)
+  answer topicIndex()
+
+view searchable(optional email: Email) : many (entry)
+  each entry in Probing.search(email)
+
+request unchecked(post: Posting.Post, category: Topics.Category)
+  Topics.add(category, item: post)
+  answer ()

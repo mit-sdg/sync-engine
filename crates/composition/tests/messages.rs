@@ -11,7 +11,13 @@ fn syntax_messages_match_snapshots() {
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "composition"))
-        .filter(|path| path.file_stem().is_some_and(|name| name != "checking"))
+        .filter(|path| {
+            path.file_stem().is_some_and(|name| {
+                !["checking", "cycle", "flow-hints"]
+                    .iter()
+                    .any(|checked| name == *checked)
+            })
+        })
         .collect();
     files.sort();
     let mut seen = Vec::new();
@@ -163,6 +169,62 @@ fn checking_messages_match_snapshot() {
         fs::write(&expected, &actual).unwrap();
     } else {
         assert_eq!(actual, fs::read_to_string(&expected).unwrap());
+    }
+}
+
+#[test]
+fn flow_messages_match_snapshots() {
+    for (name, kinds, succeeds) in [
+        (
+            "cycle",
+            &[Kind::ReactionCycle, Kind::ReactionCycle][..],
+            false,
+        ),
+        (
+            "flow-hints",
+            &[
+                Kind::SiblingThenRead,
+                Kind::ConditionNotFound,
+                Kind::SiblingWhereRead,
+                Kind::EarlierReactionWrite,
+                Kind::SkippedManyCall,
+                Kind::UncheckedClientIdentity,
+            ][..],
+            true,
+        ),
+    ] {
+        let file = common::root().join(format!("compositions/bad/{name}.composition"));
+        let reading = composition::read(&fs::read_to_string(&file).unwrap());
+        assert!(reading.diagnostics.is_empty(), "{:#?}", reading.diagnostics);
+        let (app, schemas) = common::blog(true);
+        let checking = composition::check(&[reading.composition], &app, &schemas);
+        assert_eq!(
+            checking.composition.is_some(),
+            succeeds,
+            "{:#?}",
+            checking.diagnostics
+        );
+        assert_eq!(
+            checking
+                .diagnostics
+                .iter()
+                .map(|d| d.diagnostic.kind)
+                .collect::<Vec<_>>(),
+            kinds,
+            "{:#?}",
+            checking.diagnostics
+        );
+        let actual = checking
+            .diagnostics
+            .iter()
+            .map(|d| format!("{:?} {}\n", d.diagnostic.kind, d.diagnostic))
+            .collect::<String>();
+        let expected = file.with_extension("expected");
+        if std::env::var_os("UPDATE_EXPECTED").is_some() {
+            fs::write(&expected, actual).unwrap();
+        } else {
+            assert_eq!(actual, fs::read_to_string(&expected).unwrap());
+        }
     }
 }
 

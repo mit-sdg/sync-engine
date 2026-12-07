@@ -1,0 +1,11 @@
+reaction First
+  when Probing.touch(entry)
+  then Probing.set(entry, email: none)
+
+reaction Second
+  after Probing.set(entry)
+  then Probing.touch(entry)
+
+reaction Same
+  when Topics.create()
+  then Topics.create("cycle")

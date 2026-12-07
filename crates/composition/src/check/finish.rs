@@ -53,6 +53,8 @@ pub(super) fn composition(
         declarations,
         types: table.rows,
         ordering,
+        graph: TriggerGraph::default(),
+        flow_tree: String::new(),
     }
 }
 

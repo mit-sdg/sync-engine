@@ -76,6 +76,11 @@ pub enum Kind {
     DuplicateRead,
     ConditionNotFound,
     RecursiveView,
+    ReactionCycle,
+    SiblingThenRead,
+    SiblingWhereRead,
+    EarlierReactionWrite,
+    UncheckedClientIdentity,
     InvalidDefault,
     MissingComputationOutput,
 }
@@ -359,6 +364,28 @@ pub(super) fn error(kind: Kind, at: Position) -> Diagnostic {
             "This call makes a view recursive.",
             Some("Break the cycle or put the walk in a view written in code."),
         ),
+        Kind::ReactionCycle => (
+            "These reactions form a trigger cycle.",
+            Some("Break a `when` or `after` edge in this cycle."),
+        ),
+        Kind::SiblingThenRead => (
+            "This step reads where a sibling may write.",
+            Some("Do not rely on the names of siblings to order reads and writes."),
+        ),
+        Kind::SiblingWhereRead => (
+            "This `where` reads the state before a sibling writes.",
+            Some("Check that acting on this case still makes sense after the sibling runs."),
+        ),
+        Kind::EarlierReactionWrite => (
+            "This step reads where a reaction from an earlier step may write.",
+            Some("Check that the read should see the effects of those reactions."),
+        ),
+        Kind::UncheckedClientIdentity => (
+            "A client identity reaches another concept without a membership test.",
+            Some(
+                "Test membership in the identity's own concept if a non-member should be rejected.",
+            ),
+        ),
         Kind::InvalidDefault => (
             "This request default must be a literal or list of literals.",
             Some("Write a fixed value that can be decoded with the input."),
@@ -391,6 +418,59 @@ pub(super) fn condition_not_found(at: Position, call: &str, code: &str) -> Diagn
     let mut diagnostic = error(Kind::ConditionNotFound, at);
     diagnostic.severity = Severity::Warning;
     diagnostic.message = format!("`{call}` can raise `{code}` in this condition.");
+    diagnostic
+}
+
+pub(super) fn reaction_cycle(at: Position, names: &[&str], call: &str) -> Diagnostic {
+    let mut diagnostic = error(Kind::ReactionCycle, at);
+    diagnostic.message = format!(
+        "Reaction cycle: {} (closed by `{call}`).",
+        names.join(" -> ")
+    );
+    diagnostic
+}
+
+pub(super) fn order_read(
+    kind: Kind,
+    at: Position,
+    sibling: &str,
+    writer: &str,
+    action: &str,
+    read: &str,
+    instance: &str,
+) -> Diagnostic {
+    let mut diagnostic = error(kind, at);
+    diagnostic.severity = Severity::Warning;
+    let write = if sibling == writer {
+        format!("`{sibling}` writes it with `{action}`")
+    } else {
+        format!("`{sibling}` sets off `{writer}`, which writes it with `{action}`")
+    };
+    diagnostic.message = match kind {
+        Kind::SiblingWhereRead => format!(
+            "`{read}` reads `{instance}` in `where` before its sibling `{writer}` can write it with `{action}`."
+        ),
+        Kind::EarlierReactionWrite => format!(
+            "`{read}` reads `{instance}` after an earlier step can set off `{writer}`, which writes it with `{action}`."
+        ),
+        _ => format!("`{read}` reads `{instance}` in `then`; its sibling {write}."),
+    };
+    diagnostic
+}
+
+pub(super) fn unchecked_identity(
+    at: Position,
+    request: &str,
+    input: &str,
+    set: &str,
+    call: &str,
+    part: &str,
+) -> Diagnostic {
+    let mut diagnostic = error(Kind::UncheckedClientIdentity, at);
+    diagnostic.severity = Severity::Warning;
+    diagnostic.message = format!(
+        "Client input `{input}` of `{request}` can reach `{call}` as `{part}` without a membership test in `{set}`."
+    );
     diagnostic
 }
 

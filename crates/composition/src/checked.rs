@@ -2,9 +2,11 @@
 
 mod body;
 mod expression;
+mod graph;
 
 pub use body::*;
 pub use expression::*;
+pub use graph::*;
 
 use crate::Position;
 
@@ -28,6 +30,9 @@ pub struct Composition {
     pub declarations: Vec<Declaration>,
     pub types: Vec<Type>,
     pub ordering: Vec<Ordering>,
+    pub graph: TriggerGraph,
+    /// The possible paths of each request, in deterministic review text.
+    pub flow_tree: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

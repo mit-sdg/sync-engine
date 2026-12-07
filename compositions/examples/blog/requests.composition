@@ -46,3 +46,8 @@ request self(user as target, author: Accounting.User)
 
 request usingCode(category: Topics.Category)
   answer categoryPosts(category)
+
+request createPost(author, body)
+  check author in Accounting.Users otherwise UnknownAuthor
+  post = Posting.create(author, body)
+  answer (post)

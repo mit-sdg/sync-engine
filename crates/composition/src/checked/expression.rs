@@ -64,7 +64,7 @@ pub enum Aggregate {
     First,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ConceptCall {
     pub instance: String,
     pub name: String,

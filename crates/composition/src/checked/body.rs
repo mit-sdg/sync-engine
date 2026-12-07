@@ -22,7 +22,7 @@ pub struct Request {
     pub steps: Vec<Step>,
     /// Absent when every path rejects the request.
     pub answer: Option<Value>,
-    /// Client error codes with their origins, before reaction flow analysis.
+    /// Client error codes with their origins, including synchronous reaction failures.
     pub errors: Vec<ErrorSource>,
 }
 
@@ -45,7 +45,7 @@ pub enum ErrorOrigin {
     BadInput,
     Written,
     Refusal(ConceptCall),
-    NotFound(ConceptCall, String),
+    NotFound(ConceptCall, String, Identity),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

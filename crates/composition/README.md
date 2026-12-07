@@ -39,12 +39,21 @@ for item in &checking.diagnostics {
 }
 if let Some(program) = checking.composition {
     // Request wire shapes, typed bodies, and resolved calls are in program.
+    print!("{}", program.flow_tree);
 }
 ```
 
 Views, computations, and constants are visible across the files. Checking
-returns no checked model on errors; warnings do not stop it. Trigger cycles
-and the flow tree are not checked in this pass.
+returns no checked model on errors, including trigger cycles. Warnings do not
+stop it.
+
+`program.graph` links instance actions to their `when` and `after` reactions
+and gives the action call sites of every request and reaction. `program.flow_tree`
+is the deterministic text for review: possible calls, selection before
+execution, writes, errors and faults, and `after` runs in their own flows.
+Locations in the tree are `file:line:column`, with files numbered from one in
+the order passed to `check`. Duplicate call paths are possible sites, not a
+claim that both must run (for example, an action can appear in both branches).
 
 ## Tests
 
@@ -54,4 +63,5 @@ Run `cargo test -p composition` from the workspace root. The tests read the
 [Blog examples](../../compositions/examples/blog/), and
 [invalid compositions](../../compositions/bad/). After a deliberate message
 change, run `UPDATE_EXPECTED=1 cargo test -p composition --test messages` and
-review the snapshot diff.
+review the snapshot diff. Refresh the Blog flow tree with
+`UPDATE_EXPECTED=1 cargo test -p composition --test checked blog_files_check_together`.
