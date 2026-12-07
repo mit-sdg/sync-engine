@@ -135,3 +135,41 @@ pub trait Queries {
   and the flow fails at commit.
 - Generated names never clash with the state's: refusal enums, outputs, and
   rows get their suffixes.
+
+## Faults never reach concept code
+
+**Decided with the lead designer on 2026-12-07,** after an advisor round
+(`../advisors/16-faults-in-concept-code/`: Opus 5.5, GPT-6.2 Astra, Gemini 4
+Neon). Keeping faults out of the return types only works if no engine call
+in an action makes the implementation produce a value after a fault. Only
+two did; both are now total:
+
+- **Creating a member** (`add`, `reserve`) returns the new identity. Inside
+  a transaction it can only fail when an origin's 64-bit counter runs out;
+  then the engine records the fault and returns an identity it never
+  issued. The flow cannot commit.
+- **A required singleton has a value from the start.** The app gives the
+  first values when it creates the concept's state
+  (`State::new(store, Initial { limits })`); reads return the value.
+  A required singleton whose fields are all optional or collections starts
+  empty, with no initial value. The same values will fill in a required
+  singleton added to an existing store.
+
+Every other fault is recorded and needs nothing from concept code.
+Absence that is a normal outcome is written in the specification: a
+refusal, or an `optional` query result. Concept code cannot make faults.
+
+Not decided yet: a required singleton that is one of the concept's own
+members (`a Root Task`) cannot be given before any member exists; for now
+its read returns an `Option`, and a missing one fails the flow at commit.
+
+**For compositions** (decided now, built with them):
+
+- The caller of an action gets `Faulted` when the call recorded a fault,
+  whatever the implementation returned, so a reaction never mistakes a bug
+  for a refusal, and never handles a fault.
+- An identity of a set the concept owns, passed in as an input, is checked
+  at the call boundary: one that is not a member is the caller's fault.
+- Reacting to a refusal needs a savepoint per action call, so a refusal
+  undoes only that call.
+- Outside effects (an email, a request) happen only after commit.

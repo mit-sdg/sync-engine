@@ -55,6 +55,12 @@ first milestone: the state engine. Advice from GPT-6.2 Astra
   are not cleaned up; they break Promise 1 at commit.
 - A collection edit currently clones the whole row; fine for the first
   milestone, to revisit with storage.
+- **No fault makes concept code produce a value** (decided 2026-12-07; see
+  [Faults never reach concept code](../spec/02-actions-and-queries.md#faults-never-reach-concept-code)):
+  `add` and `reserve` return the identity (on exhaustion, a recorded fault
+  and an identity never issued); required singletons get their first values
+  when the state is created, so reads return the value and there is no
+  startup-only read.
 
 ## Later
 
