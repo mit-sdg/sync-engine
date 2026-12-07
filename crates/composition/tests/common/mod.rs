@@ -27,6 +27,7 @@ pub fn blog(extra: bool) -> (app::App, HashMap<String, concept::schema::Schema>)
     if extra {
         add_schema(&mut schemas, PROBE);
         text.push_str("  Probing\n");
+        text.push_str("  Sessioning as EntrySessions [Subject = Probing.Entry]\n");
     }
     let reading = app::read(&text, &schemas);
     assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::{Checker, Header};
 use crate::{CheckDiagnostic, Kind, checked as c, messages};
 
@@ -44,7 +46,11 @@ impl Event {
 }
 
 impl Checker<'_> {
-    pub(super) fn check_effects(&mut self, declarations: &mut [c::Declaration]) {
+    pub(super) fn check_effects(
+        &mut self,
+        declarations: &mut [c::Declaration],
+    ) -> Vec<c::DeclarationId> {
+        let mut view_order = Vec::new();
         let mut summaries = vec![None; declarations.len()];
         let mut active = vec![false; declarations.len()];
         for root in 0..declarations.len() {
@@ -69,42 +75,59 @@ impl Checker<'_> {
                     }
                 } else {
                     summaries[*view] = Some(summarize(&self.effects[*view], &summaries));
+                    view_order.push(c::DeclarationId(*view));
                     active[*view] = false;
                     stack.pop();
                 }
             }
         }
-        let names: Vec<_> = declarations
-            .iter()
-            .map(|declaration| declaration.name.clone())
-            .collect();
         for (id, declaration) in declarations.iter_mut().enumerate() {
-            for event in &self.effects[id] {
-                if let Event::Call(call) = event
-                    && let Some(site) = call.condition
-                {
-                    let errors = propagated(call, &summaries)
-                        .iter()
-                        .filter(|error| matches!(error.origin, c::ErrorOrigin::NotFound(..)));
-                    for error in errors {
-                        let name = match &call.target {
-                            c::Target::View(id) => names[id.0].clone(),
-                            c::Target::Query(query) => format!("{}.{}", query.instance, query.name),
-                            _ => continue,
-                        };
-                        self.diagnostics.push(CheckDiagnostic {
-                            file: site.file,
-                            diagnostic: messages::condition_not_found(site.at, &name, &error.code),
-                        });
-                    }
-                }
-            }
             match &mut declaration.body {
                 c::Body::Request(request) => {
                     request.errors = summarize(&self.effects[id], &summaries)
                 }
                 c::Body::View(view) => view.errors = summaries[id].clone().unwrap_or_default(),
                 _ => {}
+            }
+        }
+        view_order
+    }
+}
+
+pub(crate) type TrustedChecks = HashMap<c::Site, Vec<(String, c::Identity)>>;
+
+pub(crate) fn warn_conditions(
+    declarations: &[c::Declaration],
+    effects: &[Vec<Event>],
+    trusted: &TrustedChecks,
+    diagnostics: &mut Vec<CheckDiagnostic>,
+) {
+    for event in effects.iter().flatten() {
+        let Event::Call(call) = event else { continue };
+        let Some(site) = call.condition else { continue };
+        let (name, errors) = match &call.target {
+            c::Target::View(id) => {
+                let declaration = &declarations[id.0];
+                let c::Body::View(view) = &declaration.body else {
+                    continue;
+                };
+                (declaration.name.clone(), &view.errors)
+            }
+            c::Target::Query(query) => (format!("{}.{}", query.instance, query.name), &call.errors),
+            _ => continue,
+        };
+        for error in errors {
+            if let c::ErrorOrigin::NotFound(_, part, kind) = &error.origin
+                && !trusted.get(&error.site).is_some_and(|checks| {
+                    checks
+                        .iter()
+                        .any(|(name, identity)| name == part && identity == kind)
+                })
+            {
+                diagnostics.push(CheckDiagnostic {
+                    file: site.file,
+                    diagnostic: messages::condition_not_found(site.at, &name, &error.code),
+                });
             }
         }
     }

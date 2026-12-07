@@ -248,17 +248,127 @@ request verifiedByLookup(post: Posting.Post, category: Topics.Category)
   answer (body: details.body)
 "#,
     );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    let tree = result.composition.unwrap().flow_tree;
+    let notes: Vec<_> = tree
+        .lines()
+        .filter(|line| line.contains("without a test of"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            "author reaches Posting.create (author) without a test of Accounting.Users [1:15:3], and 1 call in the reactions it sets off"
+        ]
+    );
+}
+
+#[test]
+fn a_querys_own_members_are_known_until_the_concept_is_written() {
+    let result = check(
+        r#"
+reaction WritesProbe
+  when Posting.create()
+  then Probing.add(email: none)
+
+view inspectEntry(entry: Probing.Entry)
+  row = Probing.entry(entry)
+  Probing.isKnown(row.entry)
+
+request checkEntry(entry: Probing.Entry, author: Accounting.User)
+  check inspectEntry(entry) otherwise UnknownEntry
+  row = Probing.entry(entry) otherwise UnknownEntry
+  Topics.create("unrelated")
+  check Probing.isKnown(row.entry) otherwise UnknownEntry
+  Posting.create(author, body: "saved")
+  check Probing.isKnown(row.entry) otherwise UnknownEntry
+  answer ()
+"#,
+    );
     let warnings: Vec<_> = result
         .diagnostics
         .iter()
-        .map(|entry| &entry.diagnostic)
+        .map(|entry| (entry.diagnostic.kind, entry.diagnostic.at.line))
         .collect();
-    assert_eq!(warnings.len(), 2, "{warnings:#?}");
-    assert!(
-        warnings
-            .iter()
-            .all(|d| d.kind == Kind::UncheckedClientIdentity && d.message.contains("maybeGuarded"))
+    assert_eq!(
+        warnings,
+        [
+            (Kind::ConditionNotFound, 16),
+            (Kind::EarlierReactionWrite, 16),
+        ],
+        "{:#?}",
+        result.diagnostics
     );
-    assert!(warnings[0].message.contains("Sessioning.start"));
-    assert!(warnings[1].message.contains("Posting.create"));
+    let program = result.composition.unwrap();
+    let Body::Request(request) = &program.declarations[2].body else {
+        panic!()
+    };
+    let StepForm::Check { condition, .. } = &request.steps[3].form else {
+        panic!()
+    };
+    let Expression::Call(call) = &condition.form else {
+        panic!()
+    };
+    assert_eq!(call.membership_checks.len(), 1);
+}
+
+#[test]
+fn a_querys_own_members_keep_their_client_origin_across_writes() {
+    let result = check(
+        r#"
+request propagate(entry: Probing.Entry)
+  row = Probing.entry(entry) otherwise none
+  if exists row
+    EntrySessions.start(subject: row.entry)
+    Probing.add(email: none)
+    EntrySessions.start(subject: row.entry)
+  answer ()
+"#,
+    );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    let tree = result.composition.unwrap().flow_tree;
+    let notes: Vec<_> = tree
+        .lines()
+        .filter(|line| line.contains("without a test of"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        notes,
+        ["entry reaches EntrySessions.start (subject) without a test of Probing.Entries [1:7:5]"]
+    );
+}
+
+#[test]
+fn views_carry_tests_through_if_and_reaction_where() {
+    let result = check(
+        r#"
+view knownAuthor(author: Accounting.User)
+  author in Accounting.Users
+
+reaction StartsSession
+  when Posting.create(author)
+  where knownAuthor(author)
+  then Sessioning.start(subject: author)
+
+request guardedByIf(author: Accounting.User)
+  if knownAuthor(author)
+    Posting.create(author, body: "saved")
+  answer ()
+
+request guardedInReaction(author: Accounting.User)
+  Posting.create(author, body: "saved")
+  answer ()
+"#,
+    );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    let tree = result.composition.unwrap().flow_tree;
+    let notes: Vec<_> = tree
+        .lines()
+        .filter(|line| line.contains("without a test of"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        notes,
+        ["author reaches Posting.create (author) without a test of Accounting.Users [1:16:3]"]
+    );
 }

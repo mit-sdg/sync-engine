@@ -8,5 +8,11 @@ EarlierReactionWrite 25:3: warning: `topicIndex (view written in code)` reads `T
   Check that the read should see the effects of those reactions.
 SkippedManyCall 28:17: warning: This many-row call can be skipped if a required argument is missing: email.
   Bind the lookup first if the case should be left out instead.
-UncheckedClientIdentity 31:3: warning: Client input `post` of `unchecked` can reach `Topics.add` as `item` without a membership test in `Posting.Posts`.
-  Test membership in the identity's own concept if a non-member should be rejected.
+
+request unchecked at "unchecked"
+  unchecked client identities
+    post reaches Topics.add (item) without a test of Posting.Posts [1:31:3], and 2 calls in the reactions it sets off
+
+request checkedForOneKind at "checkedForOneKind"
+  unchecked client identities
+    target reaches Flagging.flag (target) without a test of Announcements.Posts [1:58:3]

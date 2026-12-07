@@ -7,29 +7,42 @@ mod walk;
 
 use std::collections::HashMap;
 
-use crate::{CheckDiagnostic, Diagnostic, check::effects::Event, checked::*};
+use crate::{
+    CheckDiagnostic, Diagnostic,
+    check::effects::{Event, TrustedChecks, warn_conditions},
+    checked::*,
+};
 
 pub(super) fn analyze(
     program: &mut Composition,
     app: &app::App,
     concepts: &HashMap<String, concept::schema::Schema>,
     effects: &[Vec<Event>],
+    view_order: &[DeclarationId],
     diagnostics: &mut Vec<CheckDiagnostic>,
 ) {
     let graph = graph::Graph::new(&program.declarations, app, concepts, effects);
     let Some(postorder) = graph.postorder(&program.declarations, diagnostics) else {
+        warn_conditions(
+            &program.declarations,
+            effects,
+            &TrustedChecks::new(),
+            diagnostics,
+        );
         return;
     };
     add_reaction_errors(&mut program.declarations, &graph, effects, &postorder);
     let reads = reads::Reads::new(&program.declarations);
+    let footprints = graph.footprints(program.declarations.len(), &postorder);
+    let (hints, trusted) = identity::check(program, &graph, &footprints, view_order);
+    warn_conditions(&program.declarations, effects, &trusted, diagnostics);
     order::check(
         &program.declarations,
         &graph,
         &reads,
-        &postorder,
+        &footprints,
         diagnostics,
     );
-    let hints = identity::check(program, &graph, diagnostics);
     program.flow_tree = tree::render(&program.declarations, &graph, &reads, &hints);
     program.graph = graph.model;
 }
