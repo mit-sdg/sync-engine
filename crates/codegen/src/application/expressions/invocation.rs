@@ -9,13 +9,43 @@ use crate::application::{
     types::field,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::application) enum Output {
+    Value,
+    Iterator,
+    NamedRows,
+    NamedResult,
+}
+
+pub(in crate::application) fn streams(call: &c::Invocation) -> bool {
+    matches!(
+        call.signature.result,
+        c::ResultShape::Row {
+            count: c::RowCount::Many,
+            ..
+        }
+    ) && call.skip_on_missing.is_empty()
+        && matches!(call.target, c::Target::Query(_) | c::Target::View(_))
+}
+
 impl Body<'_, '_> {
     pub(super) fn invoke(&mut self, expr: &c::Expr, call: &c::Invocation) -> String {
+        self.invoke_as(expr, call, Output::Value)
+    }
+
+    pub(in crate::application) fn invoke_as(
+        &mut self,
+        expr: &c::Expr,
+        call: &c::Invocation,
+        output: Output,
+    ) -> String {
         use c::Target::*;
         if let Aggregate(aggregate) = call.target {
             return self.aggregate(expr, call, aggregate);
         }
 
+        self.context.set(true);
+        self.flow |= matches!(call.target, Action(_) | Query(_) | View(_));
         let action = matches!(call.target, Action(_));
         let concept = match &call.target {
             Action(target) | Query(target) => {
@@ -93,6 +123,13 @@ impl Body<'_, '_> {
             };
             let value = if let Some((instance, call)) = &concept {
                 instance.to_concept(&call.inputs[index], &value)
+            } else if self.app.types.is_set(part.value) && !self.app.types.is_set(arg.value.value) {
+                let normalize = if missing(part.value) {
+                    "normalize_optional_set"
+                } else {
+                    "normalize_set"
+                };
+                format!("runtime::{normalize}({value})")
             } else {
                 value
             };
@@ -120,14 +157,19 @@ impl Body<'_, '_> {
                 let name = instance.function(schema, action);
                 let code = format!("{name}(cx, flow{args})");
                 if action {
-                    self.action_result(expr, target, &code)
+                    self.action_result(expr, target, &code, has_statements)
                 } else {
                     format!("{code}?")
                 }
             }
             View(id) => format!(
-                "view_{}(cx, flow{args})?",
-                crate::application::fragment(self.app.name(*id))
+                "view_{}(cx, flow{args}){}",
+                crate::application::fragment(self.app.name(*id)),
+                if output == Output::NamedResult {
+                    ""
+                } else {
+                    "?"
+                }
             ),
             Computation(id) => {
                 let wire = if crate::application::types::identity_result(
@@ -145,7 +187,9 @@ impl Body<'_, '_> {
             }
             Aggregate(_) => String::new(),
         };
-        let result = if self.discard_call == Some(expr.site) {
+        let result = if self.discard_call == Some(expr.site)
+            || matches!(output, Output::NamedRows | Output::NamedResult)
+        {
             invoke
         } else {
             match &call.signature.result {
@@ -162,6 +206,7 @@ impl Body<'_, '_> {
                         concept.as_ref(),
                         named,
                         skipped_total,
+                        output == Output::Iterator,
                     );
                     if skipped_total && !self.output_is_optional(expr, fields) {
                         format!("Some({result})")
@@ -179,7 +224,13 @@ impl Body<'_, '_> {
         }
     }
 
-    fn action_result(&mut self, expr: &c::Expr, target: &c::ConceptCall, invoke: &str) -> String {
+    fn action_result(
+        &mut self,
+        expr: &c::Expr,
+        target: &c::ConceptCall,
+        invoke: &str,
+        scoped: bool,
+    ) -> String {
         let discarded = self.discard_call == Some(expr.site);
         let handlers: Vec<_> = self
             .handlers
@@ -193,12 +244,12 @@ impl Body<'_, '_> {
                 ""
             };
             if self.request {
-                let result = format!("runtime::request_action({invoke})?");
-                return if discarded {
-                    format!("{{ {discard}{result}; }}")
+                let end = if scoped && !discard.is_empty() {
+                    ";"
                 } else {
-                    result
+                    ""
                 };
+                return format!("{discard}runtime::request_action({invoke})?{end}");
             }
             let action = format!("{}.{}", target.instance, target.name);
             let outcome = self.temp("outcome");
@@ -274,6 +325,7 @@ impl Body<'_, '_> {
         concept: Option<&(&Instance<'_>, Call<'_>)>,
         named: bool,
         skipped_total: bool,
+        iterator: bool,
     ) -> String {
         let want = if count == c::RowCount::Many {
             match self.ty(expr.value) {
@@ -348,7 +400,8 @@ impl Body<'_, '_> {
             c::RowCount::Optional => format!("({invoke}).map(|row| {row})"),
             c::RowCount::Many if row == "row" => invoke,
             c::RowCount::Many => {
-                format!("({invoke}).into_iter().map(|row| {row}).collect::<Vec<_>>()")
+                let collect = if iterator { "" } else { ".collect::<Vec<_>>()" };
+                format!("({invoke}).into_iter().map(|row| {row}){collect}")
             }
         }
     }

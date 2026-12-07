@@ -18,6 +18,7 @@ actions
   edit(Post, Body)
   replaceBody(Post, tx: Body)
   delete(Post)
+  countChoices(choices: set of Count) : (size: Count, choices: set of Count)
 
 queries
   postDetails(Post) : optional (Author, Body)

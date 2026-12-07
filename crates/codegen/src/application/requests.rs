@@ -69,6 +69,7 @@ impl App<'_> {
                 .collect::<Vec<_>>();
             let mut steps = String::new();
             body.steps(&request.steps, true, &mut steps);
+            let (cx, flow) = body.context_parameters();
             let destructure = fields
                 .iter()
                 .zip(&locals)
@@ -90,7 +91,7 @@ impl App<'_> {
                 .join(", ");
             let _ = writeln!(
                 out,
-                "fn request_{function}(#[allow(unused_variables)] cx: &Cx<'_>, #[allow(unused_variables)] flow: &mut Flow, {input} {{ {destructure} }}: {input}) -> Result<RequestEnd<{answer}, Code>, Exit> {{"
+                "fn request_{function}({cx}: &Cx<'_>, {flow}: &mut Flow, {input} {{ {destructure} }}: {input}) -> Result<RequestEnd<{answer}, Code>, Exit> {{"
             );
             out.push_str(&steps);
             out.push_str("}\n");
@@ -103,9 +104,7 @@ impl App<'_> {
             let address = &request.address;
             let _ = writeln!(
                 registry,
-                "{name}({input}, {answer}, {error}) => request_{function} {{
-                    {:?}, {address:?}, {errors:?}, [{normalize}]
-                }},",
+                "    {name}({input}, {answer}, {error}) => request_{function} {{\n        name: {:?},\n        address: {address:?},\n        errors: {errors:?},\n        normalize: [{normalize}],\n    }},",
                 d.name
             );
         }

@@ -29,13 +29,13 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Review {
-    item: Item => required("item"),
-    reviewer: Reviewer => required("reviewer"),
-    rating: values::Rating => required("rating"),
-    note: ::std::option::Option<values::Note> => optional("note"),
-    }
+        #[derive(Clone)]
+        pub struct Review {
+            item: Item => required("item"),
+            reviewer: Reviewer => required("reviewer"),
+            rating: values::Rating => required("rating"),
+            note: ::std::option::Option<values::Note> => optional("note"),
+        }
     }
     const REVIEWS: engine::Key = engine::Key::new("Reviews");
     const REVIEWS_UNIQUE_ITEM_AND_REVIEWER: engine::Key =
@@ -346,11 +346,11 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct ReviewsRow {
-    review: ReviewId => required("review"),
-    reviewer: Reviewer => required("reviewer"),
-    rating: values::Rating => required("rating"),
-    }
+        pub struct ReviewsRow {
+            review: ReviewId => required("review"),
+            reviewer: Reviewer => required("reviewer"),
+            rating: values::Rating => required("rating"),
+        }
     }
     pub trait Queries {
         /// in the order the reviews arrived

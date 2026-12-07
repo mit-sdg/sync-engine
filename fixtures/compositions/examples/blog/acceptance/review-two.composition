@@ -68,3 +68,19 @@ view topicPage(start: Count, size: Count) : many (name)
   order by name
   offset start
   limit size
+
+view authorBody(n: Count) : (size)
+  size = n
+
+request recordChoices(choices: set of Count)
+  result = Posting.countChoices(choices)
+  answer (size: result.size, choices: result.choices)
+
+reaction RecordChoicesLater
+  after Posting.countChoices(choices)
+  where exists choices
+  then Topics.create("Recorded")
+
+request listAsChoices()
+  result = wrappedChoices([3, 3])
+  answer (size: result.size)

@@ -45,6 +45,8 @@ impl App<'_> {
                 let Some(call) = i.call(name, action) else {
                     continue;
                 };
+                let dispatches =
+                    action && self.checked_action(i, &call, name) != i.function(&call, true);
                 let mut params = calls::call_parameters(i, &call);
                 let mut arguments = String::new();
                 let mut kinds = String::new();
@@ -71,7 +73,12 @@ impl App<'_> {
                             let _ = writeln!(kinds, "if !({check}) {{ return {failure}; }}");
                         }
                     }
-                    let _ = write!(arguments, ", {}", i.to_concept(part, name));
+                    let argument = i.to_concept(part, name);
+                    if dispatches && part.count == concept::written::Count::Set {
+                        let _ = write!(arguments, ", runtime::normalize_set({argument})");
+                    } else {
+                        let _ = write!(arguments, ", {argument}");
+                    }
                 }
                 let parts = calls::parameters(&params);
                 let method = &call.names.method;

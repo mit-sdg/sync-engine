@@ -827,3 +827,64 @@ fn a_view_sorts_cases_before_applying_offset_and_limit() {
     assert_eq!(page[0].name.0, "Other");
     assert!(app.topic_page(13, 1, 0).unwrap().is_empty());
 }
+
+#[test]
+fn typed_set_inputs_normalize_and_all_encoded_sets_reject_duplicates() {
+    let mut app = app();
+    let answer = answered(app.list_as_choices(0, 0, ListAsChoicesInput {}));
+    assert_eq!(answer.size, 1);
+    let row = app.wrapped_choices(0, vec![1, 1]).unwrap();
+    assert_eq!((row.size, row.choices.as_slice()), (1, &[1][..]));
+    assert_eq!(
+        WrappedChoicesRow::decode(&row.encode(app.wire()), app.wire()),
+        Ok(row)
+    );
+
+    let choices = Value::List(vec![Value::Integer(1), Value::Integer(1)]);
+    let malformed = engine::wire::object(vec![
+        ("size", Value::Integer(2)),
+        ("choices", choices.clone()),
+    ]);
+    assert_eq!(
+        WrappedChoicesRow::decode(&malformed, app.wire()),
+        Err(engine::wire::BadInput::DuplicateElement)
+    );
+    assert!(matches!(
+        posting::CountChoicesOutput::decode(&malformed, app.wire()),
+        Err(engine::wire::BadInput::DuplicateElement)
+    ));
+    let envelope = engine::wire::object(vec![
+        ("reaction", Value::String("RecordChoicesLater".into())),
+        ("version", Value::Integer(1)),
+        ("payload", engine::wire::object(vec![("choices", choices)])),
+    ]);
+    assert_eq!(
+        AfterRun::decode(&envelope, app.wire()),
+        Err(engine::wire::BadInput::DuplicateElement)
+    );
+    let output = app
+        .without_reactions(0, 0, |d| d.posting.count_choices(vec![2, 2]))
+        .unwrap();
+    assert_eq!((output.size, output.choices.as_slice()), (1, &[2][..]));
+}
+
+#[test]
+fn a_public_view_row_name_does_not_collide_with_another_rows_shape() {
+    let mut app = app();
+    let row: AuthorBodyRow = app.author_body(0, 4).unwrap();
+    assert_eq!(row.size, 4);
+}
+
+#[test]
+fn an_after_envelope_reports_a_non_string_reaction() {
+    let app = app();
+    let malformed = engine::wire::object(vec![
+        ("version", Value::Integer(1)),
+        ("payload", Value::Object(vec![])),
+        ("reaction", Value::Bool(true)),
+    ]);
+    assert_eq!(
+        AfterRun::decode(&malformed, app.wire()),
+        Err(engine::wire::BadInput::Expected("string"))
+    );
+}

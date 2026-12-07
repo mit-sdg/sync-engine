@@ -35,12 +35,12 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Response {
-    respondent: Respondent => required("respondent"),
-    question: Question => required("question"),
-    chosen: engine::Set<Option> => required("chosen"),
-    }
+        #[derive(Clone)]
+        pub struct Response {
+            respondent: Respondent => required("respondent"),
+            question: Question => required("question"),
+            chosen: engine::Set<Option> => required("chosen"),
+        }
     }
     const RESPONSES: engine::Key = engine::Key::new("Responses");
     const RESPONSES_UNIQUE_RESPONDENT_AND_QUESTION: engine::Key =

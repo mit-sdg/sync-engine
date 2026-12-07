@@ -211,8 +211,8 @@ pub fn build_app(
         &checked.app,
         &checked.program,
     );
-    outputs.push((application, format_rust(application, source)?));
-    crate::build::write_outputs(out, outputs, Vec::new())
+    let app = (application, format_rust(application, source)?);
+    crate::build::write_outputs(out, outputs, Some(app), Vec::new())
 }
 
 /// Reads the flow tree of a directory with one app and its composition files.

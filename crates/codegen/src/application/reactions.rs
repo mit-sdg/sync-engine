@@ -71,6 +71,9 @@ impl App<'_> {
                         .collect::<Vec<_>>(),
                 );
             }
+            let (select_cx, select_flow) = body.context_parameters();
+            body.context.set(false);
+            body.flow = false;
             let cached = cached_computations(reaction);
             let cache = format!("{}Computations", crate::names::identifier(&d.name));
             if !cached.is_empty() {
@@ -89,6 +92,7 @@ impl App<'_> {
             let mut then = String::new();
             let exits = always_exits(&reaction.then);
             body.steps(&reaction.then, exits, &mut then);
+            let (then_cx, then_flow) = body.context_parameters();
             captured.retain(|local| body.reads.contains(&local.id));
             let case = format!("{}Case", crate::names::identifier(&d.name));
             let invariants = format!("{}Inputs", crate::names::identifier(&d.name));
@@ -166,7 +170,7 @@ impl App<'_> {
             let input = super::calls::parameters(&params);
             let _ = writeln!(
                 out,
-                "}}\nfn select_{name}(#[allow(unused_variables)] cx: &Cx<'_>, #[allow(unused_variables)] flow: &Flow{input}) -> Result<{shape}, NotFound> {{"
+                "}}\nfn select_{name}({select_cx}: &Cx<'_>, {select_flow}: &Flow{input}) -> Result<{shape}, NotFound> {{"
             );
             out.push_str(&selected);
             out.push_str("}\n");
@@ -187,7 +191,7 @@ impl App<'_> {
             };
             let _ = writeln!(
                 out,
-                "fn then_{name}(#[allow(unused_variables)] cx: &Cx<'_>, #[allow(unused_variables)] flow: &mut Flow, {case} {{ {fields} }}: {case}{shared_param}{cache_param}) -> Result<(), Exit> {{"
+                "fn then_{name}({then_cx}: &Cx<'_>, {then_flow}: &mut Flow, {case} {{ {fields} }}: {case}{shared_param}{cache_param}) -> Result<(), Exit> {{"
             );
             for local in shared {
                 let name = body.var(local.id);
@@ -210,11 +214,11 @@ impl App<'_> {
         trigger: Option<&TriggerCall<'_>>,
         out: &mut String,
     ) {
-        for id in ids {
+        for (index, id) in ids.iter().enumerate() {
             let name = bare(self.name(*id));
             let d = &self.program.declarations[id.0];
             let arguments = trigger.map_or_else(String::new, |trigger| {
-                self.trigger_args(*id, trigger)
+                self.trigger_args(*id, trigger, &ids[index + 1..], &[])
                     .into_iter()
                     .map(|arg| format!(", {arg}"))
                     .collect()
@@ -234,14 +238,16 @@ impl App<'_> {
             );
         }
         if ids.len() > 1 {
-            out.push_str("#[cfg(debug_assertions)]\nlet mut siblings = ::engine::SiblingWrites::default();\n#[cfg(debug_assertions)]\nflow.watch_siblings();\n");
+            out.push_str("let mut siblings = runtime::Siblings::new(flow);\n");
         }
         for id in ids {
             let name = bare(self.name(*id));
             let d = &self.program.declarations[id.0];
-            if ids.len() > 1 {
-                out.push_str("#[cfg(debug_assertions)]\nlet before = flow.savepoint();\n");
-            }
+            let execute = if ids.len() > 1 {
+                "siblings.run(flow, "
+            } else {
+                "flow.in_reaction("
+            };
             let c::Body::Reaction(reaction) = &d.body else {
                 continue;
             };
@@ -249,7 +255,7 @@ impl App<'_> {
             let run = execute_cases(name, &selected, reaction);
             let _ = writeln!(
                 out,
-                "flow.in_reaction({:?}, |flow| {{ {run} }}){};",
+                "{execute}{:?}, |flow| {{ {run} }}){};",
                 d.name,
                 if context == "startup" {
                     ".map_err(|exit| match exit { Exit::Aborted(code) => code, _ => \"InternalError\" })?"
@@ -257,29 +263,34 @@ impl App<'_> {
                     "?"
                 }
             );
-            if ids.len() > 1 {
-                let failure = if context == "startup" {
-                    "\"InternalError\""
-                } else {
-                    "Exit::Faulted"
-                };
-                let _ = writeln!(
-                    out,
-                    "#[cfg(debug_assertions)]\nif !flow.check_siblings(&mut siblings, before, {:?}) {{ return Err({failure}); }}",
-                    d.name
-                );
-            }
         }
     }
 
-    pub(super) fn trigger_args(&self, id: c::DeclarationId, call: &TriggerCall<'_>) -> Vec<String> {
+    fn trigger(
+        &self,
+        id: c::DeclarationId,
+        action: &c::ConceptCall,
+    ) -> Option<(&c::Reaction, &c::ActionTrigger)> {
         let c::Body::Reaction(reaction) = &self.program.declarations[id.0].body else {
-            return Vec::new();
+            return None;
         };
         let (c::Trigger::When(triggers) | c::Trigger::After(triggers)) = &reaction.trigger else {
-            return Vec::new();
+            return None;
         };
-        let Some(trigger) = triggers.iter().find(|t| t.action == *call.action) else {
+        Some((
+            reaction,
+            triggers.iter().find(|trigger| &trigger.action == action)?,
+        ))
+    }
+
+    pub(super) fn trigger_args(
+        &self,
+        id: c::DeclarationId,
+        call: &TriggerCall<'_>,
+        remaining: &[c::DeclarationId],
+        following: &[c::DeclarationId],
+    ) -> Vec<String> {
+        let Some((reaction, trigger)) = self.trigger(id, call.action) else {
             return Vec::new();
         };
         reaction
@@ -295,9 +306,16 @@ impl App<'_> {
                             .enumerate()
                             .find(|(_, part)| part.name == input.part)?;
                         let name = &call.params[index].0;
+                        let used_later = || {
+                            remaining.iter().chain(following).any(|&id| {
+                                self.trigger(id, call.action).is_some_and(|(_, later)| {
+                                    later.inputs.iter().any(|part| part.part == input.part)
+                                })
+                            })
+                        };
                         (
                             part,
-                            if super::calls::copy_part(part) {
+                            if super::calls::copy_part(part) || !used_later() {
                                 name.clone()
                             } else {
                                 format!("runtime::owned(&{name})")

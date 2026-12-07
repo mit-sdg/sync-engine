@@ -106,7 +106,7 @@ fn an_app_build_reuses_the_same_concept_interface_for_each_instance() {
     fs::create_dir(&compositions).unwrap();
     let concept = concepts.join("Billing.concept");
     fs::write(&concept, source("Billing")).unwrap();
-    let application = dir.0.join("Example.app");
+    let application = dir.0.join("Example.spec");
     fs::write(
         &application,
         "app Example\n\nconcepts\n  Billing\n  Billing as Invoices\n",
@@ -128,5 +128,6 @@ fn an_app_build_reuses_the_same_concept_interface_for_each_instance() {
         codegen::file(&concept, |_| {}).unwrap()
     );
     assert!(!out.join("invoices.rs").exists());
+    assert!(!out.join("example.rs").exists());
     assert!(app.contains("fn billing_call_act(") && app.contains("fn invoices_call_act("));
 }

@@ -13,10 +13,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct User {
-    name: values::Name => required("name"),
-    }
+        #[derive(Clone)]
+        pub struct User {
+            name: values::Name => required("name"),
+        }
     }
     const USERS: engine::Key = engine::Key::new("Users");
     const USERS_UNIQUE_NAME: engine::Key = engine::Key::new("Users: unique name");

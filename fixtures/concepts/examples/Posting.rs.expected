@@ -21,11 +21,11 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Post {
-    body: values::Body => required("body"),
-    author: Author => required("author"),
-    }
+        #[derive(Clone)]
+        pub struct Post {
+            body: values::Body => required("body"),
+            author: Author => required("author"),
+        }
     }
     const POSTS: engine::Key = engine::Key::new("Posts");
 
@@ -186,25 +186,36 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
+        pub struct CountChoicesOutput {
+            size: values::Count => required("size"),
+            choices: ::std::vec::Vec<values::Count> => required_set("choices"),
+        }
+    }
     pub trait Actions {
         fn create(&self, tx: &mut Tx<'_>, author: Author, body: values::Body) -> PostId;
         fn edit(&self, tx: &mut Tx<'_>, post: PostId, body: values::Body) -> ();
         fn replace_body(&self, tx_field: &mut Tx<'_>, post: PostId, tx: values::Body) -> ();
         fn delete(&self, tx: &mut Tx<'_>, post: PostId) -> ();
+        fn count_choices(
+            &self,
+            tx: &mut Tx<'_>,
+            choices: ::std::vec::Vec<values::Count>,
+        ) -> CountChoicesOutput;
     }
 
     ::engine::wire_fields! {
-    pub struct PostDetailsRow {
-    author: Author => required("author"),
-    body: values::Body => required("body"),
-    }
+        pub struct PostDetailsRow {
+            author: Author => required("author"),
+            body: values::Body => required("body"),
+        }
     }
     ::engine::wire_fields! {
-    pub struct PostsRow {
-    post: PostId => required("post"),
-    author: Author => required("author"),
-    body: values::Body => required("body"),
-    }
+        pub struct PostsRow {
+            post: PostId => required("post"),
+            author: Author => required("author"),
+            body: values::Body => required("body"),
+        }
     }
     pub trait Queries {
         fn post_details(

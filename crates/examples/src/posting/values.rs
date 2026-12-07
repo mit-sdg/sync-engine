@@ -2,3 +2,5 @@
 pub struct Body(pub String);
 
 wire_value!(Body);
+
+pub type Count = usize;

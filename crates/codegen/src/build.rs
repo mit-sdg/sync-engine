@@ -22,27 +22,29 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
             Err(error) => problems.push(error),
         }
     }
-    write_outputs(out_dir, outputs, problems)
+    write_outputs(out_dir, outputs, None, problems)
 }
 
 pub(crate) fn write_outputs(
     out_dir: &Path,
     modules: Vec<(&Path, String)>,
+    app: Option<(&Path, String)>,
     mut problems: Vec<String>,
 ) -> Result<(), String> {
     let mut outputs = Vec::new();
     let mut claimed: HashMap<PathBuf, &Path> = HashMap::new();
+    if let Some((path, source)) = app {
+        let output = out_dir.join("app.rs");
+        claimed.insert(output.clone(), path);
+        outputs.push((output, source));
+    }
     for (path, source) in modules {
-        let output = if path.extension().is_some_and(|extension| extension == "app") {
-            out_dir.join("app.rs")
-        } else {
-            let concept = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or_default();
-            let module = names::module(concept);
-            out_dir.join(format!("{}.rs", crate::model::bare(&module)))
-        };
+        let concept = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default();
+        let module = names::module(concept);
+        let output = out_dir.join(format!("{}.rs", crate::model::bare(&module)));
         if let Some(first) = claimed.get(&output) {
             problems.push(errors::collision(&output, first, path));
         } else {

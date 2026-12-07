@@ -1,0 +1,14 @@
+concept Envelope [From]
+
+purpose
+  Keep a sender on a letter.
+
+principle
+  A letter records who sent it.
+
+state
+  a set of Letters with
+    a From
+
+actions
+  send(From) : (Letter)

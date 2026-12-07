@@ -18,6 +18,7 @@ pub(super) struct Types {
     rust: Vec<String>,
     identities: Vec<(String, Vec<String>)>,
     rows: Vec<Row>,
+    view_rows: HashMap<c::DeclarationId, String>,
     sets: HashSet<c::TypeId>,
     names: Names,
 }
@@ -82,6 +83,15 @@ impl Types {
                 }
             ) {
                 types.sets.insert(c::TypeId(i));
+            }
+        }
+        for (i, declaration) in app.program.declarations.iter().enumerate() {
+            if let c::Body::View(view) = &declaration.body
+                && matches!(view.signature.result, c::ResultShape::Row { .. })
+            {
+                let name = stem(super::fragment(&app.names[i]));
+                let alias = types.names.claim(&format!("{name}Row"));
+                types.view_rows.insert(c::DeclarationId(i), alias);
             }
         }
         let mut preferred = HashMap::new();
@@ -279,6 +289,14 @@ impl Types {
 
     pub(super) fn value(&self, value: c::Value) -> String {
         wrap(self.rust[value.ty.0].clone(), value.presence)
+    }
+
+    pub(super) fn view_row(&self, id: c::DeclarationId) -> Option<&str> {
+        self.view_rows.get(&id).map(String::as_str)
+    }
+
+    pub(super) fn is_set(&self, value: c::Value) -> bool {
+        self.sets.contains(&value.ty)
     }
 
     pub(super) fn result(&self, shape: &c::ResultShape) -> String {

@@ -1,18 +1,22 @@
 //! Binding uses in checked bodies.
 
 use composition::checked as c;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 #[derive(Default)]
-pub(super) struct Reads(HashSet<c::BindingId>);
+pub(super) struct Reads(HashMap<c::BindingId, usize>);
 
 impl Reads {
     pub fn keep(&mut self, id: c::BindingId) {
-        self.0.insert(id);
+        *self.0.entry(id).or_default() += 1;
     }
 
     pub fn contains(&self, binding: &c::BindingId) -> bool {
-        self.0.contains(binding)
+        self.0.contains_key(binding)
+    }
+
+    pub fn once(&self, id: c::BindingId) -> bool {
+        self.0.get(&id) == Some(&1)
     }
 
     fn expressions<'a>(&mut self, expressions: impl IntoIterator<Item = &'a c::Expr>) {
@@ -25,7 +29,7 @@ impl Reads {
         use c::Expression::*;
         match &expr.form {
             Binding(id) => {
-                self.0.insert(*id);
+                self.keep(*id);
             }
             Call(call) => self.expressions(call.arguments.iter().map(|arg| &arg.value)),
             Record(fields) => self.expressions(fields.iter().map(|arg| &arg.value)),
@@ -95,7 +99,9 @@ impl Reads {
     }
 
     pub fn view(&mut self, rows: &c::ViewRows) {
-        self.0.extend(&rows.fields);
+        for &id in &rows.fields {
+            self.keep(id);
+        }
         for line in &rows.lines {
             match line {
                 c::ViewLine::Fact(fact) => self.fact(fact),

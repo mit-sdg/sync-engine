@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     fmt::Write,
 };
@@ -17,7 +18,9 @@ pub(super) struct Body<'a, 'app> {
     pub reads: HashSet<c::BindingId>,
     pub borrowed: HashSet<c::BindingId>,
     pub cached: HashMap<c::Site, usize>,
-    movable: HashSet<c::BindingId>,
+    pub movable: HashSet<c::BindingId>,
+    pub context: Cell<bool>,
+    pub flow: bool,
     names: Names,
     pub handlers: &'a [c::Handler],
     pub step_outputs: Vec<c::Local>,
@@ -66,6 +69,8 @@ impl<'a, 'app> Body<'a, 'app> {
             borrowed: HashSet::new(),
             cached: HashMap::new(),
             movable: HashSet::new(),
+            context: Cell::new(false),
+            flow: false,
             names,
             handlers: &[],
             step_outputs: Vec::new(),
@@ -140,7 +145,10 @@ impl<'a, 'app> Body<'a, 'app> {
         use c::Expression::*;
         match &expr.form {
             Literal(literal) => self.literal(literal, expr.value),
-            Now => "flow.now()".into(),
+            Now => {
+                self.flow = true;
+                "flow.now()".into()
+            }
             Binding(id) => {
                 self.reads.insert(*id);
                 let name = self.var(*id);
@@ -269,6 +277,8 @@ impl<'a, 'app> Body<'a, 'app> {
             }
             Compare(op, left, right) => self.compare(expr.value, *op, left, right),
             Member(value, identity) => {
+                self.context.set(true);
+                self.flow = true;
                 let i = self.app.instance(&identity.instance);
                 let Some((index, _, method)) = i.set(&identity.set) else {
                     return "false".into();
@@ -288,6 +298,7 @@ impl<'a, 'app> Body<'a, 'app> {
                 self.flag(result, expr.value)
             }
             IsKind(value, identity) => {
+                self.context.set(true);
                 let origin = types::origin(identity);
                 let code = self.expr(value);
                 let result = if missing(value.value) {
@@ -366,8 +377,20 @@ impl<'a, 'app> Body<'a, 'app> {
         }
     }
 
+    pub(super) fn context_parameters(&self) -> (&'static str, &'static str) {
+        (
+            if self.context.get() { "cx" } else { "_cx" },
+            if self.flow { "flow" } else { "_flow" },
+        )
+    }
+
     pub(super) fn each(&mut self, each: &c::Each, out: &mut String) {
-        let list = self.expr(&each.list);
+        let list = match &each.list.form {
+            c::Expression::Call(call) if invocation::streams(call) => {
+                self.invoke_as(&each.list, call, invocation::Output::Iterator)
+            }
+            _ => self.expr(&each.list),
+        };
         let list = if missing(each.list.value) {
             format!("({list}).unwrap_or_default()")
         } else {
@@ -455,6 +478,7 @@ impl<'a, 'app> Body<'a, 'app> {
                 if ty == "String" {
                     format!("String::from({text:?})")
                 } else {
+                    self.context.set(true);
                     format!("runtime::literal::<{ty}>(Value::String({text:?}.into()), {cx})?")
                 }
             }
@@ -466,6 +490,7 @@ impl<'a, 'app> Body<'a, 'app> {
                         |_| format!("Value::Decimal({number:?}.into())"),
                         |n| format!("Value::Integer({n})"),
                     );
+                    self.context.set(true);
                     format!("runtime::literal::<{ty}>({wire}, {cx})?")
                 }
             }
@@ -765,4 +790,4 @@ pub(super) fn present(value: c::Value) -> c::Value {
 }
 
 mod flow_use;
-mod invocation;
+pub(super) mod invocation;

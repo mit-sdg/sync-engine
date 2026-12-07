@@ -28,6 +28,11 @@ impl<'a> Object<'a> {
 }
 
 pub fn object(fields: Vec<(&str, Value)>) -> Value {
+    object_from(fields)
+}
+
+/// Encodes ordered fields without first collecting the input.
+pub fn object_from<'a>(fields: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
     Value::Object(
         fields
             .into_iter()
@@ -145,12 +150,12 @@ macro_rules! wire_fields {
 
         impl $crate::wire::Wire for $name {
             fn encode(&self, _cx: &$crate::wire::WireCx) -> $crate::wire::Value {
-                $crate::wire::object(vec![$(($key, $crate::wire::Wire::encode(&self.$field, _cx))),*])
+                $crate::wire::object_from([$(($key, $crate::wire::Wire::encode(&self.$field, _cx))),*])
             }
 
-            fn decode(value: &$crate::wire::Value, _cx: &$crate::wire::WireCx) -> Result<Self, $crate::wire::BadInput> {
+            fn decode(value: &$crate::wire::Value, _cx: &$crate::wire::WireCx) -> ::core::result::Result<Self, $crate::wire::BadInput> {
                 let _object = $crate::wire::Object::read(value)?;
-                Ok(Self {
+                ::core::result::Result::Ok(Self {
                     $($field: $crate::wire::$policy(&_object, _cx, $key $(, $default)?)?),*
                 })
             }
@@ -162,10 +167,10 @@ macro_rules! wire_fields {
 #[macro_export]
 macro_rules! wire_identity {
     ($vis:vis $name:ident) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug, ::core::cmp::PartialEq, ::core::cmp::Eq, ::core::hash::Hash)]
         $vis struct $name($crate::Ref);
 
-        impl From<$name> for $crate::Ref {
+        impl ::core::convert::From<$name> for $crate::Ref {
             fn from(id: $name) -> Self {
                 id.0
             }
@@ -176,7 +181,7 @@ macro_rules! wire_identity {
                 cx.encode_identity(self.0)
             }
 
-            fn decode(value: &$crate::wire::Value, cx: &$crate::wire::WireCx) -> Result<Self, $crate::wire::BadInput> {
+            fn decode(value: &$crate::wire::Value, cx: &$crate::wire::WireCx) -> ::core::result::Result<Self, $crate::wire::BadInput> {
                 cx.decode_kind::<Self>(value).map(Self)
             }
         }

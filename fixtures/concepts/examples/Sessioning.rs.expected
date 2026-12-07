@@ -21,19 +21,19 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Session {
-    subject: Subject => required("subject"),
-    token: values::Token => required("token"),
-    started_at: values::Time => required("startedAt"),
-    expires_at: values::Time => required("expiresAt"),
-    }
+        #[derive(Clone)]
+        pub struct Session {
+            subject: Subject => required("subject"),
+            token: values::Token => required("token"),
+            started_at: values::Time => required("startedAt"),
+            expires_at: values::Time => required("expiresAt"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Limits {
-    session_lifetime: values::Duration => required("sessionLifetime"),
-    }
+        #[derive(Clone)]
+        pub struct Limits {
+            session_lifetime: values::Duration => required("sessionLifetime"),
+        }
     }
     const SESSIONS: engine::Key = engine::Key::new("Sessions");
     const SESSIONS_UNIQUE_TOKEN: engine::Key = engine::Key::new("Sessions: unique token");

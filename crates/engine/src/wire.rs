@@ -9,8 +9,8 @@ mod types;
 
 pub use decimal::Decimal;
 pub use fields::{
-    Object, defaulted, defaulted_optional_set, defaulted_set, object, optional, optional_set,
-    required, required_set,
+    Object, defaulted, defaulted_optional_set, defaulted_set, object, object_from, optional,
+    optional_set, required, required_set,
 };
 pub use identities::WireCx;
 #[cfg(debug_assertions)]
@@ -51,6 +51,36 @@ impl Value {
     pub fn required_field(&self, key: &str) -> Result<&Self, BadInput> {
         Object::read(self)?.required(key)
     }
+}
+
+/// Encodes a named, versioned reaction payload.
+pub fn after_envelope<'a>(
+    reaction: &str,
+    version: u64,
+    payload: impl IntoIterator<Item = (&'a str, Value)>,
+) -> Value {
+    object_from([
+        ("reaction", Value::String(reaction.into())),
+        ("version", Value::Integer(version.into())),
+        ("payload", object_from(payload)),
+    ])
+}
+
+/// Opens a reaction payload with the expected version.
+pub fn read_after_envelope<'a>(
+    value: &'a Value,
+    wire: &WireCx,
+    version: u64,
+) -> Result<(&'a str, Object<'a>), BadInput> {
+    let envelope = Object::read(value)?;
+    if required::<u64>(&envelope, wire, "version")? != version {
+        return Err(BadInput::Expected("supported after payload version"));
+    }
+    let payload = Object::read(envelope.required("payload")?)?;
+    let Value::String(reaction) = envelope.required("reaction")? else {
+        return Err(BadInput::Expected("string"));
+    };
+    Ok((reaction, payload))
 }
 
 pub trait Wire: Sized {

@@ -13,10 +13,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct ItemFields {
-    status: ItemStatus => required("status"),
-    }
+        #[derive(Clone)]
+        pub struct ItemFields {
+            status: ItemStatus => required("status"),
+        }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum Status {
@@ -258,10 +258,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct PublishedRow {
-    item: Item => required("item"),
-    published_at: values::Time => required("publishedAt"),
-    }
+        pub struct PublishedRow {
+            item: Item => required("item"),
+            published_at: values::Time => required("publishedAt"),
+        }
     }
     pub trait Queries {
         fn status(&self, tx: &ReadTx<'_>, item: Item) -> ::std::option::Option<Status>;

@@ -13,10 +13,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct FeaturedItem {
-    featured_at: values::Time => required("featuredAt"),
-    }
+        #[derive(Clone)]
+        pub struct FeaturedItem {
+            featured_at: values::Time => required("featuredAt"),
+        }
     }
     const ITEMS: engine::Key = engine::Key::new("Items");
     const FEATURED_ITEM: engine::Key = engine::Key::within("Featured Item", "Items");
@@ -150,10 +150,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct FeaturedRow {
-    item: Item => required("item"),
-    featured_at: values::Time => required("featuredAt"),
-    }
+        pub struct FeaturedRow {
+            item: Item => required("item"),
+            featured_at: values::Time => required("featuredAt"),
+        }
     }
     pub trait Queries {
         fn featured(&self, tx: &ReadTx<'_>) -> ::std::option::Option<FeaturedRow>;

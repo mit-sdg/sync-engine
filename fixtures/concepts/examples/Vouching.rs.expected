@@ -13,10 +13,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct UserFields {
-    reputation: values::Reputation => required("reputation"),
-    }
+        #[derive(Clone)]
+        pub struct UserFields {
+            reputation: values::Reputation => required("reputation"),
+        }
     }
     ::engine::wire_identity!(pub VouchId);
     impl VouchId {
@@ -27,17 +27,17 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Vouch {
-    sponsor: User => required("sponsor"),
-    candidate: User => required("candidate"),
-    }
+        #[derive(Clone)]
+        pub struct Vouch {
+            sponsor: User => required("sponsor"),
+            candidate: User => required("candidate"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct VerifiedUser {
-    verified_on: values::Time => required("verifiedOn"),
-    }
+        #[derive(Clone)]
+        pub struct VerifiedUser {
+            verified_on: values::Time => required("verifiedOn"),
+        }
     }
     const USERS: engine::Key = engine::Key::new("Users");
     const VOUCHES: engine::Key = engine::Key::new("Vouches");
@@ -507,10 +507,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct VerifiedRow {
-    user: User => required("user"),
-    verified_on: values::Time => required("verifiedOn"),
-    }
+        pub struct VerifiedRow {
+            user: User => required("user"),
+            verified_on: values::Time => required("verifiedOn"),
+        }
     }
     pub trait Queries {
         fn reputation(

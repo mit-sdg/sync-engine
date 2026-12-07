@@ -64,9 +64,9 @@ pub(crate) fn member_fields(fields: &[MemberField<'_>]) -> Vec<Field> {
 pub(crate) fn row(out: &mut String, name: &str, derives: &str, fields: &[Field]) {
     out.push_str("::engine::wire_fields! {\n");
     if !derives.is_empty() {
-        let _ = writeln!(out, "#[derive({derives})]");
+        let _ = writeln!(out, "        #[derive({derives})]");
     }
-    let _ = writeln!(out, "pub struct {name} {{");
+    let _ = writeln!(out, "        pub struct {name} {{");
     for field in fields {
         let default = field
             .default
@@ -74,14 +74,14 @@ pub(crate) fn row(out: &mut String, name: &str, derives: &str, fields: &[Field])
             .map_or_else(String::new, |value| format!(", {value}"));
         let _ = writeln!(
             out,
-            "{}: {} => {}({:?}{default}),",
+            "            {}: {} => {}({:?}{default}),",
             field.name,
             field.ty,
             field.policy(),
             field.key
         );
     }
-    out.push_str("}\n}\n");
+    out.push_str("        }\n    }\n");
 }
 
 fn classification(out: &mut String, kind: &Kind<'_>) {

@@ -29,13 +29,13 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Flag {
-    reporter: Reporter => required("reporter"),
-    target: Target => required("target"),
-    reason: values::Reason => required("reason"),
-    stage: FlagStage => required("stage"),
-    }
+        #[derive(Clone)]
+        pub struct Flag {
+            reporter: Reporter => required("reporter"),
+            target: Target => required("target"),
+            reason: values::Reason => required("reason"),
+            stage: FlagStage => required("stage"),
+        }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum Stage {
@@ -368,17 +368,17 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct OpenRow {
-    flag: FlagId => required("flag"),
-    target: Target => required("target"),
-    reason: values::Reason => required("reason"),
-    }
+        pub struct OpenRow {
+            flag: FlagId => required("flag"),
+            target: Target => required("target"),
+            reason: values::Reason => required("reason"),
+        }
     }
     ::engine::wire_fields! {
-    pub struct FlagDetailsRow {
-    target: Target => required("target"),
-    stage: Stage => required("stage"),
-    }
+        pub struct FlagDetailsRow {
+            target: Target => required("target"),
+            stage: Stage => required("stage"),
+        }
     }
     pub trait Queries {
         fn open(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<OpenRow>;

@@ -204,7 +204,7 @@ queries
         "pub struct ListOptionsOutput {",
         "post: PostId => required(",
         "noted_at: values::Stamp => required(",
-        "chosen: ::std::vec::Vec<Actor> => required(",
+        "chosen: ::std::vec::Vec<Actor> => required_set(",
         "pub enum MoveRefusal {\n/// the post is not ready\nNotReady,\nNotFound,",
         "/// Moves a post.\nfn r#move(&self, tx_field: &mut Tx<'_>, tx: Actor, r#type: ::std::option::Option<Status>, posts: ::std::vec::Vec<PostId>) -> Result<MoveOutputType, MoveRefusal>;",
         "pub struct SearchRow {",

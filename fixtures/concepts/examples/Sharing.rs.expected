@@ -35,11 +35,11 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Share {
-    item: Item => required("item"),
-    kind: ShareKind => required("kind"),
-    }
+        #[derive(Clone)]
+        pub struct Share {
+            item: Item => required("item"),
+            kind: ShareKind => required("kind"),
+        }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum Kind {
@@ -272,10 +272,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct SharesRow {
-    share: ShareId => required("share"),
-    kind: Kind => required("kind"),
-    }
+        pub struct SharesRow {
+            share: ShareId => required("share"),
+            kind: Kind => required("kind"),
+        }
     }
     pub trait Queries {
         fn shares(&self, tx: &ReadTx<'_>, item: Item) -> ::std::vec::Vec<SharesRow>;

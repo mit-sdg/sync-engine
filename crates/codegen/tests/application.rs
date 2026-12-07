@@ -84,3 +84,29 @@ fn a_request_declaration_connects_its_typed_method_to_the_registry() {
     assert!(rust.contains("end(EndInput, EndAnswer, EndError) => request_end"));
     assert_eq!(rust.matches("=> request_end {").count(), 1);
 }
+
+#[test]
+fn recent_posts_streams_input_rows_and_moves_its_own_fields() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let rust = codegen::app_file(
+        &fixtures.join("concepts/examples"),
+        &fixtures.join("apps/examples/Blog.app"),
+        &fixtures.join("compositions/examples/blog"),
+        |_| {},
+    )
+    .unwrap();
+    let (_, rest) = rust.split_once("fn view_recent_posts(").unwrap();
+    let (view, _) = rest.split_once("\n    }").unwrap();
+    assert!(view.contains(".into_iter()"));
+    assert!(!view.contains(".collect::<Vec<_>>()"));
+    assert!(!view.contains("owned(&details)") && !view.contains("(details).clone()"));
+    assert!(view.contains("view_categories_for("));
+    assert!(!view.contains("CategoryRow {"));
+    assert!(rust.contains("Result<Vec<TopicPageRow>, NotFound>"));
+    assert!(rust.contains("siblings.run(flow,"));
+    let (_, rest) = rust.split_once("fn posting_call_create(").unwrap();
+    let (create, _) = rest.split_once("\n    }").unwrap();
+    assert!(create.contains("AfterRun::AfterZZContinues { body }"));
+    assert!(rust.contains("name: \"register\",\n            address: \"register\""));
+    assert!(!rust.contains("#[allow(unused_variables)]"));
+}

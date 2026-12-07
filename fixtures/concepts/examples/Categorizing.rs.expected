@@ -21,11 +21,11 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct Category {
-    name: values::Name => required("name"),
-    items: engine::Set<Item> => required("items"),
-    }
+        #[derive(Clone)]
+        pub struct Category {
+            name: values::Name => required("name"),
+            items: engine::Set<Item> => required("items"),
+        }
     }
     const CATEGORIES: engine::Key = engine::Key::new("Categories");
     const CATEGORIES_UNIQUE_NAME: engine::Key = engine::Key::new("Categories: unique name");
@@ -246,10 +246,10 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct CategoriesRow {
-    category: CategoryId => required("category"),
-    name: values::Name => required("name"),
-    }
+        pub struct CategoriesRow {
+            category: CategoryId => required("category"),
+            name: values::Name => required("name"),
+        }
     }
     pub trait Queries {
         fn categories(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<CategoriesRow>;

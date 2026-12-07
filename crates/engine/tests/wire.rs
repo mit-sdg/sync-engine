@@ -194,12 +194,8 @@ fn field_declarations_preserve_order_and_distinguish_missing_defaults_from_null(
             ("unique", number_list(&[3, 2])),
         ])
     );
-    let explicit_null = engine::wire::object(
-        fields()
-            .into_iter()
-            .chain([("size", Value::Null)])
-            .collect(),
-    );
+    let explicit_null =
+        engine::wire::object_from(fields().into_iter().chain([("size", Value::Null)]));
     assert!(FieldPolicies::decode(&explicit_null, &cx).is_err());
 }
 

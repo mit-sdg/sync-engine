@@ -20,6 +20,13 @@ impl Actions for Posting {
         tx.posts().set_body(post, body);
     }
 
+    fn count_choices(&self, _: &mut Tx<'_>, choices: Vec<values::Count>) -> CountChoicesOutput {
+        CountChoicesOutput {
+            size: choices.len(),
+            choices,
+        }
+    }
+
     fn delete(&self, tx: &mut Tx<'_>, post: PostId) {
         let _ = tx.posts().remove(post);
     }

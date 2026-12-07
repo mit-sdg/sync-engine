@@ -156,7 +156,7 @@ fn output(
                     name,
                     ty,
                     optional: part.count == Count::Optional,
-                    set: false,
+                    set: part.count == Count::Set,
                     default: None,
                 })
                 .collect();

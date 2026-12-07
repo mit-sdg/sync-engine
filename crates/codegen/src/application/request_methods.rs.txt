@@ -1,7 +1,10 @@
 macro_rules! declare {
     ($(
         $method:ident ($input:ident, $answer:ident, $error:ident) => $body:ident {
-            $name:literal, $address:literal, [$($code:literal),*], [$($field:ident: $normalize:path),*]
+            name: $name:literal,
+            address: $address:literal,
+            errors: [$($code:literal),*],
+            normalize: [$($field:ident: $normalize:path),*],
         }
     ),* $(,)?) => {
         impl App {

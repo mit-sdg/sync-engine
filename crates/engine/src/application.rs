@@ -258,3 +258,36 @@ pub fn reaction_action<T>(
         Exit::Faulted
     })
 }
+
+/// Attributes the writes made by sibling reactions in debug builds.
+pub struct Siblings {
+    #[cfg(debug_assertions)]
+    writes: crate::SiblingWrites,
+}
+
+impl Siblings {
+    pub fn new(_flow: &mut Flow) -> Self {
+        #[cfg(debug_assertions)]
+        _flow.watch_siblings();
+        Self {
+            #[cfg(debug_assertions)]
+            writes: crate::SiblingWrites::default(),
+        }
+    }
+
+    pub fn run(
+        &mut self,
+        flow: &mut Flow,
+        name: &'static str,
+        execute: impl FnOnce(&mut Flow) -> Result<(), Exit>,
+    ) -> Result<(), Exit> {
+        #[cfg(debug_assertions)]
+        let mark = flow.savepoint();
+        flow.in_reaction(name, execute)?;
+        #[cfg(debug_assertions)]
+        if !flow.check_siblings(&mut self.writes, mark, name) {
+            return Err(Exit::Faulted);
+        }
+        Ok(())
+    }
+}

@@ -59,234 +59,247 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct TargetStageRow {
-    target: PostingPostOrAnnouncementsPostId => required("target"),
-    stage: crate::flagging::Stage => required("stage"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct CategoryNameRow {
-    category: TopicsCategoryId => required("category"),
-    name: crate::accounting::values::Name => required("name"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct TargetStageRow {
+            target: PostingPostOrAnnouncementsPostId => required("target"),
+            stage: crate::flagging::Stage => required("stage"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct AuthorBodyRow {
-    author: AccountingUserId => required("author"),
-    body: crate::posting::values::Body => required("body"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct RegisterAnswerRow {
-    user: AccountingUserId => required("user"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct CategoryNameRow {
+            category: TopicsCategoryId => required("category"),
+            name: crate::accounting::values::Name => required("name"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct PublishAnswerRow {
-    published_at: ::engine::Time => required("publishedAt"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct ReadPostAnswerRow {
-    body: crate::posting::values::Body => required("body"),
-    author: Option<AccountingUserId> => optional("author"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct AuthorBodyRowType {
+            author: AccountingUserId => required("author"),
+            body: crate::posting::values::Body => required("body"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct BodyAuthorRow {
-    body: crate::posting::values::Body => required("body"),
-    author: AccountingUserId => required("author"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct CategoryRow {
-    category: TopicsCategoryId => required("category"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct RegisterAnswerRow {
+            user: AccountingUserId => required("user"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct FeedAnswerRow {
-    post: PostingPostId => required("post"),
-    body: crate::posting::values::Body => required("body"),
-    status: Option<crate::publishing::Status> => optional("status"),
-    topics: Vec<CategoryRow> => required("topics"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct PublishAnswerRow {
+            published_at: ::engine::Time => required("publishedAt"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct LabelAnswerRow {
-    post: PostingPostId => required("post"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct CurrentAnswerRow {
-    user: Option<AccountingUserId> => optional("user"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct ReadPostAnswerRow {
+            body: crate::posting::values::Body => required("body"),
+            author: Option<AccountingUserId> => optional("author"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct SelfAnswerRow {
-    _self: bool => required("self"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct ItemPublishedAtRow {
-    item: PostingPostId => required("item"),
-    published_at: ::engine::Time => required("publishedAt"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct BodyAuthorRow {
+            body: crate::posting::values::Body => required("body"),
+            author: AccountingUserId => required("author"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct PostRow {
-    post: Option<PostingPostId> => optional("post"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct EchoItemsAnswerRow {
-    copied: Vec<usize> => required("copied"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct CategoryRow {
+            category: TopicsCategoryId => required("category"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct CountChoicesAnswerRow {
-    n: usize => required("n"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct SameChoicesAnswerRow {
-    same: bool => required("same"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct FeedAnswerRow {
+            post: PostingPostId => required("post"),
+            body: crate::posting::values::Body => required("body"),
+            status: Option<crate::publishing::Status> => optional("status"),
+            topics: Vec<CategoryRow> => required("topics"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct RankedProbeAnswerRow {
-    found: bool => required("found"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct SkippedTotalAnswerRow {
-    body: Option<crate::posting::values::Body> => optional("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct LabelAnswerRow {
+            post: PostingPostId => required("post"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct BrokenQueryAnswerRow {
-    found: Option<PostingPostId> => optional("found"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct PostAuthorBodyRow {
-    post: PostingPostId => required("post"),
-    author: AccountingUserId => required("author"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct CurrentAnswerRow {
+            user: Option<AccountingUserId> => optional("user"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct ReadBodyUsingCodeAnswerRow {
-    body: crate::posting::values::Body => required("body"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct WithoutReactionsFieldAnswerRow {
-    number: usize => required("number"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct SelfAnswerRow {
+            _self: bool => required("self"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct CompareWrappedAnswerRow {
-    rows_match: bool => required("rowsMatch"),
-    lists_match: bool => required("listsMatch"),
-    remaining: usize => required("remaining"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct ChoicesSizeRow {
-    choices: Vec<usize> => required_set("choices"),
-    size: usize => required("size"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct ItemPublishedAtRow {
+            item: PostingPostId => required("item"),
+            published_at: ::engine::Time => required("publishedAt"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct NamedViewRowsAnswerRow {
-    topics: Vec<CategoryRow> => required("topics"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct FlatExpressionRowsAnswerRow {
-    topics: Vec<TopicsCategoryId> => required("topics"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct PostRow {
+            post: Option<PostingPostId> => optional("post"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct EndAnswerRow {
-    ok: bool => required("ok"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct CreateAnnouncementAnswerRow {
-    post: AnnouncementsPostId => required("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct EchoItemsAnswerRow {
+            copied: Vec<usize> => required("copied"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct PostAuthorBodyRowType {
-    post: AnnouncementsPostId => required("post"),
-    author: AccountingUserId => required("author"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct CountChoicesAnswerRow {
+            n: usize => required("n"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct AnnouncementsAnswerRow {
-    post: AnnouncementsPostId => required("post"),
-    body: crate::posting::values::Body => required("body"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct BeginSessionAnswerRow {
-    token: crate::sessioning::values::Token => required("token"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct SameChoicesAnswerRow {
+            same: bool => required("same"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct RegisterAndIgnoreAnswerRow {
-    name: crate::accounting::values::Name => required("name"),
-    }
-    }
-    ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct PostStatsRow {
-    count: usize => required("count"),
-    latest: Option<::engine::Time> => optional("latest"),
-    first_post: PostRow => required("firstPost"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct RankedProbeAnswerRow {
+            found: bool => required("found"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct RepeatedBodyRow {
-    category: TopicsCategoryId => required("category"),
-    details: ReadBodyUsingCodeAnswerRow => required("details"),
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct SkippedTotalAnswerRow {
+            body: Option<crate::posting::values::Body> => optional("body"),
+        }
     }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct BrokenQueryAnswerRow {
+            found: Option<PostingPostId> => optional("found"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct PostAuthorBodyRow {
+            post: PostingPostId => required("post"),
+            author: AccountingUserId => required("author"),
+            body: crate::posting::values::Body => required("body"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct ReadBodyUsingCodeAnswerRow {
+            body: crate::posting::values::Body => required("body"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct WithoutReactionsFieldAnswerRow {
+            number: usize => required("number"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct CompareWrappedAnswerRow {
+            rows_match: bool => required("rowsMatch"),
+            lists_match: bool => required("listsMatch"),
+            remaining: usize => required("remaining"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct ChoicesSizeRow {
+            choices: Vec<usize> => required_set("choices"),
+            size: usize => required("size"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct NamedViewRowsAnswerRow {
+            topics: Vec<CategoryRow> => required("topics"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct FlatExpressionRowsAnswerRow {
+            topics: Vec<TopicsCategoryId> => required("topics"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct EndAnswerRow {
+            ok: bool => required("ok"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct RecordChoicesAnswerRow {
+            size: usize => required("size"),
+            choices: Vec<usize> => required_set("choices"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct ListAsChoicesAnswerRow {
+            size: usize => required("size"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct CreateAnnouncementAnswerRow {
+            post: AnnouncementsPostId => required("post"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct PostAuthorBodyRowType {
+            post: AnnouncementsPostId => required("post"),
+            author: AccountingUserId => required("author"),
+            body: crate::posting::values::Body => required("body"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct AnnouncementsAnswerRow {
+            post: AnnouncementsPostId => required("post"),
+            body: crate::posting::values::Body => required("body"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct BeginSessionAnswerRow {
+            token: crate::sessioning::values::Token => required("token"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct RegisterAndIgnoreAnswerRow {
+            name: crate::accounting::values::Name => required("name"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct PostStatsRowType {
+            count: usize => required("count"),
+            latest: Option<::engine::Time> => optional("latest"),
+            first_post: PostRow => required("firstPost"),
+        }
+    }
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct RepeatedBodyRowType {
+            category: TopicsCategoryId => required("category"),
+            details: ReadBodyUsingCodeAnswerRow => required("details"),
+        }
     }
     #[doc = "crate::accounting::values::Name must be the app's Name type (crate::accounting::values::Name)."]
     const _: fn(crate::accounting::values::Name) -> crate::accounting::values::Name = |value| value;
@@ -299,6 +312,12 @@ mod generated_app {
     const _: fn() = || {
         fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {}
         value::<crate::posting::values::Body>();
+    };
+    #[doc = "crate::posting::values::Count must be the app's Count type (usize)."]
+    const _: fn(crate::posting::values::Count) -> usize = |value| value;
+    const _: fn() = || {
+        fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {}
+        value::<crate::posting::values::Count>();
     };
     #[doc = "crate::publishing::values::Time must be the app's Time type (::engine::Time)."]
     const _: fn(crate::publishing::values::Time) -> ::engine::Time = |value| value;
@@ -565,44 +584,31 @@ mod generated_app {
                             selected.map_err(|error| runtime::selection_fault(flow, error))
                         })
                         .map_err(|_| "InternalError")?;
-                    #[cfg(debug_assertions)]
-                    let mut siblings = ::engine::SiblingWrites::default();
-                    #[cfg(debug_assertions)]
-                    flow.watch_siblings();
-                    #[cfg(debug_assertions)]
-                    let before = flow.savepoint();
-                    flow.in_reaction("SetUpAcceptance", |flow| {
-                        if let Some(case) = _reaction_set_up_acceptance_cases {
-                            let result = then_set_up_acceptance(cx, flow, case);
-                            runtime::reaction_end(flow, result)?;
-                        }
-                        Ok::<(), Exit>(())
-                    })
-                    .map_err(|exit| match exit {
-                        Exit::Aborted(code) => code,
-                        _ => "InternalError",
-                    })?;
-                    #[cfg(debug_assertions)]
-                    if !flow.check_siblings(&mut siblings, before, "SetUpAcceptance") {
-                        return Err("InternalError");
-                    }
-                    #[cfg(debug_assertions)]
-                    let before = flow.savepoint();
-                    flow.in_reaction("StartBlog", |flow| {
-                        if let Some(case) = _reaction_start_blog_cases {
-                            let result = then_start_blog(cx, flow, case);
-                            runtime::reaction_end(flow, result)?;
-                        }
-                        Ok::<(), Exit>(())
-                    })
-                    .map_err(|exit| match exit {
-                        Exit::Aborted(code) => code,
-                        _ => "InternalError",
-                    })?;
-                    #[cfg(debug_assertions)]
-                    if !flow.check_siblings(&mut siblings, before, "StartBlog") {
-                        return Err("InternalError");
-                    }
+                    let mut siblings = runtime::Siblings::new(flow);
+                    siblings
+                        .run(flow, "SetUpAcceptance", |flow| {
+                            if let Some(case) = _reaction_set_up_acceptance_cases {
+                                let result = then_set_up_acceptance(cx, flow, case);
+                                runtime::reaction_end(flow, result)?;
+                            }
+                            Ok::<(), Exit>(())
+                        })
+                        .map_err(|exit| match exit {
+                            Exit::Aborted(code) => code,
+                            _ => "InternalError",
+                        })?;
+                    siblings
+                        .run(flow, "StartBlog", |flow| {
+                            if let Some(case) = _reaction_start_blog_cases {
+                                let result = then_start_blog(cx, flow, case);
+                                runtime::reaction_end(flow, result)?;
+                            }
+                            Ok::<(), Exit>(())
+                        })
+                        .map_err(|exit| match exit {
+                            Exit::Aborted(code) => code,
+                            _ => "InternalError",
+                        })?;
                     Ok(())
                 })
                 .map_err(|error| match error {
@@ -758,6 +764,16 @@ mod generated_app {
                 self.cx,
                 &mut self.flow.borrow_mut(),
                 crate::posting::PostId::from_ref(post.into()),
+            ))
+        }
+        pub fn count_choices(
+            &self,
+            choices: Vec<crate::posting::values::Count>,
+        ) -> Result<crate::posting::CountChoicesOutput, Code> {
+            runtime::direct_result(posting_call_count_choices_checked(
+                self.cx,
+                &mut self.flow.borrow_mut(),
+                runtime::normalize_set(choices),
             ))
         }
         pub fn post_details(&self, post: PostingPostId) -> Option<crate::posting::PostDetailsRow> {
@@ -1105,6 +1121,16 @@ mod generated_app {
                 crate::posting::PostId::from_ref(post.into()),
             ))
         }
+        pub fn count_choices(
+            &self,
+            choices: Vec<crate::posting::values::Count>,
+        ) -> Result<crate::posting::CountChoicesOutput, Code> {
+            runtime::direct_result(announcements_call_count_choices(
+                self.cx,
+                &mut self.flow.borrow_mut(),
+                choices,
+            ))
+        }
         pub fn post_details(
             &self,
             post: AnnouncementsPostId,
@@ -1190,8 +1216,7 @@ mod generated_app {
         let reactions = (|| {
             let _reaction_reject_blocked_registration_cases =
                 flow.in_reaction("RejectBlockedRegistration", |flow| {
-                    let selected =
-                        select_reject_blocked_registration(cx, flow, runtime::owned(&name));
+                    let selected = select_reject_blocked_registration(cx, flow, name);
                     selected.map_err(|error| runtime::selection_fault(flow, error))
                 })?;
             flow.in_reaction("RejectBlockedRegistration", |flow| {
@@ -1265,12 +1290,7 @@ mod generated_app {
         ) {
             return Call::Faulted;
         }
-        if !cx.after.enqueue(
-            flow,
-            AfterRun::AfterZZContinues {
-                body: runtime::owned(&body),
-            },
-        ) {
+        if !cx.after.enqueue(flow, AfterRun::AfterZZContinues { body }) {
             return Call::Faulted;
         }
         if !cx.after.enqueue(
@@ -1290,36 +1310,21 @@ mod generated_app {
                 let selected = select_ensure_author(cx, flow, AccountingUserId(author.into()));
                 selected.map_err(|error| runtime::selection_fault(flow, error))
             })?;
-            #[cfg(debug_assertions)]
-            let mut siblings = ::engine::SiblingWrites::default();
-            #[cfg(debug_assertions)]
-            flow.watch_siblings();
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("DraftNewPosts", |flow| {
+            let mut siblings = runtime::Siblings::new(flow);
+            siblings.run(flow, "DraftNewPosts", |flow| {
                 if let Some(case) = _reaction_draft_new_posts_cases {
                     let result = then_draft_new_posts(cx, flow, case);
                     runtime::reaction_end(flow, result)?;
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "DraftNewPosts") {
-                return Err(Exit::Faulted);
-            }
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("EnsureAuthor", |flow| {
+            siblings.run(flow, "EnsureAuthor", |flow| {
                 if let Some(case) = _reaction_ensure_author_cases {
                     let result = then_ensure_author(cx, flow, case);
                     runtime::reaction_end(flow, result)?;
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "EnsureAuthor") {
-                return Err(Exit::Faulted);
-            }
             Ok(())
         })();
         runtime::call_end(reactions, output)
@@ -1395,29 +1400,18 @@ mod generated_app {
                     selected.map_err(|error| runtime::selection_fault(flow, error))
                 })?;
             let _reaction_second_limits_cases = flow.in_reaction("SecondLimits", |flow| {
-                let selected = select_second_limits(cx, flow, runtime::owned(&body));
+                let selected = select_second_limits(cx, flow, body);
                 selected.map_err(|error| runtime::selection_fault(flow, error))
             })?;
-            #[cfg(debug_assertions)]
-            let mut siblings = ::engine::SiblingWrites::default();
-            #[cfg(debug_assertions)]
-            flow.watch_siblings();
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("DraftAssignment", |flow| {
+            let mut siblings = runtime::Siblings::new(flow);
+            siblings.run(flow, "DraftAssignment", |flow| {
                 if let Some(case) = _reaction_draft_assignment_cases {
                     let result = then_draft_assignment(cx, flow, case);
                     runtime::reaction_end(flow, result)?;
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "DraftAssignment") {
-                return Err(Exit::Faulted);
-            }
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("EditRenamesLeft", |flow| {
+            siblings.run(flow, "EditRenamesLeft", |flow| {
                 for case in _reaction_edit_renames_left_cases.0 {
                     let result = then_edit_renames_left(
                         cx,
@@ -1429,13 +1423,7 @@ mod generated_app {
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "EditRenamesLeft") {
-                return Err(Exit::Faulted);
-            }
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("EditRenamesRight", |flow| {
+            siblings.run(flow, "EditRenamesRight", |flow| {
                 for case in _reaction_edit_renames_right_cases.0 {
                     let result = then_edit_renames_right(
                         cx,
@@ -1447,26 +1435,14 @@ mod generated_app {
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "EditRenamesRight") {
-                return Err(Exit::Faulted);
-            }
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("FirstLimits", |flow| {
+            siblings.run(flow, "FirstLimits", |flow| {
                 if let Some(case) = _reaction_first_limits_cases {
                     let result = then_first_limits(cx, flow, case);
                     runtime::reaction_end(flow, result)?;
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "FirstLimits") {
-                return Err(Exit::Faulted);
-            }
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("LabelCases", |flow| {
+            siblings.run(flow, "LabelCases", |flow| {
                 let computation_cache = Default::default();
                 for case in _reaction_label_cases_cases.0 {
                     let result = then_label_cases(
@@ -1480,36 +1456,20 @@ mod generated_app {
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "LabelCases") {
-                return Err(Exit::Faulted);
-            }
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("PublishAfterDraftAssignment", |flow| {
+            siblings.run(flow, "PublishAfterDraftAssignment", |flow| {
                 if let Some(case) = _reaction_publish_after_draft_assignment_cases {
                     let result = then_publish_after_draft_assignment(cx, flow, case);
                     runtime::reaction_end(flow, result)?;
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "PublishAfterDraftAssignment") {
-                return Err(Exit::Faulted);
-            }
-            #[cfg(debug_assertions)]
-            let before = flow.savepoint();
-            flow.in_reaction("SecondLimits", |flow| {
+            siblings.run(flow, "SecondLimits", |flow| {
                 if let Some(case) = _reaction_second_limits_cases {
                     let result = then_second_limits(cx, flow, case);
                     runtime::reaction_end(flow, result)?;
                 }
                 Ok::<(), Exit>(())
             })?;
-            #[cfg(debug_assertions)]
-            if !flow.check_siblings(&mut siblings, before, "SecondLimits") {
-                return Err(Exit::Faulted);
-            }
             Ok(())
         })();
         runtime::call_end(reactions, ())
@@ -1554,6 +1514,38 @@ mod generated_app {
         };
         crate::posting::Actions::delete(&cx.concepts.posting, &mut tx, post);
         runtime::finish_infallible(flow, ())
+    }
+    fn posting_call_count_choices_checked(
+        cx: &Cx<'_>,
+        flow: &mut Flow,
+        choices: Vec<crate::posting::values::Count>,
+    ) -> Call<crate::posting::CountChoicesOutput, Code> {
+        if flow.faulted() {
+            return Call::Faulted;
+        }
+        let Ok(mut tx) = cx.states.posting.tx(flow) else {
+            return Call::Faulted;
+        };
+        let output = crate::posting::Actions::count_choices(&cx.concepts.posting, &mut tx, choices);
+        runtime::finish_infallible(flow, output)
+    }
+    fn posting_call_count_choices(
+        cx: &Cx<'_>,
+        flow: &mut Flow,
+        choices: Vec<crate::posting::values::Count>,
+    ) -> Call<crate::posting::CountChoicesOutput, Code> {
+        let choices = runtime::normalize_set(choices);
+        let output = match posting_call_count_choices_checked(cx, flow, runtime::owned(&choices)) {
+            Call::Done(output) => output,
+            other => return other,
+        };
+        if !cx
+            .after
+            .enqueue(flow, AfterRun::RecordChoicesLater { choices })
+        {
+            return Call::Faulted;
+        }
+        Call::Done(output)
     }
     fn posting_query_post_details(
         cx: &Cx<'_>,
@@ -2169,6 +2161,22 @@ mod generated_app {
         crate::posting::Actions::delete(&cx.concepts.announcements, &mut tx, post);
         runtime::finish_infallible(flow, ())
     }
+    fn announcements_call_count_choices(
+        cx: &Cx<'_>,
+        flow: &mut Flow,
+        choices: Vec<crate::posting::values::Count>,
+    ) -> Call<crate::posting::CountChoicesOutput, Code> {
+        if flow.faulted() {
+            return Call::Faulted;
+        }
+        let choices = runtime::normalize_set(choices);
+        let Ok(mut tx) = cx.states.announcements.tx(flow) else {
+            return Call::Faulted;
+        };
+        let output =
+            crate::posting::Actions::count_choices(&cx.concepts.announcements, &mut tx, choices);
+        runtime::finish_infallible(flow, output)
+    }
     fn announcements_query_post_details(
         cx: &Cx<'_>,
         flow: &Flow,
@@ -2241,15 +2249,12 @@ mod generated_app {
         Ok(output)
     }
     struct StartBlogCase {}
-    fn select_start_blog(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-    ) -> Result<Option<StartBlogCase>, NotFound> {
+    fn select_start_blog(_cx: &Cx<'_>, _flow: &Flow) -> Result<Option<StartBlogCase>, NotFound> {
         Ok(Some(StartBlogCase {}))
     }
     fn then_start_blog(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         StartBlogCase {}: StartBlogCase,
     ) -> Result<(), Exit> {
         'step: {
@@ -2275,15 +2280,15 @@ mod generated_app {
         post: PostingPostId,
     }
     fn select_draft_new_posts(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        _cx: &Cx<'_>,
+        _flow: &Flow,
         post: PostingPostId,
     ) -> Result<Option<DraftNewPostsCase>, NotFound> {
         Ok(Some(DraftNewPostsCase { post }))
     }
     fn then_draft_new_posts(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         DraftNewPostsCase { post }: DraftNewPostsCase,
     ) -> Result<(), Exit> {
         {
@@ -2297,8 +2302,8 @@ mod generated_app {
         author: AccountingUserId,
     }
     fn select_ensure_author(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         author: AccountingUserId,
     ) -> Result<Option<EnsureAuthorCase>, NotFound> {
         let mut cases = None;
@@ -2319,8 +2324,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_ensure_author(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         EnsureAuthorCase { author }: EnsureAuthorCase,
     ) -> Result<(), Exit> {
         {
@@ -2337,8 +2342,8 @@ mod generated_app {
         topic: CategoryNameRow,
     }
     fn select_label_published_posts(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
         published_at: ::engine::Time,
     ) -> Result<(Vec<LabelPublishedPostsCase>, LabelPublishedPostsInputs), NotFound> {
@@ -2349,14 +2354,13 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             let Some(details) = (posting_query_post_details(
                 cx,
                 flow,
                 crate::posting::PostId::from_ref(post.into()),
             )?)
-            .map(|row| AuthorBodyRow {
+            .map(|row| AuthorBodyRowType {
                 author: AccountingUserId(row.author.into()),
                 body: row.body,
             }) else {
@@ -2378,8 +2382,8 @@ mod generated_app {
         Ok((cases, LabelPublishedPostsInputs { post }))
     }
     fn then_label_published_posts(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         LabelPublishedPostsCase { topic }: LabelPublishedPostsCase,
         LabelPublishedPostsInputs { post }: &LabelPublishedPostsInputs,
     ) -> Result<(), Exit> {
@@ -2397,8 +2401,8 @@ mod generated_app {
     }
     struct FirstLimitsCase {}
     fn select_first_limits(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<FirstLimitsCase>, NotFound> {
         let mut cases = None;
@@ -2416,8 +2420,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_first_limits(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         FirstLimitsCase {}: FirstLimitsCase,
     ) -> Result<(), Exit> {
         {
@@ -2428,8 +2432,8 @@ mod generated_app {
     }
     struct SecondLimitsCase {}
     fn select_second_limits(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<SecondLimitsCase>, NotFound> {
         let mut cases = None;
@@ -2447,8 +2451,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_second_limits(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         SecondLimitsCase {}: SecondLimitsCase,
     ) -> Result<(), Exit> {
         {
@@ -2469,8 +2473,8 @@ mod generated_app {
         topic: CategoryNameRow,
     }
     fn select_label_cases(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
         body: crate::posting::values::Body,
     ) -> Result<(Vec<LabelCasesCase>, LabelCasesInputs), NotFound> {
@@ -2484,13 +2488,13 @@ mod generated_app {
             {
                 break 'case_0;
             }
-            for topic in (topics_query_categories(cx, flow)?)
-                .into_iter()
-                .map(|row| CategoryNameRow {
-                    category: TopicsCategoryId(row.category.into()),
-                    name: row.name,
-                })
-                .collect::<Vec<_>>()
+            for topic in
+                (topics_query_categories(cx, flow)?)
+                    .into_iter()
+                    .map(|row| CategoryNameRow {
+                        category: TopicsCategoryId(row.category.into()),
+                        name: row.name,
+                    })
             {
                 cases.push(LabelCasesCase {
                     topic: (topic).clone(),
@@ -2500,8 +2504,8 @@ mod generated_app {
         Ok((cases, LabelCasesInputs { post, body }))
     }
     fn then_label_cases(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         LabelCasesCase { topic }: LabelCasesCase,
         LabelCasesInputs { post, body }: &LabelCasesInputs,
         computation_cache: &LabelCasesComputations,
@@ -2532,8 +2536,8 @@ mod generated_app {
         post: PostingPostId,
     }
     fn select_draft_assignment(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        _flow: &Flow,
         post: PostingPostId,
         body: crate::posting::values::Body,
     ) -> Result<Option<DraftAssignmentCase>, NotFound> {
@@ -2552,8 +2556,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_draft_assignment(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         DraftAssignmentCase { post }: DraftAssignmentCase,
     ) -> Result<(), Exit> {
         {
@@ -2567,8 +2571,8 @@ mod generated_app {
         post: PostingPostId,
     }
     fn select_publish_after_draft_assignment(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        _flow: &Flow,
         post: PostingPostId,
         body: crate::posting::values::Body,
     ) -> Result<Option<PublishAfterDraftAssignmentCase>, NotFound> {
@@ -2587,8 +2591,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_publish_after_draft_assignment(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         PublishAfterDraftAssignmentCase { post }: PublishAfterDraftAssignmentCase,
     ) -> Result<(), Exit> {
         {
@@ -2598,16 +2602,49 @@ mod generated_app {
         }
         Ok(())
     }
+    struct RecordChoicesLaterCase {}
+    fn select_record_choices_later(
+        _cx: &Cx<'_>,
+        _flow: &Flow,
+        choices: Vec<usize>,
+    ) -> Result<Option<RecordChoicesLaterCase>, NotFound> {
+        let mut cases = None;
+        'case_0: {
+            if !(!((choices).clone()).is_empty()) {
+                break 'case_0;
+            }
+            cases = Some(RecordChoicesLaterCase {});
+        }
+        Ok(cases)
+    }
+    fn then_record_choices_later(
+        cx: &Cx<'_>,
+        flow: &mut Flow,
+        RecordChoicesLaterCase {}: RecordChoicesLaterCase,
+    ) -> Result<(), Exit> {
+        {
+            let outcome_1 = topics_call_create(
+                cx,
+                flow,
+                runtime::literal::<crate::accounting::values::Name>(
+                    Value::String("Recorded".into()),
+                    cx.wire,
+                )?,
+            );
+            let _ = runtime::reaction_action(flow, "Topics.create", outcome_1)?;
+        }
+        Ok(())
+    }
     struct SetUpAcceptanceCase {}
     fn select_set_up_acceptance(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        _cx: &Cx<'_>,
+        _flow: &Flow,
     ) -> Result<Option<SetUpAcceptanceCase>, NotFound> {
         Ok(Some(SetUpAcceptanceCase {}))
     }
     fn then_set_up_acceptance(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         SetUpAcceptanceCase {}: SetUpAcceptanceCase,
     ) -> Result<(), Exit> {
         {
@@ -2625,8 +2662,8 @@ mod generated_app {
     }
     struct RejectBlockedRegistrationCase {}
     fn select_reject_blocked_registration(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        _flow: &Flow,
         name: crate::accounting::values::Name,
     ) -> Result<Option<RejectBlockedRegistrationCase>, NotFound> {
         let mut cases = None;
@@ -2644,8 +2681,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_reject_blocked_registration(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         RejectBlockedRegistrationCase {}: RejectBlockedRegistrationCase,
     ) -> Result<(), Exit> {
         {
@@ -2668,8 +2705,8 @@ mod generated_app {
         topic: CategoryNameRow,
     }
     fn select_parent_records_label(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
     ) -> Result<(Vec<ParentRecordsLabelCase>, ParentRecordsLabelInputs), NotFound> {
         let mut cases = Vec::new();
@@ -2679,7 +2716,6 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             if !((runtime::owned(&topic.name))
                 == (runtime::literal::<crate::accounting::values::Name>(
@@ -2696,8 +2732,8 @@ mod generated_app {
         Ok((cases, ParentRecordsLabelInputs { post }))
     }
     fn then_parent_records_label(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         ParentRecordsLabelCase { topic }: ParentRecordsLabelCase,
         ParentRecordsLabelInputs { post }: &ParentRecordsLabelInputs,
     ) -> Result<(), Exit> {
@@ -2720,8 +2756,8 @@ mod generated_app {
         topic: CategoryNameRow,
     }
     fn select_child_removes_label(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
     ) -> Result<(Vec<ChildRemovesLabelCase>, ChildRemovesLabelInputs), NotFound> {
         let mut cases = Vec::new();
@@ -2731,7 +2767,6 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             if !((runtime::owned(&topic.name))
                 == (runtime::literal::<crate::accounting::values::Name>(
@@ -2748,8 +2783,8 @@ mod generated_app {
         Ok((cases, ChildRemovesLabelInputs { post }))
     }
     fn then_child_removes_label(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         ChildRemovesLabelCase { topic }: ChildRemovesLabelCase,
         ChildRemovesLabelInputs { post }: &ChildRemovesLabelInputs,
     ) -> Result<(), Exit> {
@@ -2767,8 +2802,8 @@ mod generated_app {
     }
     struct AfterZFailsCase {}
     fn select_after_z_fails(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<AfterZFailsCase>, NotFound> {
         let mut cases = None;
@@ -2786,8 +2821,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_after_z_fails(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         AfterZFailsCase {}: AfterZFailsCase,
     ) -> Result<(), Exit> {
         {
@@ -2816,8 +2851,8 @@ mod generated_app {
     }
     struct AfterZZContinuesCase {}
     fn select_after_zz_continues(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<AfterZZContinuesCase>, NotFound> {
         let mut cases = None;
@@ -2835,8 +2870,8 @@ mod generated_app {
         Ok(cases)
     }
     fn then_after_zz_continues(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         AfterZZContinuesCase {}: AfterZZContinuesCase,
     ) -> Result<(), Exit> {
         {
@@ -2859,8 +2894,8 @@ mod generated_app {
         topic: CategoryNameRow,
     }
     fn select_edit_renames_left(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<(Vec<EditRenamesLeftCase>, EditRenamesLeftInputs), NotFound> {
         let mut cases = Vec::new();
@@ -2878,13 +2913,13 @@ mod generated_app {
             {
                 break 'case_0;
             }
-            for topic in (topics_query_categories(cx, flow)?)
-                .into_iter()
-                .map(|row| CategoryNameRow {
-                    category: TopicsCategoryId(row.category.into()),
-                    name: row.name,
-                })
-                .collect::<Vec<_>>()
+            for topic in
+                (topics_query_categories(cx, flow)?)
+                    .into_iter()
+                    .map(|row| CategoryNameRow {
+                        category: TopicsCategoryId(row.category.into()),
+                        name: row.name,
+                    })
             {
                 if !((runtime::owned(&topic.name))
                     == (runtime::literal::<crate::accounting::values::Name>(
@@ -2902,8 +2937,8 @@ mod generated_app {
         Ok((cases, EditRenamesLeftInputs { body }))
     }
     fn then_edit_renames_left(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         EditRenamesLeftCase { topic }: EditRenamesLeftCase,
         EditRenamesLeftInputs { body }: &EditRenamesLeftInputs,
     ) -> Result<(), Exit> {
@@ -2946,8 +2981,8 @@ mod generated_app {
         topic: CategoryNameRow,
     }
     fn select_edit_renames_right(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<(Vec<EditRenamesRightCase>, EditRenamesRightInputs), NotFound> {
         let mut cases = Vec::new();
@@ -2965,13 +3000,13 @@ mod generated_app {
             {
                 break 'case_0;
             }
-            for topic in (topics_query_categories(cx, flow)?)
-                .into_iter()
-                .map(|row| CategoryNameRow {
-                    category: TopicsCategoryId(row.category.into()),
-                    name: row.name,
-                })
-                .collect::<Vec<_>>()
+            for topic in
+                (topics_query_categories(cx, flow)?)
+                    .into_iter()
+                    .map(|row| CategoryNameRow {
+                        category: TopicsCategoryId(row.category.into()),
+                        name: row.name,
+                    })
             {
                 if !((runtime::owned(&topic.name))
                     == (runtime::literal::<crate::accounting::values::Name>(
@@ -2989,8 +3024,8 @@ mod generated_app {
         Ok((cases, EditRenamesRightInputs {}))
     }
     fn then_edit_renames_right(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         EditRenamesRightCase { topic }: EditRenamesRightCase,
         EditRenamesRightInputs {}: &EditRenamesRightInputs,
     ) -> Result<(), Exit> {
@@ -3014,15 +3049,15 @@ mod generated_app {
             &mut self,
             now: u64,
             token: crate::sessioning::values::Token,
-        ) -> Result<Option<RegisterAnswerRow>, NotFound> {
+        ) -> Result<Option<SignedInUserRow>, NotFound> {
             self.read_view(now, |cx, flow| view_signed_in_user(cx, flow, token))
         }
     }
     fn view_signed_in_user(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         token: crate::sessioning::values::Token,
-    ) -> Result<Option<RegisterAnswerRow>, NotFound> {
+    ) -> Result<Option<SignedInUserRow>, NotFound> {
         let mut rows_0 = Vec::new();
         'case_2: {
             let Some(user) = (sessioning_query_current(cx, flow, runtime::owned(&token))?)
@@ -3045,15 +3080,15 @@ mod generated_app {
             &mut self,
             now: u64,
             size: usize,
-        ) -> Result<Vec<FeedAnswerRow>, NotFound> {
+        ) -> Result<Vec<RecentPostsRow>, NotFound> {
             self.read_view(now, |cx, flow| view_recent_posts(cx, flow, size))
         }
     }
     fn view_recent_posts(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         size: usize,
-    ) -> Result<Vec<FeedAnswerRow>, NotFound> {
+    ) -> Result<Vec<RecentPostsRow>, NotFound> {
         let mut rows_0 = Vec::new();
         let mut bounds_1 = None;
         for published in (publishing_query_published(cx, flow)?)
@@ -3062,7 +3097,6 @@ mod generated_app {
                 item: PostingPostId(row.item.into()),
                 published_at: row.published_at,
             })
-            .collect::<Vec<_>>()
         {
             let post = published.item;
             let Some(details) = (posting_query_post_details(
@@ -3070,27 +3104,17 @@ mod generated_app {
                 flow,
                 crate::posting::PostId::from_ref(post.into()),
             )?)
-            .map(|row| AuthorBodyRow {
+            .map(|row| AuthorBodyRowType {
                 author: AccountingUserId(row.author.into()),
                 body: row.body,
             }) else {
                 continue;
             };
-            let row_3 = (details).clone();
+            let row_3 = details;
             let body = row_3.body;
             let status =
                 publishing_query_status(cx, flow, crate::publishing::Item::bind(post.into()))?;
-            let topics = {
-                let mut rows_4 = Vec::new();
-                for category in (view_categories_for(cx, flow, post)?)
-                    .into_iter()
-                    .map(|row| row.category)
-                    .collect::<Vec<_>>()
-                {
-                    rows_4.push(CategoryRow { category });
-                }
-                rows_4
-            };
+            let topics = view_categories_for(cx, flow, post)?;
             if bounds_1.is_none() {
                 bounds_1 = Some((0usize, size));
             }
@@ -3101,9 +3125,9 @@ mod generated_app {
                 ),
                 FeedAnswerRow {
                     post,
-                    body: runtime::owned(&body),
+                    body,
                     status,
-                    topics: (topics).clone(),
+                    topics,
                 },
             ));
         }
@@ -3122,15 +3146,15 @@ mod generated_app {
             &mut self,
             now: u64,
             post: PostingPostId,
-        ) -> Result<Vec<CategoryRow>, NotFound> {
+        ) -> Result<Vec<CategoriesForRow>, NotFound> {
             self.read_view(now, |cx, flow| view_categories_for(cx, flow, post))
         }
     }
     fn view_categories_for(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
-    ) -> Result<Vec<CategoryRow>, NotFound> {
+    ) -> Result<Vec<CategoriesForRow>, NotFound> {
         let mut rows_0 = Vec::new();
         for topic in (topics_query_categories(cx, flow)?)
             .into_iter()
@@ -3138,7 +3162,6 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             if !({
                 let a = &(post);
@@ -3159,15 +3182,13 @@ mod generated_app {
         }
         Ok(rows_0)
     }
+    pub type PostStatsRow = PostStatsRowType;
     impl App {
         pub fn post_stats(&mut self, now: u64) -> Result<PostStatsRow, NotFound> {
             self.read_view(now, view_post_stats)
         }
     }
-    fn view_post_stats(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-    ) -> Result<PostStatsRow, NotFound> {
+    fn view_post_stats(cx: &Cx<'_>, flow: &Flow) -> Result<PostStatsRow, NotFound> {
         let rows_field = (publishing_query_published(cx, flow)?)
             .into_iter()
             .map(|row| ItemPublishedAtRow {
@@ -3199,7 +3220,7 @@ mod generated_app {
             };
             PostRow { post }
         };
-        Ok(PostStatsRow {
+        Ok(PostStatsRowType {
             count,
             latest,
             first_post,
@@ -3210,11 +3231,7 @@ mod generated_app {
             self.read_view(now, |cx, flow| view_is_draft(cx, flow, post))
         }
     }
-    fn view_is_draft(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-        post: PostingPostId,
-    ) -> Result<bool, NotFound> {
+    fn view_is_draft(cx: &Cx<'_>, flow: &Flow, post: PostingPostId) -> Result<bool, NotFound> {
         Ok(
             ((publishing_query_status(cx, flow, crate::publishing::Item::bind(post.into()))?)
                 .as_ref())
@@ -3226,9 +3243,9 @@ mod generated_app {
         pub fn category_posts(
             &mut self,
             now: u64,
-            _category: TopicsCategoryId,
-        ) -> Result<Vec<LabelAnswerRow>, NotFound> {
-            self.read_view(now, |cx, flow| view_category_posts(cx, flow, _category))
+            category: TopicsCategoryId,
+        ) -> Result<Vec<CategoryPostsRow>, NotFound> {
+            self.read_view(now, |cx, flow| view_category_posts(cx, flow, category))
         }
     }
     pub struct CategoryPostsReads<'a> {
@@ -3316,16 +3333,16 @@ mod generated_app {
         }
     }
     fn view_category_posts(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-        _category: TopicsCategoryId,
-    ) -> Result<Vec<LabelAnswerRow>, NotFound> {
+        cx: &Cx<'_>,
+        flow: &Flow,
+        category: TopicsCategoryId,
+    ) -> Result<Vec<CategoryPostsRow>, NotFound> {
         runtime::read_result(
             flow,
             CodeViews::category_posts(
                 &cx.concepts.computing,
                 CategoryPostsReads { cx, flow },
-                _category,
+                category,
             ),
         )?
     }
@@ -3334,11 +3351,7 @@ mod generated_app {
             self.read_view(now, |cx, flow| view_is_public(cx, flow, post))
         }
     }
-    fn view_is_public(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-        post: PostingPostId,
-    ) -> Result<bool, NotFound> {
+    fn view_is_public(cx: &Cx<'_>, flow: &Flow, post: PostingPostId) -> Result<bool, NotFound> {
         Ok({
             let value =
                 &(publishing_query_status(cx, flow, crate::publishing::Item::bind(post.into()))?);
@@ -3361,8 +3374,8 @@ mod generated_app {
         }
     }
     fn view_sorted_predicate(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
     ) -> Result<bool, NotFound> {
         let mut rows_0 = Vec::new();
@@ -3372,7 +3385,6 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             let _ = posting_query_body_of(cx, flow, crate::posting::PostId::from_ref(post.into()))?;
             rows_0.push(());
@@ -3385,15 +3397,15 @@ mod generated_app {
             &mut self,
             now: u64,
             post: PostingPostId,
-        ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound> {
+        ) -> Result<TotalBodyRow, NotFound> {
             self.read_view(now, |cx, flow| view_total_body(cx, flow, post))
         }
     }
     fn view_total_body(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
-    ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound> {
+    ) -> Result<TotalBodyRow, NotFound> {
         let body = posting_query_body_of(cx, flow, crate::posting::PostId::from_ref(post.into()))?;
         Ok(ReadBodyUsingCodeAnswerRow { body })
     }
@@ -3403,15 +3415,15 @@ mod generated_app {
             &mut self,
             now: u64,
             post: Option<PostingPostId>,
-        ) -> Result<Option<ReadBodyUsingCodeAnswerRow>, NotFound> {
+        ) -> Result<Option<MaybeFromTotalRow>, NotFound> {
             self.read_view(now, |cx, flow| view_maybe_from_total(cx, flow, post))
         }
     }
     fn view_maybe_from_total(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: Option<PostingPostId>,
-    ) -> Result<Option<ReadBodyUsingCodeAnswerRow>, NotFound> {
+    ) -> Result<Option<MaybeFromTotalRow>, NotFound> {
         let mut rows_0 = Vec::new();
         'case_2: {
             let Some(body) = ('lookup_3: {
@@ -3425,9 +3437,7 @@ mod generated_app {
             }) else {
                 break 'case_2;
             };
-            rows_0.push(ReadBodyUsingCodeAnswerRow {
-                body: runtime::owned(&body),
-            });
+            rows_0.push(ReadBodyUsingCodeAnswerRow { body });
         }
         let mut selected = rows_0.into_iter();
         let row = selected.next();
@@ -3436,6 +3446,7 @@ mod generated_app {
         }
         Ok(row)
     }
+    pub type RepeatedBodyRow = RepeatedBodyRowType;
     impl App {
         pub fn repeated_body(
             &mut self,
@@ -3446,8 +3457,8 @@ mod generated_app {
         }
     }
     fn view_repeated_body(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Vec<RepeatedBodyRow>, NotFound> {
         let mut rows_0 = Vec::new();
@@ -3457,7 +3468,6 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             let category = topic.category;
             let details = {
@@ -3466,10 +3476,7 @@ mod generated_app {
                     body: runtime::owned(&body),
                 }
             };
-            rows_0.push(RepeatedBodyRow {
-                category,
-                details: (details).clone(),
-            });
+            rows_0.push(RepeatedBodyRowType { category, details });
         }
         Ok(rows_0)
     }
@@ -3479,28 +3486,30 @@ mod generated_app {
             &mut self,
             now: u64,
             choices: Vec<usize>,
-        ) -> Result<ChoicesSizeRow, NotFound> {
-            self.read_view(now, |cx, flow| view_wrapped_choices(cx, flow, choices))
+        ) -> Result<WrappedChoicesRow, NotFound> {
+            self.read_view(now, |cx, flow| {
+                view_wrapped_choices(cx, flow, runtime::normalize_set(choices))
+            })
         }
     }
     fn view_wrapped_choices(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        _cx: &Cx<'_>,
+        _flow: &Flow,
         choices: Vec<usize>,
-    ) -> Result<ChoicesSizeRow, NotFound> {
+    ) -> Result<WrappedChoicesRow, NotFound> {
         let size = (choices).len();
         Ok(ChoicesSizeRow { choices, size })
     }
     pub type TopicsWithNamesRow = CategoryRow;
     impl App {
-        pub fn topics_with_names(&mut self, now: u64) -> Result<Vec<CategoryRow>, NotFound> {
+        pub fn topics_with_names(&mut self, now: u64) -> Result<Vec<TopicsWithNamesRow>, NotFound> {
             self.read_view(now, view_topics_with_names)
         }
     }
     fn view_topics_with_names(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-    ) -> Result<Vec<CategoryRow>, NotFound> {
+        cx: &Cx<'_>,
+        flow: &Flow,
+    ) -> Result<Vec<TopicsWithNamesRow>, NotFound> {
         let mut rows_0 = Vec::new();
         for topic in (topics_query_categories(cx, flow)?)
             .into_iter()
@@ -3508,7 +3517,6 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             let category = topic.category;
             rows_0.push(CategoryRow { category });
@@ -3520,9 +3528,9 @@ mod generated_app {
         pub fn broken_code_read(
             &mut self,
             now: u64,
-            _post: PostingPostId,
-        ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound> {
-            self.read_view(now, |cx, flow| view_broken_code_read(cx, flow, _post))
+            post: PostingPostId,
+        ) -> Result<BrokenCodeReadRow, NotFound> {
+            self.read_view(now, |cx, flow| view_broken_code_read(cx, flow, post))
         }
     }
     pub struct BrokenCodeReadReads<'a> {
@@ -3580,16 +3588,16 @@ mod generated_app {
         }
     }
     fn view_broken_code_read(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-        _post: PostingPostId,
-    ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound> {
+        cx: &Cx<'_>,
+        flow: &Flow,
+        post: PostingPostId,
+    ) -> Result<BrokenCodeReadRow, NotFound> {
         runtime::read_result(
             flow,
             CodeViews::broken_code_read(
                 &cx.concepts.computing,
                 BrokenCodeReadReads { cx, flow },
-                _post,
+                post,
             ),
         )?
     }
@@ -3600,16 +3608,16 @@ mod generated_app {
             now: u64,
             start: usize,
             size: usize,
-        ) -> Result<Vec<RegisterAndIgnoreAnswerRow>, NotFound> {
+        ) -> Result<Vec<TopicPageRow>, NotFound> {
             self.read_view(now, |cx, flow| view_topic_page(cx, flow, start, size))
         }
     }
     fn view_topic_page(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         start: usize,
         size: usize,
-    ) -> Result<Vec<RegisterAndIgnoreAnswerRow>, NotFound> {
+    ) -> Result<Vec<TopicPageRow>, NotFound> {
         let mut rows_0 = Vec::new();
         let mut bounds_1 = None;
         for topic in (topics_query_categories(cx, flow)?)
@@ -3618,17 +3626,14 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
-            let name = runtime::owned(&topic.name);
+            let name = topic.name;
             if bounds_1.is_none() {
                 bounds_1 = Some((start, size));
             }
             rows_0.push((
                 (runtime::owned(&name),),
-                RegisterAndIgnoreAnswerRow {
-                    name: runtime::owned(&name),
-                },
+                RegisterAndIgnoreAnswerRow { name },
             ));
         }
         rows_0.sort_by(|(a, _), (b, _)| a.cmp(b));
@@ -3640,19 +3645,29 @@ mod generated_app {
             .take(limit)
             .collect())
     }
+    pub type AuthorBodyRow = ListAsChoicesAnswerRow;
+    impl App {
+        pub fn author_body(&mut self, now: u64, n: usize) -> Result<AuthorBodyRow, NotFound> {
+            self.read_view(now, |cx, flow| view_author_body(cx, flow, n))
+        }
+    }
+    fn view_author_body(_cx: &Cx<'_>, _flow: &Flow, n: usize) -> Result<AuthorBodyRow, NotFound> {
+        let size = n;
+        Ok(ListAsChoicesAnswerRow { size })
+    }
     pub type AllAnnouncementsRow = AnnouncementsAnswerRow;
     impl App {
         pub fn all_announcements(
             &mut self,
             now: u64,
-        ) -> Result<Vec<AnnouncementsAnswerRow>, NotFound> {
+        ) -> Result<Vec<AllAnnouncementsRow>, NotFound> {
             self.read_view(now, view_all_announcements)
         }
     }
     fn view_all_announcements(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-    ) -> Result<Vec<AnnouncementsAnswerRow>, NotFound> {
+        cx: &Cx<'_>,
+        flow: &Flow,
+    ) -> Result<Vec<AllAnnouncementsRow>, NotFound> {
         let mut rows_0 = Vec::new();
         for announcement in (announcements_query_posts(cx, flow)?)
             .into_iter()
@@ -3661,28 +3676,21 @@ mod generated_app {
                 author: AccountingUserId(row.author.into()),
                 body: row.body,
             })
-            .collect::<Vec<_>>()
         {
-            let row_3 = (announcement).clone();
+            let row_3 = announcement;
             let post = row_3.post;
             let body = row_3.body;
-            rows_0.push(AnnouncementsAnswerRow {
-                post,
-                body: runtime::owned(&body),
-            });
+            rows_0.push(AnnouncementsAnswerRow { post, body });
         }
         Ok(rows_0)
     }
     pub type TopicNamesRow = CategoryNameRow;
     impl App {
-        pub fn topic_names(&mut self, now: u64) -> Result<Vec<CategoryNameRow>, NotFound> {
+        pub fn topic_names(&mut self, now: u64) -> Result<Vec<TopicNamesRow>, NotFound> {
             self.read_view(now, view_topic_names)
         }
     }
-    fn view_topic_names(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-    ) -> Result<Vec<CategoryNameRow>, NotFound> {
+    fn view_topic_names(cx: &Cx<'_>, flow: &Flow) -> Result<Vec<TopicNamesRow>, NotFound> {
         let mut rows_0 = Vec::new();
         for topic in (topics_query_categories(cx, flow)?)
             .into_iter()
@@ -3690,15 +3698,11 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
-            let row_3 = (topic).clone();
+            let row_3 = topic;
             let category = row_3.category;
             let name = row_3.name;
-            rows_0.push(CategoryNameRow {
-                category,
-                name: runtime::owned(&name),
-            });
+            rows_0.push(CategoryNameRow { category, name });
         }
         Ok(rows_0)
     }
@@ -3707,9 +3711,9 @@ mod generated_app {
         pub fn body_using_code(
             &mut self,
             now: u64,
-            _post: PostingPostId,
-        ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound> {
-            self.read_view(now, |cx, flow| view_body_using_code(cx, flow, _post))
+            post: PostingPostId,
+        ) -> Result<BodyUsingCodeRow, NotFound> {
+            self.read_view(now, |cx, flow| view_body_using_code(cx, flow, post))
         }
     }
     pub struct BodyUsingCodeReads<'a> {
@@ -3767,16 +3771,16 @@ mod generated_app {
         }
     }
     fn view_body_using_code(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
-        _post: PostingPostId,
-    ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound> {
+        cx: &Cx<'_>,
+        flow: &Flow,
+        post: PostingPostId,
+    ) -> Result<BodyUsingCodeRow, NotFound> {
         runtime::read_result(
             flow,
             CodeViews::body_using_code(
                 &cx.concepts.computing,
                 BodyUsingCodeReads { cx, flow },
-                _post,
+                post,
             ),
         )?
     }
@@ -3786,15 +3790,15 @@ mod generated_app {
             &mut self,
             now: u64,
             post: PostingPostId,
-        ) -> Result<Vec<ReadBodyUsingCodeAnswerRow>, NotFound> {
+        ) -> Result<Vec<FilteredBodiesRow>, NotFound> {
             self.read_view(now, |cx, flow| view_filtered_bodies(cx, flow, post))
         }
     }
     fn view_filtered_bodies(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: PostingPostId,
-    ) -> Result<Vec<ReadBodyUsingCodeAnswerRow>, NotFound> {
+    ) -> Result<Vec<FilteredBodiesRow>, NotFound> {
         let mut rows_0 = Vec::new();
         'case_2: {
             let Some(_matching) = (posting_query_post_details(
@@ -3802,7 +3806,7 @@ mod generated_app {
                 flow,
                 crate::posting::PostId::from_ref(post.into()),
             )?)
-            .map(|row| AuthorBodyRow {
+            .map(|row| AuthorBodyRowType {
                 author: AccountingUserId(row.author.into()),
                 body: row.body,
             }) else {
@@ -3810,9 +3814,7 @@ mod generated_app {
             };
             let body =
                 posting_query_body_of(cx, flow, crate::posting::PostId::from_ref(post.into()))?;
-            rows_0.push(ReadBodyUsingCodeAnswerRow {
-                body: runtime::owned(&body),
-            });
+            rows_0.push(ReadBodyUsingCodeAnswerRow { body });
         }
         Ok(rows_0)
     }
@@ -3822,15 +3824,15 @@ mod generated_app {
             &mut self,
             now: u64,
             post: Option<PostingPostId>,
-        ) -> Result<Option<ReadBodyUsingCodeAnswerRow>, NotFound> {
+        ) -> Result<Option<MaybeBodyRow>, NotFound> {
             self.read_view(now, |cx, flow| view_maybe_body(cx, flow, post))
         }
     }
     fn view_maybe_body(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &Flow,
+        cx: &Cx<'_>,
+        flow: &Flow,
         post: Option<PostingPostId>,
-    ) -> Result<Option<ReadBodyUsingCodeAnswerRow>, NotFound> {
+    ) -> Result<Option<MaybeBodyRow>, NotFound> {
         let mut rows_0 = Vec::new();
         'case_2: {
             let Some(body) = ('lookup_3: {
@@ -3842,9 +3844,7 @@ mod generated_app {
             }) else {
                 break 'case_2;
             };
-            rows_0.push(ReadBodyUsingCodeAnswerRow {
-                body: runtime::owned(&body),
-            });
+            rows_0.push(ReadBodyUsingCodeAnswerRow { body });
         }
         let mut selected = rows_0.into_iter();
         let row = selected.next();
@@ -3864,18 +3864,18 @@ mod generated_app {
         fn category_posts(
             &self,
             reads: CategoryPostsReads<'_>,
-            _category: TopicsCategoryId,
-        ) -> Result<Vec<LabelAnswerRow>, NotFound>;
+            category: TopicsCategoryId,
+        ) -> Result<Vec<CategoryPostsRow>, NotFound>;
         fn broken_code_read(
             &self,
             reads: BrokenCodeReadReads<'_>,
-            _post: PostingPostId,
-        ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound>;
+            post: PostingPostId,
+        ) -> Result<BrokenCodeReadRow, NotFound>;
         fn body_using_code(
             &self,
             reads: BodyUsingCodeReads<'_>,
-            _post: PostingPostId,
-        ) -> Result<ReadBodyUsingCodeAnswerRow, NotFound>;
+            post: PostingPostId,
+        ) -> Result<BodyUsingCodeRow, NotFound>;
     }
     pub struct Request {
         pub name: &'static str,
@@ -3920,14 +3920,14 @@ mod generated_app {
     pub type RegisterAnswer = RegisterAnswerRow;
     pub type RegisterError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RegisterInput {
-    name: crate::accounting::values::Name => required("name"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RegisterInput {
+            name: crate::accounting::values::Name => required("name"),
+        }
     }
     fn request_register(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         RegisterInput { name }: RegisterInput,
     ) -> Result<RequestEnd<RegisterAnswer, Code>, Exit> {
         let (user,) = 'step: {
@@ -3957,15 +3957,15 @@ mod generated_app {
     pub type PublishAnswer = PublishAnswerRow;
     pub type PublishError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct PublishInput {
-    token: crate::sessioning::values::Token => required("token"),
-    post: PostingPostId => required("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct PublishInput {
+            token: crate::sessioning::values::Token => required("token"),
+            post: PostingPostId => required("post"),
+        }
     }
     fn request_publish(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         PublishInput { token, post }: PublishInput,
     ) -> Result<RequestEnd<PublishAnswer, Code>, Exit> {
         let Some(user) =
@@ -3975,7 +3975,7 @@ mod generated_app {
         };
         let Some(details) =
             (posting_query_post_details(cx, flow, crate::posting::PostId::from_ref(post.into()))?)
-                .map(|row| AuthorBodyRow {
+                .map(|row| AuthorBodyRowType {
                     author: AccountingUserId(row.author.into()),
                     body: row.body,
                 })
@@ -3999,20 +3999,20 @@ mod generated_app {
     pub type ReadPostAnswer = ReadPostAnswerRow;
     pub type ReadPostError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ReadPostInput {
-    post: PostingPostId => required("post"),
-    requester: Option<AccountingUserId> => optional("requester"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ReadPostInput {
+            post: PostingPostId => required("post"),
+            requester: Option<AccountingUserId> => optional("requester"),
+        }
     }
     fn request_read_post(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         ReadPostInput { post, requester }: ReadPostInput,
     ) -> Result<RequestEnd<ReadPostAnswer, Code>, Exit> {
         if let Some(details) =
             (posting_query_post_details(cx, flow, crate::posting::PostId::from_ref(post.into()))?)
-                .map(|row| AuthorBodyRow {
+                .map(|row| AuthorBodyRowType {
                     author: AccountingUserId(row.author.into()),
                     body: row.body,
                 })
@@ -4036,7 +4036,7 @@ mod generated_app {
             flow,
             crate::posting::PostId::from_ref(post.into()),
         )?)
-        .map(|row| AuthorBodyRow {
+        .map(|row| AuthorBodyRowType {
             author: AccountingUserId(row.author.into()),
             body: row.body,
         }))
@@ -4047,7 +4047,7 @@ mod generated_app {
                 flow,
                 crate::posting::PostId::from_ref(post.into()),
             )?)
-            .map(|row| AuthorBodyRow {
+            .map(|row| AuthorBodyRowType {
                 author: AccountingUserId(row.author.into()),
                 body: row.body,
             }) else {
@@ -4069,14 +4069,14 @@ mod generated_app {
     pub type FeedAnswer = Vec<FeedAnswerRow>;
     pub type FeedError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct FeedInput {
-    size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct FeedInput {
+            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)),
+        }
     }
     fn request_feed(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         FeedInput { size }: FeedInput,
     ) -> Result<RequestEnd<FeedAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_recent_posts(cx, flow, size)?))
@@ -4084,15 +4084,15 @@ mod generated_app {
     pub type LabelAnswer = LabelAnswerRow;
     pub type LabelError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct LabelInput {
-    post: PostingPostId => required("post"),
-    category: Option<TopicsCategoryId> => optional("category"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct LabelInput {
+            post: PostingPostId => required("post"),
+            category: Option<TopicsCategoryId> => optional("category"),
+        }
     }
     fn request_label(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         LabelInput { post, category }: LabelInput,
     ) -> Result<RequestEnd<LabelAnswer, Code>, Exit> {
         if !((category).is_some()) {
@@ -4113,15 +4113,15 @@ mod generated_app {
     pub type ClearLabelsAnswer = Vec<FeedAnswerRow>;
     pub type ClearLabelsError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ClearLabelsInput {
-    post: PostingPostId => required("post"),
-    size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ClearLabelsInput {
+            post: PostingPostId => required("post"),
+            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)),
+        }
     }
     fn request_clear_labels(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         ClearLabelsInput { post, size }: ClearLabelsInput,
     ) -> Result<RequestEnd<ClearLabelsAnswer, Code>, Exit> {
         let mut items_0 = Vec::new();
@@ -4131,7 +4131,6 @@ mod generated_app {
                 category: TopicsCategoryId(row.category.into()),
                 name: row.name,
             })
-            .collect::<Vec<_>>()
         {
             if !((runtime::owned(&topic.name))
                 == (runtime::literal::<crate::accounting::values::Name>(
@@ -4144,28 +4143,26 @@ mod generated_app {
             items_0.push(topic);
         }
         for topic in items_0 {
-            {
-                runtime::request_action(topics_call_remove(
-                    cx,
-                    flow,
-                    crate::categorizing::CategoryId::from_ref(topic.category.into()),
-                    crate::categorizing::Item::bind(post.into()),
-                ))?;
-            }
+            runtime::request_action(topics_call_remove(
+                cx,
+                flow,
+                crate::categorizing::CategoryId::from_ref(topic.category.into()),
+                crate::categorizing::Item::bind(post.into()),
+            ))?;
         }
         Ok(RequestEnd::Answer(view_recent_posts(cx, flow, size)?))
     }
     pub type CurrentAnswer = CurrentAnswerRow;
     pub type CurrentError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct CurrentInput {
-    token: crate::sessioning::values::Token => required("token"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct CurrentInput {
+            token: crate::sessioning::values::Token => required("token"),
+        }
     }
     fn request_current(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         CurrentInput { token }: CurrentInput,
     ) -> Result<RequestEnd<CurrentAnswer, Code>, Exit> {
         let user = (view_signed_in_user(cx, flow, runtime::owned(&token))?).map(|row| row.user);
@@ -4174,15 +4171,15 @@ mod generated_app {
     pub type SelfAnswer = SelfAnswerRow;
     pub type SelfError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct SelfInput {
-    user: AccountingUserId => required("user"),
-    author: AccountingUserId => required("author"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct SelfInput {
+            user: AccountingUserId => required("user"),
+            author: AccountingUserId => required("author"),
+        }
     }
     fn request_self(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         SelfInput {
             user: target,
             author,
@@ -4194,14 +4191,14 @@ mod generated_app {
     pub type UsingCodeAnswer = Vec<LabelAnswerRow>;
     pub type UsingCodeError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct UsingCodeInput {
-    category: TopicsCategoryId => required("category"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct UsingCodeInput {
+            category: TopicsCategoryId => required("category"),
+        }
     }
     fn request_using_code(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         UsingCodeInput { category }: UsingCodeInput,
     ) -> Result<RequestEnd<UsingCodeAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_category_posts(cx, flow, category)?))
@@ -4209,15 +4206,15 @@ mod generated_app {
     pub type CreatePostAnswer = LabelAnswerRow;
     pub type CreatePostError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct CreatePostInput {
-    author: AccountingUserId => required("author"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct CreatePostInput {
+            author: AccountingUserId => required("author"),
+            body: crate::posting::values::Body => required("body"),
+        }
     }
     fn request_create_post(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         CreatePostInput { author, body }: CreatePostInput,
     ) -> Result<RequestEnd<CreatePostAnswer, Code>, Exit> {
         if !({
@@ -4245,14 +4242,14 @@ mod generated_app {
     pub type EchoItemsAnswer = EchoItemsAnswerRow;
     pub type EchoItemsError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct EchoItemsInput {
-    items: Vec<usize> => required("items"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct EchoItemsInput {
+            items: Vec<usize> => required("items"),
+        }
     }
     fn request_echo_items(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         EchoItemsInput { items: items_field }: EchoItemsInput,
     ) -> Result<RequestEnd<EchoItemsAnswer, Code>, Exit> {
         let copied = {
@@ -4267,14 +4264,14 @@ mod generated_app {
     pub type CountChoicesAnswer = CountChoicesAnswerRow;
     pub type CountChoicesError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct CountChoicesInput {
-    choices: Vec<usize> => required_set("choices"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct CountChoicesInput {
+            choices: Vec<usize> => required_set("choices"),
+        }
     }
     fn request_count_choices(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         CountChoicesInput { choices }: CountChoicesInput,
     ) -> Result<RequestEnd<CountChoicesAnswer, Code>, Exit> {
         let n = (choices).len();
@@ -4283,15 +4280,15 @@ mod generated_app {
     pub type SameChoicesAnswer = SameChoicesAnswerRow;
     pub type SameChoicesError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct SameChoicesInput {
-    left: Vec<usize> => required_set("left"),
-    right: Vec<usize> => required_set("right"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct SameChoicesInput {
+            left: Vec<usize> => required_set("left"),
+            right: Vec<usize> => required_set("right"),
+        }
     }
     fn request_same_choices(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         SameChoicesInput {
             left: left_field,
             right: right_field,
@@ -4307,14 +4304,14 @@ mod generated_app {
     pub type RankedProbeAnswer = RankedProbeAnswerRow;
     pub type RankedProbeError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RankedProbeInput {
-    post: PostingPostId => required("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RankedProbeInput {
+            post: PostingPostId => required("post"),
+        }
     }
     fn request_ranked_probe(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         RankedProbeInput { post }: RankedProbeInput,
     ) -> Result<RequestEnd<RankedProbeAnswer, Code>, Exit> {
         let found = view_sorted_predicate(cx, flow, post)?;
@@ -4323,15 +4320,15 @@ mod generated_app {
     pub type ContainsNumberAnswer = RankedProbeAnswerRow;
     pub type ContainsNumberError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ContainsNumberInput {
-    a: Vec<usize> => required("a"),
-    number: usize => required("number"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ContainsNumberInput {
+            a: Vec<usize> => required("a"),
+            number: usize => required("number"),
+        }
     }
     fn request_contains_number(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         ContainsNumberInput { a: a_field, number }: ContainsNumberInput,
     ) -> Result<RequestEnd<ContainsNumberAnswer, Code>, Exit> {
         let found = {
@@ -4344,14 +4341,14 @@ mod generated_app {
     pub type SkippedTotalAnswer = SkippedTotalAnswerRow;
     pub type SkippedTotalError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct SkippedTotalInput {
-    post: Option<PostingPostId> => optional("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct SkippedTotalInput {
+            post: Option<PostingPostId> => optional("post"),
+        }
     }
     fn request_skipped_total(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         SkippedTotalInput { post }: SkippedTotalInput,
     ) -> Result<RequestEnd<SkippedTotalAnswer, Code>, Exit> {
         let body = (view_maybe_from_total(cx, flow, post)?).map(|row| row.body);
@@ -4360,14 +4357,14 @@ mod generated_app {
     pub type BrokenQueryAnswer = BrokenQueryAnswerRow;
     pub type BrokenQueryError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct BrokenQueryInput {
-    post: PostingPostId => required("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct BrokenQueryInput {
+            post: PostingPostId => required("post"),
+        }
     }
     fn request_broken_query(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         BrokenQueryInput { post }: BrokenQueryInput,
     ) -> Result<RequestEnd<BrokenQueryAnswer, Code>, Exit> {
         let found = (posting_query_broken_optional(
@@ -4381,13 +4378,13 @@ mod generated_app {
     pub type CountPostsAnswer = CountChoicesAnswerRow;
     pub type CountPostsError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct CountPostsInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct CountPostsInput {
+        }
     }
     fn request_count_posts(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         CountPostsInput {}: CountPostsInput,
     ) -> Result<RequestEnd<CountPostsAnswer, Code>, Exit> {
         let n = ((posting_query_posts(cx, flow)?)
@@ -4404,13 +4401,13 @@ mod generated_app {
     pub type WithoutReactionsFieldAnswer = WithoutReactionsFieldAnswerRow;
     pub type WithoutReactionsFieldError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct WithoutReactionsFieldInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct WithoutReactionsFieldInput {
+        }
     }
     fn request_without_reactions_field(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         WithoutReactionsFieldInput {}: WithoutReactionsFieldInput,
     ) -> Result<RequestEnd<WithoutReactionsFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4420,13 +4417,13 @@ mod generated_app {
     pub type ReadViewFieldAnswer = WithoutReactionsFieldAnswerRow;
     pub type ReadViewFieldError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ReadViewFieldInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ReadViewFieldInput {
+        }
     }
     fn request_read_view_field(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         ReadViewFieldInput {}: ReadViewFieldInput,
     ) -> Result<RequestEnd<ReadViewFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4436,13 +4433,13 @@ mod generated_app {
     pub type RunRequestFieldAnswer = WithoutReactionsFieldAnswerRow;
     pub type RunRequestFieldError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RunRequestFieldInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RunRequestFieldInput {
+        }
     }
     fn request_run_request_field(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         RunRequestFieldInput {}: RunRequestFieldInput,
     ) -> Result<RequestEnd<RunRequestFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4452,13 +4449,13 @@ mod generated_app {
     pub type RunAfterFieldAnswer = WithoutReactionsFieldAnswerRow;
     pub type RunAfterFieldError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RunAfterFieldInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RunAfterFieldInput {
+        }
     }
     fn request_run_after_field(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         RunAfterFieldInput {}: RunAfterFieldInput,
     ) -> Result<RequestEnd<RunAfterFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4468,15 +4465,15 @@ mod generated_app {
     pub type CompareWrappedAnswer = CompareWrappedAnswerRow;
     pub type CompareWrappedError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct CompareWrappedInput {
-    left: Vec<usize> => required_set("left"),
-    right: Vec<usize> => required_set("right"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct CompareWrappedInput {
+            left: Vec<usize> => required_set("left"),
+            right: Vec<usize> => required_set("right"),
+        }
     }
     fn request_compare_wrapped(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         CompareWrappedInput {
             left: left_field,
             right: right_field,
@@ -4521,13 +4518,13 @@ mod generated_app {
     pub type NamedViewRowsAnswer = NamedViewRowsAnswerRow;
     pub type NamedViewRowsError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct NamedViewRowsInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct NamedViewRowsInput {
+        }
     }
     fn request_named_view_rows(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         NamedViewRowsInput {}: NamedViewRowsInput,
     ) -> Result<RequestEnd<NamedViewRowsAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(NamedViewRowsAnswerRow {
@@ -4537,14 +4534,14 @@ mod generated_app {
     pub type UnnamedQueryValuesAnswer = Vec<PostingPostId>;
     pub type UnnamedQueryValuesError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct UnnamedQueryValuesInput {
-    category: TopicsCategoryId => required("category"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct UnnamedQueryValuesInput {
+            category: TopicsCategoryId => required("category"),
+        }
     }
     fn request_unnamed_query_values(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         UnnamedQueryValuesInput { category }: UnnamedQueryValuesInput,
     ) -> Result<RequestEnd<UnnamedQueryValuesAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(
@@ -4561,13 +4558,13 @@ mod generated_app {
     pub type FlatExpressionRowsAnswer = FlatExpressionRowsAnswerRow;
     pub type FlatExpressionRowsError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct FlatExpressionRowsInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct FlatExpressionRowsInput {
+        }
     }
     fn request_flat_expression_rows(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         FlatExpressionRowsInput {}: FlatExpressionRowsInput,
     ) -> Result<RequestEnd<FlatExpressionRowsAnswer, Code>, Exit> {
         let topics = (view_topics_with_names(cx, flow)?)
@@ -4579,13 +4576,13 @@ mod generated_app {
     pub type EndAnswer = EndAnswerRow;
     pub type EndError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct EndInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct EndInput {
+        }
     }
     fn request_end(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        _cx: &Cx<'_>,
+        _flow: &mut Flow,
         EndInput {}: EndInput,
     ) -> Result<RequestEnd<EndAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(EndAnswerRow { ok: true }))
@@ -4593,38 +4590,79 @@ mod generated_app {
     pub type ReplaceBodyAnswer = LabelAnswerRow;
     pub type ReplaceBodyError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ReplaceBodyInput {
-    post: PostingPostId => required("post"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ReplaceBodyInput {
+            post: PostingPostId => required("post"),
+            body: crate::posting::values::Body => required("body"),
+        }
     }
     fn request_replace_body(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         ReplaceBodyInput { post, body }: ReplaceBodyInput,
     ) -> Result<RequestEnd<ReplaceBodyAnswer, Code>, Exit> {
-        {
-            runtime::request_action(posting_call_replace_body(
-                cx,
-                flow,
-                crate::posting::PostId::from_ref(post.into()),
-                runtime::owned(&body),
-            ))?;
-        }
+        runtime::request_action(posting_call_replace_body(
+            cx,
+            flow,
+            crate::posting::PostId::from_ref(post.into()),
+            runtime::owned(&body),
+        ))?;
         Ok(RequestEnd::Answer(LabelAnswerRow { post }))
+    }
+    pub type RecordChoicesAnswer = RecordChoicesAnswerRow;
+    pub type RecordChoicesError = Code;
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RecordChoicesInput {
+            choices: Vec<usize> => required_set("choices"),
+        }
+    }
+    fn request_record_choices(
+        cx: &Cx<'_>,
+        flow: &mut Flow,
+        RecordChoicesInput { choices }: RecordChoicesInput,
+    ) -> Result<RequestEnd<RecordChoicesAnswer, Code>, Exit> {
+        let result = {
+            let row =
+                runtime::request_action(posting_call_count_choices(cx, flow, (choices).clone()))?;
+            RecordChoicesAnswerRow {
+                size: row.size,
+                choices: row.choices,
+            }
+        };
+        Ok(RequestEnd::Answer(RecordChoicesAnswerRow {
+            size: result.size,
+            choices: (result.choices).clone(),
+        }))
+    }
+    pub type ListAsChoicesAnswer = ListAsChoicesAnswerRow;
+    pub type ListAsChoicesError = Code;
+    ::engine::wire_fields! {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ListAsChoicesInput {
+        }
+    }
+    fn request_list_as_choices(
+        cx: &Cx<'_>,
+        flow: &mut Flow,
+        ListAsChoicesInput {}: ListAsChoicesInput,
+    ) -> Result<RequestEnd<ListAsChoicesAnswer, Code>, Exit> {
+        let result = view_wrapped_choices(cx, flow, runtime::normalize_set(vec![3usize, 3usize]))?;
+        Ok(RequestEnd::Answer(ListAsChoicesAnswerRow {
+            size: result.size,
+        }))
     }
     pub type ResolveAccountAnswer = CurrentAnswerRow;
     pub type ResolveAccountError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ResolveAccountInput {
-    username: crate::accounting::values::Name => required("username"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ResolveAccountInput {
+            username: crate::accounting::values::Name => required("username"),
+        }
     }
     fn request_resolve_account(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         ResolveAccountInput { username }: ResolveAccountInput,
     ) -> Result<RequestEnd<ResolveAccountAnswer, Code>, Exit> {
         let user = (accounting_query_user(cx, flow, runtime::owned(&username))?)
@@ -4634,15 +4672,15 @@ mod generated_app {
     pub type CreateAnnouncementAnswer = CreateAnnouncementAnswerRow;
     pub type CreateAnnouncementError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct CreateAnnouncementInput {
-    author: AccountingUserId => required("author"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct CreateAnnouncementInput {
+            author: AccountingUserId => required("author"),
+            body: crate::posting::values::Body => required("body"),
+        }
     }
     fn request_create_announcement(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         CreateAnnouncementInput { author, body }: CreateAnnouncementInput,
     ) -> Result<RequestEnd<CreateAnnouncementAnswer, Code>, Exit> {
         let post = {
@@ -4659,13 +4697,13 @@ mod generated_app {
     pub type AnnouncementsAnswer = Vec<AnnouncementsAnswerRow>;
     pub type AnnouncementsError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct AnnouncementsInput {
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct AnnouncementsInput {
+        }
     }
     fn request_announcements(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         AnnouncementsInput {}: AnnouncementsInput,
     ) -> Result<RequestEnd<AnnouncementsAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_all_announcements(cx, flow)?))
@@ -4673,40 +4711,38 @@ mod generated_app {
     pub type RenameAndRejectAnswer = ();
     pub type RenameAndRejectError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RenameAndRejectInput {
-    category: TopicsCategoryId => required("category"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RenameAndRejectInput {
+            category: TopicsCategoryId => required("category"),
+        }
     }
     fn request_rename_and_reject(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         RenameAndRejectInput { category }: RenameAndRejectInput,
     ) -> Result<RequestEnd<RenameAndRejectAnswer, Code>, Exit> {
-        {
-            runtime::request_action(topics_call_rename(
-                cx,
-                flow,
-                crate::categorizing::CategoryId::from_ref(category.into()),
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Featured".into()),
-                    cx.wire,
-                )?,
-            ))?;
-        }
+        runtime::request_action(topics_call_rename(
+            cx,
+            flow,
+            crate::categorizing::CategoryId::from_ref(category.into()),
+            runtime::literal::<crate::accounting::values::Name>(
+                Value::String("Featured".into()),
+                cx.wire,
+            )?,
+        ))?;
         Ok(RequestEnd::CommitError("CategoryRenamed"))
     }
     pub type BeginSessionAnswer = BeginSessionAnswerRow;
     pub type BeginSessionError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct BeginSessionInput {
-    subject: AccountingUserId => required("subject"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct BeginSessionInput {
+            subject: AccountingUserId => required("subject"),
+        }
     }
     fn request_begin_session(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         BeginSessionInput { subject }: BeginSessionInput,
     ) -> Result<RequestEnd<BeginSessionAnswer, Code>, Exit> {
         let token = runtime::request_action(sessioning_call_start(
@@ -4719,15 +4755,15 @@ mod generated_app {
     pub type RejectAfterEnqueueAnswer = ();
     pub type RejectAfterEnqueueError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RejectAfterEnqueueInput {
-    author: AccountingUserId => required("author"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RejectAfterEnqueueInput {
+            author: AccountingUserId => required("author"),
+            body: crate::posting::values::Body => required("body"),
+        }
     }
     fn request_reject_after_enqueue(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         RejectAfterEnqueueInput { author, body }: RejectAfterEnqueueInput,
     ) -> Result<RequestEnd<RejectAfterEnqueueAnswer, Code>, Exit> {
         let _post = {
@@ -4744,62 +4780,58 @@ mod generated_app {
     pub type DiscardAfterEnqueueAnswer = ();
     pub type DiscardAfterEnqueueError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct DiscardAfterEnqueueInput {
-    author: AccountingUserId => required("author"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct DiscardAfterEnqueueInput {
+            author: AccountingUserId => required("author"),
+            body: crate::posting::values::Body => required("body"),
+        }
     }
     fn request_discard_after_enqueue(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         DiscardAfterEnqueueInput { author, body }: DiscardAfterEnqueueInput,
     ) -> Result<RequestEnd<DiscardAfterEnqueueAnswer, Code>, Exit> {
-        {
-            let _ = runtime::request_action(posting_call_create(
-                cx,
-                flow,
-                crate::posting::Author::bind(author.into()),
-                runtime::owned(&body),
-            ))?;
-        }
+        let _ = runtime::request_action(posting_call_create(
+            cx,
+            flow,
+            crate::posting::Author::bind(author.into()),
+            runtime::owned(&body),
+        ))?;
         Err(Exit::Aborted("DeliberateRejection"))
     }
     pub type EditPostAnswer = LabelAnswerRow;
     pub type EditPostError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct EditPostInput {
-    post: PostingPostId => required("post"),
-    body: crate::posting::values::Body => required("body"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct EditPostInput {
+            post: PostingPostId => required("post"),
+            body: crate::posting::values::Body => required("body"),
+        }
     }
     fn request_edit_post(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         EditPostInput { post, body }: EditPostInput,
     ) -> Result<RequestEnd<EditPostAnswer, Code>, Exit> {
-        {
-            runtime::request_action(posting_call_edit(
-                cx,
-                flow,
-                crate::posting::PostId::from_ref(post.into()),
-                runtime::owned(&body),
-            ))?;
-        }
+        runtime::request_action(posting_call_edit(
+            cx,
+            flow,
+            crate::posting::PostId::from_ref(post.into()),
+            runtime::owned(&body),
+        ))?;
         Ok(RequestEnd::Answer(LabelAnswerRow { post }))
     }
     pub type BodyOfAnswer = crate::posting::values::Body;
     pub type BodyOfError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct BodyOfInput {
-    post: PostingPostId => required("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct BodyOfInput {
+            post: PostingPostId => required("post"),
+        }
     }
     fn request_body_of(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         BodyOfInput { post }: BodyOfInput,
     ) -> Result<RequestEnd<BodyOfAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(posting_query_body_of(
@@ -4811,14 +4843,14 @@ mod generated_app {
     pub type ReadBodyUsingCodeAnswer = ReadBodyUsingCodeAnswerRow;
     pub type ReadBodyUsingCodeError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ReadBodyUsingCodeInput {
-    post: PostingPostId => required("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct ReadBodyUsingCodeInput {
+            post: PostingPostId => required("post"),
+        }
     }
     fn request_read_body_using_code(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         ReadBodyUsingCodeInput { post }: ReadBodyUsingCodeInput,
     ) -> Result<RequestEnd<ReadBodyUsingCodeAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_body_using_code(cx, flow, post)?))
@@ -4826,14 +4858,14 @@ mod generated_app {
     pub type BodyFromLookupAnswer = Vec<ReadBodyUsingCodeAnswerRow>;
     pub type BodyFromLookupError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct BodyFromLookupInput {
-    post: PostingPostId => required("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct BodyFromLookupInput {
+            post: PostingPostId => required("post"),
+        }
     }
     fn request_body_from_lookup(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         BodyFromLookupInput { post }: BodyFromLookupInput,
     ) -> Result<RequestEnd<BodyFromLookupAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_filtered_bodies(cx, flow, post)?))
@@ -4841,14 +4873,14 @@ mod generated_app {
     pub type BodyWhenPresentAnswer = SkippedTotalAnswerRow;
     pub type BodyWhenPresentError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct BodyWhenPresentInput {
-    post: Option<PostingPostId> => optional("post"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct BodyWhenPresentInput {
+            post: Option<PostingPostId> => optional("post"),
+        }
     }
     fn request_body_when_present(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         BodyWhenPresentInput { post }: BodyWhenPresentInput,
     ) -> Result<RequestEnd<BodyWhenPresentAnswer, Code>, Exit> {
         let body = (view_maybe_body(cx, flow, post)?).map(|row| row.body);
@@ -4857,14 +4889,14 @@ mod generated_app {
     pub type RegisterOrNoneAnswer = CurrentAnswerRow;
     pub type RegisterOrNoneError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RegisterOrNoneInput {
-    name: crate::accounting::values::Name => required("name"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RegisterOrNoneInput {
+            name: crate::accounting::values::Name => required("name"),
+        }
     }
     fn request_register_or_none(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         RegisterOrNoneInput { name }: RegisterOrNoneInput,
     ) -> Result<RequestEnd<RegisterOrNoneAnswer, Code>, Exit> {
         let (user,) = 'step: {
@@ -4898,14 +4930,14 @@ mod generated_app {
     pub type RegisterAndIgnoreAnswer = RegisterAndIgnoreAnswerRow;
     pub type RegisterAndIgnoreError = Code;
     ::engine::wire_fields! {
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct RegisterAndIgnoreInput {
-    name: crate::accounting::values::Name => required("name"),
-    }
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct RegisterAndIgnoreInput {
+            name: crate::accounting::values::Name => required("name"),
+        }
     }
     fn request_register_and_ignore(
-        #[allow(unused_variables)] cx: &Cx<'_>,
-        #[allow(unused_variables)] flow: &mut Flow,
+        cx: &Cx<'_>,
+        flow: &mut Flow,
         RegisterAndIgnoreInput { name }: RegisterAndIgnoreInput,
     ) -> Result<RequestEnd<RegisterAndIgnoreAnswer, Code>, Exit> {
         let (_,) = 'step: {
@@ -4926,132 +4958,270 @@ mod generated_app {
         Ok(RequestEnd::Answer(RegisterAndIgnoreAnswerRow { name }))
     }
     request_runtime::declare! {
-    register(RegisterInput, RegisterAnswer, RegisterError) => request_register {
-                        "register", "register", ["BadInput", "RegistrationFailed"], []
-                    },
-    publish(PublishInput, PublishAnswer, PublishError) => request_publish {
-                        "publish", "/posts/publish", ["BadInput", "NotSignedIn", "PostMissing", "Forbidden", "AlreadyPublished"], []
-                    },
-    read_post(ReadPostInput, ReadPostAnswer, ReadPostError) => request_read_post {
-                        "readPost", "readPost", ["BadInput", "PostMissing"], []
-                    },
-    feed(FeedInput, FeedAnswer, FeedError) => request_feed {
-                        "feed", "feed", ["BadInput"], []
-                    },
-    label(LabelInput, LabelAnswer, LabelError) => request_label {
-                        "label", "label", ["BadInput", "CategoryRequired", "CategoryMissing"], []
-                    },
-    clear_labels(ClearLabelsInput, ClearLabelsAnswer, ClearLabelsError) => request_clear_labels {
-                        "clearLabels", "clearLabels", ["BadInput", "CategoryNotFound"], []
-                    },
-    current(CurrentInput, CurrentAnswer, CurrentError) => request_current {
-                        "current", "current", ["BadInput"], []
-                    },
-    _self(SelfInput, SelfAnswer, SelfError) => request_self {
-                        "self", "self", ["BadInput"], []
-                    },
-    using_code(UsingCodeInput, UsingCodeAnswer, UsingCodeError) => request_using_code {
-                        "usingCode", "usingCode", ["BadInput", "PostNotFound"], []
-                    },
-    create_post(CreatePostInput, CreatePostAnswer, CreatePostError) => request_create_post {
-                        "createPost", "createPost", ["BadInput", "UnknownAuthor"], []
-                    },
-    echo_items(EchoItemsInput, EchoItemsAnswer, EchoItemsError) => request_echo_items {
-                        "echoItems", "echoItems", ["BadInput"], []
-                    },
-    count_choices(CountChoicesInput, CountChoicesAnswer, CountChoicesError) => request_count_choices {
-                        "countChoices", "countChoices", ["BadInput"], [choices: runtime::normalize_set]
-                    },
-    same_choices(SameChoicesInput, SameChoicesAnswer, SameChoicesError) => request_same_choices {
-                        "sameChoices", "sameChoices", ["BadInput"], [left: runtime::normalize_set, right: runtime::normalize_set]
-                    },
-    ranked_probe(RankedProbeInput, RankedProbeAnswer, RankedProbeError) => request_ranked_probe {
-                        "rankedProbe", "rankedProbe", ["BadInput", "PostNotFound"], []
-                    },
-    contains_number(ContainsNumberInput, ContainsNumberAnswer, ContainsNumberError) => request_contains_number {
-                        "containsNumber", "containsNumber", ["BadInput"], []
-                    },
-    skipped_total(SkippedTotalInput, SkippedTotalAnswer, SkippedTotalError) => request_skipped_total {
-                        "skippedTotal", "skippedTotal", ["BadInput", "PostNotFound"], []
-                    },
-    broken_query(BrokenQueryInput, BrokenQueryAnswer, BrokenQueryError) => request_broken_query {
-                        "brokenQuery", "brokenQuery", ["BadInput"], []
-                    },
-    count_posts(CountPostsInput, CountPostsAnswer, CountPostsError) => request_count_posts {
-                        "countPosts", "countPosts", ["BadInput"], []
-                    },
-    without_reactions_field(WithoutReactionsFieldInput, WithoutReactionsFieldAnswer, WithoutReactionsFieldError) => request_without_reactions_field {
-                        "withoutReactions", "withoutReactions", ["BadInput"], []
-                    },
-    read_view_field(ReadViewFieldInput, ReadViewFieldAnswer, ReadViewFieldError) => request_read_view_field {
-                        "readView", "readView", ["BadInput"], []
-                    },
-    run_request_field(RunRequestFieldInput, RunRequestFieldAnswer, RunRequestFieldError) => request_run_request_field {
-                        "runRequest", "runRequest", ["BadInput"], []
-                    },
-    run_after_field(RunAfterFieldInput, RunAfterFieldAnswer, RunAfterFieldError) => request_run_after_field {
-                        "runAfter", "runAfter", ["BadInput"], []
-                    },
-    compare_wrapped(CompareWrappedInput, CompareWrappedAnswer, CompareWrappedError) => request_compare_wrapped {
-                        "compareWrapped", "compareWrapped", ["BadInput"], [left: runtime::normalize_set, right: runtime::normalize_set]
-                    },
-    named_view_rows(NamedViewRowsInput, NamedViewRowsAnswer, NamedViewRowsError) => request_named_view_rows {
-                        "namedViewRows", "namedViewRows", ["BadInput"], []
-                    },
-    unnamed_query_values(UnnamedQueryValuesInput, UnnamedQueryValuesAnswer, UnnamedQueryValuesError) => request_unnamed_query_values {
-                        "unnamedQueryValues", "unnamedQueryValues", ["BadInput"], []
-                    },
-    flat_expression_rows(FlatExpressionRowsInput, FlatExpressionRowsAnswer, FlatExpressionRowsError) => request_flat_expression_rows {
-                        "flatExpressionRows", "flatExpressionRows", ["BadInput"], []
-                    },
-    end(EndInput, EndAnswer, EndError) => request_end {
-                        "end", "end", ["BadInput"], []
-                    },
-    replace_body(ReplaceBodyInput, ReplaceBodyAnswer, ReplaceBodyError) => request_replace_body {
-                        "replaceBody", "replaceBody", ["BadInput", "PostNotFound"], []
-                    },
-    resolve_account(ResolveAccountInput, ResolveAccountAnswer, ResolveAccountError) => request_resolve_account {
-                        "resolveAccount", "/auth/resolve", ["BadInput"], []
-                    },
-    create_announcement(CreateAnnouncementInput, CreateAnnouncementAnswer, CreateAnnouncementError) => request_create_announcement {
-                        "createAnnouncement", "createAnnouncement", ["BadInput"], []
-                    },
-    announcements(AnnouncementsInput, AnnouncementsAnswer, AnnouncementsError) => request_announcements {
-                        "announcements", "announcements", ["BadInput"], []
-                    },
-    rename_and_reject(RenameAndRejectInput, RenameAndRejectAnswer, RenameAndRejectError) => request_rename_and_reject {
-                        "renameAndReject", "renameAndReject", ["BadInput", "CategoryNotFound", "CategoryRenamed"], []
-                    },
-    begin_session(BeginSessionInput, BeginSessionAnswer, BeginSessionError) => request_begin_session {
-                        "beginSession", "beginSession", ["BadInput"], []
-                    },
-    reject_after_enqueue(RejectAfterEnqueueInput, RejectAfterEnqueueAnswer, RejectAfterEnqueueError) => request_reject_after_enqueue {
-                        "rejectAfterEnqueue", "rejectAfterEnqueue", ["BadInput", "DeliberateRejection"], []
-                    },
-    discard_after_enqueue(DiscardAfterEnqueueInput, DiscardAfterEnqueueAnswer, DiscardAfterEnqueueError) => request_discard_after_enqueue {
-                        "discardAfterEnqueue", "discardAfterEnqueue", ["BadInput", "DeliberateRejection"], []
-                    },
-    edit_post(EditPostInput, EditPostAnswer, EditPostError) => request_edit_post {
-                        "editPost", "editPost", ["BadInput", "PostNotFound"], []
-                    },
-    body_of(BodyOfInput, BodyOfAnswer, BodyOfError) => request_body_of {
-                        "bodyOf", "bodyOf", ["BadInput", "PostNotFound"], []
-                    },
-    read_body_using_code(ReadBodyUsingCodeInput, ReadBodyUsingCodeAnswer, ReadBodyUsingCodeError) => request_read_body_using_code {
-                        "readBodyUsingCode", "readBodyUsingCode", ["BadInput", "PostNotFound"], []
-                    },
-    body_from_lookup(BodyFromLookupInput, BodyFromLookupAnswer, BodyFromLookupError) => request_body_from_lookup {
-                        "bodyFromLookup", "bodyFromLookup", ["BadInput", "PostNotFound"], []
-                    },
-    body_when_present(BodyWhenPresentInput, BodyWhenPresentAnswer, BodyWhenPresentError) => request_body_when_present {
-                        "bodyWhenPresent", "bodyWhenPresent", ["BadInput", "PostNotFound"], []
-                    },
-    register_or_none(RegisterOrNoneInput, RegisterOrNoneAnswer, RegisterOrNoneError) => request_register_or_none {
-                        "registerOrNone", "registerOrNone", ["BadInput"], []
-                    },
-    register_and_ignore(RegisterAndIgnoreInput, RegisterAndIgnoreAnswer, RegisterAndIgnoreError) => request_register_and_ignore {
-                        "registerAndIgnore", "registerAndIgnore", ["BadInput"], []
-                    },
+        register(RegisterInput, RegisterAnswer, RegisterError) => request_register {
+            name: "register",
+            address: "register",
+            errors: ["BadInput", "RegistrationFailed"],
+            normalize: [],
+        },
+        publish(PublishInput, PublishAnswer, PublishError) => request_publish {
+            name: "publish",
+            address: "/posts/publish",
+            errors: ["BadInput", "NotSignedIn", "PostMissing", "Forbidden", "AlreadyPublished"],
+            normalize: [],
+        },
+        read_post(ReadPostInput, ReadPostAnswer, ReadPostError) => request_read_post {
+            name: "readPost",
+            address: "readPost",
+            errors: ["BadInput", "PostMissing"],
+            normalize: [],
+        },
+        feed(FeedInput, FeedAnswer, FeedError) => request_feed {
+            name: "feed",
+            address: "feed",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        label(LabelInput, LabelAnswer, LabelError) => request_label {
+            name: "label",
+            address: "label",
+            errors: ["BadInput", "CategoryRequired", "CategoryMissing"],
+            normalize: [],
+        },
+        clear_labels(ClearLabelsInput, ClearLabelsAnswer, ClearLabelsError) => request_clear_labels {
+            name: "clearLabels",
+            address: "clearLabels",
+            errors: ["BadInput", "CategoryNotFound"],
+            normalize: [],
+        },
+        current(CurrentInput, CurrentAnswer, CurrentError) => request_current {
+            name: "current",
+            address: "current",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        _self(SelfInput, SelfAnswer, SelfError) => request_self {
+            name: "self",
+            address: "self",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        using_code(UsingCodeInput, UsingCodeAnswer, UsingCodeError) => request_using_code {
+            name: "usingCode",
+            address: "usingCode",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        create_post(CreatePostInput, CreatePostAnswer, CreatePostError) => request_create_post {
+            name: "createPost",
+            address: "createPost",
+            errors: ["BadInput", "UnknownAuthor"],
+            normalize: [],
+        },
+        echo_items(EchoItemsInput, EchoItemsAnswer, EchoItemsError) => request_echo_items {
+            name: "echoItems",
+            address: "echoItems",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        count_choices(CountChoicesInput, CountChoicesAnswer, CountChoicesError) => request_count_choices {
+            name: "countChoices",
+            address: "countChoices",
+            errors: ["BadInput"],
+            normalize: [choices: runtime::normalize_set],
+        },
+        same_choices(SameChoicesInput, SameChoicesAnswer, SameChoicesError) => request_same_choices {
+            name: "sameChoices",
+            address: "sameChoices",
+            errors: ["BadInput"],
+            normalize: [left: runtime::normalize_set, right: runtime::normalize_set],
+        },
+        ranked_probe(RankedProbeInput, RankedProbeAnswer, RankedProbeError) => request_ranked_probe {
+            name: "rankedProbe",
+            address: "rankedProbe",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        contains_number(ContainsNumberInput, ContainsNumberAnswer, ContainsNumberError) => request_contains_number {
+            name: "containsNumber",
+            address: "containsNumber",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        skipped_total(SkippedTotalInput, SkippedTotalAnswer, SkippedTotalError) => request_skipped_total {
+            name: "skippedTotal",
+            address: "skippedTotal",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        broken_query(BrokenQueryInput, BrokenQueryAnswer, BrokenQueryError) => request_broken_query {
+            name: "brokenQuery",
+            address: "brokenQuery",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        count_posts(CountPostsInput, CountPostsAnswer, CountPostsError) => request_count_posts {
+            name: "countPosts",
+            address: "countPosts",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        without_reactions_field(WithoutReactionsFieldInput, WithoutReactionsFieldAnswer, WithoutReactionsFieldError) => request_without_reactions_field {
+            name: "withoutReactions",
+            address: "withoutReactions",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        read_view_field(ReadViewFieldInput, ReadViewFieldAnswer, ReadViewFieldError) => request_read_view_field {
+            name: "readView",
+            address: "readView",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        run_request_field(RunRequestFieldInput, RunRequestFieldAnswer, RunRequestFieldError) => request_run_request_field {
+            name: "runRequest",
+            address: "runRequest",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        run_after_field(RunAfterFieldInput, RunAfterFieldAnswer, RunAfterFieldError) => request_run_after_field {
+            name: "runAfter",
+            address: "runAfter",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        compare_wrapped(CompareWrappedInput, CompareWrappedAnswer, CompareWrappedError) => request_compare_wrapped {
+            name: "compareWrapped",
+            address: "compareWrapped",
+            errors: ["BadInput"],
+            normalize: [left: runtime::normalize_set, right: runtime::normalize_set],
+        },
+        named_view_rows(NamedViewRowsInput, NamedViewRowsAnswer, NamedViewRowsError) => request_named_view_rows {
+            name: "namedViewRows",
+            address: "namedViewRows",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        unnamed_query_values(UnnamedQueryValuesInput, UnnamedQueryValuesAnswer, UnnamedQueryValuesError) => request_unnamed_query_values {
+            name: "unnamedQueryValues",
+            address: "unnamedQueryValues",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        flat_expression_rows(FlatExpressionRowsInput, FlatExpressionRowsAnswer, FlatExpressionRowsError) => request_flat_expression_rows {
+            name: "flatExpressionRows",
+            address: "flatExpressionRows",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        end(EndInput, EndAnswer, EndError) => request_end {
+            name: "end",
+            address: "end",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        replace_body(ReplaceBodyInput, ReplaceBodyAnswer, ReplaceBodyError) => request_replace_body {
+            name: "replaceBody",
+            address: "replaceBody",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        record_choices(RecordChoicesInput, RecordChoicesAnswer, RecordChoicesError) => request_record_choices {
+            name: "recordChoices",
+            address: "recordChoices",
+            errors: ["BadInput"],
+            normalize: [choices: runtime::normalize_set],
+        },
+        list_as_choices(ListAsChoicesInput, ListAsChoicesAnswer, ListAsChoicesError) => request_list_as_choices {
+            name: "listAsChoices",
+            address: "listAsChoices",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        resolve_account(ResolveAccountInput, ResolveAccountAnswer, ResolveAccountError) => request_resolve_account {
+            name: "resolveAccount",
+            address: "/auth/resolve",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        create_announcement(CreateAnnouncementInput, CreateAnnouncementAnswer, CreateAnnouncementError) => request_create_announcement {
+            name: "createAnnouncement",
+            address: "createAnnouncement",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        announcements(AnnouncementsInput, AnnouncementsAnswer, AnnouncementsError) => request_announcements {
+            name: "announcements",
+            address: "announcements",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        rename_and_reject(RenameAndRejectInput, RenameAndRejectAnswer, RenameAndRejectError) => request_rename_and_reject {
+            name: "renameAndReject",
+            address: "renameAndReject",
+            errors: ["BadInput", "CategoryNotFound", "CategoryRenamed"],
+            normalize: [],
+        },
+        begin_session(BeginSessionInput, BeginSessionAnswer, BeginSessionError) => request_begin_session {
+            name: "beginSession",
+            address: "beginSession",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        reject_after_enqueue(RejectAfterEnqueueInput, RejectAfterEnqueueAnswer, RejectAfterEnqueueError) => request_reject_after_enqueue {
+            name: "rejectAfterEnqueue",
+            address: "rejectAfterEnqueue",
+            errors: ["BadInput", "DeliberateRejection"],
+            normalize: [],
+        },
+        discard_after_enqueue(DiscardAfterEnqueueInput, DiscardAfterEnqueueAnswer, DiscardAfterEnqueueError) => request_discard_after_enqueue {
+            name: "discardAfterEnqueue",
+            address: "discardAfterEnqueue",
+            errors: ["BadInput", "DeliberateRejection"],
+            normalize: [],
+        },
+        edit_post(EditPostInput, EditPostAnswer, EditPostError) => request_edit_post {
+            name: "editPost",
+            address: "editPost",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        body_of(BodyOfInput, BodyOfAnswer, BodyOfError) => request_body_of {
+            name: "bodyOf",
+            address: "bodyOf",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        read_body_using_code(ReadBodyUsingCodeInput, ReadBodyUsingCodeAnswer, ReadBodyUsingCodeError) => request_read_body_using_code {
+            name: "readBodyUsingCode",
+            address: "readBodyUsingCode",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        body_from_lookup(BodyFromLookupInput, BodyFromLookupAnswer, BodyFromLookupError) => request_body_from_lookup {
+            name: "bodyFromLookup",
+            address: "bodyFromLookup",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        body_when_present(BodyWhenPresentInput, BodyWhenPresentAnswer, BodyWhenPresentError) => request_body_when_present {
+            name: "bodyWhenPresent",
+            address: "bodyWhenPresent",
+            errors: ["BadInput", "PostNotFound"],
+            normalize: [],
+        },
+        register_or_none(RegisterOrNoneInput, RegisterOrNoneAnswer, RegisterOrNoneError) => request_register_or_none {
+            name: "registerOrNone",
+            address: "registerOrNone",
+            errors: ["BadInput"],
+            normalize: [],
+        },
+        register_and_ignore(RegisterAndIgnoreInput, RegisterAndIgnoreAnswer, RegisterAndIgnoreError) => request_register_and_ignore {
+            name: "registerAndIgnore",
+            address: "registerAndIgnore",
+            errors: ["BadInput"],
+            normalize: [],
+        },
     }
     type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
     impl App {
@@ -5099,7 +5269,10 @@ mod generated_app {
         macro_rules! declare {
     ($(
         $method:ident ($input:ident, $answer:ident, $error:ident) => $body:ident {
-            $name:literal, $address:literal, [$($code:literal),*], [$($field:ident: $normalize:path),*]
+            name: $name:literal,
+            address: $address:literal,
+            errors: [$($code:literal),*],
+            normalize: [$($field:ident: $normalize:path),*],
         }
     ),* $(,)?) => {
         impl App {
@@ -5154,6 +5327,9 @@ mod generated_app {
             post: PostingPostId,
             published_at: ::engine::Time,
         },
+        RecordChoicesLater {
+            choices: Vec<usize>,
+        },
         ParentRecordsLabel {
             post: PostingPostId,
         },
@@ -5172,6 +5348,7 @@ mod generated_app {
         pub fn reaction(&self) -> &'static str {
             match *self {
                 Self::LabelPublishedPosts { .. } => "LabelPublishedPosts",
+                Self::RecordChoicesLater { .. } => "RecordChoicesLater",
                 Self::ParentRecordsLabel { .. } => "ParentRecordsLabel",
                 Self::ChildRemovesLabel { .. } => "ChildRemovesLabel",
                 Self::AfterZFails { .. } => "AfterZFails",
@@ -5182,76 +5359,62 @@ mod generated_app {
     impl Wire for AfterRun {
         fn encode(&self, cx: &WireCx) -> Value {
             match self {
-                Self::LabelPublishedPosts { post, published_at } => ::engine::wire::object(vec![
-                    ("reaction", Value::String(self.reaction().into())),
-                    ("version", Self::PAYLOAD_VERSION.encode(cx)),
-                    (
-                        "payload",
-                        ::engine::wire::object(vec![
-                            ("post", post.encode(cx)),
-                            ("publishedAt", published_at.encode(cx)),
-                        ]),
-                    ),
-                ]),
-                Self::ParentRecordsLabel { post } => ::engine::wire::object(vec![
-                    ("reaction", Value::String(self.reaction().into())),
-                    ("version", Self::PAYLOAD_VERSION.encode(cx)),
-                    (
-                        "payload",
-                        ::engine::wire::object(vec![("post", post.encode(cx))]),
-                    ),
-                ]),
-                Self::ChildRemovesLabel { post } => ::engine::wire::object(vec![
-                    ("reaction", Value::String(self.reaction().into())),
-                    ("version", Self::PAYLOAD_VERSION.encode(cx)),
-                    (
-                        "payload",
-                        ::engine::wire::object(vec![("post", post.encode(cx))]),
-                    ),
-                ]),
-                Self::AfterZFails { body } => ::engine::wire::object(vec![
-                    ("reaction", Value::String(self.reaction().into())),
-                    ("version", Self::PAYLOAD_VERSION.encode(cx)),
-                    (
-                        "payload",
-                        ::engine::wire::object(vec![("body", body.encode(cx))]),
-                    ),
-                ]),
-                Self::AfterZZContinues { body } => ::engine::wire::object(vec![
-                    ("reaction", Value::String(self.reaction().into())),
-                    ("version", Self::PAYLOAD_VERSION.encode(cx)),
-                    (
-                        "payload",
-                        ::engine::wire::object(vec![("body", body.encode(cx))]),
-                    ),
-                ]),
+                Self::LabelPublishedPosts { post, published_at } => ::engine::wire::after_envelope(
+                    "LabelPublishedPosts",
+                    Self::PAYLOAD_VERSION,
+                    [
+                        ("post", post.encode(cx)),
+                        ("publishedAt", published_at.encode(cx)),
+                    ],
+                ),
+                Self::RecordChoicesLater { choices } => ::engine::wire::after_envelope(
+                    "RecordChoicesLater",
+                    Self::PAYLOAD_VERSION,
+                    [("choices", choices.encode(cx))],
+                ),
+                Self::ParentRecordsLabel { post } => ::engine::wire::after_envelope(
+                    "ParentRecordsLabel",
+                    Self::PAYLOAD_VERSION,
+                    [("post", post.encode(cx))],
+                ),
+                Self::ChildRemovesLabel { post } => ::engine::wire::after_envelope(
+                    "ChildRemovesLabel",
+                    Self::PAYLOAD_VERSION,
+                    [("post", post.encode(cx))],
+                ),
+                Self::AfterZFails { body } => ::engine::wire::after_envelope(
+                    "AfterZFails",
+                    Self::PAYLOAD_VERSION,
+                    [("body", body.encode(cx))],
+                ),
+                Self::AfterZZContinues { body } => ::engine::wire::after_envelope(
+                    "AfterZZContinues",
+                    Self::PAYLOAD_VERSION,
+                    [("body", body.encode(cx))],
+                ),
             }
         }
         fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-            let envelope = ::engine::wire::Object::read(value)?;
-            if ::engine::wire::required::<u64>(&envelope, cx, "version")? != Self::PAYLOAD_VERSION {
-                return Err(BadInput::Expected("supported after payload version"));
-            }
-            let payload = ::engine::wire::Object::read(envelope.required("payload")?)?;
-            match envelope.required("reaction")? {
-                Value::String(name) if name == "LabelPublishedPosts" => {
-                    Ok(Self::LabelPublishedPosts {
-                        post: ::engine::wire::required(&payload, cx, "post")?,
-                        published_at: ::engine::wire::required(&payload, cx, "publishedAt")?,
-                    })
-                }
-                Value::String(name) if name == "ParentRecordsLabel" => {
-                    Ok(Self::ParentRecordsLabel {
-                        post: ::engine::wire::required(&payload, cx, "post")?,
-                    })
-                }
-                Value::String(name) if name == "ChildRemovesLabel" => Ok(Self::ChildRemovesLabel {
+            let (reaction, payload) =
+                ::engine::wire::read_after_envelope(value, cx, Self::PAYLOAD_VERSION)?;
+            match reaction {
+                "LabelPublishedPosts" => Ok(Self::LabelPublishedPosts {
+                    post: ::engine::wire::required(&payload, cx, "post")?,
+                    published_at: ::engine::wire::required(&payload, cx, "publishedAt")?,
+                }),
+                "RecordChoicesLater" => Ok(Self::RecordChoicesLater {
+                    choices: ::engine::wire::required_set(&payload, cx, "choices")?,
+                }),
+                "ParentRecordsLabel" => Ok(Self::ParentRecordsLabel {
                     post: ::engine::wire::required(&payload, cx, "post")?,
                 }),
-                Value::String(name) if name == "AfterZFails" => Ok(Self::AfterZFails {
+                "ChildRemovesLabel" => Ok(Self::ChildRemovesLabel {
+                    post: ::engine::wire::required(&payload, cx, "post")?,
+                }),
+                "AfterZFails" => Ok(Self::AfterZFails {
                     body: ::engine::wire::required(&payload, cx, "body")?,
                 }),
-                Value::String(name) if name == "AfterZZContinues" => Ok(Self::AfterZZContinues {
+                "AfterZZContinues" => Ok(Self::AfterZZContinues {
                     body: ::engine::wire::required(&payload, cx, "body")?,
                 }),
                 _ => Err(BadInput::Expected("known after reaction")),
@@ -5270,6 +5433,18 @@ mod generated_app {
 
                     for case in cases.0 {
                         let result = then_label_published_posts(cx, flow, case, &cases.1);
+                        runtime::reaction_end(flow, result)?;
+                    }
+                    Ok::<(), Exit>(())
+                })
+            }
+            AfterRun::RecordChoicesLater { choices } => {
+                flow.in_reaction("RecordChoicesLater", |flow| {
+                    let cases = select_record_choices_later(cx, flow, runtime::owned(choices))
+                        .map_err(|error| runtime::selection_fault(flow, error))?;
+
+                    if let Some(case) = cases {
+                        let result = then_record_choices_later(cx, flow, case);
                         runtime::reaction_end(flow, result)?;
                     }
                     Ok::<(), Exit>(())

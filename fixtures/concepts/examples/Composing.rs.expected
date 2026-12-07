@@ -21,16 +21,16 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct WholeFields {
-    parts: engine::Pairs<Part, WholePart> => required("parts"),
-    }
+        #[derive(Clone)]
+        pub struct WholeFields {
+            parts: engine::Pairs<Part, WholePart> => required("parts"),
+        }
     }
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct WholePart {
-    amount: values::Amount => required("amount"),
-    }
+        #[derive(Clone)]
+        pub struct WholePart {
+            amount: values::Amount => required("amount"),
+        }
     }
     const WHOLES: engine::Key = engine::Key::new("Wholes");
     const WHOLES_PARTS: engine::Key = engine::Key::new("Wholes.parts");
@@ -224,16 +224,16 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    pub struct PartsRow {
-    part: Part => required("part"),
-    amount: values::Amount => required("amount"),
-    }
+        pub struct PartsRow {
+            part: Part => required("part"),
+            amount: values::Amount => required("amount"),
+        }
     }
     ::engine::wire_fields! {
-    pub struct WholesUsingRow {
-    whole: Whole => required("whole"),
-    amount: values::Amount => required("amount"),
-    }
+        pub struct WholesUsingRow {
+            whole: Whole => required("whole"),
+            amount: values::Amount => required("amount"),
+        }
     }
     pub trait Queries {
         fn parts(&self, tx: &ReadTx<'_>, whole: Whole) -> ::std::vec::Vec<PartsRow>;

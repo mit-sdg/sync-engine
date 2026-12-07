@@ -170,6 +170,9 @@ impl App<'_> {
             "fn {checked}(cx: &Cx<'_>, flow: &mut Flow{parts}) -> Call<{returns}, Code> {{"
         );
         out.push_str("if flow.faulted() { return Call::Faulted; }\n");
+        if checked == name {
+            normalize_sets(call, &params, out);
+        }
         member_checks(i, call, &params, true, &label, out);
         let output = if call.outputs.is_empty() {
             "()"
@@ -225,6 +228,7 @@ impl App<'_> {
             out,
             "fn {name}(cx: &Cx<'_>, flow: &mut Flow{parts}) -> Call<{returns}, Code> {{"
         );
+        normalize_sets(call, &params, out);
         let kept = params
             .iter()
             .zip(call.inputs)
@@ -259,7 +263,7 @@ impl App<'_> {
             params: &params,
             action: &triggers.action,
         };
-        self.enqueue_after(&triggers.after, &invocation, out);
+        self.enqueue_after(&triggers.after, &invocation, &triggers.when, out);
         if !triggers.when.is_empty() {
             out.push_str("let reactions = (|| {\n");
             self.dispatch_reactions("action", &triggers.when, Some(&invocation), out);
@@ -293,6 +297,7 @@ impl App<'_> {
             "let read = runtime::checked_read(flow, || cx.states.{state}.read_tx(flow))?;"
         );
         member_checks(i, call, &params, false, &label, out);
+        normalize_sets(call, &params, out);
         let invoke = format!("{module}::Queries::{method}(&cx.concepts.{state}, &read{args})");
         if has_owned_output(i, call) {
             let _ = writeln!(out, "let output = runtime::read_result(flow, {invoke})?;");
@@ -312,6 +317,14 @@ impl App<'_> {
             out.push_str("Ok(output)\n}\n");
         } else {
             let _ = writeln!(out, "runtime::read_result(flow, {invoke})\n}}");
+        }
+    }
+}
+
+fn normalize_sets(call: &Call<'_>, params: &[(String, String)], out: &mut String) {
+    for (part, (name, _)) in call.inputs.iter().zip(params) {
+        if part.count == Count::Set {
+            let _ = writeln!(out, "let {name} = runtime::normalize_set({name});");
         }
     }
 }

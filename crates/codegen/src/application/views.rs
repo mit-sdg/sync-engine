@@ -21,8 +21,15 @@ impl App<'_> {
             match &d.body {
                 c::Body::View(view) => {
                     let mut body = Body::new(self);
-                    if let c::ViewBody::Facts(rows) = &view.body {
-                        body.used.view(rows);
+                    match &view.body {
+                        c::ViewBody::Facts(rows) => body.used.view(rows),
+                        c::ViewBody::Code { .. } => {
+                            for local in &view.inputs {
+                                body.used.keep(local.id);
+                            }
+                            body.context.set(true);
+                            body.flow = true;
+                        }
                     }
                     let params: Vec<_> = view
                         .inputs
@@ -30,21 +37,38 @@ impl App<'_> {
                         .map(|local| (body.local(local), self.types.value(local.value)))
                         .collect();
                     let signature = calls::parameters(&params);
+                    let mut typed_args = String::new();
+                    for (local, (name, _)) in view.inputs.iter().zip(&params) {
+                        let argument = if self.types.is_set(local.value) {
+                            let normalize = if super::expressions::missing(local.value) {
+                                "normalize_optional_set"
+                            } else {
+                                "normalize_set"
+                            };
+                            format!("runtime::{normalize}({name})")
+                        } else {
+                            name.clone()
+                        };
+                        let _ = write!(typed_args, ", {argument}");
+                    }
                     let args = calls::args(&params);
                     let read = if params.is_empty() {
                         format!("view_{function}")
                     } else {
-                        format!("|cx, flow| view_{function}(cx, flow{args})")
+                        format!("|cx, flow| view_{function}(cx, flow{typed_args})")
                     };
-                    let result = self.types.result(&view.signature.result);
-                    let returns = format!("Result<{result}, NotFound>");
-                    if let c::ResultShape::Row { fields, .. } = &view.signature.result {
-                        let alias = format!("{}Row", stem(function));
-                        let row = self.types.row(fields);
-                        if alias != row {
+                    let result = match (
+                        &view.signature.result,
+                        self.types.view_row(c::DeclarationId(index)),
+                    ) {
+                        (c::ResultShape::Row { count, fields }, Some(alias)) => {
+                            let row = self.types.row(fields);
                             let _ = writeln!(out, "pub type {alias} = {row};");
+                            counted(*count, alias)
                         }
-                    }
+                        _ => self.types.result(&view.signature.result),
+                    };
+                    let returns = format!("Result<{result}, NotFound>");
                     let _ = writeln!(
                         out,
                         "impl App {{
@@ -71,9 +95,10 @@ impl App<'_> {
                             self.code_reads(reads, &handle, out);
                         }
                     }
+                    let (cx, flow) = body.context_parameters();
                     let _ = writeln!(
                         out,
-                        "fn view_{function}(#[allow(unused_variables)] cx: &Cx<'_>, #[allow(unused_variables)] flow: &Flow{signature}) -> {returns} {{"
+                        "fn view_{function}({cx}: &Cx<'_>, {flow}: &Flow{signature}) -> {returns} {{"
                     );
                     out.push_str(&statements);
                     out.push_str("}\n");
@@ -182,6 +207,63 @@ impl App<'_> {
 }
 
 impl Body<'_, '_> {
+    fn allow_move(&mut self, expr: &c::Expr, owned: &std::collections::HashSet<c::BindingId>) {
+        let expr = if let c::Expression::Fields { row, .. } = &expr.form {
+            row
+        } else {
+            expr
+        };
+        if let c::Expression::Binding(id) = expr.form
+            && owned.contains(&id)
+            && self.used.once(id)
+        {
+            self.movable.insert(id);
+        }
+    }
+
+    fn forward_rows(
+        &mut self,
+        rows: &c::ViewRows,
+        output: super::expressions::invocation::Output,
+    ) -> Option<String> {
+        use super::expressions::invocation::streams;
+        if rows.limit.is_some() || rows.offset.is_some() || !rows.order_by.is_empty() {
+            return None;
+        }
+        let c::ResultShape::Row {
+            count: c::RowCount::Many,
+            fields,
+        } = &rows.result
+        else {
+            return None;
+        };
+        let [
+            c::ViewLine::Fact(c::Fact {
+                form: c::FactForm::Each(each),
+                ..
+            }),
+        ] = rows.lines.as_slice()
+        else {
+            return None;
+        };
+        let c::Expression::Call(call) = &each.list.form else {
+            return None;
+        };
+        let c::ResultShape::Row { fields: source, .. } = &call.signature.result else {
+            return None;
+        };
+        if each.filter.is_none()
+            && matches!(call.target, c::Target::View(_))
+            && streams(call)
+            && source == fields
+            && rows.fields.as_slice() == [each.local.id]
+        {
+            Some(self.invoke_as(&each.list, call, output))
+        } else {
+            None
+        }
+    }
+
     fn view_rows(&mut self, rows: &c::ViewRows, declaration: &str, nested: bool, out: &mut String) {
         let (open, close) = if nested { ("", "") } else { ("Ok(", ")") };
         let total = matches!(
@@ -191,6 +273,11 @@ impl Body<'_, '_> {
                 ..
             }
         );
+        use super::expressions::invocation::Output;
+        if !nested && let Some(source) = self.forward_rows(rows, Output::NamedResult) {
+            let _ = writeln!(out, "{source}");
+            return;
+        }
         let predicate = rows.result == c::ResultShape::Predicate;
         if predicate
             && rows.limit.is_none()
@@ -235,18 +322,32 @@ impl Body<'_, '_> {
         let mut owned = std::collections::HashSet::new();
         for line in &rows.lines {
             match line {
-                c::ViewLine::Fact(fact) => {
-                    if let c::FactForm::Bind(bind) = &fact.form {
+                c::ViewLine::Fact(fact) => match &fact.form {
+                    c::FactForm::Bind(bind) => {
+                        self.allow_move(&bind.value, &owned);
+                        selection.emit(self, fact, out);
+                        self.movable.clear();
                         owned.extend(bind.pattern.iter().map(|part| part.local.id));
                     }
-                    selection.emit(self, fact, out);
-                }
+                    c::FactForm::Each(each) => {
+                        self.allow_move(&each.list, &owned);
+                        selection.emit(self, fact, out);
+                        self.movable.clear();
+                        owned.clear();
+                        owned.insert(each.local.id);
+                    }
+                    c::FactForm::Condition(_) => selection.emit(self, fact, out),
+                },
                 c::ViewLine::Nested { local, rows } => {
                     owned.insert(local.id);
                     let name = self.local(local);
-                    let _ = writeln!(out, "let {name} = {{");
-                    self.view_rows(rows, declaration, true, out);
-                    out.push_str("};\n");
+                    if let Some(source) = self.forward_rows(rows, Output::NamedRows) {
+                        let _ = writeln!(out, "let {name} = {source};");
+                    } else {
+                        let _ = writeln!(out, "let {name} = {{");
+                        self.view_rows(rows, declaration, true, out);
+                        out.push_str("};\n");
+                    }
                 }
             }
         }
@@ -287,7 +388,12 @@ impl Body<'_, '_> {
                 let name = self.var(*id);
                 let value = self.binding_value(*id).unwrap_or(part.value);
                 let expr = self.adapt(
-                    self.use_value(name, value, total && (!nested || owned.contains(id))),
+                    self.use_value(
+                        name,
+                        value,
+                        (total && !nested || owned.contains(id))
+                            && rows.fields.iter().filter(|field| *field == id).count() == 1,
+                    ),
                     value,
                     part.value,
                 );

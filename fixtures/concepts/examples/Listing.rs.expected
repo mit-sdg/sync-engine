@@ -30,12 +30,12 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-    #[derive(Clone)]
-    pub struct List {
-    owner: Owner => required("owner"),
-    name: values::Name => required("name"),
-    items: engine::Sequence<Item> => required("items"),
-    }
+        #[derive(Clone)]
+        pub struct List {
+            owner: Owner => required("owner"),
+            name: values::Name => required("name"),
+            items: engine::Sequence<Item> => required("items"),
+        }
     }
     const LISTS: engine::Key = engine::Key::new("Lists");
 

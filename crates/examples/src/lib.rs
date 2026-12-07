@@ -53,3 +53,21 @@ mod wire_tests;
 
 /// Blog's computations and views written in Rust.
 pub struct Computing;
+
+#[cfg(test)]
+pub mod envelope {
+    include!(concat!(env!("OUT_DIR"), "/fixtures/envelope.rs"));
+
+    #[test]
+    fn a_parameter_named_from_keeps_its_name_and_identity_conversion() {
+        let mut store = engine::Store::new().unwrap();
+        let origin = engine::Origin::new(&mut store).unwrap();
+        let result = store.flow(0, 0, |flow| {
+            let outside = origin.allocate(flow)?;
+            let from = From::bind(outside);
+            assert_eq!(engine::Ref::from(from), outside);
+            Ok::<_, engine::Fault>(())
+        });
+        assert!(result.is_ok());
+    }
+}
