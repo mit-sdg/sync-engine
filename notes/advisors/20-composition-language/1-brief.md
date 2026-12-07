@@ -29,13 +29,14 @@ genuinely like it.
 
 ## What to review
 
-1. The language draft: `notes/compositions/drafts/language-v3.md` (all
+1. The language draft: `notes/compositions/drafts/language-v4.md` (all
    paths under `/home/agent/.paseo/worktrees/1n7s1ror/horrible-baboon/`).
-2. The evidence: `notes/compositions/drafts/language-v3-examples.md`: 32
+2. The evidence: `notes/compositions/drafts/language-v3-examples.md` (v4
+   changed only rules, not how these read): 32
    commons compositions (16 reactions, 10 requests, 3 views, 3 response
    shapes), each quoted exactly from the TypeScript source ("Before") and
    rewritten in v3 ("After"), with notes and a closing section on what v3
-   still cannot express. v1 and v2 of both files sit beside them, if you want
+   still cannot express (v4 answers most of it; see its section 12). v1 and v2 of both files sit beside them, if you want
    to see how the draft got here.
 
 Read only these files (and, if you need to check a commons detail, the source
@@ -43,7 +44,7 @@ under `~/Dev/commons/src/compositions/`); edit nothing.
 
 ## What to judge
 
-1. **Completeness:** anything commons does that v3 cannot express, or can
+1. **Completeness:** anything commons does that v4 cannot express, or can
    express only badly.
 2. **Readability for students** new to concept design: could they say what
    each example does? Where would they stumble?
