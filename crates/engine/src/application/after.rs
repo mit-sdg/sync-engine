@@ -74,26 +74,42 @@ impl<T: Clone + 'static> AfterQueue<T> {
         now: u64,
         seed: u64,
         name: fn(&T) -> &'static str,
+        run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
+    ) -> Vec<AfterOutcome> {
+        self.drain_with(store, traces, || Some((now, seed)), name, run)
+    }
+
+    pub fn drain_with(
+        &self,
+        store: &mut Store,
+        traces: &mut Vec<Fault>,
+        mut next: impl FnMut() -> Option<(u64, u64)>,
+        name: fn(&T) -> &'static str,
         mut run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
     ) -> Vec<AfterOutcome> {
         let mut outcomes = Vec::new();
         loop {
-            let mut running = None;
-            let result = store.flow(now, seed, |flow| {
+            let pending = store.read(0, |flow| {
                 let pending = self.pending.read(flow);
-                running = pending
-                    .iter()
-                    .next()
-                    .and_then(|id| pending.get(id).cloned().map(|run| (id, run)));
-                let Some((id, payload)) = &running else {
-                    return Ok(());
-                };
-                let result = run(flow, payload);
+                Ok::<_, Code>(
+                    pending
+                        .iter()
+                        .next()
+                        .and_then(|id| pending.get(id).cloned().map(|payload| (id, payload))),
+                )
+            });
+            let Ok(Some((id, payload))) = pending else {
+                break;
+            };
+            let Some((now, seed)) = next() else {
+                break;
+            };
+            let result = store.flow(now, seed, |flow| {
+                let result = run(flow, &payload);
                 request_end(flow, result)?;
-                self.pending.tx(flow).remove(*id);
+                self.pending.tx(flow).remove(id);
                 Ok(())
             });
-            let Some((id, payload)) = running else { break };
             let reaction = name(&payload);
             match result {
                 Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),

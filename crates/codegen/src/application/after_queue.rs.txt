@@ -10,9 +10,13 @@ impl App {
     }
 
     pub fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
+        self.run_after_with(|| Some((now, seed)))
+    }
+
+    fn run_after_with(&mut self, next: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome> {
         let cx = Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after };
-        self.after.drain(
-            &mut self.store, &mut self.traces, now, seed, AfterRun::reaction,
+        self.after.drain_with(
+            &mut self.store, &mut self.traces, next, AfterRun::reaction,
             |flow, run| run_after_payload(&cx, flow, run),
         )
     }

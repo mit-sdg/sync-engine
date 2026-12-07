@@ -44,7 +44,11 @@ impl<A> Request<A> {
 /// An application that can run wire requests for a transport.
 pub trait Served: Sized + 'static {
     fn requests() -> &'static [Request<Self>];
-    fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome>;
+    fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
+        self.run_after_with(|| Some((now, seed)))
+    }
+    /// Drains pending reactions with fresh flow inputs until the source stops.
+    fn run_after_with(&mut self, next: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome>;
     fn wire(&self) -> &WireCx;
     fn trace(&self, id: TraceId) -> Option<&Fault>;
 }
