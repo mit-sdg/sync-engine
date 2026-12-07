@@ -49,7 +49,8 @@ These go into the SSF proposal as open questions.
   classification input whose stage needs fields the action does not take
   (see "Classifications in signatures" in [Classifications](ssf/05-classifications.md)).
 - **Wire casing of multi-word classification values** (`"inreview"` or
-  `"in_review"`).
+  `"in_review"`). *Port note (2026-12-07):* the generated wire codec writes value names as declared (`Upheld`); commons sends lowercase (`upheld`) and uppercase (`PUBLISHED`) in different places. The forum's fixture replay maps them at the edge until this is decided with the server piece.
+
 - **Query rows that mix stages:** how a query over all grades returns
   stage-specific fields such as `releasedOn`, and how it reports a nested
   classification that only some rows have. This belongs with queries.
