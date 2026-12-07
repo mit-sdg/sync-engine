@@ -29,7 +29,16 @@ fn main() -> Result<(), Failure<Fault>> {
 
 This prints the forum identity created by startup. Calling `ensure_forum`
 again on that state leaves the same identity in place. Role policy can
-bind that identity as a Roling context.
+bind that identity as a Roling context or a Pinning scope.
+
+## Moderation and organization
+
+Flagging records reports and their stages; Locking records holds; Pinning
+orders a scope's pins by priority. Tagging catalogs and applies tags,
+Categorizing assigns an item to at most one category, and Resolving records
+a question's accepted answer. These concepts store typed identities without
+checking their owners' state. Callers must also check owned action inputs
+such as tags and categories for membership before calling the raw traits.
 
 ## Password verifiers
 
@@ -41,6 +50,6 @@ Commons' storage format. For textual user lookups, pass the application's
 
 ## Test
 
-Run `cargo test -p forum` to exercise the five concepts through their
+Run `cargo test -p forum` to exercise the concepts through their
 generated traits. See the [engine README](../engine/README.md) for flows
 and the [forum port plan](../../notes/engine/forum-port.md) for scope.

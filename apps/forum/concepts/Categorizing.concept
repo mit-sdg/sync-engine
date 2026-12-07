@@ -1,0 +1,62 @@
+concept Categorizing [Item]
+
+purpose
+  Sort items into named categories. Each item belongs to at most one category,
+  so its home and each category's contents can be read directly.
+
+principle
+  Priya creates a Homework category and assigns a quiz to it. Assigning the
+  quiz to Exams moves it there. Unassigning it leaves it with no category, and
+  a second unassignment is refused. A second category named Homework is also
+  refused, and ensuring Homework reaches the one that already exists instead
+  of making another. Renaming Exams to Homework is refused for the same reason.
+  Deleting Exams leaves every item in it uncategorized.
+
+state
+  a seq of Categories (Category) with
+    a unique Name
+    a Description
+
+  a seq of Memberships with
+    a unique Item
+    a home Category
+
+  Rule: Categorizing neither creates nor validates items.
+
+actions
+  createCategory(Name, Description) : (Category)
+    Appends a category with its name and description.
+    refuses CategoryAlreadyExists when a category with the exact name already exists
+
+  ensureCategory(Name, Description) : (Category)
+    Returns the category with the exact name without changing it, or creates it.
+
+  renameCategory(Category, Name) : (Category)
+    Changes the category's name without changing its contents.
+    refuses CategoryAlreadyExists when another category already has the exact name
+
+  assign(Item, Category) : (Item)
+    Sets the item's home, replacing any prior home without moving the membership.
+
+  unassign(Item) : (Item)
+    Removes the item's membership.
+    refuses ItemNotCategorized when the item has no home
+
+  deleteCategory(Category) : (Category)
+    Removes every membership in the category, then deletes the category.
+
+queries
+  getCategory(Item) : optional (Category, Name, Description)
+    Answers the item's category with its name and description, or no row when uncategorized.
+
+  getCategoryDetail(Category) : optional (Name, Description)
+    Answers the category's name and description, or no row when unknown.
+
+  getHome(Item) : optional (Home)
+    Answers the same category, name, and description as getCategory, nested under home.
+
+  getItems(Category) : many (Item)
+    Answers the category's items in order of creation of their current memberships.
+
+  getAllCategories() : many (Category, Name, Description)
+    Answers every category in creation order.

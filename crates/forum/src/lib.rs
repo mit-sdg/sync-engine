@@ -26,7 +26,13 @@ macro_rules! text_values {
 }
 
 pub mod authenticating;
+pub mod categorizing;
+pub mod flagging;
 pub mod hosting;
+pub mod locking;
+pub mod pinning;
 pub mod profiling;
+pub mod resolving;
 pub mod roling;
 pub mod sessioning;
+pub mod tagging;
