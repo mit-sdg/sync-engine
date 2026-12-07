@@ -45,15 +45,53 @@ such as tags and categories for membership before calling the raw traits.
 Posting, Conversing, Trashing, Revising, Formatting, and Linking store
 posts, threads, trash records, revision history, renderings, and links.
 
-Formatting renders paragraphs, standalone mentions, single-backtick spans,
-and fenced code without adding dependencies. It escapes raw HTML rather than
-passing it through Commons' sanitizer. It does not implement the rest of
-Commons' Markdown support, such as headings, emphasis, and lists.
-
 For `Linking::new`, supply a `WireCx` with the target origins registered and
 bound to `linking::Target`. `setLinksFrom` reads `[[origin/number]]` references
 of that kind, preserves repeats, and ignores other bracketed text. It checks
 the identity kind, not whether the target is still present.
+
+### Formatting and fixture replay
+
+`pulldown-cmark` renders CommonMark with tables, strikethrough, and task lists,
+the available extensions that match Commons' `marked` configuration. Soft
+breaks stay as newlines. Formatting links `@handle` text to `/u/handle`.
+
+`ammonia` sanitizes the HTML with the tag allowlist from Commons'
+`sanitize-html` 2.17.6 defaults. Only anchors keep attributes (`href`, `name`,
+`target`), and only nonempty values. Links allow `http`, `https`, `ftp`,
+`mailto`, `tel`, and relative URLs (including `//host` and fragments). No
+`rel` is added. Images, task checkboxes, and strikethrough tags are stripped;
+so are code language classes and table alignment. Allowed raw HTML survives,
+rather than being displayed as escaped text as in the old Rust renderer.
+
+The current Commons fixture renderings match byte-for-byte. For new fixtures,
+these differences from Commons' `marked` 18.0.6 and `sanitize-html` are known:
+
+- **Autolinks:** Bare `https://…`, `www.…`, and email addresses stay as text;
+  angle-bracket autolinks and explicit Markdown links work in both.
+- **Markdown output:** Tables have different line breaks; a header-only
+  table also has an empty `tbody` in Rust. Stripped task markers leave
+  newlines rather than spaces. Nested lists can introduce extra newlines.
+  Rust can trim leading and trailing paragraph spaces that Commons keeps.
+  Empty code blocks and code blocks without a final source newline can lack
+  the final newline that Commons adds.
+- **HTML output:** Rust emits `<br>` and `<hr>` instead of `<br />` and
+  `<hr />`, adds a newline after Markdown hard breaks, and emits `<wbr>`
+  instead of `<wbr></wbr>`. It serializes nonbreaking spaces as `&nbsp;`
+  and normalizes carriage returns in parsed HTML to line feeds. Its HTML5
+  parser can insert a missing `tbody`, discard an initial newline inside
+  raw `<pre>`, and remove contents of foreign elements and templates that
+  Commons' sanitizer may keep.
+- **Link destinations:** Some URL characters, such as a Markdown link's
+  decoded `&quot;`, are percent-encoded rather than HTML-escaped. Ammonia can
+  also drop malformed URLs such as `https://` that pass Commons' scheme check.
+- **Mentions:** Rust works on parsed Markdown text. It leaves Markdown link
+  labels, destinations, image text, and all forms of code untouched.
+  Commons rewrites source before parsing, so it can rewrite those locations
+  (except for code matched by its backtick pattern) and raw HTML attributes.
+  Rust can link an escaped or entity-encoded `@` that Commons does not link.
+  A mention inside raw `<a>` text can still split the surrounding anchor;
+  unlike Commons, Rust does not rewrite its raw `href`.
 
 ## Password verifiers
 

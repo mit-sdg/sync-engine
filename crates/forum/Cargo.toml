@@ -10,6 +10,10 @@ license.workspace = true
 engine = { path = "../engine" }
 # Keep Commons' scrypt work factor and use RustCrypto's verifier and constant-time check.
 scrypt = { version = "0.12", features = ["alloc", "phc"] }
+# Render CommonMark and the available GitHub-flavored extensions used by Commons.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+# Sanitize rendered HTML with Commons' allowlist.
+ammonia = "4.2"
 
 [build-dependencies]
 # Read and compile the forum's concept specifications.
