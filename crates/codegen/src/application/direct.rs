@@ -44,8 +44,34 @@ impl App<'_> {
                 let Some(call) = i.call(name, action) else {
                     continue;
                 };
-                let params = calls::call_parameters(i, &call);
-                let args = calls::args(&params);
+                let mut params = calls::call_parameters(i, &call);
+                let mut arguments = String::new();
+                let mut kinds = String::new();
+                for (part, (name, ty)) in call.inputs.iter().zip(&mut params) {
+                    if let Some(identity) = self.types.part_identity(i, part) {
+                        *ty = count_part(part, identity);
+                        if i.identity_part(part).is_some_and(|(_, set, _)| {
+                            set.owner == concept::schema::Owner::Parameter
+                        }) {
+                            let check = match part.count {
+                                concept::written::Count::One => {
+                                    format!("self.cx.wire.is_kind({name})")
+                                }
+                                concept::written::Count::Optional => {
+                                    format!("{name}.is_none_or(|id| self.cx.wire.is_kind(id))")
+                                }
+                                _ => format!("{name}.iter().all(|&id| self.cx.wire.is_kind(id))"),
+                            };
+                            let failure = if action || call.shape == RowCount::One {
+                                "Err(\"BadInput\")"
+                            } else {
+                                calls::empty(call.shape)
+                            };
+                            let _ = writeln!(kinds, "if !({check}) {{ return {failure}; }}");
+                        }
+                    }
+                    let _ = write!(arguments, ", {}", i.to_concept(part, name));
+                }
                 let parts = calls::parameters(&params);
                 let method = &call.names.method;
                 let invoke = if action {
@@ -53,27 +79,55 @@ impl App<'_> {
                 } else {
                     i.function(&call, false)
                 };
-                let row = i.raw_result(call.names, call.outputs);
-                if action {
-                    let _ = writeln!(
-                        out,
-                        "pub fn {method}(&self{parts}) -> Result<{row}, Code> {{
-                        direct_result({invoke}(self.cx, &mut self.flow.borrow_mut(){args}))
-                    }}"
-                    );
-                } else if call.shape == RowCount::One {
-                    let _ = writeln!(out, "pub fn {method}(&self{parts}) -> Result<{row}, Code> {{
-                        direct_read(&self.flow.borrow(), {invoke}(self.cx, &self.flow.borrow(){args}))
-                    }}");
+                let raw = i.raw_result(call.names, call.outputs);
+                let identity = if let [part] = call.outputs {
+                    self.types.part_identity(i, part).map(|ty| (part, ty))
                 } else {
-                    let shape = types::counted(call.shape, &row);
-                    let _ = writeln!(
-                        out,
-                        "pub fn {method}(&self{parts}) -> {shape} {{ {invoke}(self.cx, &self.flow.borrow(){args}) }}"
-                    );
-                }
+                    None
+                };
+                let row = identity.map_or(raw, |(part, identity)| count_part(part, identity));
+                let flow = if action {
+                    "&mut self.flow.borrow_mut()"
+                } else {
+                    "&self.flow.borrow()"
+                };
+                let invoke = format!("{invoke}(self.cx, {flow}{arguments})");
+                let body = if action {
+                    format!("direct_result({invoke})")
+                } else {
+                    calls::forward_query(call.shape, &invoke, flow, calls::QueryHandle::Direct)
+                };
+                let result = if action || call.shape == RowCount::One {
+                    format!("Result<{row}, Code>")
+                } else {
+                    types::counted(call.shape, &row)
+                };
+                let body = if let Some((part, identity)) = identity {
+                    let convert =
+                        calls::map_part(part, "value", |id| format!("{identity}({id}.into())"));
+                    if call.shape == RowCount::Many && !action {
+                        format!("{body}.into_iter().map(|value| {convert}).collect()")
+                    } else {
+                        format!("{body}.map(|value| {convert})")
+                    }
+                } else {
+                    body
+                };
+                calls::allow_arity(out, params.len() + 1);
+                let _ = writeln!(
+                    out,
+                    "pub fn {method}(&self{parts}) -> {result} {{ {kinds}{body} }}"
+                );
             }
             out.push_str("}\n");
         }
+    }
+}
+
+fn count_part(part: &concept::schema::Part, ty: &str) -> String {
+    match part.count {
+        concept::written::Count::One => ty.into(),
+        concept::written::Count::Optional => format!("Option<{ty}>"),
+        _ => format!("Vec<{ty}>"),
     }
 }

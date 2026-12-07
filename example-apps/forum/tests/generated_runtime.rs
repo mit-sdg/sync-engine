@@ -84,11 +84,8 @@ fn generated_startup_and_user_reference_computation_use_the_apps_origins() {
 
     let target = app
         .without_reactions(5, 0, |d| {
-            d.posting.create(
-                posting::Author::bind(user.into()),
-                posting::values::Content("target".into()),
-                Time(5),
-            )
+            d.posting
+                .create(user, posting::values::Content("target".into()), Time(5))
         })
         .unwrap();
     let Value::String(target_wire) = app.wire().encode_identity(target.into()) else {
@@ -102,11 +99,7 @@ fn generated_startup_and_user_reference_computation_use_the_apps_origins() {
         )),
     );
     assert_eq!(found.len(), 2);
-    assert!(
-        found
-            .into_iter()
-            .all(|post| engine::Ref::from(post) == target.into())
-    );
+    assert!(found.into_iter().all(|post| post == target));
 }
 
 #[test]
@@ -119,12 +112,10 @@ fn derived_links_drop_nonmembers_and_keep_repeated_current_posts() {
                 authenticating::values::Password("long-enough-secret".into()),
                 authenticating::values::Email("links@example.test".into()),
             )?;
-            let session = d.sessioning.start(sessioning::User::bind(user.into()))?;
-            let target = d.posting.create(
-                posting::Author::bind(user.into()),
-                posting::values::Content("target".into()),
-                Time(10),
-            )?;
+            let session = d.sessioning.start(user)?;
+            let target =
+                d.posting
+                    .create(user, posting::values::Content("target".into()), Time(10))?;
             Ok((session.session, target))
         })
         .unwrap();
@@ -145,10 +136,7 @@ fn derived_links_drop_nonmembers_and_keep_repeated_current_posts() {
         panic!("thread with valid and missing links should commit")
     };
     let actual = app
-        .without_reactions(12, 0, |d| {
-            Ok(d.linking
-                .get_links(linking::Source::bind(answer.post.into())))
-        })
+        .without_reactions(12, 0, |d| Ok(d.linking.get_links(answer.post)))
         .unwrap();
-    assert_eq!(actual, [linking::Target::bind(target.into()); 2]);
+    assert_eq!(actual, [target; 2]);
 }

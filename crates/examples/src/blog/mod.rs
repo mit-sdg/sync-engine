@@ -13,6 +13,19 @@ impl Computations for crate::Computing {
 }
 
 impl CodeViews for crate::Computing {
+    fn broken_code_read(
+        &self,
+        reads: BrokenCodeReadReads<'_>,
+        post: PostingPostId,
+    ) -> Result<BrokenCodeReadRow, NotFound> {
+        let post = crate::posting::PostId::from_ref(post.into());
+        let posting = reads.posting();
+        assert!(posting.broken_optional(post).is_none());
+        Ok(BrokenCodeReadRow {
+            body: posting.body_of(post)?,
+        })
+    }
+
     fn body_using_code(
         &self,
         reads: BodyUsingCodeReads<'_>,
@@ -43,3 +56,13 @@ impl CodeViews for crate::Computing {
             .collect())
     }
 }
+
+/// Direct calls take the identity types of this application.
+///
+/// ```compile_fail,E0308
+/// use examples::blog::{AccountingUserId, Direct};
+/// fn wrong_kind(d: Direct<'_, '_>, user: AccountingUserId) {
+///     let _ = d.publishing.draft(user);
+/// }
+/// ```
+pub struct DirectCallExample;

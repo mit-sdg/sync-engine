@@ -8,12 +8,12 @@ use concept::{
 
 use super::{App, Instance, types};
 use crate::{
-    model::bare,
     names::{Names, title},
     signatures::CallNames,
 };
 
 pub(super) struct Call<'a> {
+    pub index: usize,
     pub inputs: &'a [schema::Part],
     pub outputs: &'a [schema::Part],
     pub names: &'a CallNames,
@@ -30,6 +30,7 @@ impl Instance<'_> {
                 .enumerate()
                 .find(|(_, a)| a.name == name)?;
             Some(Call {
+                index,
                 inputs: &action.inputs,
                 outputs: &action.outputs,
                 names: &self.interface.actions[index],
@@ -43,6 +44,7 @@ impl Instance<'_> {
                 .enumerate()
                 .find(|(_, q)| q.name == name)?;
             Some(Call {
+                index,
                 inputs: &query.inputs,
                 outputs: &query.outputs,
                 names: &self.interface.queries[index],
@@ -56,10 +58,11 @@ impl Instance<'_> {
     }
 
     pub(super) fn function(&self, call: &Call<'_>, action: bool) -> String {
-        let instance = bare(&self.name);
-        let method = bare(&call.names.method);
-        let kind = if action { "call" } else { "query" };
-        format!("{instance}_{kind}_{method}")
+        if action {
+            self.action_calls[call.index].0.clone()
+        } else {
+            self.query_calls[call.index].clone()
+        }
     }
 
     pub(super) fn to_concept(&self, part: &schema::Part, value: &str) -> String {
@@ -127,10 +130,18 @@ impl App<'_> {
     pub(super) fn checked_action(&self, i: &Instance<'_>, call: &Call<'_>, name: &str) -> String {
         let function = i.function(call, true);
         if self.triggers(i, name).is_some() {
-            format!("{function}_checked")
+            i.action_calls[call.index].1.clone()
         } else {
             function
         }
+    }
+
+    pub(super) fn language_calls(&self, action: &c::ConceptCall) -> bool {
+        self.program
+            .graph
+            .bodies
+            .iter()
+            .any(|body| body.calls.iter().any(|site| &site.action == action))
     }
 
     fn triggers(&self, i: &Instance<'_>, name: &str) -> Option<&c::ActionTriggers> {
@@ -138,6 +149,7 @@ impl App<'_> {
             t.action.instance == i.ssf.name.text
                 && t.action.name == name
                 && (!t.when.is_empty() || !t.after.is_empty())
+                && self.language_calls(&t.action)
         })
     }
 
@@ -238,7 +250,7 @@ impl App<'_> {
             .collect::<String>();
         let _ = writeln!(
             out,
-            "let {output} = match {name}_checked(cx, flow{kept}) {{ Call::Done(output) => output, other => return other }};"
+            "let {output} = match {checked}(cx, flow{kept}) {{ Call::Done(output) => output, other => return other }};"
         );
         let invocation = super::reactions::TriggerCall {
             instance: i,
@@ -262,11 +274,7 @@ impl App<'_> {
         let args = args(&params);
         let name = i.function(call, false);
         let row = i.raw_result(call.names, call.outputs);
-        let result = if call.shape == c::RowCount::One {
-            format!("Result<{row}, NotFound>")
-        } else {
-            types::counted(call.shape, &row)
-        };
+        let result = format!("Result<{}, NotFound>", types::counted(call.shape, &row));
         let state = &i.name;
         let module = &i.module;
         let method = &call.names.method;
@@ -276,49 +284,30 @@ impl App<'_> {
             out,
             "fn {name}(cx: &Cx<'_>, flow: &Flow{parts}) -> {result} {{"
         );
-        match call.shape {
-            c::RowCount::One => {
-                let _ = writeln!(out, "let read = cx.states.{state}.read_tx(flow)?;");
-            }
-            count => {
-                let empty = empty(count);
-                let _ = writeln!(
-                    out,
-                    "let Ok(read) = cx.states.{state}.read_tx(flow) else {{ return {empty}; }};"
-                );
-            }
-        }
+        let _ = writeln!(
+            out,
+            "let read = checked_read(flow, || cx.states.{state}.read_tx(flow))?;"
+        );
         member_checks(i, call, &params, false, &label, out);
         let invoke = format!("{module}::Queries::{method}(&cx.concepts.{state}, &read{args})");
         if has_owned_output(i, call) {
-            let _ = writeln!(out, "let output = {invoke};");
-            let failure = if call.shape == c::RowCount::One {
-                "return Err(_fault.into())"
-            } else {
-                &format!("return {}", empty(call.shape))
-            };
+            let _ = writeln!(out, "let output = read_result(flow, {invoke})?;");
             match call.shape {
-                c::RowCount::One => output_checks(i, call, "output", failure, &label, out),
-                c::RowCount::Optional => {
-                    out.push_str("for row in output.as_slice() {\n");
-                    output_checks(i, call, "(*row)", failure, &label, out);
-                    out.push_str("}\n");
-                }
-                c::RowCount::Many => {
-                    out.push_str("for row in &output {\n");
-                    output_checks(i, call, "(*row)", failure, &label, out);
+                c::RowCount::One => output_checks(i, call, "output", "?", &label, out),
+                count => {
+                    let rows = if count == c::RowCount::Optional {
+                        "output.as_slice()"
+                    } else {
+                        "&output"
+                    };
+                    let _ = writeln!(out, "for row in {rows} {{");
+                    output_checks(i, call, "(*row)", "?", &label, out);
                     out.push_str("}\n");
                 }
             }
-            if call.shape == c::RowCount::One {
-                out.push_str("Ok(output)\n}\n");
-            } else {
-                out.push_str("output\n}\n");
-            }
-        } else if call.shape == c::RowCount::One {
-            let _ = writeln!(out, "Ok({invoke})\n}}");
+            out.push_str("Ok(output)\n}\n");
         } else {
-            let _ = writeln!(out, "{invoke}\n}}");
+            let _ = writeln!(out, "read_result(flow, {invoke})\n}}");
         }
     }
 }
@@ -356,10 +345,12 @@ fn output_checks(
         };
         let contains = contains(part, &value, method);
         let declaration = format!("{label}.{}", part.name);
-        let _ = writeln!(
-            out,
-            "if let Err(_fault) = check_output(flow, {declaration:?}, {contains}) {{ {failure}; }}"
-        );
+        let check = format!("check_output(flow, {declaration:?}, {contains})");
+        if failure == "?" {
+            let _ = writeln!(out, "{check}?;");
+        } else {
+            let _ = writeln!(out, "if {check}.is_err() {{ {failure}; }}");
+        }
     }
 }
 
@@ -418,7 +409,7 @@ fn member_checks(
             let miss = if call.shape == c::RowCount::One {
                 format!("Err(NotFound::Member {{ call: {label:?}, code: {code:?} }})")
             } else {
-                empty(call.shape).into()
+                format!("Ok({})", empty(call.shape))
             };
             let _ = writeln!(out, "if !({contains}) {{ return {miss}; }}");
         }
@@ -453,4 +444,22 @@ pub(super) fn parameters(params: &[(String, String)]) -> String {
 
 pub(super) fn args(params: &[(String, String)]) -> String {
     params.iter().map(|(name, _)| format!(", {name}")).collect()
+}
+
+pub(super) enum QueryHandle {
+    Direct,
+    View,
+}
+
+pub(super) fn forward_query(
+    shape: c::RowCount,
+    invocation: &str,
+    flow: &str,
+    handle: QueryHandle,
+) -> String {
+    match (shape, handle) {
+        (c::RowCount::One, QueryHandle::Direct) => format!("direct_read({invocation})"),
+        (c::RowCount::One, QueryHandle::View) => invocation.into(),
+        (_, _) => format!("query_value({flow}, {invocation})"),
+    }
 }

@@ -50,26 +50,37 @@ impl App<'_> {
                         }}
                     }}"
                     );
-                    let _ = writeln!(
-                        out,
-                        "fn view_{function}(cx: &Cx<'_>, flow: &Flow{signature}) -> {returns} {{"
-                    );
+                    let mut statements = String::new();
                     match &view.body {
-                        c::ViewBody::Facts(rows) => body.view_rows(rows, &d.name, false, out),
+                        c::ViewBody::Facts(rows) => {
+                            body.view_rows(rows, &d.name, false, &mut statements)
+                        }
                         c::ViewBody::Code { reads } => {
                             let handle = format!("{}Reads", stem(function));
                             let _ = writeln!(
-                                out,
-                                "CodeViews::{name}(&cx.concepts.computing, {handle} {{ cx, flow }}{args})\n}}"
+                                statements,
+                                "read_result(flow, CodeViews::{name}(&cx.concepts.computing, {handle} {{ cx, flow }}{args}))?"
                             );
                             let _ = writeln!(
                                 trait_code,
                                 "fn {name}(&self, reads: {handle}<'_>{signature}) -> {returns};"
                             );
                             self.code_reads(reads, &handle, out);
-                            continue;
                         }
                     }
+                    body.mark_unused(&mut statements);
+                    let cx = super::source::parameter("cx", &statements);
+                    let flow = super::source::parameter("flow", &statements);
+                    let params: Vec<_> = params
+                        .iter()
+                        .map(|(name, ty)| (super::source::parameter(name, &statements), ty.clone()))
+                        .collect();
+                    let signature = calls::parameters(&params);
+                    let _ = writeln!(
+                        out,
+                        "fn view_{function}({cx}: &Cx<'_>, {flow}: &Flow{signature}) -> {returns} {{"
+                    );
+                    out.push_str(&statements);
                     out.push_str("}\n");
                 }
                 c::Body::Computation(signature) => {
@@ -141,11 +152,18 @@ impl App<'_> {
                 } else {
                     counted(call.shape, &row)
                 };
+                let args = calls::args(&params);
+                let invoke = format!("{f}(self.cx, self.flow{args})");
+                let body = calls::forward_query(
+                    call.shape,
+                    &invoke,
+                    "self.flow",
+                    calls::QueryHandle::View,
+                );
                 let _ = writeln!(
                     out,
-                    "pub fn {method}(&self{}) -> {result} {{ {f}(self.cx, self.flow{}) }}",
-                    calls::parameters(&params),
-                    calls::args(&params)
+                    "pub fn {method}(&self{}) -> {result} {{ {body} }}",
+                    calls::parameters(&params)
                 );
             }
             for (index, set) in instance.schema.sets.iter().enumerate() {
@@ -160,7 +178,7 @@ impl App<'_> {
                 let module = &instance.module;
                 let _ = writeln!(
                     out,
-                    "pub fn {method}(&self, id: {module}::{id}) -> bool {{ self.cx.states.{state}.read_tx(self.flow).is_ok_and(|read| read.{access}().contains(id)) }}"
+                    "pub fn {method}(&self, id: {module}::{id}) -> bool {{ !self.flow.faulted() && self.cx.states.{state}.read_tx(self.flow).is_ok_and(|read| read.{access}().contains(id)) }}"
                 );
             }
             out.push_str("}\n");
@@ -190,7 +208,14 @@ impl Body<'_, '_> {
                 }),
             ] = rows.lines.as_slice()
         {
-            let _ = writeln!(out, "Ok({})", self.condition(condition));
+            let test = self.condition(condition);
+            if matches!(condition.form, c::Expression::Call(_))
+                && let Some(call) = test.strip_suffix('?')
+            {
+                let _ = writeln!(out, "{call}");
+            } else {
+                let _ = writeln!(out, "Ok({test})");
+            }
             return;
         }
         let selected = self.temp("rows");
@@ -204,50 +229,25 @@ impl Body<'_, '_> {
                 let _ = writeln!(out, "let mut {bounds} = None;");
             }
         }
-        let has_skip = rows
-            .lines
-            .iter()
-            .take_while(|line| {
-                !matches!(
-                    line,
-                    c::ViewLine::Fact(c::Fact {
-                        form: c::FactForm::Each(_),
-                        ..
-                    })
-                )
-            })
-            .any(|line| match line {
-                c::ViewLine::Fact(c::Fact {
-                    form: c::FactForm::Condition(_),
-                    ..
-                }) => true,
-                c::ViewLine::Fact(c::Fact {
-                    form: c::FactForm::Bind(bind),
-                    ..
-                }) => {
-                    bind.missing == c::Missing::SkipCase
-                        || bind
-                            .pattern
-                            .iter()
-                            .any(|p| p.missing == c::Missing::SkipCase)
-                }
-                _ => false,
-            });
-        if has_skip {
-            let _ = writeln!(out, "'{case}: {{");
-        }
-        let mut skip = format!("break '{case}");
-        let mut levels = 0;
+        let mut selection = super::selection::Selection::new(
+            case,
+            rows.lines.iter().filter_map(|line| match line {
+                c::ViewLine::Fact(fact) => Some(fact),
+                c::ViewLine::Nested { .. } => None,
+            }),
+        );
+        selection.open(out);
+        let mut owned = std::collections::HashSet::new();
         for line in &rows.lines {
             match line {
                 c::ViewLine::Fact(fact) => {
-                    self.fact(fact, &skip, out);
-                    if matches!(fact.form, c::FactForm::Each(_)) {
-                        levels += 1;
-                        skip = "continue".into();
+                    if let c::FactForm::Bind(bind) = &fact.form {
+                        owned.extend(bind.pattern.iter().map(|part| part.local.id));
                     }
+                    selection.emit(self, fact, out);
                 }
                 c::ViewLine::Nested { local, rows } => {
+                    owned.insert(local.id);
                     let name = self.local(local);
                     let _ = writeln!(out, "let {name} = {{");
                     self.view_rows(rows, declaration, true, out);
@@ -260,7 +260,11 @@ impl Body<'_, '_> {
             for (part, id) in fields.iter().zip(&rows.fields) {
                 let name = self.var(*id);
                 let value = self.binding_value(*id).unwrap_or(part.value);
-                let expr = self.adapt(self.use_value(name, value, total), value, part.value);
+                let expr = self.adapt(
+                    self.use_value(name, value, total && (!nested || owned.contains(id))),
+                    value,
+                    part.value,
+                );
                 let _ = writeln!(
                     row,
                     "{},",
@@ -333,15 +337,13 @@ impl Body<'_, '_> {
                     "if {bounds}.is_none() {{ {bounds} = Some(({offset}, {limit})); }}\n{selected}.push(());"
                 );
             }
-        } else if !has_skip && levels == 0 {
+        } else if !selection.can_skip && selection.levels == 0 {
             out.push_str("Ok(true)\n");
             return;
         } else {
             out.push_str("return Ok(true);\n");
         }
-        for _ in 0..levels + usize::from(has_skip) {
-            out.push_str("}\n");
-        }
+        selection.close(out);
         if predicate {
             if has_bounds {
                 let _ = writeln!(

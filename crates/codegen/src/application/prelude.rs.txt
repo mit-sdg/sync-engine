@@ -1,33 +1,35 @@
+// always
 #[allow(unused_imports)]
 use ::engine::{
     Call, Code, EntropyUnavailable, Failure, Fault, Flow, Ref, Reply, RequestEnd, Store, TraceId,
     wire::{BadInput, Value, Wire, WireCx},
 };
-
+// always
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotFound {
     Member { call: &'static str, code: Code },
     Fault(Fault),
 }
-
+// always
 impl From<Fault> for NotFound {
     fn from(fault: Fault) -> Self {
         Self::Fault(fault)
     }
 }
-
+// used: Exit
+#[allow(dead_code)]
 enum Exit {
     Aborted(Code),
     Read(NotFound),
     Faulted,
 }
-
+// used: Exit
 impl From<NotFound> for Exit {
     fn from(error: NotFound) -> Self {
         Self::Read(error)
     }
 }
-
+// used: request_end
 fn request_end<T>(flow: &mut Flow, result: Result<T, Exit>) -> Result<T, Code> {
     match result {
         Ok(answer) => Ok(answer),
@@ -39,7 +41,7 @@ fn request_end<T>(flow: &mut Flow, result: Result<T, Exit>) -> Result<T, Code> {
         Err(Exit::Faulted) => Err("InternalError"),
     }
 }
-
+// used: reaction_end
 fn reaction_end(flow: &mut Flow, result: Result<(), Exit>) -> Result<(), Exit> {
     match result {
         Err(Exit::Read(NotFound::Member { call, code })) => {
@@ -53,25 +55,25 @@ fn reaction_end(flow: &mut Flow, result: Result<(), Exit>) -> Result<(), Exit> {
         result => result,
     }
 }
-
+// used: present
 fn present<T>(value: Option<T>) -> Result<T, NotFound> {
     value.ok_or_else(|| Fault::execution("expected a present value").into())
 }
-
+// used: literal
 fn literal<T: Wire>(value: Value, wire: &WireCx) -> Result<T, NotFound> {
     T::decode(&value, wire).map_err(|_| Fault::execution("composition literal").into())
 }
-
+// used: owned
 fn owned<T: Clone>(value: &T) -> T {
     value.clone()
 }
-
+// used: record_trace
 fn record_trace(traces: &mut Vec<Fault>, fault: Fault) -> TraceId {
     let id = TraceId(traces.len() as u64);
     traces.push(fault);
     id
 }
-
+// used: call_end
 fn call_end<T>(result: Result<(), Exit>, output: T) -> Call<T, Code> {
     match result {
         Ok(()) => Call::Done(output),
@@ -79,7 +81,7 @@ fn call_end<T>(result: Result<(), Exit>, output: T) -> Call<T, Code> {
         Err(Exit::Read(_) | Exit::Faulted) => Call::Faulted,
     }
 }
-
+// used: selection_fault
 fn selection_fault(flow: &mut Flow, error: NotFound) -> Exit {
     match error {
         NotFound::Member { call, code } => flow.record_refusal(call, code),
@@ -87,52 +89,59 @@ fn selection_fault(flow: &mut Flow, error: NotFound) -> Exit {
     }
     Exit::Faulted
 }
-
+// used: register_origin
 fn register_origin(wire: &mut WireCx, name: &str, origin: ::engine::Origin, aliases: &[OriginAlias<'_>]) -> Result<(), Fault> {
     for alias in aliases.iter().filter(|alias| alias.current == name) {
         wire.register_origin(alias.original, origin).map_err(|_| Fault::execution("wire origin alias"))?;
     }
     wire.register_origin(name, origin).map_err(|_| Fault::execution("wire origin"))
 }
-
+// used: decode_default
 fn decode_default<T>(default: impl FnOnce() -> Result<T, NotFound>) -> Result<T, BadInput> {
     default().map_err(|_| BadInput::Expected("valid default"))
 }
-
+// used: sum_counts
 fn sum_counts(items: Vec<usize>) -> Result<usize, NotFound> {
     items.into_iter().try_fold(0usize, usize::checked_add)
         .ok_or_else(|| Fault::execution("sum of counts overflowed").into())
 }
-
+// used: read_result
 fn read_result<T>(flow: &Flow, value: T) -> Result<T, NotFound> {
     flow.first_fault().map_or(Ok(value), |fault| Err(fault.into()))
 }
-
-fn decode_set<T: Wire + Eq + Clone>(value: &Value, wire: &WireCx) -> Result<Vec<T>, BadInput> {
-    let set = ::engine::Set::<T>::decode(value, wire)?;
-    Ok(set.iter().cloned().collect())
+// used: decode_set
+fn decode_set<T: Wire + Eq + Clone + ::std::hash::Hash>(value: &Value, wire: &WireCx) -> Result<Vec<T>, BadInput> {
+    let values = value.as_list()?;
+    let mut seen = ::std::collections::HashSet::with_capacity(values.len());
+    let mut items = Vec::with_capacity(values.len());
+    for value in values {
+        let value = T::decode(value, wire)?;
+        if !seen.insert(value.clone()) { return Err(BadInput::DuplicateElement); }
+        items.push(value);
+    }
+    Ok(items)
 }
-
-fn decode_optional_set<T: Wire + Eq + Clone>(value: &Value, wire: &WireCx) -> Result<Option<Vec<T>>, BadInput> {
+// used: decode_optional_set
+fn decode_optional_set<T: Wire + Eq + Clone + ::std::hash::Hash>(value: &Value, wire: &WireCx) -> Result<Option<Vec<T>>, BadInput> {
     match value {
         Value::Null => Ok(None),
         value => decode_set(value, wire).map(Some),
     }
 }
-
+// used: normalize_set
 fn normalize_set<T: Clone + Eq + ::std::hash::Hash>(mut items: Vec<T>) -> Vec<T> {
     let mut seen = ::std::collections::HashSet::new();
     items.retain(|item| seen.insert(item.clone()));
     items
 }
-
+// used: same_set
 fn same_set<A, B>(left: &[A], right: &[B], equal: impl Fn(&A, &B) -> bool) -> bool {
     left.iter().all(|a| right.iter().any(|b| equal(a, b)))
         && right.iter().all(|b| left.iter().any(|a| equal(a, b)))
 }
-
+// used: run_request dispatch_request
 type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
-
+// used: run_request
 impl App {
     fn run_request<I, A>(
         &mut self,
@@ -149,23 +158,23 @@ impl App {
         Reply::from_flow(result, |fault| record_trace(&mut self.traces, fault))
     }
 }
-
+// used: dispatch_request
 fn dispatch_request<I: Wire, A: Wire>(
     app: &mut App,
     now: u64,
     seed: u64,
     input: &Value,
-    run: fn(&mut App, u64, u64, I) -> Reply<A, Code>,
+    run: RunRequest<I, A>,
 ) -> Reply<Value, Code> {
     let Ok(input) = I::decode(input, app.wire()) else { return Reply::Failed("BadInput") };
-    match run(app, now, seed, input) {
+    match app.run_request(now, seed, input, run) {
         Reply::Answered(answer) => Reply::Answered(answer.encode(app.wire())),
         Reply::Failed(code) => Reply::Failed(code),
         Reply::CommittedError(code) => Reply::CommittedError(code),
         Reply::Faulted(trace) => Reply::Faulted(trace),
     }
 }
-
+// used: direct_result
 fn direct_result<T>(call: Call<T, Code>) -> Result<T, Code> {
     match call {
         Call::Done(output) => Ok(output),
@@ -173,25 +182,21 @@ fn direct_result<T>(call: Call<T, Code>) -> Result<T, Code> {
         Call::Faulted => Err("InternalError"),
     }
 }
-
-fn direct_read<T>(flow: &Flow, result: Result<T, NotFound>) -> Result<T, Code> {
+// used: direct_read
+fn direct_read<T>(result: Result<T, NotFound>) -> Result<T, Code> {
     result.map_err(|error| match error {
         NotFound::Member { code, .. } => code,
-        NotFound::Fault(fault) => {
-            flow.record_fault(fault);
-            "InternalError"
-        }
+        NotFound::Fault(_) => "InternalError",
     })
 }
-
+// used: check_output
 fn check_output(flow: &Flow, declaration: &'static str, member: bool) -> Result<(), Fault> {
     if member { return Ok(()) }
     let fault = Fault::invalid_output(declaration);
     flow.record_fault(fault.clone());
     Err(fault)
 }
-
-
+// used: read_view
 impl App {
     fn read_view<T>(&mut self, now: u64, read: impl FnOnce(&Cx<'_>, &Flow) -> Result<T, NotFound>) -> Result<T, NotFound> {
         let cx = Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after };
@@ -200,4 +205,72 @@ impl App {
             Failure::Fault(fault) => fault.into(),
         })
     }
+}
+// used: checked_read
+fn checked_read<T>(flow: &Flow, read: impl FnOnce() -> Result<T, Fault>) -> Result<T, NotFound> {
+    if let Some(fault) = flow.first_fault() { return Err(fault.into()); }
+    read().map_err(|fault| {
+        flow.record_fault(fault.clone());
+        fault.into()
+    })
+}
+// used: query_value
+fn query_value<T: Default>(flow: &Flow, result: Result<T, NotFound>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(error) => {
+            if let NotFound::Fault(fault) = error { flow.record_fault(fault); }
+            T::default()
+        }
+    }
+}
+// used: value_hash
+fn value_hash(value: &impl ::std::hash::Hash) -> u64 {
+    use ::std::hash::{DefaultHasher, Hasher};
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+// used: ordered_hash
+fn ordered_hash(hashes: impl Iterator<Item = u64>) -> u64 {
+    use ::std::hash::{DefaultHasher, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for hash in hashes { hasher.write_u64(hash); }
+    hasher.finish()
+}
+// used: set_hash
+fn set_hash(hashes: impl Iterator<Item = u64>) -> u64 {
+    let mut hashes: Vec<_> = hashes.collect();
+    hashes.sort_unstable();
+    hashes.dedup();
+    value_hash(&hashes)
+}
+// used: distinct_by
+fn distinct_by<T>(
+    items: Vec<T>, hash: impl Fn(&T) -> u64, equal: impl Fn(&T, &T) -> bool,
+) -> Vec<T> {
+    let mut seen = ::std::collections::HashMap::<u64, Vec<usize>>::new();
+    let mut result = Vec::new();
+    for item in items {
+        let bucket = seen.entry(hash(&item)).or_default();
+        if !bucket.iter().any(|&index| equal(&result[index], &item)) {
+            bucket.push(result.len());
+            result.push(item);
+        }
+    }
+    result
+}
+// used: call_result
+fn call_result<T>(call: Call<T, Code>) -> Result<Result<T, Code>, Exit> {
+    match call {
+        Call::Done(output) => Ok(Ok(output)),
+        Call::Refused(code) => Ok(Err(code)),
+        Call::Aborted(code) => Err(Exit::Aborted(code)),
+        Call::Faulted => Err(Exit::Faulted),
+    }
+}
+// used: same_hash_set
+fn same_hash_set<T: Eq + ::std::hash::Hash>(left: &[T], right: &[T]) -> bool {
+    use ::std::collections::HashSet;
+    left.iter().collect::<HashSet<_>>() == right.iter().collect::<HashSet<_>>()
 }

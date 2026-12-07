@@ -66,6 +66,7 @@ impl<'a> Body<'a, '_> {
                                 local
                             })
                             .collect();
+                    self.handled_bindings.push(self.step_outputs.clone());
                     let names = bind
                         .pattern
                         .iter()

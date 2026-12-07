@@ -22,6 +22,13 @@ impl App<'_> {
             let c::Body::Reaction(reaction) = &d.body else {
                 continue;
             };
+            if let c::Trigger::When(triggers) = &reaction.trigger
+                && !triggers
+                    .iter()
+                    .any(|trigger| self.language_calls(&trigger.action))
+            {
+                continue;
+            }
             let name = bare(&self.names[index]);
             let mut body = Body::new(self);
             let params: Vec<_> = reaction
@@ -29,24 +36,36 @@ impl App<'_> {
                 .iter()
                 .map(|local| (body.local(local), self.types.value(local.value)))
                 .collect();
-            let input = super::calls::parameters(&params);
-            let mut captured = reaction.locals.clone();
+
+            let many = has_each(reaction);
+            let mut captured = if many {
+                Vec::new()
+            } else {
+                reaction.locals.clone()
+            };
             let mut facts = String::new();
-            let mut skip = "break 'case".to_owned();
-            let mut levels = 0;
+            let mut selection =
+                super::selection::Selection::new(body.temp("case"), reaction.where_.iter());
+            selection.open(&mut facts);
             for fact in &reaction.where_ {
-                body.fact(fact, &skip, &mut facts);
+                selection.emit(&mut body, fact, &mut facts);
                 match &fact.form {
                     c::FactForm::Bind(bind) => {
                         captured.extend(bind.pattern.iter().map(|p| p.local.clone()))
                     }
-                    c::FactForm::Each(each) => {
-                        captured.push(each.local.clone());
-                        levels += 1;
-                        skip = "continue".into();
-                    }
+                    c::FactForm::Each(each) => captured.push(each.local.clone()),
                     c::FactForm::Condition(_) => (),
                 }
+            }
+            if many {
+                body.borrowed.extend(
+                    reaction
+                        .locals
+                        .iter()
+                        .filter(|local| !body.copy(local.value))
+                        .map(|local| local.id)
+                        .collect::<Vec<_>>(),
+                );
             }
             let cached = cached_computations(reaction);
             let cache = format!("{}Computations", crate::names::identifier(&d.name));
@@ -66,12 +85,36 @@ impl App<'_> {
             let mut then = String::new();
             let exits = always_exits(&reaction.then);
             body.steps(&reaction.then, exits, &mut then);
+            body.mark_unused(&mut then);
             captured.retain(|local| body.reads.contains(&local.id));
             let case = format!("{}Case", crate::names::identifier(&d.name));
-            let shape = if reaction.where_.is_empty() {
-                format!("[{case}; 1]")
+            let invariants = format!("{}Inputs", crate::names::identifier(&d.name));
+            let shared: Vec<_> = reaction
+                .locals
+                .iter()
+                .filter(|local| many && body.reads.contains(&local.id))
+                .collect();
+            let invariant_fields = shared
+                .iter()
+                .map(|local| body.var(local.id))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if many {
+                let _ = writeln!(out, "struct {invariants} {{");
+                for local in &shared {
+                    let _ = writeln!(
+                        out,
+                        "{}: {},",
+                        body.var(local.id),
+                        self.types.value(local.value)
+                    );
+                }
+                out.push_str("}\n");
+            }
+            let shape = if many {
+                format!("(Vec<{case}>, {invariants})")
             } else {
-                format!("Vec<{case}>")
+                format!("Option<{case}>")
             };
             let _ = writeln!(out, "struct {case} {{");
             for local in &captured {
@@ -82,63 +125,82 @@ impl App<'_> {
                     self.types.value(local.value)
                 );
             }
+            let mut selected = String::new();
+            if many {
+                selected.push_str("let mut cases = Vec::new();\n");
+            } else if selection.can_skip {
+                selected.push_str("let mut cases = None;\n");
+            }
+            selected.push_str(&facts);
+            let prefix = if many {
+                "cases.push("
+            } else if selection.can_skip {
+                "cases = Some("
+            } else {
+                "Ok(Some("
+            };
+            let suffix = if many || selection.can_skip {
+                ");"
+            } else {
+                "))"
+            };
+            let _ = writeln!(selected, "{prefix}{case} {{");
+            for local in &captured {
+                let name = body.var(local.id);
+                let value = body.use_value(name, local.value, !many);
+                let _ = writeln!(selected, "{},", super::types::initialize(name, &value));
+            }
+            let _ = writeln!(selected, "}}{suffix}");
+            selection.close(&mut selected);
+            if many {
+                let _ = writeln!(
+                    selected,
+                    "Ok((cases, {invariants} {{ {invariant_fields} }}))"
+                );
+            } else if selection.can_skip {
+                selected.push_str("Ok(cases)\n");
+            }
+            body.mark_unused(&mut selected);
+            let cx = super::source::parameter("cx", &selected);
+            let flow = super::source::parameter("flow", &selected);
+            let params: Vec<_> = params
+                .iter()
+                .map(|(name, ty)| (super::source::parameter(name, &selected), ty.clone()))
+                .collect();
+            let input = super::calls::parameters(&params);
             let _ = writeln!(
                 out,
-                "}}\nfn select_{name}(cx: &Cx<'_>, flow: &Flow{input}) -> Result<{shape}, NotFound> {{"
+                "}}\nfn select_{name}({cx}: &Cx<'_>, {flow}: &Flow{input}) -> Result<{shape}, NotFound> {{"
             );
-            if reaction.where_.is_empty() {
-                let _ = write!(out, "Ok([{case} {{");
-                for local in &captured {
-                    let _ = write!(out, "{},", body.var(local.id));
-                }
-                out.push_str("}])\n}\n");
-            } else {
-                let has_skip = reaction
-                    .where_
-                    .iter()
-                    .take_while(|fact| !matches!(fact.form, c::FactForm::Each(_)))
-                    .any(|fact| match &fact.form {
-                        c::FactForm::Condition(_) => true,
-                        c::FactForm::Bind(bind) => {
-                            bind.missing == c::Missing::SkipCase
-                                || bind
-                                    .pattern
-                                    .iter()
-                                    .any(|p| p.missing == c::Missing::SkipCase)
-                        }
-                        _ => false,
-                    });
-                out.push_str("let mut cases = Vec::new();\n");
-                if has_skip {
-                    out.push_str("'case: {\n");
-                }
-                out.push_str(&facts);
-                let _ = writeln!(out, "cases.push({case} {{");
-                for local in &captured {
-                    let name = body.var(local.id);
-                    let value = body.use_value(name, local.value, levels == 0);
-                    let _ = writeln!(out, "{},", super::types::initialize(name, &value));
-                }
-                out.push_str("});\n");
-                for _ in 0..levels + usize::from(has_skip) {
-                    out.push_str("}\n");
-                }
-                out.push_str("Ok(cases)\n}\n");
-            }
+            out.push_str(&selected);
+            out.push_str("}\n");
             let fields = captured
                 .iter()
                 .map(|local| body.var(local.id))
                 .collect::<Vec<_>>()
                 .join(", ");
+            let shared_param = if many {
+                format!(", {invariants} {{ {invariant_fields} }}: &{invariants}")
+            } else {
+                String::new()
+            };
             let cache_param = if cached.is_empty() {
                 String::new()
             } else {
                 format!(", computation_cache: &{cache}")
             };
+            let cx = super::source::parameter("cx", &then);
+            let flow = super::source::parameter("flow", &then);
             let _ = writeln!(
                 out,
-                "fn then_{name}(cx: &Cx<'_>, flow: &mut Flow, {case} {{ {fields} }}: {case}{cache_param}) -> Result<(), Exit> {{"
+                "fn then_{name}({cx}: &Cx<'_>, {flow}: &mut Flow, {case} {{ {fields} }}: {case}{shared_param}{cache_param}) -> Result<(), Exit> {{"
             );
+            for local in shared {
+                let name = body.var(local.id);
+                if body.copy(local.value) {
+                    let _ = writeln!(out, "let {name} = *{name};");
+                }
+            }
             out.push_str(&then);
             if !exits {
                 out.push_str("Ok(())\n");
@@ -186,22 +248,14 @@ impl App<'_> {
             if ids.len() > 1 {
                 out.push_str("#[cfg(debug_assertions)]\nlet before = flow.savepoint();\n");
             }
-            let cache_args = if let c::Body::Reaction(reaction) = &d.body {
-                cache_arguments(reaction)
-            } else {
-                ("", "")
+            let c::Body::Reaction(reaction) = &d.body else {
+                continue;
             };
-            let (cache_decl, cache_arg) = cache_args;
+            let selected = format!("_reaction_{name}_cases");
+            let run = execute_cases(name, &selected, reaction);
             let _ = writeln!(
                 out,
-                "flow.in_reaction({:?}, |flow| {{
-                {cache_decl}
-                for case in _reaction_{name}_cases {{
-                    let result = then_{name}(cx, flow, case{cache_arg});
-                    reaction_end(flow, result)?;
-                }}
-                Ok::<(), Exit>(())
-            }}){};",
+                "flow.in_reaction({:?}, |flow| {{ {run} }}){};",
                 d.name,
                 if context == "startup" {
                     ".map_err(|exit| match exit { Exit::Aborted(code) => code, _ => \"InternalError\" })?"
@@ -288,6 +342,33 @@ impl App<'_> {
             })
             .collect()
     }
+}
+
+fn has_each(reaction: &c::Reaction) -> bool {
+    reaction
+        .where_
+        .iter()
+        .any(|fact| matches!(fact.form, c::FactForm::Each(_)))
+}
+
+pub(super) fn execute_cases(method: &str, selected: &str, reaction: &c::Reaction) -> String {
+    let (cache_decl, cache_arg) = cache_arguments(reaction);
+    let (dispatch, shared) = if has_each(reaction) {
+        (
+            format!("for case in {selected}.0"),
+            format!(", &{selected}.1"),
+        )
+    } else {
+        (format!("if let Some(case) = {selected}"), String::new())
+    };
+    format!(
+        "{cache_decl}
+        {dispatch} {{
+            let result = then_{method}(cx, flow, case{shared}{cache_arg});
+            reaction_end(flow, result)?;
+        }}
+        Ok::<(), Exit>(())"
+    )
 }
 
 fn cached_computations(reaction: &c::Reaction) -> Vec<&c::Expr> {

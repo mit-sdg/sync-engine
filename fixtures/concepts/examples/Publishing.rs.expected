@@ -230,6 +230,7 @@ mod state_access {
     pub trait Actions {
         /// the item becomes a draft
         fn draft(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), DraftRefusal>;
+        fn reset_draft(&self, tx: &mut Tx<'_>, item: Item) -> ();
         /// the draft becomes published, and publishedAt is now
         fn publish(&self, tx: &mut Tx<'_>, item: Item) -> Result<values::Time, PublishRefusal>;
         /// the published item becomes archived

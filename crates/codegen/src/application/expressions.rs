@@ -15,11 +15,13 @@ pub(super) struct Body<'a, 'app> {
     pub app: &'a App<'app>,
     locals: HashMap<c::BindingId, (String, c::Value)>,
     pub reads: HashSet<c::BindingId>,
+    pub borrowed: HashSet<c::BindingId>,
     pub cached: HashMap<c::Site, usize>,
     movable: HashSet<c::BindingId>,
     names: Names,
     pub handlers: &'a [c::Handler],
     pub step_outputs: Vec<c::Local>,
+    pub handled_bindings: Vec<Vec<c::Local>>,
     pub discard_call: Option<c::Site>,
     pub request: bool,
     pub answer: Option<c::Value>,
@@ -31,9 +33,29 @@ impl<'a, 'app> Body<'a, 'app> {
     pub(super) fn new(app: &'a App<'app>) -> Self {
         let mut names = Names::default();
         for name in [
-            "cx", "flow", "cases", "rows", "keys", "input", "wire", "items", "a", "b", "row",
-            "value", "item", "id", "selected", "seen", "offset", "limit", "left", "right",
-            "output", "code",
+            "cx",
+            "flow",
+            "cases",
+            "rows",
+            "keys",
+            "input",
+            "wire",
+            "items",
+            "a",
+            "b",
+            "row",
+            "value",
+            "item",
+            "id",
+            "selected",
+            "seen",
+            "offset",
+            "limit",
+            "left",
+            "right",
+            "output",
+            "code",
+            "computation_cache",
         ] {
             names.claim(name);
         }
@@ -41,17 +63,45 @@ impl<'a, 'app> Body<'a, 'app> {
             app,
             locals: HashMap::new(),
             reads: HashSet::new(),
+            borrowed: HashSet::new(),
             cached: HashMap::new(),
             movable: HashSet::new(),
             names,
             handlers: &[],
             step_outputs: Vec::new(),
+            handled_bindings: Vec::new(),
             discard_call: None,
             request: false,
             answer: None,
             next: 0,
             wire: "cx.wire",
         }
+    }
+
+    pub(super) fn mark_unused(&self, source: &mut String) {
+        for bindings in &self.handled_bindings {
+            let names = bindings
+                .iter()
+                .map(|local| self.var(local.id))
+                .collect::<Vec<_>>();
+            let original = format!("let ({},) = 'step:", names.join(", "));
+            let new = bindings
+                .iter()
+                .zip(names)
+                .map(|(local, name)| {
+                    if self.reads.contains(&local.id) {
+                        name.to_owned()
+                    } else {
+                        "_".into()
+                    }
+                })
+                .collect::<Vec<_>>();
+            *source = source.replace(&original, &format!("let ({},) = 'step:", new.join(", ")));
+        }
+        super::source::mark_unused_locals(
+            source,
+            self.locals.values().map(|(name, _)| name.clone()),
+        );
     }
 
     pub(super) fn local(&mut self, local: &c::Local) -> String {
@@ -114,7 +164,11 @@ impl<'a, 'app> Body<'a, 'app> {
                 let name = self.var(*id);
                 let original = self.locals.get(id).map_or(expr.value, |(_, value)| *value);
                 self.adapt(
-                    self.use_value(name, original, self.movable.contains(id)),
+                    if self.borrowed.contains(id) {
+                        format!("owned({name})")
+                    } else {
+                        self.use_value(name, original, self.movable.contains(id))
+                    },
                     original,
                     expr.value,
                 )
@@ -411,7 +465,7 @@ impl<'a, 'app> Body<'a, 'app> {
             c::Literal::None => return format!("None::<{ty}>"),
             c::Literal::Flag(flag) => flag.to_string(),
             c::Literal::Text(text) => {
-                let text = unescape(text);
+                let text = composition::decode_text(text);
                 if ty == "String" {
                     format!("String::from({text:?})")
                 } else {
@@ -452,7 +506,11 @@ impl<'a, 'app> Body<'a, 'app> {
             && self.app.types.value(*actual) == self.app.types.value(expr.value)
         {
             self.reads.insert(id);
-            return name.clone();
+            return if self.borrowed.contains(&id) {
+                format!("*{name}")
+            } else {
+                name.clone()
+            };
         }
         self.expr(expr)
     }
@@ -468,38 +526,34 @@ impl<'a, 'app> Body<'a, 'app> {
         let same_types =
             self.app.types.value(present(left.value)) == self.app.types.value(present(right.value));
         let direct =
-            same_types && !self.is_set(left.value) && !self.is_set(right.value) && op != In;
-        let borrow = direct
-            && (!missing(left.value) && !missing(right.value)
-                || op == Is && missing(left.value) != missing(right.value));
-        let a = if borrow && (missing(left.value) || !missing(right.value)) {
+            same_types && !self.has_set(left.value) && !self.has_set(right.value) && op != In;
+        let a = if direct {
             self.comparison_operand(left)
         } else {
-            self.expr(left)
+            self.membership_list(left)
         };
-        let b = if borrow && (missing(right.value) || !missing(left.value)) {
-            self.comparison_operand(right)
+        let b = if op == In || !direct {
+            self.membership_list(right)
         } else {
-            self.expr(right)
+            self.comparison_operand(right)
         };
         if direct && op == Is && missing(left.value) != missing(right.value) {
             let a = if missing(left.value) {
-                a
+                format!("({a}).as_ref()")
             } else {
-                format!("Some({a})")
+                format!("Some(&({a}))")
             };
             let b = if missing(right.value) {
-                b
+                format!("({b}).as_ref()")
             } else {
-                format!("Some({b})")
+                format!("Some(&({b}))")
             };
             return self.flag(format!("({a}) == ({b})"), value);
         }
         if !missing(left.value)
             && !missing(right.value)
             && self.app.types.value(left.value) == self.app.types.value(right.value)
-            && !self.is_set(left.value)
-            && op != In
+            && direct
         {
             let op = match op {
                 Is => "==",
@@ -514,15 +568,7 @@ impl<'a, 'app> Body<'a, 'app> {
         }
         let test = match op {
             Is | IsNot => {
-                let equal = if !self.is_set(left.value)
-                    && !self.is_set(right.value)
-                    && self.app.types.value(present(left.value))
-                        == self.app.types.value(present(right.value))
-                {
-                    "a == b".into()
-                } else {
-                    self.equal(present(left.value), present(right.value), "&a", "&b")
-                };
+                let equal = self.equal(present(left.value), present(right.value), "a", "b");
                 if op == Is {
                     equal
                 } else {
@@ -531,7 +577,7 @@ impl<'a, 'app> Body<'a, 'app> {
             }
             In => {
                 if let c::Type::List { element, .. } = self.ty(right.value) {
-                    let equal = self.equal(present(left.value), present(*element), "&a", "item");
+                    let equal = self.equal(present(left.value), present(*element), "a", "item");
                     let flatten = if missing(*element) { ".flatten()" } else { "" };
                     format!("b.iter(){flatten}.any(|item| {equal})")
                 } else {
@@ -544,14 +590,50 @@ impl<'a, 'app> Body<'a, 'app> {
             GreaterOrEqual => "a >= b".into(),
         };
         let code = match (missing(left.value), missing(right.value)) {
-            (false, false) => format!("{{ let a = {a}; let b = {b}; {test} }}"),
-            (a_missing, b_missing) => {
-                let a = if a_missing { a } else { format!("Some({a})") };
-                let b = if b_missing { b } else { format!("Some({b})") };
-                format!("match ({a}, {b}) {{ (Some(a), Some(b)) => {test}, _ => false }}")
+            (false, false) => format!("{{ let a = &({a}); let b = &({b}); {test} }}"),
+            (true, false) => format!(
+                "{{ let value = &({a}); let b = &({b}); value.as_ref().is_some_and(|a| {test}) }}"
+            ),
+            (false, true) => {
+                format!("{{ let a = &({a}); ({b}).as_ref().is_some_and(|b| {test}) }}")
             }
+            (true, true) => format!(
+                "match (({a}).as_ref(), ({b}).as_ref()) {{ (Some(a), Some(b)) => {test}, _ => false }}"
+            ),
         };
         self.flag(code, value)
+    }
+
+    fn membership_list(&mut self, expr: &c::Expr) -> String {
+        let list = if let c::Expression::Constant(id) = expr.form
+            && let c::Body::Constant(value) = &self.app.program.declarations[id.0].body
+        {
+            value
+        } else {
+            expr
+        };
+        if let c::Expression::List(items) = &list.form
+            && let c::Type::List { element, .. } = self.ty(list.value)
+            && !missing(expr.value)
+        {
+            if let [item] = items.as_slice()
+                && matches!(item.form, c::Expression::Binding(_))
+                && !self.copy(item.value)
+                && self.app.types.value(item.value) == self.app.types.value(*element)
+            {
+                return format!(
+                    "::std::slice::from_ref(&({}))",
+                    self.comparison_operand(item)
+                );
+            }
+            let element = *element;
+            let items = items
+                .iter()
+                .map(|item| self.as_value(item, element))
+                .collect::<Vec<_>>();
+            return format!("[{}]", items.join(", "));
+        }
+        self.comparison_operand(expr)
     }
 
     pub(super) fn is_set(&self, value: c::Value) -> bool {
@@ -564,12 +646,70 @@ impl<'a, 'app> Body<'a, 'app> {
         )
     }
 
+    pub(super) fn has_set(&self, value: c::Value) -> bool {
+        match self.ty(value) {
+            c::Type::List { element, order } => {
+                *order == c::ListOrder::Set || self.has_set(*element)
+            }
+            c::Type::Row { fields, .. } => fields.iter().any(|part| self.has_set(part.value)),
+            _ => false,
+        }
+    }
+
+    fn semantic_hash(&self, value: c::Value, name: &str) -> String {
+        if !self.has_set(value) {
+            return format!("value_hash({name})");
+        }
+        if missing(value) {
+            let present = self.semantic_hash(present(value), "item");
+            let name = name.trim_start_matches('&');
+            return format!("value_hash(&({name}).as_ref().map(|item| {present}))");
+        }
+        match self.ty(value) {
+            c::Type::List { element, order } => {
+                let item = if self.has_set(*element) {
+                    format!("|item| {}", self.semantic_hash(*element, "item"))
+                } else {
+                    "value_hash".into()
+                };
+                let name = name.trim_start_matches('&');
+                let each = format!("({name}).iter().map({item})");
+                if *order == c::ListOrder::Set {
+                    format!("set_hash({each})")
+                } else {
+                    format!("ordered_hash({each})")
+                }
+            }
+            c::Type::Row { fields, .. } => {
+                let hashes = fields
+                    .iter()
+                    .map(|part| {
+                        self.semantic_hash(
+                            part.value,
+                            &format!("&({name}).{}", field(fields, &part.name)),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                format!("value_hash(&[{}])", hashes.join(", "))
+            }
+            _ => format!("value_hash({name})"),
+        }
+    }
+
     fn equal(&self, left: c::Value, right: c::Value, a: &str, b: &str) -> String {
-        if !self.is_set(left)
-            && !self.is_set(right)
+        if !self.has_set(left)
+            && !self.has_set(right)
             && self.app.types.value(left) == self.app.types.value(right)
         {
-            return format!("{a} == {b}");
+            return if a.starts_with('&') && b.starts_with('&') {
+                format!(
+                    "{} == {}",
+                    a.trim_start_matches('&'),
+                    b.trim_start_matches('&')
+                )
+            } else {
+                format!("{a} == {b}")
+            };
         }
         if missing(left) || missing(right) {
             let lhs = if missing(left) {
@@ -603,6 +743,12 @@ impl<'a, 'app> Body<'a, 'app> {
             ) => {
                 let equal = self.equal(*left, *right, "left", "right");
                 if *left_order == c::ListOrder::Set || *right_order == c::ListOrder::Set {
+                    if !self.has_set(*left)
+                        && !self.has_set(*right)
+                        && self.app.types.value(*left) == self.app.types.value(*right)
+                    {
+                        return format!("same_hash_set({a}, {b})");
+                    }
                     return format!("same_set({a}, {b}, |left, right| {equal})");
                 }
                 format!(
@@ -642,23 +788,5 @@ pub(super) fn present(value: c::Value) -> c::Value {
     }
 }
 
-pub(super) fn unescape(text: &str) -> String {
-    let mut result = String::new();
-    let mut chars = text.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            result.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('n') => result.push('\n'),
-            Some('t') => result.push('\t'),
-            Some('r') => result.push('\r'),
-            Some(ch) => result.push(ch),
-            None => result.push('\\'),
-        }
-    }
-    result
-}
-
+mod flow_use;
 mod invocation;

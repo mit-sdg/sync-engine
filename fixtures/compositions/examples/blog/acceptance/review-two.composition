@@ -1,0 +1,56 @@
+view repeatedBody(body: Posting.Body) : many (category, details)
+  each topic in Topics.categories()
+  category = topic.category
+  details : (body)
+    bodyCopy = body
+
+request withoutReactions()
+  answer (number: 1)
+
+request readView()
+  answer (number: 2)
+
+request runRequest()
+  answer (number: 3)
+
+request runAfter()
+  answer (number: 4)
+
+view wrappedChoices(choices: set of Count) : (choices, size)
+  size = count(choices)
+
+request compareWrapped(left: set of Count, right: set of Count)
+  one = wrappedChoices(left)
+  two = wrappedChoices(right)
+  rowsMatch = one is two
+  listsMatch = [one] is [two]
+  unique = distinct([one, two])
+  remaining = count(unique)
+  answer (rowsMatch, listsMatch, remaining)
+
+reaction DraftAssignment
+  when Posting.edit(post, body)
+  where body is "rewrite draft"
+  then Publishing.resetDraft(post)
+
+reaction PublishAfterDraftAssignment
+  when Posting.edit(post, body)
+  where body is "rewrite draft"
+  then Publishing.publish(post)
+
+view topicsWithNames() : many (category)
+  each topic in Topics.categories()
+  category = topic.category
+
+request namedViewRows()
+  answer (topics: topicsWithNames())
+
+request unnamedQueryValues(category: Topics.Category)
+  answer Topics.items(category)
+
+request flatExpressionRows()
+  topics = topicsWithNames()
+  answer (topics)
+
+view brokenCodeRead(post: Posting.Post) : (body: Posting.Body)
+  reads Posting

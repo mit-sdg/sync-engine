@@ -23,7 +23,8 @@ impl App {
                 let Some((id, run)) = pending.iter().next().and_then(|id| pending.get(id).cloned().map(|run| (id, run))) else {
                     return Ok(());
                 };
-                running = Some((id, run.clone()));
+                running = Some((id, run));
+                let Some((_, run)) = &running else { return Ok(()); };
                 let result = run_after_payload(&cx, flow, run);
                 request_end(flow, result)?;
                 self.after.pending.tx(flow).remove(id);

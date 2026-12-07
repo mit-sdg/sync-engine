@@ -13,6 +13,7 @@ pub(super) enum CallUse {
     Expression,
     Action,
     Answer,
+    AnswerField,
     Row,
 }
 
@@ -70,7 +71,7 @@ impl Checker<'_> {
         if let w::CallTarget::Local(name) = &call.target
             && !self.globals.contains_key(&name.value)
             && let Some(aggregate) = aggregate(&name.value)
-            && usage == CallUse::Expression
+            && matches!(usage, CallUse::Expression | CallUse::AnswerField)
         {
             return self.aggregate(aggregate, &call.arguments, at, env, context);
         }
@@ -135,7 +136,10 @@ impl Checker<'_> {
         }
         let row = if action {
             RowValue::Action
-        } else if matches!(usage, CallUse::Answer | CallUse::Row) {
+        } else if usage == CallUse::Row
+            || matches!(usage, CallUse::Answer | CallUse::AnswerField)
+                && matches!(callable.target, c::Target::View(_))
+        {
             RowValue::Named
         } else {
             RowValue::Expression

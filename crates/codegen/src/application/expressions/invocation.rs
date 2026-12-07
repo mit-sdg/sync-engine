@@ -26,6 +26,14 @@ impl Body<'_, '_> {
             }
             _ => None,
         };
+        use super::flow_use::{FlowUse, flow_use};
+        let positions = call.arguments.iter().filter_map(|arg| {
+            call.signature
+                .inputs
+                .iter()
+                .position(|part| part.name == arg.part)
+        });
+        let reordered = !positions.is_sorted();
         let mut arguments = Vec::new();
         let mut has_statements = !call.skip_on_missing.is_empty();
         let label = if call.skip_on_missing.is_empty() {
@@ -48,17 +56,16 @@ impl Body<'_, '_> {
             else {
                 continue;
             };
-            let simple = matches!(
-                arg.value.form,
-                c::Expression::Binding(_)
-                    | c::Expression::Literal(_)
-                    | c::Expression::Constant(_)
-                    | c::Expression::Fields { .. }
-            ) && !call.skip_on_missing.contains(&arg.part);
-            let name = if simple {
-                String::new()
-            } else {
+            let use_flow = flow_use(&arg.value);
+            let skipped = call.skip_on_missing.contains(&arg.part);
+            let temporary = skipped
+                || reordered
+                || use_flow == FlowUse::Write
+                || (action && use_flow == FlowUse::Read);
+            let name = if temporary {
                 self.temp("arg")
+            } else {
+                String::new()
             };
             let value = if call.skip_on_missing.contains(&arg.part) {
                 let value = self.expr(&arg.value);
@@ -89,12 +96,9 @@ impl Body<'_, '_> {
             } else {
                 value
             };
-            if value == name
-                || simple && !value.contains('?') && (!action || !value.contains("flow"))
-            {
+            if !temporary || value == name {
                 arguments.push((index, value));
             } else {
-                let name = if simple { self.temp("arg") } else { name };
                 has_statements = true;
                 let _ = writeln!(out, "let {name} = {value};");
                 arguments.push((index, name));
@@ -117,10 +121,8 @@ impl Body<'_, '_> {
                 let code = format!("{name}(cx, flow{args})");
                 if action {
                     self.action_result(expr, target, &code)
-                } else if schema.shape == c::RowCount::One {
-                    format!("{code}?")
                 } else {
-                    format!("read_result(flow, {code})?")
+                    format!("{code}?")
                 }
             }
             View(id) => format!(
@@ -178,12 +180,13 @@ impl Body<'_, '_> {
     }
 
     fn action_result(&mut self, expr: &c::Expr, target: &c::ConceptCall, invoke: &str) -> String {
-        let done = if self.discard_call == Some(expr.site) {
-            "Call::Done(_) => ()"
+        let discarded = self.discard_call == Some(expr.site);
+        let done = if discarded {
+            "Ok(_) => ()"
         } else {
-            "Call::Done(output) => output"
+            "Ok(output) => output"
         };
-        let mut out = format!("match {invoke} {{\n{done},\n");
+        let mut out = format!("match call_result({invoke})? {{\n{done},\n");
         let handlers: Vec<_> = self
             .handlers
             .iter()
@@ -218,18 +221,18 @@ impl Body<'_, '_> {
                     replacement
                 }
             };
-            let _ = writeln!(out, "Call::Refused({code:?}) => {outcome},");
+            let _ = writeln!(out, "Err({code:?}) => {outcome},");
         }
         if self.request {
-            out.push_str("Call::Refused(code) => return Err(Exit::Aborted(code)),\n");
+            out.push_str("Err(code) => return Err(Exit::Aborted(code)),\n");
         } else {
             let call = format!("{}.{}", target.instance, target.name);
             let _ = writeln!(
                 out,
-                "Call::Refused(code) => {{ flow.record_refusal({call:?}, code); return Err(Exit::Faulted); }},"
+                "Err(code) => {{ flow.record_refusal({call:?}, code); return Err(Exit::Faulted); }},"
             );
         }
-        out.push_str("Call::Aborted(code) => return Err(Exit::Aborted(code)),\nCall::Faulted => return Err(Exit::Faulted),\n}");
+        out.push('}');
         out
     }
 
@@ -336,7 +339,16 @@ impl Body<'_, '_> {
         let Some(arg) = call.arguments.first() else {
             return "()".into();
         };
-        let list = self.expr(&arg.value);
+        let list = if aggregate == Count {
+            let list = self.comparison_operand(&arg.value);
+            return if missing(arg.value.value) {
+                format!("({list}).as_ref().map(Vec::len)")
+            } else {
+                format!("({list}).len()")
+            };
+        } else {
+            self.expr(&arg.value)
+        };
         if aggregate == Sum && self.app.types.value(present(expr.value)) == "usize" {
             return if missing(arg.value.value) {
                 format!("({list}).map(sum_counts).transpose()?")
@@ -350,6 +362,20 @@ impl Body<'_, '_> {
             Min => "items.into_iter().min()",
             Max => "items.into_iter().max()",
             First => "items.into_iter().next()",
+            Distinct
+                if let c::Type::List { element, .. } = self.ty(arg.value.value)
+                    && self.has_set(*element) =>
+            {
+                let hash = self.semantic_hash(*element, "item");
+                let equal = self.equal(*element, *element, "old", "item");
+                return if missing(arg.value.value) {
+                    format!(
+                        "({list}).map(|items| distinct_by(items, |item| {hash}, |old, item| {equal}))"
+                    )
+                } else {
+                    format!("distinct_by({list}, |item| {hash}, |old, item| {equal})")
+                };
+            }
             Distinct => {
                 "{ let mut seen = ::std::collections::HashSet::new(); items.into_iter().filter(|item| seen.insert(owned(item))).collect::<Vec<_>>() }"
             }

@@ -148,7 +148,7 @@ impl<T: 'static> Table<T> {
         flow.slot(self.rows)?.get(id)
     }
 
-    fn put(self, flow: &mut Flow, id: Ref, entry: Option<Entry<T>>) {
+    fn put(self, flow: &mut Flow, id: Ref, entry: Option<Entry<T>>, _assigned: bool) {
         #[cfg(debug_assertions)]
         if flow.watch_writes {
             let encode = |row: &T| crate::siblings::Observe::row(self.observe, row);
@@ -157,6 +157,9 @@ impl<T: 'static> Table<T> {
                 Some(Entry::Filled(row)) => Some(encode(row)),
                 _ => None,
             };
+            if _assigned && let Some(after) = &after {
+                flow.assign_row(self.members.relations, self.key, Some(id), after);
+            }
             flow.row_writes(self.members.relations, self.key, Some(id), before, after);
         }
         flow.replace(
@@ -168,7 +171,7 @@ impl<T: 'static> Table<T> {
     }
 
     fn erase(self, flow: &mut Flow, id: Ref) {
-        self.put(flow, id, None);
+        self.put(flow, id, None, false);
         if let Some(order) = self.order {
             order.remove(flow, id);
         }
@@ -198,7 +201,7 @@ impl<T: 'static> TableTx<'_, T> {
     pub fn reserve(&mut self) -> Ref {
         let id = self.allocate();
         if !id.is_unissued() {
-            self.table.put(self.flow, id, Some(Entry::Reserved));
+            self.table.put(self.flow, id, Some(Entry::Reserved), false);
             self.table.members.refresh(self.flow, id);
         }
         id
@@ -242,6 +245,14 @@ impl<T: 'static> TableTx<'_, T> {
     }
 
     pub fn set(&mut self, id: Ref, row: T) {
+        self.write(id, row, true);
+    }
+
+    pub(crate) fn update_row(&mut self, id: Ref, row: T) {
+        self.write(id, row, false);
+    }
+
+    fn write(&mut self, id: Ref, row: T, assigned: bool) {
         if self.reject_unissued(id) {
             return;
         }
@@ -250,7 +261,8 @@ impl<T: 'static> TableTx<'_, T> {
         {
             order.append(self.flow, id);
         }
-        self.table.put(self.flow, id, Some(Entry::Filled(row)));
+        self.table
+            .put(self.flow, id, Some(Entry::Filled(row)), assigned);
         self.table.members.refresh(self.flow, id);
     }
 
@@ -355,7 +367,7 @@ impl<T: Clone + 'static> TableTx<'_, T> {
     pub fn update(&mut self, id: Ref, edit: impl FnOnce(&mut T)) {
         if let Some(mut row) = self.get(id).cloned() {
             edit(&mut row);
-            self.set(id, row);
+            self.update_row(id, row);
         } else {
             self.flow.missing_member(self.table.key, Some(id));
         }
