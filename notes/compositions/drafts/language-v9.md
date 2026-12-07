@@ -274,10 +274,10 @@ request recentPosts (session, size: Count = 20)
   Forbidden` hides existence where needed. A **query** given a non-member of
   its own concept's sets: an `optional` or `many` query finds nothing; a
   `: (…)` query, which promises a row, fails the request with
-  `<Type>NotFound` at that line (in its steps, its views, and the `when`
-  reactions it sets off), so checks written above the line still come first;
-  in a reaction (head or body) it is a fault, since the head saw a member
-  right after its trigger. A **parameter** (an identity from another concept,
+  `<Type>NotFound` at that line (in its steps and the views they call), so
+  checks written above the line still come first; in a reaction (head or
+  body, and the views it calls) it is a fault, since the head saw a member
+  right after its trigger. A view takes its caller's context. A **parameter** (an identity from another concept,
   such as Bookmarking's `Target`) is checked for kind only, never for
   membership, so cleaning up after a deleted post works. Concepts do not
   declare their own "not found" refusals for their own identities; a request

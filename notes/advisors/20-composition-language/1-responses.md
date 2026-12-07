@@ -530,3 +530,19 @@ There's a wording question here. A `: (…)` query in a reaction head, given a s
 
 - In section 5, the old sentence "A session is a value (a token), not an identity: an unknown or expired token reads as none …" now follows its replacement. Delete the duplicate.
 - Section 3's "a call that is never missing, such as … a `: (…)` query, may be an argument" should add "(it can answer `<Type>NotFound` in a request)", or point to the M1 rule.
+
+## Round 4 (v9, confirmation)
+
+### Opus 5.5
+
+**M1 is resolved.** The section 3 note and the duplicate-sentence nit are fixed too.
+
+**One wording fix is still needed in section 5.** The parenthetical says the request fails "in its steps, its views, and the `when` reactions it sets off". The next clause then says that in a reaction, head or body, it's a fault. Those two contradict each other for the reactions a request sets off. My round-3 wording had the same slip.
+
+The fault reading is the right one, and it matches actions, where an unhandled refusal in a reaction is a fault. So the parenthetical should read: "(in its steps and the views they call)".
+
+**Verdict: HAPPY**, with that phrase fixed.
+
+### GPT-6.2 Astra
+
+**Still HAPPY with the change.** Section 5 needs one correction: remove “and the `when` reactions it sets off,” which contradicts the next clause. State the rule by caller: an exactly-one query given a non-member fails a request with `<Type>NotFound`; in a reaction head or body, it faults. A view inherits its caller’s context. That keeps reaction faults out of the request’s public error codes.
