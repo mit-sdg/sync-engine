@@ -35,7 +35,9 @@ transactions, sometimes kept earlier writes after a later failure).
    compares. There is no implicit equality.
 4. A missing value never makes a condition true by accident.
 5. One way to write each thing; calls and view headers look like the
-   `.concept` signatures.
+   `.concept` signatures. A name and its parentheses are written together
+   (`Posting.post(post).author`); keywords keep their space (`answer (post)`,
+   `: many (…)`).
 6. The language stays small and closed: no `while`, no mutable variables, no
    recursion. Anything that needs real code is a computation or a view
    written in code.
@@ -85,16 +87,16 @@ concepts
 ## 3. Values, lookups, and missing values
 
 **Calls.** A call to a concept query, a view, or a computation is written
-like a signature: `Posting.post (post)`, `signedInUser (session)`. Arguments
+like a signature: `Posting.post(post)`, `signedInUser(session)`. Arguments
 are by part name, as the `.concept` signatures name parts (a part's name is
 its type's name unless written, **decided**): `(item: post)`. A bare name, or
 a field `c.item`, passes to the part of the same name.
 
 **Results.** In an expression, a one-column result is the value and a
 several-column result is a row (`p.author`), which may also be taken apart:
-`(conversation, node) = Conversing.start (item: post, at: now)`. A many-row
+`(conversation, node) = Conversing.start(item: post, at: now)`. A many-row
 query or view is a list. The same holds for an action's outputs
-(`Inviting.verify (code).address`). Adding a column to a query changes these
+(`Inviting.verify(code).address`). Adding a column to a query changes these
 uses; the type checker points to each. On the wire, shapes keep their names:
 a view field declared `present : many (user)` answers `[{"user": …}]`; a
 field bound to a several-column query answers rows named by its columns; a
@@ -113,7 +115,7 @@ happens when it finds nothing depends on where it stands:
   is never missing, such as a computation, may be an argument).
 
 **Missing values.** `otherwise none` keeps a missing value, and `none` writes
-one (`Tasking.create (title, assignee: none)`). A field of a missing row is
+one (`Tasking.create(title, assignee: none)`). A field of a missing row is
 missing; `include` of a missing row, or of an optional column, gives missing
 fields and never leaves a case out. A value that may be missing:
 
@@ -124,7 +126,7 @@ fields and never leaves a case out. A value that may be missing:
 - may not be used with `is not`, `<`, `<=`, `>`, `>=`, or `not`: those would
   turn "missing" into "true", so the build asks the author to say what
   missing means. A comparison with a maybe-missing operand counts as
-  maybe-missing itself, so `not (Posting.post (post).author is user)` needs
+  maybe-missing itself, so `not (Posting.post(post).author is user)` needs
   the same care:
 
   ```text
@@ -134,7 +136,7 @@ fields and never leaves a case out. A value that may be missing:
   `and` and `or` narrow from left to right: the right side of
   `no owner or …` runs only when `owner` is present, so `is not` is allowed
   there; likewise `exists x and x > 3` and `target is a Posting.Post and
-  f (target)`.
+  f(target)`.
 
 **Other expressions:** literals (`"text"`, `3`, `true`, `none`), lists
 (`[Grade, Roster]`), classification values (`Draft`, resolved by the expected
@@ -162,34 +164,34 @@ Each takes one line, or an indented block.
 
 ```text
 reaction UnpinReviewsOfArchived
-  when Publishing.archive (item)
-  where each review in Reviewing.pinned (item)
-  then Reviewing.unpin (review)
+  when Publishing.archive(item)
+  where each review in Reviewing.pinned(item)
+  then Reviewing.unpin(review)
 
 reaction ArchiveUpheldPosts
-  when Flagging.uphold (flag)
-  where target = Flagging.flagDetails (flag).target and target is a Posting.Post
-  then Publishing.archive (item: target)
+  when Flagging.uphold(flag)
+  where target = Flagging.flagDetails(flag).target and target is a Posting.Post
+  then Publishing.archive(item: target)
 
 reaction ReplyNotifiesWatchers
-  when Commenting.add (target: post, author) : (comment)
+  when Commenting.add(target: post, author) : (comment)
   where
-    owner = Posting.post (post).author
-    each watcher in Subscribing.subscribers (target: post)
+    owner = Posting.post(post).author
+    each watcher in Subscribing.subscribers(target: post)
     watcher is not author and watcher is not owner
-  then Notifying.notify (recipient: watcher, kind: NewComment, subject: comment)
+  then Notifying.notify(recipient: watcher, kind: NewComment, subject: comment)
 
 reaction PurgeClearsPost
-  when Trashing.purge (item)
+  when Trashing.purge(item)
   then
-    Formatting.clear (target: item)
-    Linking.clearLinks (source: item)
-    if Locking.isLocked (target: item)
-      Locking.unlock (target: item)
-    if post = Posting.post (item)
-      Posting.delete (post)
-    else if node = Conversing.nodeOf (item) where no Conversing.children (node)
-      Conversing.remove (node)
+    Formatting.clear(target: item)
+    Linking.clearLinks(source: item)
+    if Locking.isLocked(target: item)
+      Locking.unlock(target: item)
+    if post = Posting.post(item)
+      Posting.delete(post)
+    else if node = Conversing.nodeOf(item) where no Conversing.children(node)
+      Conversing.remove(node)
 ```
 
 **`when`** names one action, written like its signature, and matches every
@@ -197,7 +199,7 @@ successful call of it (from a request or from another reaction). Inputs are
 bound by name; outputs after the colon; `part: name` renames, as in
 arguments; only the parts used are written; `()` uses none. Several triggers
 that bind the same names, with the same types, may share one body:
-`when Accounting.register (user) or Accounting.signIn (user)`.
+`when Accounting.register(user) or Accounting.signIn(user)`.
 
 **`where`** lists facts, read top to bottom; each sees the names above it. A
 case must satisfy all of them:
@@ -220,9 +222,9 @@ undo what triggered it:
 
 ```text
 reaction NotificationQueuesEmail
-  after Notifying.notify (recipient, kind, subject, at) : (notification)
-  where address = Accounting.email (user: recipient)
-  then Mailing.enqueue (to: address, text: notificationMail (kind, subject), key: notification, at)
+  after Notifying.notify(recipient, kind, subject, at) : (notification)
+  where address = Accounting.email(user: recipient)
+  then Mailing.enqueue(to: address, text: notificationMail(kind, subject), key: notification, at)
 ```
 
 - **Delivery:** each pending `after` run is recorded in the triggering commit.
@@ -242,32 +244,32 @@ reaction NotificationQueuesEmail
 **At startup.** `when started` triggers in the startup flow, which runs on
 every start before any request, after the concepts' starting values are set:
 an application uses it to create what must exist from the beginning
-(`when started` / `then Hosting.ensureForum ()`). It cannot share a body with
+(`when started` / `then Hosting.ensureForum()`). It cannot share a body with
 other triggers; several run in name order; there is no `after started`. A
 fault in the startup flow stops the application from starting.
 
 ## 5. Requests
 
 ```text
-request publishPost (session, post)
-  user = signedInUser (session) otherwise NotSignedIn
-  check Posting.post (post).author is user otherwise Forbidden
-  publishedAt = Publishing.publish (item: post)          -- NotADraft answers NotADraft
+request publishPost(session, post)
+  user = signedInUser(session) otherwise NotSignedIn
+  check Posting.post(post).author is user otherwise Forbidden
+  publishedAt = Publishing.publish(item: post)          -- NotADraft answers NotADraft
   answer (publishedAt)
 
-request deletePost (session, post) at "/posts/delete"
-  user = signedInUser (session) otherwise NotSignedIn
-  existing = Posting.post (post) otherwise PostNotFound
-  check not Trashing.isTrashed (item: post) otherwise NotFound
+request deletePost(session, post) at "/posts/delete"
+  user = signedInUser(session) otherwise NotSignedIn
+  existing = Posting.post(post) otherwise PostNotFound
+  check not Trashing.isTrashed(item: post) otherwise NotFound
   check existing.author is user otherwise Forbidden
-  node = Conversing.nodeOf (item: post) otherwise NotFound
-  check no Conversing.children (node) otherwise PostHasReplies
-  Posting.delete (post)
+  node = Conversing.nodeOf(item: post) otherwise NotFound
+  check no Conversing.children(node) otherwise PostHasReplies
+  Posting.delete(post)
   answer (post)
 
-request recentPosts (session, size: Count = 20)
-  user = signedInUser (session) otherwise NotSignedIn
-  answer feedFor (user, size)
+request recentPosts(session, size: Count = 20)
+  user = signedInUser(session) otherwise NotSignedIn
+  answer feedFor(user, size)
 ```
 
 - **Inputs** are named in the header. A type is inferred from use or written
@@ -308,7 +310,7 @@ request recentPosts (session, size: Count = 20)
   that wants the answer at a point of its choosing writes `check seat in
   Rostering.Seats otherwise SeatNotFound` or a lookup with `otherwise`.
 - **Sessions** are token values, not identities: an unknown or expired token
-  reads as none in `signedInUser (session) otherwise NotSignedIn`. A token is
+  reads as none in `signedInUser(session) otherwise NotSignedIn`. A token is
   a credential, so it comes from a secure random source (an engine call
   separate from the replayable `random`).
 - **Generated for clients:** the answer type, and every error code the request
@@ -319,7 +321,7 @@ request recentPosts (session, size: Count = 20)
 
 | Step | Meaning |
 | --- | --- |
-| `Concept.action (args)` | call an action; its `when` reactions run before the next step |
+| `Concept.action(args)` | call an action; its `when` reactions run before the next step |
 | `name = expression` | name a value (for an action: its output or output row) |
 | `name = <lookup> otherwise Code` | request only: fail with `Code` if nothing is found |
 | `name = <lookup> otherwise none` | keep a possibly missing value |
@@ -349,8 +351,8 @@ steps is a loop and always opens a block.
   later may not simply `ignore`:
 
   ```text
-  role = Roling.ensureRole (name, scope)
-    on RoleExists: role = Roling.roleNamed (name, scope)
+  role = Roling.ensureRole(name, scope)
+    on RoleExists: role = Roling.roleNamed(name, scope)
   ```
 
 ## 7. Views
@@ -359,44 +361,44 @@ A view is a named read, with a header like a concept query's signature.
 Views never call actions. Its body is a `where` section without the keyword.
 
 ```text
-view signedInUser (session) : optional (user)
-  user = Sessioning.current (session)
+view signedInUser(session) : optional (user)
+  user = Sessioning.current(session)
 
-view mayModerate (user)
-  Roling.has (user, capability: Moderate) or Roling.isAdmin (user)
+view mayModerate(user)
+  Roling.has(user, capability: Moderate) or Roling.isAdmin(user)
 
-view feedFor (user, size: Count) : many (post, author, title)
-  each post in Publishing.published ()
-  p = Posting.post (post)
+view feedFor(user, size: Count) : many (post, author, title)
+  each post in Publishing.published()
+  p = Posting.post(post)
   include author, title from p
   order by p.pinned descending, p.createdAt descending
   limit size
 
-view threadStats (conversation) : (replies, lastActivity, participants)
-  posts = publicPosts (conversation)
-  replies = count (for each p in posts where exists Conversing.parent (p.node))
-  lastActivity = max (for each p in posts select p.createdAt) otherwise none
-  participants = distinct (for each p in posts select p.author)
+view threadStats(conversation) : (replies, lastActivity, participants)
+  posts = publicPosts(conversation)
+  replies = count(for each p in posts where exists Conversing.parent(p.node))
+  lastActivity = max(for each p in posts select p.createdAt) otherwise none
+  participants = distinct(for each p in posts select p.author)
 
-view homeFeed () : many (conversation, category, tags, locked, post, replies,
+view homeFeed() : many (conversation, category, tags, locked, post, replies,
                          lastActivity, participants)
-  each c in Conversing.byLastActivity ()
-  intact (c.item)
+  each c in Conversing.byLastActivity()
+  intact(c.item)
   conversation = c.conversation
-  category = Categorizing.home (item: c.item) otherwise none
-  tags = Tagging.tags (target: c.item)
-  locked = Locking.isLocked (target: c.conversation)
+  category = Categorizing.home(item: c.item) otherwise none
+  tags = Tagging.tags(target: c.item)
+  locked = Locking.isLocked(target: c.conversation)
   post : (author, content, createdAt)                  -- a nested row
-    p = Posting.post (c.item)
+    p = Posting.post(c.item)
     include author, content, createdAt from p
-  include replies, lastActivity, participants from threadStats (conversation)
+  include replies, lastActivity, participants from threadStats(conversation)
 
-view gradebook (course) : many (student, cells)
-  each student in Rostering.students (course)
+view gradebook(course) : many (student, cells)
+  each student in Rostering.students(course)
   order by student.name
   cells : many (item, score, status)
-    each item in Grading.items (course)
-    g = Grading.grade (student, item) otherwise none
+    each item in Grading.items(course)
+    g = Grading.grade(student, item) otherwise none
     include score, status from g                        -- missing if there is no grade
 ```
 
@@ -424,7 +426,7 @@ view gradebook (course) : many (student, cells)
   header gives full types:
 
   ```text
-  view relayLegs (relay: Relaying.Relay)
+  view relayLegs(relay: Relaying.Relay)
       : many (leg: Relaying.Leg, runner: Rostering.Runner, distance: Relaying.Distance)
     reads Relaying, Rostering
   ```
@@ -440,8 +442,8 @@ view gradebook (course) : many (student, cells)
 ## 8. Computations and constants
 
 ```text
-computation notificationMail (kind: Notifying.Kind, subject: Notifying.Subject) : (text: Mailing.Text)
-computation taskListKey (members: set of Accounting.User) : (key: Categorizing.Name)
+computation notificationMail(kind: Notifying.Kind, subject: Notifying.Subject) : (text: Mailing.Text)
+computation taskListKey(members: set of Accounting.User) : (key: Categorizing.Name)
 
 constant staffCapabilities = [Grade, ManageRoster, Moderate]
 ```
@@ -501,7 +503,7 @@ query with no inputs gets a short name through a view (`view theForum () :
 - Triggers before an action runs, on refusals, on any action's outcome, and
   after a flow settles: none is used by commons; they can be added later.
 - A trigger on every request: commons' session guard becomes a line each
-  request already has (`signedInUser (session) otherwise NotSignedIn`); an
+  request already has (`signedInUser(session) otherwise NotSignedIn`); an
   expired session reads as none. Where an expired session must also be ended
   at once, the request does it explicitly and answers with `commit error`;
   otherwise a timer ends stale sessions (the outside-world piece).
