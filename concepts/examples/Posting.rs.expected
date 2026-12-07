@@ -41,7 +41,9 @@ mod state_access {
                 POSTS,
                 engine::TableOrder::Set,
                 engine::TableSource::Owned,
-                |_, _, _, _| {},
+                move |row, _, _, facts| {
+                    facts.outside_reference(row.author.0, "Posts.author");
+                },
             )?;
             Ok(Self { relations, posts })
         }
@@ -132,6 +134,11 @@ mod state_access {
         pub fn set_author(&mut self, id: PostId, value: Author) {
             self.0.update(id.0, |row| row.author = value);
         }
+        pub fn by_author(&self, value: Author) -> impl Iterator<Item = PostId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Posts.author", value.0)
+                .map(PostId)
+        }
     }
 
     pub struct PostsRead<'a>(engine::TableRead<'a, Post>);
@@ -145,6 +152,11 @@ mod state_access {
         }
         pub fn iter(&self) -> impl Iterator<Item = PostId> + '_ {
             self.0.iter().map(PostId)
+        }
+        pub fn by_author(&self, value: Author) -> impl Iterator<Item = PostId> + '_ {
+            self.0
+                .by_field(::std::option::Option::None, "Posts.author", value.0)
+                .map(PostId)
         }
     }
 
