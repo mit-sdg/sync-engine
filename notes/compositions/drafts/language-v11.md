@@ -539,11 +539,9 @@ check of a setup secret). Constants are literals or lists of literals.
 
 ## 11. Questions for the board
 
-1. The section layout (`when` / `where` / `then`), `each` for cases and
-   `for each` for loops, and `is` / `is not` / `is a` in place of `=` / `!=`:
-   clearer, and anything it breaks?
-2. Views written in code with `reads`, as specified in section 7.
-3. Anything else in section 12 that must change.
+1. Do the v11 changes (section 12, first list) resolve your round-5 items?
+2. Anything that must still change before you would gladly teach and build
+   this.
 
 ## 12. Changes
 
