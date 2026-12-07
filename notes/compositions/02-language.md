@@ -620,7 +620,13 @@ check of a setup secret). Constants are literals or lists of literals.
   also accepts a missing key.
 - Turning an identity into text and back is not possible (identities are
   opaque); commons' task-list keys are redesigned to store members as
-  identities instead (see `concept-changes-before-after.md`).
+  identities instead (see `concept-changes-before-after.md`). Reading
+  identities out of text (links in content) is a computation that gets the
+  app's `WireCx` (decided 2026-12-07, round 23).
+- A lookup that falls back to another lookup (a role by id, otherwise by
+  name, in the forum's `revokeRole`) takes two branches that repeat the
+  rest of the body. Candidate if more cases appear: a lookup's `otherwise`
+  naming a second lookup.
 
 ## 12. Changes
 
