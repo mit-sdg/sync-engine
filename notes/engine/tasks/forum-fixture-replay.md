@@ -26,6 +26,27 @@ placeholders).
    the failing step). A step that depends on something out of scope is
    listed and explained, not silently skipped.
 
+## What the fixtures hold (counted 2026-12-07)
+
+- **411 steps:** 370 `send` (to request addresses), 23 `setup`
+  (`register-user`), and 18 `concept` steps that call a concept action or
+  query directly (`Tracking._getUnread`, `Trashing.trash`, `Locking.lock`,
+  `Reacting._countByKind`, …): map these to the app's per-instance action
+  and query functions, with commons' leading `_` dropped.
+- **Error codes** are spelled `ITEM_ALREADY_PINNED`; the port's are
+  `ItemAlreadyPinned`. Map them at the edge (a transport's job), and
+  `BadInput` to `INVALID_INPUT` (21 steps). `VALIDATION_FAILED` and
+  `PASSWORD_INVALID_LENGTH` come from commons' concepts; match them in the
+  port or list them.
+- **Wire aliases** that commons accepts: the forum context sent as the text
+  `"forum"` (roles, pins), and a role by name (`"role": "administrator"` in
+  `/roles/revoke`). Prefer a mapping at the edge that turns `"forum"` into
+  the forum's identity; a role by name is a request-level difference: port
+  it as a request input if commons' fixture needs it, or list it.
+- Fixture identities such as `00000000-0000-4000-8000-00000000dead` are
+  ghosts: the edge decodes them as an identity of the expected kind that is
+  not a member, so the answer is the port's own `NotFound` path.
+
 ## Done means
 
 All eight fixtures pass (or each remaining difference is listed with its
