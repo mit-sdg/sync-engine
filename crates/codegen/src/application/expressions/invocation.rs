@@ -181,17 +181,41 @@ impl Body<'_, '_> {
 
     fn action_result(&mut self, expr: &c::Expr, target: &c::ConceptCall, invoke: &str) -> String {
         let discarded = self.discard_call == Some(expr.site);
-        let done = if discarded {
-            "Ok(_) => ()"
-        } else {
-            "Ok(output) => output"
-        };
-        let mut out = format!("match call_result({invoke})? {{\n{done},\n");
         let handlers: Vec<_> = self
             .handlers
             .iter()
             .filter(|handler| handler.call == expr.site)
             .collect();
+        if handlers.is_empty() {
+            let discard = if discarded && !matches!(self.ty(expr.value), c::Type::Unit) {
+                "let _ = "
+            } else {
+                ""
+            };
+            if self.request {
+                let result = format!("runtime::request_action({invoke})?");
+                return if discarded {
+                    format!("{{ {discard}{result}; }}")
+                } else {
+                    result
+                };
+            }
+            let action = format!("{}.{}", target.instance, target.name);
+            let outcome = self.temp("outcome");
+            let result = format!("runtime::reaction_action(flow, {action:?}, {outcome})?");
+            let result = if discarded {
+                format!("{discard}{result};")
+            } else {
+                result
+            };
+            return format!("{{ let {outcome} = {invoke}; {result} }}");
+        }
+        let done = if discarded {
+            "Ok(_) => ()"
+        } else {
+            "Ok(output) => output"
+        };
+        let mut out = format!("match runtime::call_result({invoke})? {{\n{done},\n");
         for handler in handlers {
             let code = &handler.code;
             let outcome = match &handler.action {
@@ -351,9 +375,9 @@ impl Body<'_, '_> {
         };
         if aggregate == Sum && self.app.types.value(present(expr.value)) == "usize" {
             return if missing(arg.value.value) {
-                format!("({list}).map(sum_counts).transpose()?")
+                format!("({list}).map(runtime::sum_counts).transpose()?")
             } else {
-                format!("sum_counts({list})?")
+                format!("runtime::sum_counts({list})?")
             };
         }
         let body = match aggregate {
@@ -370,14 +394,14 @@ impl Body<'_, '_> {
                 let equal = self.equal(*element, *element, "old", "item");
                 return if missing(arg.value.value) {
                     format!(
-                        "({list}).map(|items| distinct_by(items, |item| {hash}, |old, item| {equal}))"
+                        "({list}).map(|items| runtime::distinct_by(items, |item| {hash}, |old, item| {equal}))"
                     )
                 } else {
-                    format!("distinct_by({list}, |item| {hash}, |old, item| {equal})")
+                    format!("runtime::distinct_by({list}, |item| {hash}, |old, item| {equal})")
                 };
             }
             Distinct => {
-                "{ let mut seen = ::std::collections::HashSet::new(); items.into_iter().filter(|item| seen.insert(owned(item))).collect::<Vec<_>>() }"
+                "{ let mut seen = ::std::collections::HashSet::new(); items.into_iter().filter(|item| seen.insert(runtime::owned(item))).collect::<Vec<_>>() }"
             }
         };
         if missing(arg.value.value) {

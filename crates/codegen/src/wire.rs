@@ -4,36 +4,17 @@ use std::fmt::Write;
 
 use crate::{
     classifications::{Kind, Stages},
-    model::{BlockKind, MemberField, Model},
+    model::{MemberField, Model},
 };
 
-pub(crate) fn render(
-    out: &mut String,
-    model: &Model<'_>,
-    kinds: &[Kind<'_>],
-    module: &str,
-    parameters: &[String],
-    signatures: &str,
-) {
+pub(crate) fn render(out: &mut String, model: &Model<'_>, kinds: &[Kind<'_>], module: &str) {
     let mut codecs = String::new();
-    for parameter in parameters {
-        identity(&mut codecs, parameter);
-    }
-    for (id, block) in model.blocks.iter().enumerate() {
-        if matches!(block.kind, BlockKind::OwnedSet(_)) {
-            identity(&mut codecs, &model.identities[id]);
-        }
-        if let Some(row) = &block.row {
-            row_codec(&mut codecs, row, &member_fields(&block.fields));
-        }
-    }
     for kind in kinds {
         classification(&mut codecs, kind);
     }
     for stage in &model.stages {
         stage_codec(&mut codecs, model, stage);
     }
-    codecs.push_str(signatures);
     if !codecs.is_empty() {
         let _ = writeln!(
             out,
@@ -42,48 +23,65 @@ pub(crate) fn render(
     }
 }
 
-pub(crate) type Field<'a> = (&'a str, &'a str, bool);
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Field {
+    pub key: String,
+    pub name: String,
+    pub ty: String,
+    pub optional: bool,
+    pub set: bool,
+    pub default: Option<String>,
+}
 
-fn member_fields<'a>(fields: &'a [MemberField<'_>]) -> Vec<Field<'a>> {
+impl Field {
+    pub(crate) fn policy(&self) -> &'static str {
+        match (self.default.is_some(), self.optional, self.set) {
+            (false, false, false) => "required",
+            (false, true, false) => "optional",
+            (false, false, true) => "required_set",
+            (false, true, true) => "optional_set",
+            (true, _, false) => "defaulted",
+            (true, false, true) => "defaulted_set",
+            (true, true, true) => "defaulted_optional_set",
+        }
+    }
+}
+
+pub(crate) fn member_fields(fields: &[MemberField<'_>]) -> Vec<Field> {
     fields
         .iter()
-        .map(|field| {
-            (
-                field.ssf.name.as_str(),
-                field.name.as_str(),
-                field.ssf.optional,
-            )
+        .map(|field| Field {
+            key: field.ssf.name.clone(),
+            name: field.name.clone(),
+            ty: field.ty.clone(),
+            optional: field.ssf.optional,
+            set: false,
+            default: None,
         })
         .collect()
 }
 
-pub(crate) fn row_codec(out: &mut String, ty: &str, fields: &[Field<'_>]) {
-    header(out, ty);
-    encode_object(out, fields, |_, name| format!("&self.{name}"));
-    out.push_str(
-        "}\nfn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {\nOk(Self {\n",
-    );
-    decode_fields(out, fields, "value");
-    out.push_str("})\n}\n}\n");
-}
-
-fn header(out: &mut String, ty: &str) {
-    let _ = writeln!(
-        out,
-        "impl Wire for super::{ty} {{\nfn encode(&self, cx: &WireCx) -> Value {{"
-    );
-}
-
-fn identity(out: &mut String, ty: &str) {
-    header(out, ty);
-    let _ = writeln!(
-        out,
-        "cx.encode_identity(self.0)\n}}\n\
-        fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {{\n\
-        cx.decode_kind::<Self>(value).map(Self)\n}}\n}}\n\
-        impl From<super::{ty}> for ::engine::Ref {{\n\
-        fn from(id: super::{ty}) -> Self {{ id.0 }}\n}}"
-    );
+pub(crate) fn row(out: &mut String, name: &str, derives: &str, fields: &[Field]) {
+    out.push_str("::engine::wire_fields! {\n");
+    if !derives.is_empty() {
+        let _ = writeln!(out, "#[derive({derives})]");
+    }
+    let _ = writeln!(out, "pub struct {name} {{");
+    for field in fields {
+        let default = field
+            .default
+            .as_ref()
+            .map_or_else(String::new, |value| format!(", {value}"));
+        let _ = writeln!(
+            out,
+            "{}: {} => {}({:?}{default}),",
+            field.name,
+            field.ty,
+            field.policy(),
+            field.key
+        );
+    }
+    out.push_str("}\n}\n");
 }
 
 fn classification(out: &mut String, kind: &Kind<'_>) {
@@ -119,8 +117,8 @@ fn stage_codec(out: &mut String, model: &Model<'_>, stage: &Stages<'_>) {
             let _ = writeln!(out, "Self::{variant} => Value::Object(vec![]),");
         } else {
             let _ = writeln!(out, "Self::{variant} {{");
-            for (i, (_, field, _)) in fields.iter().enumerate() {
-                let _ = writeln!(out, "{field}: member_{i},");
+            for (i, field) in fields.iter().enumerate() {
+                let _ = writeln!(out, "{}: member_{i},", field.name);
             }
             out.push_str("} => ");
             encode_object(out, &fields, |i, _| format!("member_{i}"));
@@ -146,26 +144,30 @@ fn stage_codec(out: &mut String, model: &Model<'_>, stage: &Stages<'_>) {
     out.push_str("}\n}\n}\n");
 }
 
-fn stage_fields<'a>(model: &'a Model<'_>, block: Option<usize>) -> Vec<Field<'a>> {
+fn stage_fields(model: &Model<'_>, block: Option<usize>) -> Vec<Field> {
     block.map_or_else(Vec::new, |id| member_fields(&model.blocks[id].fields))
 }
 
-fn encode_object(out: &mut String, fields: &[Field<'_>], value: impl Fn(usize, &str) -> String) {
+fn encode_object(out: &mut String, fields: &[Field], value: impl Fn(usize, &str) -> String) {
     out.push_str("Value::Object(vec![\n");
-    for (i, &(name, field, _)) in fields.iter().enumerate() {
-        let expression = value(i, field);
-        let _ = writeln!(out, "({name:?}.into(), Wire::encode({expression}, cx)),");
+    for (i, field) in fields.iter().enumerate() {
+        let expression = value(i, &field.name);
+        let _ = writeln!(
+            out,
+            "({:?}.into(), Wire::encode({expression}, cx)),",
+            field.key
+        );
     }
     out.push_str("])\n");
 }
 
-fn decode_fields(out: &mut String, fields: &[Field<'_>], object: &str) {
-    for &(name, field, optional) in fields {
-        let value = if optional {
-            format!("{object}.field({name:?})?.unwrap_or(&Value::Null)")
+fn decode_fields(out: &mut String, fields: &[Field], object: &str) {
+    for field in fields {
+        let value = if field.optional {
+            format!("{object}.field({:?})?.unwrap_or(&Value::Null)", field.key)
         } else {
-            format!("{object}.required_field({name:?})?")
+            format!("{object}.required_field({:?})?", field.key)
         };
-        let _ = writeln!(out, "{field}: Wire::decode({value}, cx)?,");
+        let _ = writeln!(out, "{}: Wire::decode({value}, cx)?,", field.name);
     }
 }

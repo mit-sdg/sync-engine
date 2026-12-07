@@ -257,3 +257,36 @@ fn entropy_does_not_advance_replayable_randomness_or_rewind_at_a_savepoint() {
         matches!(result, Err(Failure::Fault(fault)) if fault.kind == FaultKind::EntropyUnavailable)
     );
 }
+
+#[test]
+fn finishing_a_refusal_undoes_only_its_writes_and_preserves_a_recorded_fault() {
+    use engine::application::finish_action;
+    let mut store = Store::new().unwrap();
+    let (_, runs, _) = queue(&mut store);
+    store
+        .flow(0, 0, |flow| {
+            let first = runs.tx(flow).add("First");
+            let mark = flow.savepoint();
+            let refused = runs.tx(flow).add("Refused");
+            assert_eq!(
+                finish_action(flow, mark, Err::<(), _>("No"), |code| code),
+                Call::Refused("No")
+            );
+            assert!(runs.read(flow).contains(first));
+            assert!(!runs.read(flow).contains(refused));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+
+    let result = store.flow(0, 0, |flow| {
+        let mark = flow.savepoint();
+        let _ = runs.tx(flow).add("Faulted");
+        flow.record_fault(Fault::execution("first fault"));
+        assert_eq!(
+            finish_action(flow, mark, Err::<(), _>("No"), |code| code),
+            Call::Faulted
+        );
+        Ok::<_, ()>(())
+    });
+    assert!(matches!(result, Err(Failure::Fault(fault)) if fault.declaration == "first fault"));
+}

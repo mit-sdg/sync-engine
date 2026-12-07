@@ -2,9 +2,7 @@
 mod state_access {
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Respondent(engine::Ref);
-
+    ::engine::wire_identity!(pub Respondent);
     impl Respondent {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -12,9 +10,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Question(engine::Ref);
-
+    ::engine::wire_identity!(pub Question);
     impl Question {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -22,9 +18,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Option(engine::Ref);
-
+    ::engine::wire_identity!(pub Option);
     impl Option {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -32,9 +26,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct ResponseId(engine::Ref);
-
+    ::engine::wire_identity!(pub ResponseId);
     impl ResponseId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -42,13 +34,14 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct Response {
-        pub respondent: Respondent,
-        pub question: Question,
-        pub chosen: engine::Set<Option>,
+    respondent: Respondent => required("respondent"),
+    question: Question => required("question"),
+    chosen: engine::Set<Option> => required("chosen"),
     }
-
+    }
     const RESPONSES: engine::Key = engine::Key::new("Responses");
     const RESPONSES_UNIQUE_RESPONDENT_AND_QUESTION: engine::Key =
         engine::Key::new("Responses: unique respondent and question");
@@ -322,77 +315,6 @@ mod state_access {
             respondent: Respondent,
             question: Question,
         ) -> ::std::option::Option<::std::vec::Vec<Option>>;
-    }
-    mod wire_impls {
-        use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::Respondent {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Respondent> for ::engine::Ref {
-            fn from(id: super::Respondent) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Question {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Question> for ::engine::Ref {
-            fn from(id: super::Question) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Option {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Option> for ::engine::Ref {
-            fn from(id: super::Option) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::ResponseId {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::ResponseId> for ::engine::Ref {
-            fn from(id: super::ResponseId) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Response {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("respondent".into(), Wire::encode(&self.respondent, cx)),
-                    ("question".into(), Wire::encode(&self.question, cx)),
-                    ("chosen".into(), Wire::encode(&self.chosen, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    respondent: Wire::decode(value.required_field("respondent")?, cx)?,
-                    question: Wire::decode(value.required_field("question")?, cx)?,
-                    chosen: Wire::decode(value.required_field("chosen")?, cx)?,
-                })
-            }
-        }
     }
 }
 

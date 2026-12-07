@@ -1,6 +1,7 @@
 //! Renders static dispatch from a checked app and its compositions.
 
 mod after;
+mod bindings;
 mod calls;
 mod direct;
 mod expressions;
@@ -8,7 +9,7 @@ mod input;
 mod reactions;
 mod requests;
 mod selection;
-mod source;
+
 mod steps;
 mod types;
 mod views;
@@ -28,7 +29,7 @@ pub use input::{app_file, build_app, flow_tree};
 struct Instance<'a> {
     ssf: &'a app::Instance,
     schema: &'a Schema,
-    interface: Interface,
+    interface: &'a Interface,
     action_calls: Vec<(String, String)>,
     query_calls: Vec<String>,
     name: String,
@@ -40,6 +41,7 @@ struct App<'a> {
     program: &'a c::Composition,
     names: Vec<String>,
     types: types::Types,
+    has_after: bool,
 }
 
 fn rust(name: &str) -> String {
@@ -78,6 +80,22 @@ pub fn generate_app(
     app: &app::App,
     program: &c::Composition,
 ) -> String {
+    let mut interfaces = HashMap::new();
+    for instance in &app.instances {
+        let name = &instance.concept.text;
+        interfaces
+            .entry(name.clone())
+            .or_insert_with(|| render::render(&schemas[name]).1);
+    }
+    render_app(schemas, &interfaces, app, program)
+}
+
+fn render_app(
+    schemas: &HashMap<String, Schema>,
+    interfaces: &HashMap<String, Interface>,
+    app: &app::App,
+    program: &c::Composition,
+) -> String {
     let mut names = Names::default();
     names.claim("computing");
     let mut instances: Vec<_> = app
@@ -88,7 +106,7 @@ pub fn generate_app(
             Instance {
                 ssf,
                 schema,
-                interface: render::render(schema).1,
+                interface: &interfaces[&ssf.concept.text],
                 name: names.claim(&snake(&ssf.name.text)),
                 module: format!("crate::{}", module(&ssf.concept.text)),
                 action_calls: Vec::new(),
@@ -162,6 +180,15 @@ pub fn generate_app(
         program,
         names,
         types: types::Types::default(),
+        has_after: program.declarations.iter().any(|declaration| {
+            matches!(
+                declaration.body,
+                c::Body::Reaction(c::Reaction {
+                    trigger: c::Trigger::After(_),
+                    ..
+                })
+            )
+        }),
     };
     app.types = types::Types::new(&app);
     let mut out = String::new();
@@ -171,32 +198,27 @@ pub fn generate_app(
     app.render_reactions(&mut out);
     app.render_views(&mut out);
     app.render_requests(&mut out);
+    app.render_entries(&mut out);
     app.render_after(&mut out);
-    let mut prelude = source::prelude(&out);
-    if !program.declarations.iter().any(|declaration| {
-        matches!(
-            declaration.body,
-            c::Body::Reaction(c::Reaction {
-                trigger: c::Trigger::After(_),
-                ..
-            })
-        )
-    }) {
-        prelude = prelude.replace(", after: &self.after", "");
-        out = out
-            .replace(", after: &self.after", "")
-            .replace(", after: &'a AfterQueue", "")
-            .replace(", after: AfterQueue", "")
-            .replace("let after = AfterQueue::new(&mut store)?;\n", "")
-            .replace(", after: &after", "")
-            .replace(", after, traces:", ", traces:");
-    }
-    format!(
-        "// Generated application.\nmod generated_app {{\n{prelude}\n{out}}}\npub use generated_app::*;\n"
-    )
+    format!("// Generated application.\nmod generated_app {{
+        #[allow(unused_imports)]
+        use ::engine::{{application as runtime, Call, Code, EntropyUnavailable, Failure, Fault, Flow, Ref, Reply, RequestEnd, Store, TraceId, wire::{{BadInput, Value, Wire, WireCx}}}};
+        #[allow(unused_imports)]
+        use runtime::Exit;
+        pub use runtime::{{NotFound, OriginAlias}};
+        {out}
+    }}\npub use generated_app::*;\n")
 }
 
 impl App<'_> {
+    fn context(&self) -> &'static str {
+        if self.has_after {
+            "Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after }"
+        } else {
+            "Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire }"
+        }
+    }
+
     fn state(&self, out: &mut String) {
         out.push_str("pub struct Concepts {\npub computing: crate::Computing,\n");
         for i in &self.instances {
@@ -218,8 +240,18 @@ impl App<'_> {
         for i in &self.instances {
             let _ = writeln!(out, "{}: {}::State,", i.name, i.module);
         }
-        out.push_str("}\nstruct Cx<'a> { states: &'a States, concepts: &'a Concepts, wire: &'a WireCx, after: &'a AfterQueue }\n");
-        out.push_str("pub struct OriginAlias<'a> { pub current: &'a str, pub original: &'a str }\npub struct App { store: Store, states: States, concepts: Concepts, wire: WireCx, after: AfterQueue, traces: Vec<Fault> }\n");
+        let cx_after = if self.has_after {
+            ", after: &'a AfterQueue"
+        } else {
+            ""
+        };
+        let app_after = if self.has_after {
+            ", after: AfterQueue"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "}}\nstruct Cx<'a> {{ states: &'a States, concepts: &'a Concepts, wire: &'a WireCx{cx_after} }}
+            pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx{app_after}, traces: Vec<Fault> }}");
         for i in &self.instances {
             let _ = writeln!(
                 out,
@@ -229,8 +261,18 @@ impl App<'_> {
             );
         }
         out.push_str("#[doc = \"Implement Computations and CodeViews for crate::Computing.\"]\nconst _: fn() = || { fn computing<T: Computations + CodeViews>() {} computing::<crate::Computing>(); };\n");
-        let state_start = out.len();
-        out.push_str("impl App {\npub fn start(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static) -> Result<Self, Fault> {\nSelf::start_with_origin_aliases(initial, concepts, now, seed, entropy, &[])\n}\npub fn start_with_origin_aliases(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static, aliases: &[OriginAlias<'_>]) -> Result<Self, Fault> {\nlet mut store = Store::with_entropy(entropy)?;\nlet states = States {\n");
+        let initial_arg = if self.instances.iter().any(Instance::needs_initial) {
+            "initial"
+        } else {
+            "_initial"
+        };
+        let _ = writeln!(out, "impl App {{
+            pub fn start(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static) -> Result<Self, Fault> {{
+                Self::start_with_origin_aliases(initial, concepts, now, seed, entropy, &[])
+            }}
+            pub fn start_with_origin_aliases({initial_arg}: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static, aliases: &[OriginAlias<'_>]) -> Result<Self, Fault> {{
+                let mut store = Store::with_entropy(entropy)?;
+                let states = States {{");
         for i in &self.instances {
             let initial = if i.needs_initial() {
                 format!(", initial.{}", i.name)
@@ -243,30 +285,44 @@ impl App<'_> {
                 i.name, i.module
             );
         }
-        out.push_str(
-            "};\nlet after = AfterQueue::new(&mut store)?;\nlet mut wire = WireCx::default();\n",
-        );
+        out.push_str("};\n");
+        if self.has_after {
+            out.push_str("let after = AfterQueue::new(&mut store)?;\n");
+        }
+        out.push_str("let mut wire = WireCx::default();\n");
         for i in &self.instances {
             let _ = writeln!(
                 out,
-                "for (set, origin) in states.{}.wire_origins() {{ register_origin(&mut wire, &format!(\"{{}}.{{set}}\", {:?}), origin, aliases)?; }}",
+                "for (set, origin) in states.{}.wire_origins() {{ runtime::register_origin(&mut wire, &format!(\"{{}}.{{set}}\", {:?}), origin, aliases)?; }}",
                 i.name, i.ssf.name.text
             );
         }
         self.types.kinds(out);
-        out.push_str("let cx = &Cx { states: &states, concepts: &concepts, wire: &wire, after: &after };\nstore.startup(now, seed, |flow| {\n");
-        if self.program.graph.started.is_empty()
-            && let Some(at) = out[state_start..].rfind("let cx")
-        {
-            out.insert(state_start + at + 4, '_');
+        if !self.program.graph.started.is_empty() {
+            let after = if self.has_after {
+                ", after: &after"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                out,
+                "let cx = &Cx {{ states: &states, concepts: &concepts, wire: &wire{after} }};"
+            );
         }
-        if !self.instances.iter().any(Instance::needs_initial)
-            && let Some(at) = out[state_start..].find("start_with_origin_aliases(initial: Initial")
-        {
-            out.insert(state_start + at + "start_with_origin_aliases(".len(), '_');
-        }
+        out.push_str("store.startup(now, seed, |");
+        out.push_str(if self.program.graph.started.is_empty() {
+            "_flow"
+        } else {
+            "flow"
+        });
+        out.push_str("| {\n");
         self.dispatch_reactions("startup", &self.program.graph.started, None, out);
-        out.push_str("Ok(())\n}).map_err(|error| match error { Failure::Fault(fault) => fault, Failure::Refused(code) => Fault::execution(code) })?;\nOk(Self { store, states, concepts, wire, after, traces: Vec::new() })\n}\npub fn wire(&self) -> &WireCx { &self.wire }\npub fn trace(&self, id: TraceId) -> Option<&Fault> { usize::try_from(id.0).ok().and_then(|index| self.traces.get(index)) }\n}\n");
+        out.push_str("Ok(())\n}).map_err(|error| match error { Failure::Fault(fault) => fault, Failure::Refused(code) => Fault::execution(code) })?;\n");
+        let after = if self.has_after { ", after" } else { "" };
+        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire{after}, traces: Vec::new() }})\n}}
+            pub fn wire(&self) -> &WireCx {{ &self.wire }}
+            pub fn trace(&self, id: TraceId) -> Option<&Fault> {{ usize::try_from(id.0).ok().and_then(|index| self.traces.get(index)) }}
+        }}");
     }
 }
 
@@ -276,5 +332,56 @@ impl Instance<'_> {
             .singletons
             .iter()
             .any(|row| crate::state::needs_initial(&row.count, row.fields.iter()))
+    }
+}
+
+impl App<'_> {
+    fn render_entries(&self, out: &mut String) {
+        let context = self.context();
+        if self
+            .program
+            .declarations
+            .iter()
+            .any(|d| matches!(d.body, c::Body::Request(_)))
+        {
+            let _ = writeln!(out, "type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
+            impl App {{
+                fn run_request<I, A>(&mut self, now: u64, seed: u64, input: I, run: RunRequest<I, A>) -> Reply<A, Code> {{
+                    let cx = {context};
+                    let result = self.store.flow(now, seed, |flow| {{
+                        let result = run(&cx, flow, input);
+                        runtime::request_end(flow, result)
+                    }});
+                    Reply::from_flow(result, |fault| runtime::record_trace(&mut self.traces, fault))
+                }}
+            }}
+            mod request_runtime {{ use super::*; pub(super) fn dispatch<I: Wire, A: Wire>(app: &mut App, now: u64, seed: u64, input: &Value, run: RunRequest<I, A>) -> Reply<Value, Code> {{
+                let Ok(input) = I::decode(input, app.wire()) else {{ return Reply::Failed(\"BadInput\") }};
+                match app.run_request(now, seed, input, run) {{
+                    Reply::Answered(answer) => Reply::Answered(answer.encode(app.wire())),
+                    Reply::Failed(code) => Reply::Failed(code),
+                    Reply::CommittedError(code) => Reply::CommittedError(code),
+                    Reply::Faulted(trace) => Reply::Faulted(trace),
+                }}
+            }}");
+            out.push_str(include_str!("application/request_methods.rs.txt"));
+            out.push_str("}\n");
+        }
+        if self
+            .program
+            .declarations
+            .iter()
+            .any(|d| matches!(d.body, c::Body::View(_)))
+        {
+            let _ = writeln!(out, "impl App {{
+                fn read_view<T>(&mut self, now: u64, read: impl FnOnce(&Cx<'_>, &Flow) -> Result<T, NotFound>) -> Result<T, NotFound> {{
+                    let cx = {context};
+                    self.store.read(now, |flow| read(&cx, flow)).map_err(|error| match error {{
+                        Failure::Refused(error) => error,
+                        Failure::Fault(fault) => fault.into(),
+                    }})
+                }}
+            }}");
+        }
     }
 }

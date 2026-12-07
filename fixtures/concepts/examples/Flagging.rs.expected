@@ -4,9 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Reporter(engine::Ref);
-
+    ::engine::wire_identity!(pub Reporter);
     impl Reporter {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -14,9 +12,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Target(engine::Ref);
-
+    ::engine::wire_identity!(pub Target);
     impl Target {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -24,9 +20,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct FlagId(engine::Ref);
-
+    ::engine::wire_identity!(pub FlagId);
     impl FlagId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -34,14 +28,15 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct Flag {
-        pub reporter: Reporter,
-        pub target: Target,
-        pub reason: values::Reason,
-        pub stage: FlagStage,
+    reporter: Reporter => required("reporter"),
+    target: Target => required("target"),
+    reason: values::Reason => required("reason"),
+    stage: FlagStage => required("stage"),
     }
-
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum Stage {
         Open,
@@ -322,18 +317,39 @@ mod state_access {
         AlreadyOpen,
     }
 
+    impl FlagRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::AlreadyOpen => "AlreadyOpen",
+            }
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum UpholdRefusal {
         /// the flag is not open
         NotOpen,
     }
 
+    impl UpholdRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::NotOpen => "NotOpen",
+            }
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum DismissRefusal {
         /// the flag is not open
         NotOpen,
     }
 
+    impl DismissRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::NotOpen => "NotOpen",
+            }
+        }
+    }
     pub trait Actions {
         fn flag(
             &self,
@@ -351,17 +367,19 @@ mod state_access {
         ) -> Result<(), DismissRefusal>;
     }
 
+    ::engine::wire_fields! {
     pub struct OpenRow {
-        pub flag: FlagId,
-        pub target: Target,
-        pub reason: values::Reason,
+    flag: FlagId => required("flag"),
+    target: Target => required("target"),
+    reason: values::Reason => required("reason"),
     }
-
+    }
+    ::engine::wire_fields! {
     pub struct FlagDetailsRow {
-        pub target: Target,
-        pub stage: Stage,
+    target: Target => required("target"),
+    stage: Stage => required("stage"),
     }
-
+    }
     pub trait Queries {
         fn open(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<OpenRow>;
         fn flag_details(
@@ -372,63 +390,6 @@ mod state_access {
     }
     mod wire_impls {
         use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::Reporter {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Reporter> for ::engine::Ref {
-            fn from(id: super::Reporter) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Target {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Target> for ::engine::Ref {
-            fn from(id: super::Target) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::FlagId {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::FlagId> for ::engine::Ref {
-            fn from(id: super::FlagId) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Flag {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("reporter".into(), Wire::encode(&self.reporter, cx)),
-                    ("target".into(), Wire::encode(&self.target, cx)),
-                    ("reason".into(), Wire::encode(&self.reason, cx)),
-                    ("stage".into(), Wire::encode(&self.stage, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    reporter: Wire::decode(value.required_field("reporter")?, cx)?,
-                    target: Wire::decode(value.required_field("target")?, cx)?,
-                    reason: Wire::decode(value.required_field("reason")?, cx)?,
-                    stage: Wire::decode(value.required_field("stage")?, cx)?,
-                })
-            }
-        }
         impl Wire for super::Stage {
             fn encode(&self, _: &WireCx) -> Value {
                 let name = match self {
@@ -474,36 +435,6 @@ mod state_access {
                         explanation: Wire::decode(fields.required_field("explanation")?, cx)?,
                     }),
                 }
-            }
-        }
-        impl Wire for super::OpenRow {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("flag".into(), Wire::encode(&self.flag, cx)),
-                    ("target".into(), Wire::encode(&self.target, cx)),
-                    ("reason".into(), Wire::encode(&self.reason, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    flag: Wire::decode(value.required_field("flag")?, cx)?,
-                    target: Wire::decode(value.required_field("target")?, cx)?,
-                    reason: Wire::decode(value.required_field("reason")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::FlagDetailsRow {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("target".into(), Wire::encode(&self.target, cx)),
-                    ("stage".into(), Wire::encode(&self.stage, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    target: Wire::decode(value.required_field("target")?, cx)?,
-                    stage: Wire::decode(value.required_field("stage")?, cx)?,
-                })
             }
         }
     }

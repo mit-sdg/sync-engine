@@ -54,3 +54,17 @@ request flatExpressionRows()
 
 view brokenCodeRead(post: Posting.Post) : (body: Posting.Body)
   reads Posting
+
+request end()
+  answer (ok: true)
+
+request replaceBody(post, body: Posting.Body)
+  Posting.replaceBody(post, tx: body)
+  answer (post)
+
+view topicPage(start: Count, size: Count) : many (name)
+  each topic in Topics.categories()
+  name = topic.name
+  order by name
+  offset start
+  limit size

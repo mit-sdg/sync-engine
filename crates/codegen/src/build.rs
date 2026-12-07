@@ -8,14 +8,6 @@ use crate::{errors, file, names};
 
 /// Generates includable Rust files from a tree of `.concept` files.
 pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
-    build_with_app(concepts_dir, out_dir, None)
-}
-
-pub(crate) fn build_with_app(
-    concepts_dir: &Path,
-    out_dir: &Path,
-    app: Option<(&Path, String)>,
-) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", concepts_dir.display());
     let mut paths = Vec::new();
     concept_paths(concepts_dir, &mut paths)?;
@@ -23,31 +15,39 @@ pub(crate) fn build_with_app(
 
     let mut outputs = Vec::new();
     let mut problems = Vec::new();
-    let mut claimed: HashMap<PathBuf, &Path> = HashMap::new();
-    if let Some((path, source)) = app {
-        let output = out_dir.join("app.rs");
-        claimed.insert(output.clone(), path);
-        outputs.push((output, source));
-    }
     for path in &paths {
         println!("cargo:rerun-if-changed={}", path.display());
         match file(path, |warning| println!("cargo:warning={warning}")) {
-            Ok(source) => {
-                let concept = path
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .unwrap_or_default();
-                let module = names::module(concept);
-                let stem = module.strip_prefix("r#").unwrap_or(&module);
-                let output = out_dir.join(format!("{stem}.rs"));
-                if let Some(first) = claimed.get(&output) {
-                    problems.push(errors::collision(&output, first, path));
-                } else {
-                    claimed.insert(output.clone(), path.as_path());
-                    outputs.push((output, source));
-                }
-            }
+            Ok(source) => outputs.push((path.as_path(), source)),
             Err(error) => problems.push(error),
+        }
+    }
+    write_outputs(out_dir, outputs, problems)
+}
+
+pub(crate) fn write_outputs(
+    out_dir: &Path,
+    modules: Vec<(&Path, String)>,
+    mut problems: Vec<String>,
+) -> Result<(), String> {
+    let mut outputs = Vec::new();
+    let mut claimed: HashMap<PathBuf, &Path> = HashMap::new();
+    for (path, source) in modules {
+        let output = if path.extension().is_some_and(|extension| extension == "app") {
+            out_dir.join("app.rs")
+        } else {
+            let concept = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default();
+            let module = names::module(concept);
+            out_dir.join(format!("{}.rs", crate::model::bare(&module)))
+        };
+        if let Some(first) = claimed.get(&output) {
+            problems.push(errors::collision(&output, first, path));
+        } else {
+            claimed.insert(output.clone(), path);
+            outputs.push((output, source));
         }
     }
     if !problems.is_empty() {

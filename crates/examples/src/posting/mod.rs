@@ -16,6 +16,10 @@ impl Actions for Posting {
         tx.posts().set_body(post, body);
     }
 
+    fn replace_body(&self, tx: &mut Tx<'_>, post: PostId, body: values::Body) {
+        tx.posts().set_body(post, body);
+    }
+
     fn delete(&self, tx: &mut Tx<'_>, post: PostId) {
         let _ = tx.posts().remove(post);
     }

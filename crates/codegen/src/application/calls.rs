@@ -187,35 +187,36 @@ impl App<'_> {
         let _ = writeln!(
             out,
             "let Ok(mut tx) = cx.states.{state}.tx(flow) else {{ return Call::Faulted; }};
-            {result}{module}::Actions::{method}(&cx.concepts.{state}, &mut tx{args});
-            if flow.faulted() {{ return Call::Faulted; }}"
+            {result}{module}::Actions::{method}(&cx.concepts.{state}, &mut tx{args});"
         );
+        let checks_output = has_owned_output(i, call);
+        let (finish, end) = if checks_output {
+            ("let finished = ", ";")
+        } else {
+            ("", "")
+        };
         if let Some(refusal) = &call.names.refusal {
-            if call.outputs.is_empty() {
-                out.push_str("if let Err(refusal) = result {\n");
-            } else {
-                out.push_str(
-                    "let output = match result {\nOk(output) => output,\nErr(refusal) => {\n",
-                );
-            }
-            out.push_str("flow.undo_to(mark);\nreturn Call::Refused(match refusal {\n");
-            for (code, variant) in schema.refusals.iter().zip(&call.names.variants) {
-                let _ = writeln!(out, "{module}::{refusal}::{variant} => {:?},", code.code);
-            }
-            out.push_str("});\n}\n");
-            if !call.outputs.is_empty() {
-                out.push_str("};\n");
-            }
-        }
-
-        if has_owned_output(i, call) {
             let _ = writeln!(
                 out,
-                "let read = match cx.states.{state}.read_tx(flow) {{ Ok(read) => read, Err(fault) => {{ flow.record_fault(fault); return Call::Faulted; }} }};"
+                "{finish}runtime::finish_action(flow, mark, result, {module}::{refusal}::code){end}"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "{finish}runtime::finish_infallible(flow, {output}){end}"
+            );
+        }
+        if checks_output {
+            out.push_str("let Call::Done(output) = finished else { return finished; };\n");
+            let _ = writeln!(
+                out,
+                "let Ok(read) = runtime::checked_read(flow, || cx.states.{state}.read_tx(flow)) else {{ return Call::Faulted; }};"
             );
             output_checks(i, call, "output", "return Call::Faulted", &label, out);
+            out.push_str("Call::Done(output)\n}\n");
+        } else {
+            out.push_str("}\n");
         }
-        let _ = writeln!(out, "Call::Done({output})\n}}");
         let Some(triggers) = self.triggers(i, &schema.name) else {
             return;
         };
@@ -242,7 +243,7 @@ impl App<'_> {
                     })
                 });
                 if used && !copy_part(part) {
-                    format!(", owned(&{name})")
+                    format!(", runtime::owned(&{name})")
                 } else {
                     format!(", {name}")
                 }
@@ -262,7 +263,10 @@ impl App<'_> {
         if !triggers.when.is_empty() {
             out.push_str("let reactions = (|| {\n");
             self.dispatch_reactions("action", &triggers.when, Some(&invocation), out);
-            let _ = writeln!(out, "Ok(())\n}})();\ncall_end(reactions, {output})\n}}");
+            let _ = writeln!(
+                out,
+                "Ok(())\n}})();\nruntime::call_end(reactions, {output})\n}}"
+            );
             return;
         }
         let _ = writeln!(out, "Call::Done({output})\n}}");
@@ -286,12 +290,12 @@ impl App<'_> {
         );
         let _ = writeln!(
             out,
-            "let read = checked_read(flow, || cx.states.{state}.read_tx(flow))?;"
+            "let read = runtime::checked_read(flow, || cx.states.{state}.read_tx(flow))?;"
         );
         member_checks(i, call, &params, false, &label, out);
         let invoke = format!("{module}::Queries::{method}(&cx.concepts.{state}, &read{args})");
         if has_owned_output(i, call) {
-            let _ = writeln!(out, "let output = read_result(flow, {invoke})?;");
+            let _ = writeln!(out, "let output = runtime::read_result(flow, {invoke})?;");
             match call.shape {
                 c::RowCount::One => output_checks(i, call, "output", "?", &label, out),
                 count => {
@@ -307,7 +311,7 @@ impl App<'_> {
             }
             out.push_str("Ok(output)\n}\n");
         } else {
-            let _ = writeln!(out, "read_result(flow, {invoke})\n}}");
+            let _ = writeln!(out, "runtime::read_result(flow, {invoke})\n}}");
         }
     }
 }
@@ -345,7 +349,7 @@ fn output_checks(
         };
         let contains = contains(part, &value, method);
         let declaration = format!("{label}.{}", part.name);
-        let check = format!("check_output(flow, {declaration:?}, {contains})");
+        let check = format!("runtime::check_output(flow, {declaration:?}, {contains})");
         if failure == "?" {
             let _ = writeln!(out, "{check}?;");
         } else {
@@ -387,6 +391,18 @@ fn member_checks(
     label: &str,
     out: &mut String,
 ) {
+    if action
+        && call.inputs.iter().any(|part| {
+            i.identity_part(part)
+                .is_some_and(|(_, set, _)| set.owner == Owner::Concept)
+        })
+    {
+        let state = &i.name;
+        let _ = writeln!(
+            out,
+            "let Ok(read) = runtime::checked_read(flow, || cx.states.{state}.read_tx(flow)) else {{ return Call::Faulted; }};"
+        );
+    }
     for (part, (name, _)) in call.inputs.iter().zip(params) {
         let Some((_, set, method)) = i.identity_part(part) else {
             continue;
@@ -397,13 +413,9 @@ fn member_checks(
         let contains = contains(part, name, method);
         let code = format!("{}NotFound", title(&part.name));
         if action {
-            let state = &i.name;
             let _ = writeln!(
                 out,
-                "let read = match cx.states.{state}.read_tx(flow) {{
-                Ok(read) => read,
-                Err(fault) => {{ flow.record_fault(fault); return Call::Faulted; }}
-            }};\nif !({contains}) {{ return Call::Refused({code:?}); }}"
+                "if !({contains}) {{ return Call::Refused({code:?}); }}"
             );
         } else {
             let miss = if call.shape == c::RowCount::One {
@@ -422,6 +434,7 @@ pub(super) fn call_parameters(i: &Instance<'_>, call: &Call<'_>) -> Vec<(String,
         "cx",
         "flow",
         "read",
+        "tx",
         "mark",
         "output",
         "result",
@@ -458,8 +471,8 @@ pub(super) fn forward_query(
     handle: QueryHandle,
 ) -> String {
     match (shape, handle) {
-        (c::RowCount::One, QueryHandle::Direct) => format!("direct_read({invocation})"),
+        (c::RowCount::One, QueryHandle::Direct) => format!("runtime::direct_read({invocation})"),
         (c::RowCount::One, QueryHandle::View) => invocation.into(),
-        (_, _) => format!("query_value({flow}, {invocation})"),
+        (_, _) => format!("runtime::query_value({flow}, {invocation})"),
     }
 }

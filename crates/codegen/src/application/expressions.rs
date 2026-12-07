@@ -21,7 +21,7 @@ pub(super) struct Body<'a, 'app> {
     names: Names,
     pub handlers: &'a [c::Handler],
     pub step_outputs: Vec<c::Local>,
-    pub handled_bindings: Vec<Vec<c::Local>>,
+    pub used: super::bindings::Reads,
     pub discard_call: Option<c::Site>,
     pub request: bool,
     pub answer: Option<c::Value>,
@@ -69,7 +69,7 @@ impl<'a, 'app> Body<'a, 'app> {
             names,
             handlers: &[],
             step_outputs: Vec::new(),
-            handled_bindings: Vec::new(),
+            used: super::bindings::Reads::default(),
             discard_call: None,
             request: false,
             answer: None,
@@ -78,36 +78,18 @@ impl<'a, 'app> Body<'a, 'app> {
         }
     }
 
-    pub(super) fn mark_unused(&self, source: &mut String) {
-        for bindings in &self.handled_bindings {
-            let names = bindings
-                .iter()
-                .map(|local| self.var(local.id))
-                .collect::<Vec<_>>();
-            let original = format!("let ({},) = 'step:", names.join(", "));
-            let new = bindings
-                .iter()
-                .zip(names)
-                .map(|(local, name)| {
-                    if self.reads.contains(&local.id) {
-                        name.to_owned()
-                    } else {
-                        "_".into()
-                    }
-                })
-                .collect::<Vec<_>>();
-            *source = source.replace(&original, &format!("let ({},) = 'step:", new.join(", ")));
-        }
-        super::source::mark_unused_locals(
-            source,
-            self.locals.values().map(|(name, _)| name.clone()),
-        );
-    }
-
     pub(super) fn local(&mut self, local: &c::Local) -> String {
         self.locals
             .entry(local.id)
-            .or_insert_with(|| (self.names.claim(&snake(&local.name)), local.value))
+            .or_insert_with(|| {
+                let name = self.names.claim(&snake(&local.name));
+                let name = if self.used.contains(&local.id) || name.starts_with('_') {
+                    name
+                } else {
+                    format!("_{}", crate::model::bare(&name))
+                };
+                (name, local.value)
+            })
             .0
             .clone()
     }
@@ -136,7 +118,7 @@ impl<'a, 'app> Body<'a, 'app> {
         if move_value || self.copy(value) {
             name.into()
         } else if matches!(self.ty(value), c::Type::Value(name) if name != "Text") {
-            format!("owned(&{name})")
+            format!("runtime::owned(&{name})")
         } else {
             format!("({name}).clone()")
         }
@@ -165,7 +147,7 @@ impl<'a, 'app> Body<'a, 'app> {
                 let original = self.locals.get(id).map_or(expr.value, |(_, value)| *value);
                 self.adapt(
                     if self.borrowed.contains(id) {
-                        format!("owned({name})")
+                        format!("runtime::owned({name})")
                     } else {
                         self.use_value(name, original, self.movable.contains(id))
                     },
@@ -412,7 +394,11 @@ impl<'a, 'app> Body<'a, 'app> {
                 let converted = self.adapt("value".into(), present(actual), present(expected));
                 format!("({code}).map(|value| {converted})")
             }
-            (true, false) => self.adapt(format!("present({code})?"), present(actual), expected),
+            (true, false) => self.adapt(
+                format!("runtime::present({code})?"),
+                present(actual),
+                expected,
+            ),
             (false, true) => format!("Some({})", self.adapt(code, actual, present(expected))),
             (false, false) => match (self.ty(actual), self.ty(expected)) {
                 (c::Type::Identity(_), c::Type::Identity(_)) => {
@@ -469,7 +455,7 @@ impl<'a, 'app> Body<'a, 'app> {
                 if ty == "String" {
                     format!("String::from({text:?})")
                 } else {
-                    format!("literal::<{ty}>(Value::String({text:?}.into()), {cx})?")
+                    format!("runtime::literal::<{ty}>(Value::String({text:?}.into()), {cx})?")
                 }
             }
             c::Literal::Number(number) => {
@@ -480,7 +466,7 @@ impl<'a, 'app> Body<'a, 'app> {
                         |_| format!("Value::Decimal({number:?}.into())"),
                         |n| format!("Value::Integer({n})"),
                     );
-                    format!("literal::<{ty}>({wire}, {cx})?")
+                    format!("runtime::literal::<{ty}>({wire}, {cx})?")
                 }
             }
             c::Literal::Classification(variant) => {
@@ -636,16 +622,6 @@ impl<'a, 'app> Body<'a, 'app> {
         self.comparison_operand(expr)
     }
 
-    pub(super) fn is_set(&self, value: c::Value) -> bool {
-        matches!(
-            self.ty(value),
-            c::Type::List {
-                order: c::ListOrder::Set,
-                ..
-            }
-        )
-    }
-
     pub(super) fn has_set(&self, value: c::Value) -> bool {
         match self.ty(value) {
             c::Type::List { element, order } => {
@@ -658,26 +634,26 @@ impl<'a, 'app> Body<'a, 'app> {
 
     fn semantic_hash(&self, value: c::Value, name: &str) -> String {
         if !self.has_set(value) {
-            return format!("value_hash({name})");
+            return format!("runtime::value_hash({name})");
         }
         if missing(value) {
             let present = self.semantic_hash(present(value), "item");
             let name = name.trim_start_matches('&');
-            return format!("value_hash(&({name}).as_ref().map(|item| {present}))");
+            return format!("runtime::value_hash(&({name}).as_ref().map(|item| {present}))");
         }
         match self.ty(value) {
             c::Type::List { element, order } => {
                 let item = if self.has_set(*element) {
                     format!("|item| {}", self.semantic_hash(*element, "item"))
                 } else {
-                    "value_hash".into()
+                    "runtime::value_hash".into()
                 };
                 let name = name.trim_start_matches('&');
                 let each = format!("({name}).iter().map({item})");
                 if *order == c::ListOrder::Set {
-                    format!("set_hash({each})")
+                    format!("runtime::set_hash({each})")
                 } else {
-                    format!("ordered_hash({each})")
+                    format!("runtime::ordered_hash({each})")
                 }
             }
             c::Type::Row { fields, .. } => {
@@ -690,9 +666,9 @@ impl<'a, 'app> Body<'a, 'app> {
                         )
                     })
                     .collect::<Vec<_>>();
-                format!("value_hash(&[{}])", hashes.join(", "))
+                format!("runtime::value_hash(&[{}])", hashes.join(", "))
             }
-            _ => format!("value_hash({name})"),
+            _ => format!("runtime::value_hash({name})"),
         }
     }
 
@@ -747,9 +723,9 @@ impl<'a, 'app> Body<'a, 'app> {
                         && !self.has_set(*right)
                         && self.app.types.value(*left) == self.app.types.value(*right)
                     {
-                        return format!("same_hash_set({a}, {b})");
+                        return format!("runtime::same_hash_set({a}, {b})");
                     }
-                    return format!("same_set({a}, {b}, |left, right| {equal})");
+                    return format!("runtime::same_set({a}, {b}, |left, right| {equal})");
                 }
                 format!(
                     "({a}).len() == ({b}).len() && ({a}).iter().zip(({b}).iter()).all(|(left, right)| {equal})"

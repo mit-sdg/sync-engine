@@ -150,3 +150,77 @@ fn engine_collections_and_numbers_round_trip() -> Result<(), BadInput> {
     assert_eq!(TraceId::decode(&TraceId(23).encode(&cx), &cx)?, TraceId(23));
     Ok(())
 }
+
+engine::wire_fields! {
+    #[derive(Debug, PartialEq, Eq)]
+    struct FieldPolicies {
+        ordered: Vec<usize> => required("ordered"),
+        maybe: Option<usize> => optional("maybe"),
+        size: usize => defaulted("size", |_| Ok::<_, BadInput>(20)),
+        unique: Vec<usize> => required_set("unique"),
+    }
+}
+
+fn number_list(values: &[i128]) -> Value {
+    Value::List(values.iter().copied().map(Value::Integer).collect())
+}
+
+#[test]
+fn field_declarations_preserve_order_and_distinguish_missing_defaults_from_null() {
+    let cx = WireCx::default();
+    let fields = || {
+        vec![
+            ("unique", number_list(&[3, 2])),
+            ("ordered", number_list(&[1, 1])),
+        ]
+    };
+    let value = engine::wire::object(fields());
+    let decoded = FieldPolicies::decode(&value, &cx).unwrap();
+    assert_eq!(
+        decoded,
+        FieldPolicies {
+            ordered: vec![1, 1],
+            maybe: None,
+            size: 20,
+            unique: vec![3, 2]
+        }
+    );
+    assert_eq!(
+        decoded.encode(&cx),
+        engine::wire::object(vec![
+            ("ordered", number_list(&[1, 1])),
+            ("maybe", Value::Null),
+            ("size", Value::Integer(20)),
+            ("unique", number_list(&[3, 2])),
+        ])
+    );
+    let explicit_null = engine::wire::object(
+        fields()
+            .into_iter()
+            .chain([("size", Value::Null)])
+            .collect(),
+    );
+    assert!(FieldPolicies::decode(&explicit_null, &cx).is_err());
+}
+
+#[test]
+fn field_declarations_reject_duplicate_keys_and_duplicate_set_elements() {
+    let cx = WireCx::default();
+    let duplicate_key = engine::wire::object(vec![
+        ("ordered", number_list(&[])),
+        ("ordered", number_list(&[])),
+        ("unique", number_list(&[])),
+    ]);
+    assert_eq!(
+        FieldPolicies::decode(&duplicate_key, &cx),
+        Err(BadInput::DuplicateField("ordered".into()))
+    );
+    let duplicate_element = engine::wire::object(vec![
+        ("ordered", number_list(&[])),
+        ("unique", number_list(&[2, 2])),
+    ]);
+    assert_eq!(
+        FieldPolicies::decode(&duplicate_element, &cx),
+        Err(BadInput::DuplicateElement)
+    );
+}

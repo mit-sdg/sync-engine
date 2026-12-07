@@ -1,61 +1,19 @@
+type AfterQueue = runtime::AfterQueue<AfterRun>;
+
 impl App {
     pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> {
-        self.store.read(0, |flow| {
-            let pending = self.after.pending.read(flow);
-            Ok(pending.iter().filter_map(|id| pending.get(id).cloned()).collect())
-        }).map_err(flow_fault)
+        self.after.pending(&mut self.store)
     }
 
     pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> {
-        self.store.read(0, |flow| {
-            let failed = self.after.failed.read(flow);
-            Ok(failed.iter().filter_map(|id| failed.get(id).cloned()).collect())
-        }).map_err(flow_fault)
+        self.after.failed(&mut self.store)
     }
 
     pub fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
         let cx = Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after };
-        let mut outcomes = Vec::new();
-        loop {
-            let mut running = None;
-            let result = self.store.flow(now, seed, |flow| {
-                let pending = self.after.pending.read(flow);
-                let Some((id, run)) = pending.iter().next().and_then(|id| pending.get(id).cloned().map(|run| (id, run))) else {
-                    return Ok(());
-                };
-                running = Some((id, run));
-                let Some((_, run)) = &running else { return Ok(()); };
-                let result = run_after_payload(&cx, flow, run);
-                request_end(flow, result)?;
-                self.after.pending.tx(flow).remove(id);
-                Ok(())
-            });
-            let Some((id, run)) = running else { break };
-            let reaction = run.reaction();
-            match result {
-                Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
-                Err(error) => {
-                    let trace = record_trace(&mut self.traces, flow_fault(error));
-                    let archived = self.store.flow(now, seed, |flow| {
-                        self.after.failed.tx(flow).set(id, FailedAfter { run, trace });
-                        self.after.pending.tx(flow).remove(id);
-                        Ok::<_, Code>(())
-                    });
-                    if let Err(error) = archived {
-                        record_trace(&mut self.traces, flow_fault(error));
-                        break;
-                    }
-                    outcomes.push(AfterOutcome::Failed { reaction, trace });
-                }
-            }
-        }
-        outcomes
-    }
-}
-
-fn flow_fault(error: Failure<Code>) -> Fault {
-    match error {
-        Failure::Fault(fault) => fault,
-        Failure::Refused(code) => Fault::execution(code),
+        self.after.drain(
+            &mut self.store, &mut self.traces, now, seed, AfterRun::reaction,
+            |flow, run| run_after_payload(&cx, flow, run),
+        )
     }
 }

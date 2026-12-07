@@ -1,0 +1,139 @@
+//! Transactional delivery of generated reaction payloads.
+
+use crate::{
+    Code, Failure, Fault, Flow, Key, Relations, Store, Table, TableOrder, TableSource, TraceId,
+};
+
+use super::{Exit, record_trace, request_end};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedAfter<T> {
+    pub run: T,
+    pub trace: TraceId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AfterOutcome {
+    Done {
+        reaction: &'static str,
+    },
+    Failed {
+        reaction: &'static str,
+        trace: TraceId,
+    },
+}
+
+/// Pending and failed reaction payloads in their delivery order.
+pub struct AfterQueue<T> {
+    pending: Table<T>,
+    failed: Table<FailedAfter<T>>,
+}
+
+impl<T: Clone + 'static> AfterQueue<T> {
+    pub fn new(store: &mut Store) -> Result<Self, Fault> {
+        const PENDING: Key = Key::new("Pending after runs");
+        const FAILED: Key = Key::new("Failed after runs");
+        let relations = Relations::new(store, &[PENDING, FAILED]);
+        Ok(Self {
+            pending: Table::new(
+                store,
+                relations,
+                PENDING,
+                TableOrder::Seq,
+                TableSource::Owned,
+                |_, _, _, _| {},
+            )?,
+            failed: Table::new(
+                store,
+                relations,
+                FAILED,
+                TableOrder::Seq,
+                TableSource::Parameter,
+                |_, _, _, _| {},
+            )?,
+        })
+    }
+
+    pub fn enqueue(&self, flow: &mut Flow, run: T) -> bool {
+        self.pending.tx(flow).add(run);
+        !flow.faulted()
+    }
+
+    pub fn pending(&self, store: &mut Store) -> Result<Vec<T>, Fault> {
+        snapshot(self.pending, store)
+    }
+
+    pub fn failed(&self, store: &mut Store) -> Result<Vec<FailedAfter<T>>, Fault> {
+        snapshot(self.failed, store)
+    }
+
+    pub fn drain(
+        &self,
+        store: &mut Store,
+        traces: &mut Vec<Fault>,
+        now: u64,
+        seed: u64,
+        name: fn(&T) -> &'static str,
+        mut run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
+    ) -> Vec<AfterOutcome> {
+        let mut outcomes = Vec::new();
+        loop {
+            let mut running = None;
+            let result = store.flow(now, seed, |flow| {
+                let pending = self.pending.read(flow);
+                running = pending
+                    .iter()
+                    .next()
+                    .and_then(|id| pending.get(id).cloned().map(|run| (id, run)));
+                let Some((id, payload)) = &running else {
+                    return Ok(());
+                };
+                let result = run(flow, payload);
+                request_end(flow, result)?;
+                self.pending.tx(flow).remove(*id);
+                Ok(())
+            });
+            let Some((id, payload)) = running else { break };
+            let reaction = name(&payload);
+            match result {
+                Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
+                Err(error) => {
+                    let trace = record_trace(traces, flow_fault(error));
+                    let archived = store.flow(now, seed, |flow| {
+                        self.failed.tx(flow).set(
+                            id,
+                            FailedAfter {
+                                run: payload,
+                                trace,
+                            },
+                        );
+                        self.pending.tx(flow).remove(id);
+                        Ok::<_, Code>(())
+                    });
+                    if let Err(error) = archived {
+                        record_trace(traces, flow_fault(error));
+                        break;
+                    }
+                    outcomes.push(AfterOutcome::Failed { reaction, trace });
+                }
+            }
+        }
+        outcomes
+    }
+}
+
+fn snapshot<T: Clone + 'static>(table: Table<T>, store: &mut Store) -> Result<Vec<T>, Fault> {
+    store
+        .read(0, |flow| {
+            let rows = table.read(flow);
+            Ok(rows.iter().filter_map(|id| rows.get(id).cloned()).collect())
+        })
+        .map_err(flow_fault)
+}
+
+fn flow_fault(error: Failure<Code>) -> Fault {
+    match error {
+        Failure::Fault(fault) => fault,
+        Failure::Refused(code) => Fault::execution(code),
+    }
+}

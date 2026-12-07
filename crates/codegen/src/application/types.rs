@@ -1,4 +1,7 @@
-use std::{collections::HashMap, fmt::Write};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 
 use composition::checked as c;
 use concept::schema;
@@ -15,12 +18,13 @@ pub(super) struct Types {
     rust: Vec<String>,
     identities: Vec<(String, Vec<String>)>,
     rows: Vec<Row>,
+    sets: HashSet<c::TypeId>,
     names: Names,
 }
 
 struct Row {
     name: String,
-    fields: Vec<(String, String, String, bool)>,
+    fields: Vec<wire::Field>,
 }
 
 fn identity_name(identities: &[c::Identity]) -> String {
@@ -69,6 +73,17 @@ pub(super) fn wrap(value: String, present: c::Presence) -> String {
 impl Types {
     pub(super) fn new(app: &App<'_>) -> Self {
         let mut types = Self::default();
+        for (i, ty) in app.program.types.iter().enumerate() {
+            if matches!(
+                ty,
+                c::Type::List {
+                    order: c::ListOrder::Set,
+                    ..
+                }
+            ) {
+                types.sets.insert(c::TypeId(i));
+            }
+        }
         let mut preferred = HashMap::new();
         for (i, d) in app.program.declarations.iter().enumerate() {
             let name = stem(bare(&app.names[i]));
@@ -216,18 +231,28 @@ impl Types {
         }
     }
 
-    fn fields(&self, fields: &[c::Field]) -> Vec<(String, String, String, bool)> {
+    pub(super) fn wire_field(
+        &self,
+        key: &str,
+        name: String,
+        value: c::Value,
+        default: Option<String>,
+    ) -> wire::Field {
+        wire::Field {
+            key: key.into(),
+            name,
+            ty: self.value(value),
+            optional: value.presence == c::Presence::MaybeMissing,
+            set: self.sets.contains(&value.ty),
+            default,
+        }
+    }
+
+    fn fields(&self, fields: &[c::Field]) -> Vec<wire::Field> {
         fields
             .iter()
             .zip(field_names(fields.iter().map(|f| f.name.as_str())))
-            .map(|(f, rust)| {
-                (
-                    f.name.clone(),
-                    rust,
-                    self.value(f.value),
-                    f.value.presence == c::Presence::MaybeMissing,
-                )
-            })
+            .map(|(field, name)| self.wire_field(&field.name, name, field.value, None))
             .collect()
     }
 
@@ -274,33 +299,17 @@ impl Types {
 
     pub(super) fn render(&self, app: &App<'_>, out: &mut String) {
         for (name, _) in &self.identities {
-            let _ = writeln!(out, "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(Ref);\nimpl From<{name}> for Ref {{ fn from(id: {name}) -> Self {{ id.0 }} }}\nimpl {name} {{ #[allow(dead_code)] pub(crate) fn from_ref(id: Ref) -> Self {{ Self(id) }} }}\nimpl Wire for {name} {{
-                fn encode(&self, cx: &WireCx) -> Value {{ cx.encode_identity(self.0) }}
-                fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {{ cx.decode_kind::<Self>(value).map(Self) }}
-            }}");
+            let _ = writeln!(out, "::engine::wire_identity!(pub {name});
+                impl {name} {{ #[allow(dead_code)] pub(crate) fn from_ref(id: Ref) -> Self {{ Self(id) }} }}");
         }
-        let mut codecs = String::from(
-            "mod rows_wire {\n#[allow(unused_imports)]\nuse ::engine::wire::{BadInput, Value, Wire, WireCx};\n",
-        );
         for row in &self.rows {
-            let name = &row.name;
-            let _ = writeln!(
+            wire::row(
                 out,
-                "#[derive(Clone, Debug, PartialEq, Eq, Hash)]\npub struct {name} {{"
+                &row.name,
+                "Clone, Debug, PartialEq, Eq, Hash",
+                &row.fields,
             );
-            for (_, field, ty, _) in &row.fields {
-                let _ = writeln!(out, "pub {field}: {ty},");
-            }
-            out.push_str("}\n");
-            let fields: Vec<_> = row
-                .fields
-                .iter()
-                .map(|(ssf, rust, _, optional)| (ssf.as_str(), rust.as_str(), *optional))
-                .collect();
-            wire::row_codec(&mut codecs, name, &fields);
         }
-        codecs.push_str("}\n");
-        out.push_str(&codecs);
         let mut checked = std::collections::HashSet::new();
         for instance in &app.instances {
             for name in &instance.schema.value_types {

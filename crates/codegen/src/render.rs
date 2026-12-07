@@ -25,10 +25,6 @@ pub(crate) struct Interface {
     pub queries: Vec<signatures::CallNames>,
 }
 
-pub(crate) fn items(schema: &Schema) -> String {
-    render(schema).0
-}
-
 pub(crate) fn render(schema: &Schema) -> (String, Interface) {
     let mut names = Names::default();
     for name in [
@@ -112,11 +108,12 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
             );
         }
         if let Some(row) = &block.row {
-            let _ = writeln!(source, "#[derive(Clone)]\npub struct {row} {{");
-            for field in &block.fields {
-                let _ = writeln!(source, "    pub {}: {},", field.name, field.ty);
-            }
-            source.push_str("}\n\n");
+            wire::row(
+                &mut source,
+                row,
+                "Clone",
+                &wire::member_fields(&block.fields),
+            );
         }
     }
     for kind in &kinds {
@@ -161,18 +158,9 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
         source.push_str("        }\n    }\n}\n\n");
     }
     source.push_str(&access::render(&mut model, &kinds));
-    let mut signature_codecs = String::new();
-    let (actions, queries) =
-        signatures::render(&mut model, &kinds, &mut source, &mut signature_codecs);
+    let (actions, queries) = signatures::render(&mut model, &kinds, &mut source);
     let wire_module = model.names.claim("wire_impls");
-    wire::render(
-        &mut source,
-        &model,
-        &kinds,
-        &wire_module,
-        &parameters,
-        &signature_codecs,
-    );
+    wire::render(&mut source, &model, &kinds, &wire_module);
     let source = source.trim_end();
     let module = model.names.claim("state_access");
     let note = if has_values {
@@ -203,15 +191,17 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
         actions,
         queries,
     };
-    (
-        format!("{note}mod {module} {{\n{source}\n}}\n\npub use {module}::*;\n"),
-        interface,
-    )
+    let mut output = String::new();
+    for rule in &schema.rules {
+        let _ = writeln!(output, "// Rule: {rule}");
+    }
+    let _ = writeln!(
+        output,
+        "{note}mod {module} {{\n{source}\n}}\n\npub use {module}::*;"
+    );
+    (output, interface)
 }
 
 fn identity(out: &mut String, name: &str) {
-    let _ = writeln!(
-        out,
-        "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(engine::Ref);\n"
-    );
+    let _ = writeln!(out, "::engine::wire_identity!(pub {name});");
 }

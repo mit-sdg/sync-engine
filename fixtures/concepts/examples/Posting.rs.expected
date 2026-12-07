@@ -4,9 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Author(engine::Ref);
-
+    ::engine::wire_identity!(pub Author);
     impl Author {
         /// Binds an outside identity to this parameter.
         pub fn bind(identity: engine::Ref) -> Self {
@@ -14,9 +12,7 @@ mod state_access {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct PostId(engine::Ref);
-
+    ::engine::wire_identity!(pub PostId);
     impl PostId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -24,12 +20,13 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct Post {
-        pub body: values::Body,
-        pub author: Author,
+    body: values::Body => required("body"),
+    author: Author => required("author"),
     }
-
+    }
     const POSTS: engine::Key = engine::Key::new("Posts");
 
     /// Posting's state.
@@ -192,20 +189,23 @@ mod state_access {
     pub trait Actions {
         fn create(&self, tx: &mut Tx<'_>, author: Author, body: values::Body) -> PostId;
         fn edit(&self, tx: &mut Tx<'_>, post: PostId, body: values::Body) -> ();
+        fn replace_body(&self, tx_field: &mut Tx<'_>, post: PostId, tx: values::Body) -> ();
         fn delete(&self, tx: &mut Tx<'_>, post: PostId) -> ();
     }
 
+    ::engine::wire_fields! {
     pub struct PostDetailsRow {
-        pub author: Author,
-        pub body: values::Body,
+    author: Author => required("author"),
+    body: values::Body => required("body"),
     }
-
+    }
+    ::engine::wire_fields! {
     pub struct PostsRow {
-        pub post: PostId,
-        pub author: Author,
-        pub body: values::Body,
+    post: PostId => required("post"),
+    author: Author => required("author"),
+    body: values::Body => required("body"),
     }
-
+    }
     pub trait Queries {
         fn post_details(
             &self,
@@ -215,79 +215,6 @@ mod state_access {
         fn body_of(&self, tx: &ReadTx<'_>, post: PostId) -> values::Body;
         fn broken_optional(&self, tx: &ReadTx<'_>, post: PostId) -> ::std::option::Option<PostId>;
         fn posts(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PostsRow>;
-    }
-    mod wire_impls {
-        use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::Author {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::Author> for ::engine::Ref {
-            fn from(id: super::Author) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::PostId {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::PostId> for ::engine::Ref {
-            fn from(id: super::PostId) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::Post {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("body".into(), Wire::encode(&self.body, cx)),
-                    ("author".into(), Wire::encode(&self.author, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    body: Wire::decode(value.required_field("body")?, cx)?,
-                    author: Wire::decode(value.required_field("author")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::PostDetailsRow {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("author".into(), Wire::encode(&self.author, cx)),
-                    ("body".into(), Wire::encode(&self.body, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    author: Wire::decode(value.required_field("author")?, cx)?,
-                    body: Wire::decode(value.required_field("body")?, cx)?,
-                })
-            }
-        }
-        impl Wire for super::PostsRow {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![
-                    ("post".into(), Wire::encode(&self.post, cx)),
-                    ("author".into(), Wire::encode(&self.author, cx)),
-                    ("body".into(), Wire::encode(&self.body, cx)),
-                ])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    post: Wire::decode(value.required_field("post")?, cx)?,
-                    author: Wire::decode(value.required_field("author")?, cx)?,
-                    body: Wire::decode(value.required_field("body")?, cx)?,
-                })
-            }
-        }
     }
 }
 

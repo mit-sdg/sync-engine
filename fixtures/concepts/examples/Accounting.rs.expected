@@ -4,9 +4,7 @@ mod state_access {
     use super::values;
     use ::engine;
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct UserId(engine::Ref);
-
+    ::engine::wire_identity!(pub UserId);
     impl UserId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -14,11 +12,12 @@ mod state_access {
         }
     }
 
+    ::engine::wire_fields! {
     #[derive(Clone)]
     pub struct User {
-        pub name: values::Name,
+    name: values::Name => required("name"),
     }
-
+    }
     const USERS: engine::Key = engine::Key::new("Users");
     const USERS_UNIQUE_NAME: engine::Key = engine::Key::new("Users: unique name");
 
@@ -178,38 +177,19 @@ mod state_access {
         DuplicateName,
     }
 
+    impl RegisterRefusal {
+        pub fn code(self) -> engine::Code {
+            match self {
+                Self::DuplicateName => "DuplicateName",
+            }
+        }
+    }
     pub trait Actions {
         fn register(&self, tx: &mut Tx<'_>, name: values::Name) -> Result<UserId, RegisterRefusal>;
     }
 
     pub trait Queries {
         fn user(&self, tx: &ReadTx<'_>, name: values::Name) -> ::std::option::Option<UserId>;
-    }
-    mod wire_impls {
-        use ::engine::wire::{BadInput, Value, Wire, WireCx};
-        impl Wire for super::UserId {
-            fn encode(&self, cx: &WireCx) -> Value {
-                cx.encode_identity(self.0)
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                cx.decode_kind::<Self>(value).map(Self)
-            }
-        }
-        impl From<super::UserId> for ::engine::Ref {
-            fn from(id: super::UserId) -> Self {
-                id.0
-            }
-        }
-        impl Wire for super::User {
-            fn encode(&self, cx: &WireCx) -> Value {
-                Value::Object(vec![("name".into(), Wire::encode(&self.name, cx))])
-            }
-            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
-                Ok(Self {
-                    name: Wire::decode(value.required_field("name")?, cx)?,
-                })
-            }
-        }
     }
 }
 

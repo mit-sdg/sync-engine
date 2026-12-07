@@ -7,7 +7,11 @@ use std::{
 
 use concept::{Severity, schema::Schema};
 
-use crate::{build::concept_paths, errors, input::format_rust};
+use crate::{
+    build::concept_paths,
+    errors,
+    input::{format_rust, read_concept, render_concept},
+};
 
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| errors::io(path, error))
@@ -63,7 +67,14 @@ fn compositions_in(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(compositions)
 }
 
+struct ConceptFile {
+    path: PathBuf,
+    name: String,
+    purpose: String,
+}
+
 struct Checked {
+    concepts: Vec<ConceptFile>,
     schemas: HashMap<String, Schema>,
     app: app::App,
     program: composition::checked::Composition,
@@ -99,21 +110,18 @@ fn checked(
     concept_paths(concepts, &mut files)?;
     files.sort();
     let mut schemas = HashMap::new();
+    let mut concept_files = Vec::new();
     for path in files {
-        let reading = concept::read(&read(&path)?);
-        diagnostics!(path, reading.diagnostics, warn);
-        let schema = reading
-            .schema
-            .ok_or_else(|| errors::missing_schema(&path))?;
-        if path
-            .file_stem()
-            .is_none_or(|stem| stem != schema.concept.as_str())
-        {
-            return Err(errors::concept_name(&path, &schema.concept));
-        }
-        if schemas.insert(schema.concept.clone(), schema).is_some() {
+        let (schema, purpose) = read_concept(&path, &mut warn)?;
+        let name = schema.concept.clone();
+        if schemas.insert(name.clone(), schema).is_some() {
             return Err(format!("{}: duplicate concept", path.display()));
         }
+        concept_files.push(ConceptFile {
+            path,
+            name,
+            purpose,
+        });
     }
     let reading = app::read(&read(application)?, &schemas);
     diagnostics!(application, reading.diagnostics, warn);
@@ -144,6 +152,7 @@ fn checked(
         .composition
         .ok_or_else(|| format!("{}: no checked compositions", compositions.display()))?;
     Ok(Checked {
+        concepts: concept_files,
         schemas,
         app,
         program,
@@ -161,6 +170,7 @@ pub fn app_file(
         schemas,
         app,
         program,
+        ..
     } = checked(concepts, application, compositions, warn)?;
     format_rust(application, super::generate_app(&schemas, &app, &program))
 }
@@ -176,8 +186,33 @@ pub fn build_app(
     for path in [application, compositions] {
         println!("cargo:rerun-if-changed={}", path.display());
     }
-    let source = app_file(concepts, application, compositions, warn)?;
-    crate::build::build_with_app(concepts, out, Some((application, source)))
+    println!("cargo:rerun-if-changed={}", concepts.display());
+    let checked = checked(concepts, application, compositions, warn)?;
+    let mut interfaces = HashMap::new();
+    let mut outputs = Vec::new();
+    let mut problems = Vec::new();
+    for concept in &checked.concepts {
+        println!("cargo:rerun-if-changed={}", concept.path.display());
+        let schema = &checked.schemas[&concept.name];
+        match render_concept(&concept.path, schema, &concept.purpose) {
+            Ok((source, interface)) => {
+                interfaces.insert(concept.name.clone(), interface);
+                outputs.push((concept.path.as_path(), source));
+            }
+            Err(error) => problems.push(error),
+        }
+    }
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+    let source = super::render_app(
+        &checked.schemas,
+        &interfaces,
+        &checked.app,
+        &checked.program,
+    );
+    outputs.push((application, format_rust(application, source)?));
+    crate::build::write_outputs(out, outputs, Vec::new())
 }
 
 /// Reads the flow tree of a directory with one app and its composition files.
