@@ -135,9 +135,16 @@ and has no known bugs before anything is optimized or extended.
   lines, its concept modules from 9,547 to 7,934; the forum library builds
   in about 18.8 s from scratch and 4.8 s after a one-request edit (about
   6.4 s for the whole cargo command). Replay still 410/411; 440 tests.
-- Next: a verification review of the refactor; a polish pass on what
-  generated code still repeats (`#[allow(unused_variables)]` on
-  parameters, blocks around single calls, a few clones).
+- Done: the generated app's verification round and polish (445 tests;
+  replay 410/411). The generator series is finished.
+- Running: the `composition` crate's review fixes and simplification (two
+  fresh reviewers: stale membership proofs across ordered evaluation,
+  aggregates and built-in literals, split computation headers, loop
+  writes, cascades; then one record per call site). Checking the forum
+  takes 20–30 ms; no performance work needed.
+- Next milestone: the lead designer's choice (persistence, an HTTP
+  transport with TypeScript types, the outside world, the PR replay, or
+  benchmarks against commons).
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 
