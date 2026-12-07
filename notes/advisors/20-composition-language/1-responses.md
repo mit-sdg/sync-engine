@@ -787,3 +787,33 @@ A handler attaches to exactly one action call. A code-backed view reads on its c
 Nothing must still change.
 
 **Verdict: HAPPY**
+
+## Round 7 (triage after the weirdness checks)
+
+### GPT-6.2 Astra
+
+1. **Must — make nullable view fields explicit.** `optional post` should mean that a missing direct lookup keeps the row with `post: null`. For `include` from a missing lookup, keep the row only if *all* selected fields are optional. This does not protect against an intermediate binding dropping a case: an inbox fixture with a deleted target is still necessary. I would not require `otherwise skip` on every join.
+
+2. **Must — require projection of multi-column action outputs.** Naming the result and using `linked.seat` is fine; returning `linked` whole lets an output added for a reaction silently change a client response. This rule does not catch returning the *input* instead of the output.
+
+3. **Drop blanket `NotFound` suppression; keep narrowing and diagnostics.** `exists someView(x)` must not swallow a generated `NotFound` from an unrelated lookup *inside* the view, especially in a permission check using `no`. Use `x in Concept.Set and …` for an intentional membership probe. Point to the exact failing call for other conditions. `exists hasChildren(node)` tests presence, not whether the node has children: a present `false` exists.
+
+4. **Must — settle timing and ordering.** Snapshot the loop list at entry; evaluate its guard when each row is reached, equivalently to an `if` inside the loop. `fail` aborts startup or marks an `after` run failed; neither answers a client. Sort and slice the completed rows of the body containing the trailer, including nested bodies.
+
+5. **Keep — separate request names.** Requests cannot be called from expressions; rejecting `grant = Roling.grant(…)` because an endpoint is named `grant` buys nothing.
+
+6. **Drop implicit field union.** `email` in one branch and `emial` in another should be an error, not two nullable fields. Allow explicit `email: none` to acquire its type from the matching answer field in another branch. Decide whether returning `null` rather than omitting the key is acceptable for that endpoint.
+
+7. **Keep — destructure a lookup with `otherwise`.** Select columns by name; the fallback handles an absent *row*, not a present row with a nullable column.
+
+8. **Keep — allow an unlabelled argument for exactly one part.** `isReadable(question)` is unambiguous. If a second part is added, recheck the call by the ordinary named-part rules.
+
+9. **Keep — allow `user as target`.** Frequency understates the risk. Single binding catches binding `user` twice; it does **not** catch `check mayManageRoster(user)` authorizing the supplied target instead of the signed-in actor.
+
+10. **Drop — no `include all`.** A header lists what leaves the application; explicit projection says where it came from. Keep both, especially for rows assembled from multiple sources.
+
+**Missed:** Correct Q7 to return `dropped.seat` from `Rostering.dropSeat(seat)`, not the input ID. Test the changed seat record on the wire. Also specify that a required request key must exist *before* its value codec runs, while a present JSON `null` can reach a nullable codec. Otherwise WriteStudentNote cannot distinguish omission from an explicit null.
+
+**Readiness:** High confidence the composition language is ready to implement Commons; moderate confidence in client parity until tested. The remaining decisions are real: role contexts and course keys need a migration choice, and task lists should store member identities rather than assume a computation can reconstruct them from text. The likeliest failures are plausible successful answers with the wrong shape or missing rows. Start with wire fixtures for DropSeat, an ungraded cell, and an inbox notification without presentation; pair those with authorization fixtures where caller and target differ.
+
+**Verdict: HAPPY**
