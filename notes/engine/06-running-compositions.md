@@ -136,7 +136,11 @@ generated methods and the registry; Requesting is the model, not state.
 - JSON text to `Value` and back lives in transports; the test harness may use
   `serde_json`.
 - **Decision 7 (value types), first version:** `Clone + Eq + Hash + Debug +
-  Wire`, plus `Ord` where the language orders them.
+  Wire`, plus `Ord` where the language orders them. Value types with
+  one name in several concepts must be one Rust type, and a value type named
+  like a built-in must be its Rust type (`Boolean` is `bool`, `Count` is
+  `usize`, `Text` is `String`, `Time` is `engine::Time`); the generated app
+  asserts both at compile time, naming the concepts **(decided 2026-12-07)**.
 
 ## The fixture harness
 

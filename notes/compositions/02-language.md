@@ -126,6 +126,15 @@ a view field declared `present : many (user)` answers `[{"user": …}]`; a
 field bound to a several-column query answers rows named by its columns; a
 field bound to a one-column query answers bare values.
 
+**Value types.** A concept's value types are known by name across the app:
+`Posting.Content` and `Linking.Content` are one type, so a post's content
+passes to Linking as it is; two different names need a computation
+(`formattingSource(content: Posting.Content) : (source: Formatting.Source)`).
+The built-in types are `Boolean`, `Count`, `Text`, and `Time`, and a concept
+value type of the same name is that built-in, so a query answering
+`(locked: Boolean)` is a condition: `check not Locking.isLocked(conversation)
+otherwise Forbidden` **(decided 2026-12-07)**.
+
 **Lookups.** A lookup is a call whose result may be missing (an `optional`
 query or view, or a field reached through one), or an optional column. What
 happens when it finds nothing depends on where it stands:
