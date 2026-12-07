@@ -270,6 +270,9 @@ mod state_access {
     mod wire_impls {
         use ::engine::wire::{BadInput, Value, Wire, WireCx};
         impl Wire for super::Status {
+            fn shape() -> ::engine::wire::Shape {
+                ::engine::wire::Shape::Classification(&["Draft", "Published", "Archived"])
+            }
             fn encode(&self, _: &WireCx) -> Value {
                 let name = match self {
                     Self::Draft => "Draft",
@@ -291,6 +294,32 @@ mod state_access {
             }
         }
         impl Wire for super::ItemStatus {
+            fn shape() -> ::engine::wire::Shape {
+                use super::*;
+                ::engine::wire::Shape::OneOf(vec![
+                    ::engine::wire::Shape::Row(vec![
+                        ("kind", ::engine::wire::Shape::Classification(&["Draft"])),
+                        ("fields", ::engine::wire::Shape::Row(vec![])),
+                    ]),
+                    ::engine::wire::Shape::Row(vec![
+                        (
+                            "kind",
+                            ::engine::wire::Shape::Classification(&["Published"]),
+                        ),
+                        (
+                            "fields",
+                            ::engine::wire::Shape::Row(vec![(
+                                "publishedAt",
+                                <values::Time as ::engine::wire::Wire>::shape(),
+                            )]),
+                        ),
+                    ]),
+                    ::engine::wire::Shape::Row(vec![
+                        ("kind", ::engine::wire::Shape::Classification(&["Archived"])),
+                        ("fields", ::engine::wire::Shape::Row(vec![])),
+                    ]),
+                ])
+            }
             fn encode(&self, cx: &WireCx) -> Value {
                 let fields = match self {
                     Self::Draft => Value::Object(vec![]),

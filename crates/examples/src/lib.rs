@@ -6,8 +6,12 @@
 )]
 
 macro_rules! wire_value {
-    ($($name:ident),+ $(,)?) => {$(
+    ($($name:ident: $shape:ty),+ $(,)?) => {$(
         impl ::engine::wire::Wire for $name {
+            fn shape() -> ::engine::wire::Shape {
+                <$shape as ::engine::wire::Wire>::shape()
+            }
+
             fn encode(&self, cx: &::engine::wire::WireCx) -> ::engine::wire::Value {
                 ::engine::wire::Wire::encode(&self.0, cx)
             }

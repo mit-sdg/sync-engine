@@ -73,6 +73,7 @@ impl Checker<'_> {
             steps,
             answer: self.answer,
             errors: Vec::new(),
+            writes: false,
         }
     }
 

@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::generated::{AfterOutcome, App, Initial, REQUESTS, Request};
-use engine::{EntropyUnavailable, Fault, Reply, wire::Value};
+use crate::generated::{AfterOutcome, App, Initial, REQUESTS};
+use engine::{EntropyUnavailable, Fault, Reply, Request, wire::Value};
 use serde_json::Value as Json;
 
 #[path = "direct.rs"]
@@ -17,7 +17,7 @@ const START: u64 = 1_800_000_000_000;
 const SEED: u64 = 3;
 
 enum Operation<'a> {
-    Request(&'static Request),
+    Request(&'static Request<App>),
     RegisterUser,
     Concept(&'a str),
 }
@@ -203,16 +203,16 @@ fn replay_uses_actual_responses_and_keeps_running_after_a_mismatch() {
         .collect();
     let differences = replay(
         &steps,
-        "Hosting.Forums/1",
+        "Hosting.Forums~1",
         &[("reply", "users")],
         |step, now, seed, input| {
             assert_eq!(seed, SEED);
             Ok(match step.id {
-                "post" => wire(&json!({"post": "Posting.Posts/1", "createdAt": now})),
+                "post" => wire(&json!({"post": "Posting.Posts~1", "createdAt": now})),
                 "reply" => {
-                    assert_eq!(*input, wire(&json!({"content": "see [[Posting.Posts/1]]"})));
+                    assert_eq!(*input, wire(&json!({"content": "see [[Posting.Posts~1]]"})));
                     wire(
-                        &json!({"users": ["Posting.Posts/2", "Posting.Posts/1"], "status": "Open"}),
+                        &json!({"users": ["Posting.Posts~2", "Posting.Posts~1"], "status": "Open"}),
                     )
                 }
                 "forbidden" => support::reply(engine::Reply::Failed("BadInput"))?,
@@ -236,14 +236,14 @@ fn fixture_input_aliases_preserve_kinds_and_leave_role_names_to_the_request() {
         "post": "x-bare",
         "parent": "00000000-0000-7000-8000-00000000dead"
     }));
-    let adapted = adapt_input(input, "Hosting.Forums/12").unwrap();
+    let adapted = adapt_input(input, "Hosting.Forums~12").unwrap();
     assert_eq!(
         adapted,
         wire(&json!({
-            "context": "Hosting.Forums/12",
+            "context": "Hosting.Forums~12",
             "role": "administrator",
-            "post": format!("Posting.Posts/{}", u64::MAX - 4),
-            "parent": format!("Conversing.Nodes/{}", u64::MAX - 2)
+            "post": format!("Posting.Posts~{}", u64::MAX - 4),
+            "parent": format!("Conversing.Nodes~{}", u64::MAX - 2)
         }))
     );
 }
@@ -257,7 +257,7 @@ fn replay_keeps_identities_after_a_different_field_mismatches() {
         .compare(
             &json!({"post":"uuid#1", "priority":3, "title":"expected"}),
             &Value::Object(vec![
-                ("post".into(), Value::String("Posting.Posts/1".into())),
+                ("post".into(), Value::String("Posting.Posts~1".into())),
                 ("priority".into(), Value::Decimal("3".into())),
                 ("title".into(), Value::String("actual".into())),
             ]),
@@ -271,7 +271,7 @@ fn replay_keeps_identities_after_a_different_field_mismatches() {
         comparison
             .compare(
                 &json!({"post":"uuid#1"}),
-                &wire(&json!({"post":"Posting.Posts/2"})),
+                &wire(&json!({"post":"Posting.Posts~2"})),
                 START,
                 &[],
                 "read",
@@ -300,7 +300,7 @@ fn threads_ghost_parent_decodes_as_a_node_without_allocating_it() {
             "parent": "00000000-0000-7000-8000-00000000dead",
             "content": "Into the void"
         })),
-        "Hosting.Forums/1",
+        "Hosting.Forums~1",
     )
     .unwrap();
 
@@ -308,7 +308,7 @@ fn threads_ghost_parent_decodes_as_a_node_without_allocating_it() {
     let parent: Ref = decoded.parent.into();
     assert_eq!(
         context.encode_identity(parent),
-        Value::String(format!("Conversing.Nodes/{}", u64::MAX - 2))
+        Value::String(format!("Conversing.Nodes~{}", u64::MAX - 2))
     );
 }
 
@@ -350,7 +350,7 @@ fn reactions_bookmarks() {
         48,
         // Commons passes `user` to a query that reads `reactor`, so its fixture records no rows.
         &[
-            r#"reactionsByUserMara (Reacting._getReactionsByUser): : expected [], got List([Object([("reaction", String("Reacting.Reactions/2")), ("target", String("Posting.Posts/1")), ("kind", String("up"))]), Object([("reaction", String("Reacting.Reactions/3")), ("target", String("Posting.Posts/1")), ("kind", String("heart"))])])"#,
+            r#"reactionsByUserMara (Reacting._getReactionsByUser): : expected [], got List([Object([("reaction", String("Reacting.Reactions~2")), ("target", String("Posting.Posts~1")), ("kind", String("up"))]), Object([("reaction", String("Reacting.Reactions~3")), ("target", String("Posting.Posts~1")), ("kind", String("heart"))])])"#,
         ],
     );
 }

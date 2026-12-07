@@ -20,7 +20,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub ReviewId);
+    ::engine::wire_identity!(pub ReviewId, "Reviewing.Reviews");
     impl ReviewId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {

@@ -26,7 +26,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub ShareId);
+    ::engine::wire_identity!(pub ShareId, "Sharing.Shares");
     impl ShareId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -283,6 +283,9 @@ mod state_access {
     mod wire_impls {
         use ::engine::wire::{BadInput, Value, Wire, WireCx};
         impl Wire for super::Kind {
+            fn shape() -> ::engine::wire::Shape {
+                ::engine::wire::Shape::Classification(&["Direct", "Group"])
+            }
             fn encode(&self, _: &WireCx) -> Value {
                 let name = match self {
                     Self::Direct => "Direct",
@@ -302,6 +305,31 @@ mod state_access {
             }
         }
         impl Wire for super::ShareKind {
+            fn shape() -> ::engine::wire::Shape {
+                use super::*;
+                ::engine::wire::Shape::OneOf(vec![
+                    ::engine::wire::Shape::Row(vec![
+                        ("kind", ::engine::wire::Shape::Classification(&["Direct"])),
+                        (
+                            "fields",
+                            ::engine::wire::Shape::Row(vec![(
+                                "person",
+                                <Person as ::engine::wire::Wire>::shape(),
+                            )]),
+                        ),
+                    ]),
+                    ::engine::wire::Shape::Row(vec![
+                        ("kind", ::engine::wire::Shape::Classification(&["Group"])),
+                        (
+                            "fields",
+                            ::engine::wire::Shape::Row(vec![(
+                                "circle",
+                                <Circle as ::engine::wire::Wire>::shape(),
+                            )]),
+                        ),
+                    ]),
+                ])
+            }
             fn encode(&self, cx: &WireCx) -> Value {
                 let fields = match self {
                     Self::Direct { person: member_0 } => {

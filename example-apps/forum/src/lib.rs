@@ -11,6 +11,10 @@ macro_rules! text_values {
         pub struct $name(pub String);
 
         impl ::engine::wire::Wire for $name {
+            fn shape() -> ::engine::wire::Shape {
+                ::engine::wire::Shape::Text
+            }
+
             fn encode(&self, cx: &::engine::wire::WireCx) -> ::engine::wire::Value {
                 ::engine::wire::Wire::encode(&self.0, cx)
             }

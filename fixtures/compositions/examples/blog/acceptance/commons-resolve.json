@@ -1,5 +1,8 @@
 {
   "source": "commons/tests/wire/fixtures/profiles-userpages.json",
+  "identities": {
+    "Accounting.Users~1": "uuid#3"
+  },
   "steps": [
     {
       "id": "regMara",

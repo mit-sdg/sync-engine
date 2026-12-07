@@ -12,7 +12,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub PostId);
+    ::engine::wire_identity!(pub PostId, "Posting.Posts");
     impl PostId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
@@ -189,7 +189,7 @@ mod state_access {
     ::engine::wire_fields! {
         pub struct CountChoicesOutput {
             size: values::Count => required("size"),
-            choices: ::std::vec::Vec<values::Count> => required_set("choices"),
+            choices: ::std::vec::Vec<values::Count> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     pub trait Actions {

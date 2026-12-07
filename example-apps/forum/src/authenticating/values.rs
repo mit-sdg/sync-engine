@@ -1,4 +1,4 @@
-use engine::wire::{BadInput, Value, Wire, WireCx};
+use engine::wire::{BadInput, Shape, Value, Wire, WireCx};
 use scrypt::{
     Params, Scrypt,
     password_hash::{PasswordHasher, PasswordVerifier as Verify, phc::PasswordHash},
@@ -55,6 +55,10 @@ impl Password {
 }
 
 impl Wire for Password {
+    fn shape() -> Shape {
+        Shape::Text
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         self.0.encode(cx)
     }
@@ -65,6 +69,10 @@ impl Wire for Password {
 }
 
 impl Wire for PasswordVerifier {
+    fn shape() -> Shape {
+        Shape::Text
+    }
+
     fn encode(&self, cx: &WireCx) -> Value {
         self.0.encode(cx)
     }

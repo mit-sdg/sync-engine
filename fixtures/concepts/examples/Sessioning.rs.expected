@@ -12,7 +12,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub SessionId);
+    ::engine::wire_identity!(pub SessionId, "Sessioning.Sessions");
     impl SessionId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {

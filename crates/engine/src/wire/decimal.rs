@@ -1,4 +1,4 @@
-use super::{BadInput, Value, Wire, WireCx};
+use super::{BadInput, Shape, Value, Wire, WireCx};
 
 /// An exact decimal in normalized plain notation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -46,6 +46,10 @@ impl Decimal {
 }
 
 impl Wire for Decimal {
+    fn shape() -> Shape {
+        Shape::Decimal
+    }
+
     fn encode(&self, _: &WireCx) -> Value {
         Value::Decimal(self.0.clone())
     }

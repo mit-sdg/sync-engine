@@ -1,6 +1,6 @@
 use engine::{
     Origin, Pairs, Ref, Sequence, Set, Store, Time, TraceId,
-    wire::{BadInput, Decimal, Value, Wire, WireCx},
+    wire::{BadInput, Decimal, Shape, Value, Wire, WireCx},
 };
 
 fn text(value: &str) -> Value {
@@ -23,19 +23,24 @@ fn identities_keep_their_first_name_and_decode_only_the_allowed_origins() {
         Err(BadInput::OriginNameConflict(_))
     ));
 
+    assert!(matches!(
+        cx.register_origin("Invalid~Name", cats),
+        Err(BadInput::InvalidOriginName(_))
+    ));
+
     let id = store.flow(0, 0, |flow| cats.allocate(flow)).unwrap();
     let union = [cats, posts];
-    assert_eq!(id.encode(&cx), text("Topics.Categories/1"));
+    assert_eq!(id.encode(&cx), text("Topics.Categories~1"));
     assert_eq!(
-        cx.decode_identity(&text("Renamed.Categories/1"), &union),
+        cx.decode_identity(&text("Renamed.Categories~1"), &union),
         Ok(id)
     );
     assert!(
-        cx.decode_identity(&text("Posting.Posts/999"), &union)
+        cx.decode_identity(&text("Posting.Posts~999"), &union)
             .is_ok()
     );
     assert_eq!(
-        cx.decode_identity(&text("Users.Users/1"), &union),
+        cx.decode_identity(&text("Users.Users~1"), &union),
         Err(BadInput::WrongIdentityKind)
     );
     assert_eq!(
@@ -45,17 +50,18 @@ fn identities_keep_their_first_name_and_decode_only_the_allowed_origins() {
     cx.set_kind::<Ref>(&union);
     assert_eq!(Ref::decode(&id.encode(&cx), &cx), Ok(id));
     for malformed in [
-        "Topics.Categories/0",
-        "Topics.Categories/01",
-        "Topics.Categories/+1",
-        "Topics.Categories/1/2",
-        "Topics.Categories/",
-        "Topics.Categories/-3",
-        "Topics.Categories/18446744073709551616",
-        "Topics.Categories/ 1",
-        "Unknown.Origin/1",
+        "Topics.Categories~0",
+        "Topics.Categories~01",
+        "Topics.Categories~+1",
+        "Topics.Categories~1~2",
+        "Topics.Categories~",
+        "Topics.Categories~-3",
+        "Topics.Categories~18446744073709551616",
+        "Topics.Categories~ 1",
+        "Unknown.Origin~1",
         "Topics.Categories",
-        "/1",
+        "~1",
+        "Topics.Categories/1",
     ] {
         assert_eq!(
             Ref::decode(&text(malformed), &cx),
@@ -219,4 +225,34 @@ fn field_declarations_reject_duplicate_keys_and_duplicate_set_elements() {
         FieldPolicies::decode(&duplicate_element, &cx),
         Err(BadInput::DuplicateElement)
     );
+}
+
+#[test]
+fn wire_shapes_distinguish_numbers_and_collections() {
+    assert_eq!(Time::shape(), Shape::Time);
+    assert_eq!(Decimal::shape(), Shape::Decimal);
+    assert_eq!(
+        Sequence::<u8>::shape(),
+        Shape::List(Box::new(Shape::Integer))
+    );
+    assert_eq!(Set::<u8>::shape(), Shape::Set(Box::new(Shape::Integer)));
+    assert_eq!(
+        Pairs::<String, Time>::shape(),
+        Shape::List(Box::new(Shape::Tuple(vec![Shape::Text, Shape::Time])))
+    );
+}
+
+#[test]
+fn wire_safe_integer_check_includes_values_in_lists_and_objects() {
+    let max = (1i128 << 53) - 1;
+    let nested = |number| {
+        Value::List(vec![Value::Object(vec![(
+            "count".into(),
+            Value::Integer(number),
+        )])])
+    };
+    assert!(nested(max).has_only_safe_integers());
+    assert!(nested(-max).has_only_safe_integers());
+    assert!(!nested(max + 1).has_only_safe_integers());
+    assert!(!nested(-max - 1).has_only_safe_integers());
 }

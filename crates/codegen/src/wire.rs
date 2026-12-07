@@ -31,9 +31,14 @@ pub(crate) struct Field {
     pub optional: bool,
     pub set: bool,
     pub default: Option<String>,
+    pub shape: Option<String>,
 }
 
 impl Field {
+    pub(crate) fn shape(&self) -> String {
+        self.shape.clone().unwrap_or_else(|| type_shape(&self.ty))
+    }
+
     pub(crate) fn policy(&self) -> &'static str {
         match (self.default.is_some(), self.optional, self.set) {
             (false, false, false) => "required",
@@ -57,8 +62,23 @@ pub(crate) fn member_fields(fields: &[MemberField<'_>]) -> Vec<Field> {
             optional: field.ssf.optional,
             set: false,
             default: None,
+            shape: None,
         })
         .collect()
+}
+
+pub(crate) fn type_shape(ty: &str) -> String {
+    format!("<{ty} as ::engine::wire::Wire>::shape()")
+}
+
+pub(crate) fn wrap_shape(wrapper: &str, shape: &str) -> String {
+    format!("::engine::wire::Shape::{wrapper}(::std::boxed::Box::new({shape}))")
+}
+
+pub(crate) fn shape_fields(out: &mut String, fields: &[Field]) {
+    for field in fields {
+        let _ = writeln!(out, "({:?}, {}),", field.key, field.shape());
+    }
 }
 
 pub(crate) fn row(out: &mut String, name: &str, derives: &str, fields: &[Field]) {
@@ -72,9 +92,13 @@ pub(crate) fn row(out: &mut String, name: &str, derives: &str, fields: &[Field])
             .default
             .as_ref()
             .map_or_else(String::new, |value| format!(", {value}"));
+        let shape = field
+            .shape
+            .as_ref()
+            .map_or_else(String::new, |value| format!(" => {value}"));
         let _ = writeln!(
             out,
-            "            {}: {} => {}({:?}{default}),",
+            "            {}: {} => {}({:?}{default}){shape},",
             field.name,
             field.ty,
             field.policy(),
@@ -85,9 +109,10 @@ pub(crate) fn row(out: &mut String, name: &str, derives: &str, fields: &[Field])
 }
 
 fn classification(out: &mut String, kind: &Kind<'_>) {
+    let values: Vec<_> = kind.variants.iter().map(|(name, _)| *name).collect();
     let _ = writeln!(
         out,
-        "impl Wire for super::{} {{\nfn encode(&self, _: &WireCx) -> Value {{\nlet name = match self {{",
+        "impl Wire for super::{} {{\nfn shape() -> ::engine::wire::Shape {{ ::engine::wire::Shape::Classification(&{values:?}) }}\nfn encode(&self, _: &WireCx) -> Value {{\nlet name = match self {{",
         kind.name
     );
     for (name, variant) in &kind.variants {
@@ -105,14 +130,35 @@ fn classification(out: &mut String, kind: &Kind<'_>) {
 }
 
 fn stage_codec(out: &mut String, model: &Model<'_>, stage: &Stages<'_>) {
-    let variants = stage.kind.variants.iter().zip(&stage.blocks);
+    let variants: Vec<_> = stage
+        .kind
+        .variants
+        .iter()
+        .zip(&stage.blocks)
+        .map(|((name, variant), block)| (name, variant, stage_fields(model, *block)))
+        .collect();
     let _ = writeln!(
         out,
-        "impl Wire for super::{} {{\nfn encode(&self, cx: &WireCx) -> Value {{\nlet fields = match self {{",
+        "impl Wire for super::{} {{\nfn shape() -> ::engine::wire::Shape {{",
         stage.name
     );
-    for ((_, variant), block) in variants.clone() {
-        let fields = stage_fields(model, *block);
+    if variants.iter().any(|(_, _, fields)| !fields.is_empty()) {
+        out.push_str("use super::*;\n");
+    }
+    out.push_str("::engine::wire::Shape::OneOf(vec![\n");
+    for (name, _, fields) in &variants {
+        let _ = writeln!(
+            out,
+            "::engine::wire::Shape::Row(vec![
+            (\"kind\", ::engine::wire::Shape::Classification(&[{name:?}])),
+            (\"fields\", ::engine::wire::Shape::Row(vec!["
+        );
+        shape_fields(out, fields);
+        out.push_str("])),]),\n");
+    }
+    out.push_str("]) }\n");
+    out.push_str("fn encode(&self, cx: &WireCx) -> Value {\nlet fields = match self {\n");
+    for (_, variant, fields) in &variants {
         if fields.is_empty() {
             let _ = writeln!(out, "Self::{variant} => Value::Object(vec![]),");
         } else {
@@ -121,7 +167,7 @@ fn stage_codec(out: &mut String, model: &Model<'_>, stage: &Stages<'_>) {
                 let _ = writeln!(out, "{}: member_{i},", field.name);
             }
             out.push_str("} => ");
-            encode_object(out, &fields, |i, _| format!("member_{i}"));
+            encode_object(out, fields, |i, _| format!("member_{i}"));
             out.push_str(",\n");
         }
     }
@@ -131,13 +177,12 @@ fn stage_codec(out: &mut String, model: &Model<'_>, stage: &Stages<'_>) {
         out,
         "fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {{\nlet fields = value.required_field(\"fields\")?;\nfields.as_object()?;\nmatch super::{kind}::decode(value.required_field(\"kind\")?, cx)? {{"
     );
-    for ((_, variant), block) in variants {
-        let fields = stage_fields(model, *block);
+    for (_, variant, fields) in &variants {
         if fields.is_empty() {
             let _ = writeln!(out, "super::{kind}::{variant} => Ok(Self::{variant}),");
         } else {
             let _ = writeln!(out, "super::{kind}::{variant} => Ok(Self::{variant} {{");
-            decode_fields(out, &fields, "fields");
+            decode_fields(out, fields, "fields");
             out.push_str("}),\n");
         }
     }

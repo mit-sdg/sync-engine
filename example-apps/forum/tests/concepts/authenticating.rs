@@ -205,7 +205,7 @@ fn resolution_prefers_exact_name_then_unique_folded_name() {
     );
     assert_eq!(resolve(&mut accounts, "nobody"), None);
     assert_eq!(resolve(&mut accounts, "opaque-user"), None);
-    assert_eq!(resolve(&mut accounts, "Authenticating.Users/999"), None);
+    assert_eq!(resolve(&mut accounts, "Authenticating.Users~999"), None);
 
     let lower = accounts.add("elena");
     assert_eq!(

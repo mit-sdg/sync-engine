@@ -24,6 +24,8 @@ pub struct Request {
     pub answer: Option<Value>,
     /// Client error codes with their origins, including synchronous reaction failures.
     pub errors: Vec<ErrorSource>,
+    /// Whether running the request may write.
+    pub writes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

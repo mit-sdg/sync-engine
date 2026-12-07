@@ -6,20 +6,15 @@ use super::{App, expressions::Body, stem, types::field_names};
 
 impl App<'_> {
     pub(super) fn render_requests(&self, out: &mut String) {
-        out.push_str("pub struct Request {
-            pub name: &'static str,
-            pub address: &'static str,
-            pub errors: &'static [Code],
-            invoke: fn(&mut App, u64, u64, &Value) -> Reply<Value, Code>,
-        }
-        impl Request {
-            pub fn run(&self, app: &mut App, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {
-                (self.invoke)(app, now, seed, input)
-            }
+        out.push_str("impl ::engine::Served for App {
+            fn requests() -> &'static [::engine::Request<Self>] { &REQUESTS }
+            fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> { self.run_after(now, seed) }
+            fn wire(&self) -> &WireCx { self.wire() }
+            fn trace(&self, id: TraceId) -> Option<&Fault> { self.trace(id) }
         }
         impl App {
             pub fn dispatch(&mut self, address: &str, now: u64, seed: u64, input: &Value) -> Option<Reply<Value, Code>> {
-                REQUESTS.iter().find(|request| request.address == address).map(|request| request.run(self, now, seed, input))
+                <Self as ::engine::Served>::requests().iter().find(|request| request.address == address).map(|request| request.run(self, now, seed, input))
             }
         }
         ");
@@ -29,17 +24,10 @@ impl App<'_> {
             .iter()
             .any(|d| matches!(d.body, c::Body::Request(_)))
         {
-            out.push_str("pub static REQUESTS: &[Request] = &[];\n");
+            out.push_str("pub static REQUESTS: ::std::sync::LazyLock<::std::boxed::Box<[::engine::Request<App>]>> =
+                ::std::sync::LazyLock::new(|| ::std::boxed::Box::new([]));\n");
             return;
         }
-        out.push_str(
-            "impl Request {
-            const fn new(name: &'static str, address: &'static str, errors: &'static [Code],
-                         invoke: fn(&mut App, u64, u64, &Value) -> Reply<Value, Code>) -> Self {
-                Self { name, address, errors, invoke }
-            }
-        }",
-        );
         let mut registry = String::from("request_runtime::declare! {\n");
         for (index, d) in self.program.declarations.iter().enumerate() {
             let c::Body::Request(request) = &d.body else {
@@ -102,9 +90,14 @@ impl App<'_> {
                 }
             }
             let address = &request.address;
+            let answer_shape = request
+                .answer
+                .and_then(|value| self.types.shape(value))
+                .unwrap_or_else(|| format!("<{answer} as Wire>::shape()"));
+            let writes = request.writes;
             let _ = writeln!(
                 registry,
-                "    {name}({input}, {answer}, {error}) => request_{function} {{\n        name: {:?},\n        address: {address:?},\n        errors: {errors:?},\n        normalize: [{normalize}],\n    }},",
+                "    {name}({input}, {answer}, {error}) => request_{function} {{\n        name: {:?},\n        address: {address:?},\n        errors: {errors:?},\n        answer: {answer_shape},\n        writes: {writes},\n        normalize: [{normalize}],\n    }},",
                 d.name
             );
         }
@@ -125,8 +118,13 @@ impl App<'_> {
                     let expr = body.as_value(default, input.local.value);
                     format!("|_wire| Ok::<_, NotFound>({expr})")
                 });
-                self.types
-                    .wire_field(&input.part, name, input.local.value, default)
+                let mut field =
+                    self.types
+                        .wire_field(&input.part, name, input.local.value, default);
+                if field.optional || field.default.is_some() {
+                    field.shape = Some(crate::wire::wrap_shape("Optional", &field.shape()));
+                }
+                field
             })
             .collect()
     }

@@ -92,7 +92,7 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
     }
     source.push('\n');
     for name in &parameters {
-        identity(&mut source, name);
+        let _ = writeln!(source, "::engine::wire_identity!(pub {name});");
         let _ = writeln!(
             source,
             "impl {name} {{\n    /// Binds an outside identity to this parameter.\n    pub fn bind(identity: engine::Ref) -> Self {{\n        Self(identity)\n    }}\n}}\n"
@@ -101,7 +101,8 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
     for (id, block) in model.blocks.iter().enumerate() {
         if matches!(block.kind, BlockKind::OwnedSet(_)) {
             let name = &model.identities[id];
-            identity(&mut source, name);
+            let origin = format!("{}.{}", schema.concept, schema.sets[id].name);
+            let _ = writeln!(source, "::engine::wire_identity!(pub {name}, {origin:?});");
             let _ = writeln!(
                 source,
                 "impl {name} {{\n#[allow(dead_code)]\npub(crate) fn from_ref(id: engine::Ref) -> Self {{ Self(id) }}\n}}\n"
@@ -200,8 +201,4 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
         "{note}mod {module} {{\n{source}\n}}\n\npub use {module}::*;"
     );
     (output, interface)
-}
-
-fn identity(out: &mut String, name: &str) {
-    let _ = writeln!(out, "::engine::wire_identity!(pub {name});");
 }

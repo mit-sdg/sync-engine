@@ -4,6 +4,8 @@ macro_rules! declare {
             name: $name:literal,
             address: $address:literal,
             errors: [$($code:literal),*],
+            answer: $answer_shape:expr,
+            writes: $writes:literal,
             normalize: [$($field:ident: $normalize:path),*],
         }
     ),* $(,)?) => {
@@ -15,13 +17,15 @@ macro_rules! declare {
             )*
         }
 
-        pub static REQUESTS: &[Request] = &[
-            $(
-                Request::new($name, $address, &[$($code),*], |app, now, seed, input| {
-                    request_runtime::dispatch(app, now, seed, input, $body)
-                })
-            ),*
-        ];
+        pub static REQUESTS: ::std::sync::LazyLock<::std::boxed::Box<[::engine::Request<App>]>> =
+            ::std::sync::LazyLock::new(|| ::std::boxed::Box::new([
+                $(
+                    ::engine::Request::new(
+                        $name, $address, &[$($code),*], <$input as Wire>::shape(), $answer_shape, $writes,
+                        |app, now, seed, input| request_runtime::dispatch(app, now, seed, input, $body),
+                    )
+                ),*
+            ]));
     };
     (@normalize $input:ident []) => { $input };
     (@normalize $input:ident [$($field:ident: $normalize:path),+]) => {{

@@ -39,6 +39,9 @@ impl App<'_> {
     }
 
     pub(super) fn render_after(&self, out: &mut String) {
+        let mut shape = String::from(
+            "fn shape() -> ::engine::wire::Shape { ::engine::wire::Shape::OneOf(vec![\n",
+        );
         let mut names = String::from("pub fn reaction(&self) -> &'static str { match *self {\n");
         let mut encode = String::from("fn encode(&self, cx: &WireCx) -> Value { match self {\n");
         let mut decode = String::from(
@@ -79,10 +82,26 @@ impl App<'_> {
                 d.name
             );
             let _ = writeln!(decode, "{:?} => Ok(Self::{variant} {{", d.name);
-            for (local, field) in reaction.locals.iter().zip(&fields) {
-                let field = self
-                    .types
-                    .wire_field(&local.name, field.clone(), local.value, None);
+            let payload: Vec<_> = reaction
+                .locals
+                .iter()
+                .zip(&fields)
+                .map(|(local, field)| {
+                    self.types
+                        .wire_field(&local.name, field.clone(), local.value, None)
+                })
+                .collect();
+            let _ = writeln!(
+                shape,
+                "::engine::wire::Shape::Row(vec![
+                (\"reaction\", ::engine::wire::Shape::Classification(&[{:?}])),
+                (\"version\", ::engine::wire::Shape::Integer),
+                (\"payload\", ::engine::wire::Shape::Row(vec![",
+                d.name
+            );
+            crate::wire::shape_fields(&mut shape, &payload);
+            shape.push_str("])),]),\n");
+            for field in &payload {
                 let key = &field.key;
                 let name = &field.name;
                 let _ = writeln!(out, "{name}: {},", field.ty);
@@ -132,6 +151,7 @@ impl App<'_> {
                 {names}}}}}
             }}
             impl Wire for AfterRun {{
+                {shape}]) }}
                 {encode}}}}}
                 {decode}
             }}

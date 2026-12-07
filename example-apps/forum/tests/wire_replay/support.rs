@@ -152,7 +152,7 @@ pub(super) fn adapt_input(body: Value, forum: &str) -> Result<Value, String> {
                         _ => return Err(format!("no ghost identity kind for {field}")),
                     };
                     let id = ghost_number(text).unwrap();
-                    Value::String(format!("{kind}/{id}"))
+                    Value::String(format!("{kind}~{id}"))
                 }
                 _ => value,
             };

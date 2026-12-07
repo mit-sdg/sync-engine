@@ -1,7 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fmt::Write,
-};
+use std::{collections::HashMap, fmt::Write};
 
 use composition::checked as c;
 use concept::schema;
@@ -14,12 +11,12 @@ use crate::{
 };
 
 #[derive(Default)]
-pub(super) struct Types {
+pub(super) struct Types<'a> {
+    model: &'a [c::Type],
     rust: Vec<String>,
     identities: Vec<(String, Vec<String>)>,
     rows: Vec<Row>,
     view_rows: HashMap<c::DeclarationId, String>,
-    sets: HashSet<c::TypeId>,
     names: Names,
 }
 
@@ -71,20 +68,12 @@ pub(super) fn wrap(value: String, present: c::Presence) -> String {
     }
 }
 
-impl Types {
-    pub(super) fn new(app: &App<'_>) -> Self {
-        let mut types = Self::default();
-        for (i, ty) in app.program.types.iter().enumerate() {
-            if matches!(
-                ty,
-                c::Type::List {
-                    order: c::ListOrder::Set,
-                    ..
-                }
-            ) {
-                types.sets.insert(c::TypeId(i));
-            }
-        }
+impl<'a> Types<'a> {
+    pub(super) fn new(app: &App<'a>) -> Self {
+        let mut types = Self {
+            model: &app.program.types,
+            ..Self::default()
+        };
         for (i, declaration) in app.program.declarations.iter().enumerate() {
             if let c::Body::View(view) = &declaration.body
                 && matches!(view.signature.result, c::ResultShape::Row { .. })
@@ -253,8 +242,9 @@ impl Types {
             name,
             ty: self.value(value),
             optional: value.presence == c::Presence::MaybeMissing,
-            set: self.sets.contains(&value.ty),
+            set: self.is_set(value),
             default,
+            shape: self.shape(value),
         }
     }
 
@@ -291,12 +281,37 @@ impl Types {
         wrap(self.rust[value.ty.0].clone(), value.presence)
     }
 
+    // The Rust representation of a checked set is Vec, just like a sequence.
+    pub(super) fn shape(&self, value: c::Value) -> Option<String> {
+        let c::Type::List { element, order } = self.model[value.ty.0] else {
+            return None;
+        };
+        let shape = match (order, self.shape(element)) {
+            (c::ListOrder::Set, shape) => {
+                let element = shape.unwrap_or_else(|| wire::type_shape(&self.value(element)));
+                wire::wrap_shape("Set", &element)
+            }
+            (_, Some(element)) => wire::wrap_shape("List", &element),
+            (_, None) => return None,
+        };
+        Some(match value.presence {
+            c::Presence::Present => shape,
+            c::Presence::MaybeMissing => wire::wrap_shape("Nullable", &shape),
+        })
+    }
+
     pub(super) fn view_row(&self, id: c::DeclarationId) -> Option<&str> {
         self.view_rows.get(&id).map(String::as_str)
     }
 
     pub(super) fn is_set(&self, value: c::Value) -> bool {
-        self.sets.contains(&value.ty)
+        matches!(
+            self.model[value.ty.0],
+            c::Type::List {
+                order: c::ListOrder::Set,
+                ..
+            }
+        )
     }
 
     pub(super) fn result(&self, shape: &c::ResultShape) -> String {
@@ -316,8 +331,13 @@ impl Types {
     }
 
     pub(super) fn render(&self, app: &App<'_>, out: &mut String) {
-        for (name, _) in &self.identities {
-            let _ = writeln!(out, "::engine::wire_identity!(pub {name});
+        for (name, origins) in &self.identities {
+            let origins = origins
+                .iter()
+                .map(|name| format!("{name:?}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = writeln!(out, "::engine::wire_identity!(pub {name}, {origins});
                 impl {name} {{ #[allow(dead_code)] pub(crate) fn from_ref(id: Ref) -> Self {{ Self(id) }} }}");
         }
         for row in &self.rows {

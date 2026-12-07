@@ -1,6 +1,6 @@
 use engine::{
     Fault, Origin, Ref, Store, Time,
-    wire::{BadInput, Value, Wire, WireCx},
+    wire::{BadInput, Shape, Value, Wire, WireCx},
 };
 
 use crate::{
@@ -65,15 +65,15 @@ fn generated_wire_kinds_distinguish_two_instances_of_the_same_concept() {
     );
     assert_eq!(
         Ref::from(first).encode(&cx),
-        Value::String("Main.Reviews/1".into())
+        Value::String("Main.Reviews~1".into())
     );
 
     let encoded = row.encode(&cx);
     assert_eq!(
         encoded,
         Value::Object(vec![
-            ("item".into(), Value::String("News.Articles/1".into())),
-            ("reviewer".into(), Value::String("People.Users/1".into())),
+            ("item".into(), Value::String("News.Articles~1".into())),
+            ("reviewer".into(), Value::String("People.Users~1".into())),
             ("rating".into(), Value::Integer(5)),
             ("note".into(), Value::Null),
         ])
@@ -104,6 +104,10 @@ fn generated_classifications_and_stages_keep_their_ssf_names() {
     let cx = WireCx::default();
     let kind = publishing::Status::Published;
     let wire_kind = Value::String("Published".into());
+    assert_eq!(
+        publishing::Status::shape(),
+        Shape::Classification(&["Draft", "Published", "Archived"])
+    );
     assert_eq!(kind.encode(&cx), wire_kind);
     assert_eq!(publishing::Status::decode(&wire_kind, &cx), Ok(kind));
 

@@ -195,7 +195,7 @@ impl Comparison {
 }
 
 fn identity(text: &str) -> bool {
-    text.rsplit_once('/').is_some_and(|(origin, id)| {
+    text.rsplit_once('~').is_some_and(|(origin, id)| {
         origin.contains('.') && id.parse::<u64>().is_ok_and(|id| id > 0)
     }) || (text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }

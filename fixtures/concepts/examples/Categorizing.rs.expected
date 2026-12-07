@@ -12,7 +12,7 @@ mod state_access {
         }
     }
 
-    ::engine::wire_identity!(pub CategoryId);
+    ::engine::wire_identity!(pub CategoryId, "Categorizing.Categories");
     impl CategoryId {
         #[allow(dead_code)]
         pub(crate) fn from_ref(id: engine::Ref) -> Self {
