@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 #[test]
 fn messages_for_bad_apps_match_snapshots() {
-    let bad = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/bad");
+    let bad = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/apps/bad");
     let mut paths: Vec<_> = fs::read_dir(bad)
         .unwrap()
         .map(|entry| entry.unwrap().path())

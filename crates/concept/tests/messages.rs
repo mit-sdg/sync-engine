@@ -1,5 +1,5 @@
 //! The exact wording of messages for files with mistakes, kept in
-//! `concepts/bad/*.expected` so wording changes show up in review.
+//! `fixtures/concepts/bad/*.expected` so wording changes show up in review.
 //!
 //! To refresh the expected files after a deliberate wording change, run the
 //! tests with `UPDATE_EXPECTED=1`.

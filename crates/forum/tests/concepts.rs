@@ -1,50 +1,50 @@
 use engine::{Flow, Origin, Ref, Store};
 
-#[path = "concepts/authenticating.rs"]
+#[path = "./concepts/authenticating.rs"]
 mod authenticating;
-#[path = "concepts/bookmarking.rs"]
+#[path = "./concepts/bookmarking.rs"]
 mod bookmarking;
-#[path = "concepts/categorizing.rs"]
+#[path = "./concepts/categorizing.rs"]
 mod categorizing;
-#[path = "concepts/conversing.rs"]
+#[path = "./concepts/conversing.rs"]
 mod conversing;
-#[path = "concepts/flagging.rs"]
+#[path = "./concepts/flagging.rs"]
 mod flagging;
-#[path = "concepts/formatting.rs"]
+#[path = "./concepts/formatting.rs"]
 mod formatting;
-#[path = "concepts/hosting.rs"]
+#[path = "./concepts/hosting.rs"]
 mod hosting;
-#[path = "concepts/linking.rs"]
+#[path = "./concepts/linking.rs"]
 mod linking;
-#[path = "concepts/locking.rs"]
+#[path = "./concepts/locking.rs"]
 mod locking;
-#[path = "concepts/mailing.rs"]
+#[path = "./concepts/mailing.rs"]
 mod mailing;
-#[path = "concepts/notifying.rs"]
+#[path = "./concepts/notifying.rs"]
 mod notifying;
-#[path = "concepts/pinning.rs"]
+#[path = "./concepts/pinning.rs"]
 mod pinning;
-#[path = "concepts/posting.rs"]
+#[path = "./concepts/posting.rs"]
 mod posting;
-#[path = "concepts/profiling.rs"]
+#[path = "./concepts/profiling.rs"]
 mod profiling;
-#[path = "concepts/reacting.rs"]
+#[path = "./concepts/reacting.rs"]
 mod reacting;
-#[path = "concepts/resolving.rs"]
+#[path = "./concepts/resolving.rs"]
 mod resolving;
-#[path = "concepts/revising.rs"]
+#[path = "./concepts/revising.rs"]
 mod revising;
-#[path = "concepts/roling.rs"]
+#[path = "./concepts/roling.rs"]
 mod roling;
-#[path = "concepts/sessioning.rs"]
+#[path = "./concepts/sessioning.rs"]
 mod sessioning;
-#[path = "concepts/subscribing.rs"]
+#[path = "./concepts/subscribing.rs"]
 mod subscribing;
-#[path = "concepts/tagging.rs"]
+#[path = "./concepts/tagging.rs"]
 mod tagging;
-#[path = "concepts/tracking.rs"]
+#[path = "./concepts/tracking.rs"]
 mod tracking;
-#[path = "concepts/trashing.rs"]
+#[path = "./concepts/trashing.rs"]
 mod trashing;
 
 fn run<T>(store: &mut Store, now: u64, f: impl FnOnce(&mut Flow) -> T) -> T {

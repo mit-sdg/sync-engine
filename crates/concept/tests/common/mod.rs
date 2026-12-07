@@ -69,10 +69,10 @@ pub fn located(reading: &Reading) -> Vec<String> {
         .collect()
 }
 
-/// The path of a file under the workspace's `concepts/` folder.
+/// The path of a file under the workspace's `fixtures/concepts/` folder.
 pub fn concepts_path(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../concepts")
+        .join("../../fixtures/concepts")
         .join(relative)
 }
 

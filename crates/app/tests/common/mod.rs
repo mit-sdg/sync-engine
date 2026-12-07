@@ -4,12 +4,12 @@ use concept::schema::Schema;
 
 pub fn blog_concepts() -> HashMap<String, Schema> {
     schemas([
-        include_str!("../../../../concepts/examples/Accounting.concept"),
-        include_str!("../../../../concepts/examples/Posting.concept"),
-        include_str!("../../../../concepts/examples/Publishing.concept"),
-        include_str!("../../../../concepts/examples/Flagging.concept"),
-        include_str!("../../../../concepts/examples/Sessioning.concept"),
-        include_str!("../../../../concepts/examples/Categorizing.concept"),
+        include_str!("../../../../fixtures/concepts/examples/Accounting.concept"),
+        include_str!("../../../../fixtures/concepts/examples/Posting.concept"),
+        include_str!("../../../../fixtures/concepts/examples/Publishing.concept"),
+        include_str!("../../../../fixtures/concepts/examples/Flagging.concept"),
+        include_str!("../../../../fixtures/concepts/examples/Sessioning.concept"),
+        include_str!("../../../../fixtures/concepts/examples/Categorizing.concept"),
     ])
 }
 

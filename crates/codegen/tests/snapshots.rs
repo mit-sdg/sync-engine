@@ -4,7 +4,7 @@ use std::{fs, path::Path, process::Command};
 
 #[test]
 fn the_printed_example_modules_match_the_expected_rust() {
-    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../concepts/examples");
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/concepts/examples");
     let mut paths: Vec<_> = fs::read_dir(examples)
         .unwrap()
         .map(|entry| entry.unwrap().path())

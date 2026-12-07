@@ -19,11 +19,11 @@ pub fn blog(extra: bool) -> (app::App, HashMap<String, concept::schema::Schema>)
         "Categorizing",
     ] {
         let path = root()
-            .join("concepts/examples")
+            .join("fixtures/concepts/examples")
             .join(format!("{name}.concept"));
         add_schema(&mut schemas, &fs::read_to_string(path).unwrap());
     }
-    let mut text = fs::read_to_string(root().join("apps/examples/Blog.app")).unwrap();
+    let mut text = fs::read_to_string(root().join("fixtures/apps/examples/Blog.app")).unwrap();
     if extra {
         add_schema(&mut schemas, PROBE);
         text.push_str("  Probing\n");

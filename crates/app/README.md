@@ -38,5 +38,5 @@ for the binding rules.
 
 ## Tests
 
-Run `cargo test -p app` to check the [Blog example](../../apps/examples/Blog.app)
-and [diagnostic snapshots](../../apps/bad/).
+Run `cargo test -p app` to check the [Blog example](../../fixtures/apps/examples/Blog.app)
+and [diagnostic snapshots](../../fixtures/apps/bad/).

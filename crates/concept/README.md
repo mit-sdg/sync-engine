@@ -116,8 +116,8 @@ Requires Rust 1.100 and a C compiler at build time (the `pest` parser pulls in a
 
 Tests read real `.concept` text through `concept::read`:
 
-- [`concepts/examples/`](../../concepts/examples/) must read with no diagnostics.
-- [`concepts/bad/`](../../concepts/bad/) files have `.expected` snapshots pinning each message's kind, position, and wording.
+- [`fixtures/concepts/examples/`](../../fixtures/concepts/examples/) must read with no diagnostics.
+- [`fixtures/concepts/bad/`](../../fixtures/concepts/bad/) files have `.expected` snapshots pinning each message's kind, position, and wording.
 - `tests/mistakes.rs` edits state lines, signatures, and refusals. It checks for diagnostics at the edit or its opener and for the original schema after clear repairs.
 
 ```sh

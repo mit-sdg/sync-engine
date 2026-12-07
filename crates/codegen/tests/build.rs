@@ -61,7 +61,7 @@ fn print_is_the_same_includable_sessioning_file_that_the_build_writes() {
     fs::create_dir(&concepts).unwrap();
     let input = concepts.join("Sessioning.concept");
     let example = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../concepts/examples/Sessioning.concept");
+        .join("../../fixtures/concepts/examples/Sessioning.concept");
     fs::copy(example, &input).unwrap();
     codegen::build(&concepts, &out).unwrap();
     let print = Command::new(env!("CARGO_BIN_EXE_codegen"))

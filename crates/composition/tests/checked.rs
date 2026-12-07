@@ -27,7 +27,7 @@ fn kinds(result: &composition::Checking) -> Vec<Kind> {
 
 #[test]
 fn blog_files_check_together() {
-    let dir = common::root().join("compositions/examples/blog");
+    let dir = common::root().join("fixtures/compositions/examples/blog");
     let mut files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())

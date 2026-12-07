@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use app::{Binding, Kind, Name, OwnedType, Position, read};
 use common::{blog_concepts, schemas};
 
-const BLOG: &str = include_str!("../../../apps/examples/Blog.app");
+const BLOG: &str = include_str!("../../../fixtures/apps/examples/Blog.app");
 
 fn name(text: &str, line: usize, column: usize) -> Name {
     Name {

@@ -2,7 +2,7 @@
 
 `forum` ports Commons' forum identity and access concepts: Hosting,
 Authenticating, Sessioning, Profiling, and Roling. The build script reads
-[the forum specifications](../../apps/forum/concepts/) and generates the
+[the forum specifications](app/concepts/) and generates the
 action and query traits implemented by this crate.
 
 This is an in-memory application crate, not a server. It does not yet run

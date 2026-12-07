@@ -1,6 +1,6 @@
 # examples
 
-`examples` is a test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
+`examples` is a test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`fixtures/concepts/examples/`](../../fixtures/concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
 
 ## Status
 
@@ -12,7 +12,7 @@ The build script generates one Rust file per concept into `OUT_DIR`:
 
 ```rust
 // build.rs
-codegen::build(&manifest.join("../../concepts/examples"), &out)?;
+codegen::build(&manifest.join("../../fixtures/concepts/examples"), &out)?;
 ```
 
 Each concept owns its value types. `src/publishing/mod.rs` declares the hand-written `src/publishing/values.rs` (which supplies `Time`) next to the included generated file:
@@ -70,6 +70,6 @@ and edit a review.
 
 ## Design notes
 
-- [`concepts/examples/`](../../concepts/examples/): the eleven example specifications compiled here.
+- [`fixtures/concepts/examples/`](../../fixtures/concepts/examples/): the eleven example specifications compiled here.
 - [`notes/engine/04-codegen.md`](../../notes/engine/04-codegen.md): how generated concept modules are structured.
 - [`notes/engine/05-store.md`](../../notes/engine/05-store.md): how flows execute against the store.

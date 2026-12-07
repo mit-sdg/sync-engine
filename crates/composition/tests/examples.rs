@@ -1,7 +1,7 @@
 use std::{fs, path::Path};
 
 fn examples(directory: &str, count: usize) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../compositions");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/compositions");
     let mut files: Vec<_> = fs::read_dir(root.join(directory))
         .unwrap()
         .map(|entry| entry.unwrap().path())

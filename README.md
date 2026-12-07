@@ -29,7 +29,7 @@ collected at <https://61040.github.io/fa26/resources/>.
 ## How a concept is written
 
 Each concept is a `.concept` file, its **specification**. Here is the
-Publishing concept ([`concepts/examples/Publishing.concept`](concepts/examples/Publishing.concept)):
+Publishing concept ([`Publishing.concept`](fixtures/concepts/examples/Publishing.concept)):
 
 ```text
 concept Publishing [Item]
@@ -130,8 +130,9 @@ server.
 
 ## Where to start reading
 
-- [`concepts/examples/`](concepts/examples/): eleven example concept specifications.
-- [`concepts/bad/`](concepts/bad/): specifications with mistakes and their expected diagnostic messages.
+- [`fixtures/concepts/`](fixtures/concepts/): example concept specifications and specifications with mistakes, along with their expected diagnostics.
+- [`fixtures/apps/`](fixtures/apps/) and [`fixtures/compositions/`](fixtures/compositions/): app and composition examples and test cases.
+- [`crates/forum/app/`](crates/forum/app/): source specifications for the forum application.
 - [`notes/spec/01-concept-file.md`](notes/spec/01-concept-file.md): the `.concept` file format.
 - [`notes/spec/02-actions-and-queries.md`](notes/spec/02-actions-and-queries.md): how actions, refusals, and queries are written.
 - [`notes/ssf/`](notes/ssf/): what SSF means.
@@ -151,7 +152,7 @@ Requires Rust 1.100 and a C compiler at build time (the `pest` parser pulls in a
 cargo test                                              # run every test
 cargo clippy --all-targets                              # lint
 cargo fmt                                               # format
-cargo run -p codegen -- concepts/examples/Publishing.concept   # print a generated module
+cargo run -p codegen -- fixtures/concepts/examples/Publishing.concept   # print a generated module
 UPDATE_EXPECTED=1 cargo test -p concept --test messages  # refresh diagnostic snapshots
 UPDATE_EXPECTED=1 cargo test -p codegen --test snapshots # refresh generated code snapshots
 ```

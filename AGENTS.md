@@ -8,7 +8,7 @@ The Rust sync-engine. Design notes are in `notes/`; start at `notes/README.md`.
 - `cargo clippy --all-targets`: lint; keep it clean.
 - `cargo fmt`: format.
 - `UPDATE_EXPECTED=1 cargo test -p concept --test messages`: refresh
-  `concepts/bad/*.expected` after a deliberate change to message wording;
+  `fixtures/concepts/bad/*.expected` after a deliberate change to message wording;
   review the diff.
 
 ## Code guidelines

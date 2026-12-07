@@ -2,7 +2,7 @@ use std::{fs, path::Path, process::Command};
 
 #[test]
 fn an_error_fails_the_build_with_the_readers_message() {
-    let bad = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../concepts/bad");
+    let bad = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/concepts/bad");
     let path = bad.join("sections-missing-header.concept");
     let source = fs::read_to_string(&path).unwrap();
     let reading = concept::read(&source);

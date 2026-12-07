@@ -58,10 +58,10 @@ claim that both must run (for example, an action can appear in both branches).
 ## Tests
 
 Run `cargo test -p composition` from the workspace root. The tests read the
-[Commons examples](../../compositions/commons/), the
-[language examples](../../compositions/examples/), the checked
-[Blog examples](../../compositions/examples/blog/), and
-[invalid compositions](../../compositions/bad/). After a deliberate message
+[Commons examples](../../fixtures/compositions/commons/), the
+[language examples](../../fixtures/compositions/examples/), the checked
+[Blog examples](../../fixtures/compositions/examples/blog/), and
+[invalid compositions](../../fixtures/compositions/bad/). After a deliberate message
 change, run `UPDATE_EXPECTED=1 cargo test -p composition --test messages` and
 review the snapshot diff. Refresh the Blog flow tree with
 `UPDATE_EXPECTED=1 cargo test -p composition --test checked blog_files_check_together`.

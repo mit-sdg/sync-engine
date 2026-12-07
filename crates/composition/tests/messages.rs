@@ -6,7 +6,7 @@ use composition::Kind;
 
 #[test]
 fn syntax_messages_match_snapshots() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../compositions/bad");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/compositions/bad");
     let mut files: Vec<_> = fs::read_dir(root)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -64,7 +64,7 @@ fn syntax_messages_match_snapshots() {
 
 #[test]
 fn checking_messages_match_snapshot() {
-    let file = common::root().join("compositions/bad/checking.composition");
+    let file = common::root().join("fixtures/compositions/bad/checking.composition");
     let input = fs::read_to_string(&file).unwrap();
     let reading = composition::read(&input);
     assert!(reading.diagnostics.is_empty(), "{:#?}", reading.diagnostics);
@@ -193,7 +193,7 @@ fn flow_messages_match_snapshots() {
             true,
         ),
     ] {
-        let file = common::root().join(format!("compositions/bad/{name}.composition"));
+        let file = common::root().join(format!("fixtures/compositions/bad/{name}.composition"));
         let reading = composition::read(&fs::read_to_string(&file).unwrap());
         assert!(reading.diagnostics.is_empty(), "{:#?}", reading.diagnostics);
         let (app, schemas) = common::blog(true);

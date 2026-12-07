@@ -6,8 +6,7 @@ fn main() -> ExitCode {
     let result = env::var("OUT_DIR")
         .map_err(|error| error.to_string())
         .and_then(|out| {
-            let concepts =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../apps/forum/concepts");
+            let concepts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("app/concepts");
             codegen::build(&concepts, &PathBuf::from(out))
         });
     match result {

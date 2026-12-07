@@ -15,10 +15,11 @@ fn main() -> ExitCode {
 fn generate() -> Result<(), String> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(env::var("OUT_DIR").map_err(|error| error.to_string())?);
-    codegen::build(&manifest.join("../../concepts/examples"), &out)?;
-    codegen::build(&manifest.join("concepts/fixtures"), &out.join("fixtures"))?;
+    codegen::build(&manifest.join("../../fixtures/concepts/examples"), &out)?;
+    let concepts = manifest.join("concepts");
+    codegen::build(&concepts.join("fixtures"), &out.join("fixtures"))?;
 
-    let path = manifest.join("concepts/diagnostics/ContainmentChecks.concept");
+    let path = concepts.join("diagnostics/ContainmentChecks.concept");
     println!("cargo:rerun-if-changed={}", path.display());
     let mut warnings = Vec::new();
     let source = codegen::file(&path, |warning| warnings.push(warning.to_owned()))?;

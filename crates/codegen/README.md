@@ -18,10 +18,10 @@ Early, unpublished, and still changing.
 
 ## Example
 
-Print the exact Rust file the build helper writes for [`Publishing.concept`](../../concepts/examples/Publishing.concept):
+Print the exact Rust file the build helper writes for [`Publishing.concept`](../../fixtures/concepts/examples/Publishing.concept):
 
 ```sh
-cargo run -p codegen -- concepts/examples/Publishing.concept
+cargo run -p codegen -- fixtures/concepts/examples/Publishing.concept
 ```
 
 Both entry points use the workspace's pinned `rustfmt` when installed. The output is an includable file, not a standalone module; its header notes the handwritten `values` module when one is needed.
@@ -32,7 +32,7 @@ In an application, call `codegen::build` from `build.rs` and include the generat
 
 ```rust
 // build.rs
-codegen::build(&manifest.join("../../concepts/examples"), &out)?;
+codegen::build(&manifest.join("../../fixtures/concepts/examples"), &out)?;
 ```
 
 ```rust
