@@ -159,9 +159,18 @@ Every other fault is recorded and needs nothing from concept code.
 Absence that is a normal outcome is written in the specification: a
 refusal, or an `optional` query result. Concept code cannot make faults.
 
-Not decided yet: a required singleton that is one of the concept's own
-members (`a Root Task`) cannot be given before any member exists; for now
-its read returns an `Option`, and a missing one fails the flow at commit.
+- **A required singleton that holds an identity** (one of the concept's own
+  members, `a Hosted Forum`, or a parameter's) has no initial value: no
+  identity exists before the app starts. The startup flow must set it (a
+  `when started` reaction calls the action that does), and the commit check
+  fails startup if it did not. Its read is total, as `add` is: read while
+  still unset, which can happen only inside the startup flow, it records a
+  fault naming the singleton ("not yet set by startup") and returns an
+  identity the engine never issued. `is_set()`, generated only for these
+  singletons, lets the action that sets it decide (decided 2026-12-07 after
+  advisor round 23, unanimous; `../advisors/23-startup-text-identities-direct-calls/`).
+  When state is saved, creating the state and its first startup flow commit
+  together.
 
 **For compositions** (decided now, built with them):
 
