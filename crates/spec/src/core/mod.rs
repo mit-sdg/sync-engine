@@ -1,7 +1,7 @@
 //! Concept reading and checking.
 
 mod behavior;
-pub(crate) mod check;
+mod check;
 pub(crate) mod grammar;
 pub(crate) mod layout;
 pub(crate) mod tree;
@@ -10,19 +10,27 @@ pub(crate) mod wrap;
 use crate::{
     Position,
     problem::Problem,
-    written::{Concept, Text},
+    schema::Schema,
+    written::{Concept, Name, Text},
 };
 use layout::{Layout, Section, SectionName};
 
-pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Concept> {
+pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<(Concept, Schema)> {
     let header = layout
         .header
         .as_ref()
         .and_then(|line| grammar::header(line, problems));
-    let state = tree::read(layout, problems);
-    let actions = behavior::actions(layout, problems);
-    let queries = behavior::queries(layout, problems);
-    let (name, parameters) = header?;
+    let has_header = header.is_some();
+    let (name, parameters) = header.unwrap_or_else(|| {
+        let at = Position { line: 1, column: 1 };
+        (
+            Name {
+                text: String::new(),
+                at,
+            },
+            Vec::new(),
+        )
+    });
     let empty = Text {
         text: String::new(),
         at: Position {
@@ -30,7 +38,7 @@ pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Co
             column: 1,
         },
     };
-    Some(Concept {
+    let concept = Concept {
         name,
         parameters,
         purpose: layout
@@ -39,10 +47,14 @@ pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Co
         principle: layout
             .section(SectionName::Principle)
             .map_or_else(|| empty.clone(), Section::prose),
-        state,
-        actions,
-        queries,
-    })
+        state: tree::read(layout, problems),
+        actions: behavior::read(layout, SectionName::Actions, problems),
+        queries: layout
+            .section(SectionName::Queries)
+            .map(|_| behavior::read(layout, SectionName::Queries, problems)),
+    };
+    let schema = check::check(&concept, problems);
+    has_header.then_some((concept, schema))
 }
 
 /// Tests for one spelling edit, including a swap.

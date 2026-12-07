@@ -61,7 +61,7 @@ fn read_line(
     raw: &str,
     indentation: &mut Indentation,
     first: bool,
-    skip_indent: bool,
+    section: Option<SectionName>,
     next_unit: impl FnOnce(&str) -> Option<usize>,
 ) -> (Line, Option<Problem>) {
     let content = raw.trim_end();
@@ -69,12 +69,21 @@ fn read_line(
     let leading = &content[..content.len() - text.len()];
     let indent = leading.chars().count();
     let parsed = without_comment(text);
-    let (depth, what) = if indent == 0 || parsed.is_empty() {
+    // At behavior depth, `--` can start a line of prose.
+    let has_text = !parsed.is_empty()
+        || (matches!(section, Some(SectionName::Actions | SectionName::Queries))
+            && indentation
+                .unit
+                .is_some_and(|unit| recover::structure::indentation(leading, indent, unit) >= 2));
+    let (depth, what) = if indent == 0 || !has_text {
         (0, None)
     } else if first {
         // The header belongs at the margin.
         (0, Some(IndentedFirstLine(parsed.to_owned())))
-    } else if skip_indent {
+    } else if matches!(
+        section,
+        None | Some(SectionName::Purpose | SectionName::Principle)
+    ) {
         (0, None)
     } else {
         let non_space = leading.chars().any(|c| c != ' ');
@@ -220,8 +229,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             super::grammar::starts_header(text) || heading(text).is_none()
         })
         .map(|(index, raw)| {
-            let (line, problem) =
-                read_line(index + 1, raw, &mut indentation, true, false, |_| None);
+            let (line, problem) = read_line(index + 1, raw, &mut indentation, true, None, |_| None);
             problems.extend(problem);
             line
         });
@@ -241,14 +249,8 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         let prose = matches!(section, Some(SectionName::Purpose | SectionName::Principle));
         let infer_unit = |text: &str| next_indent(text, lines.clone());
         let first = std::mem::take(&mut first);
-        let (line, problem) = read_line(
-            index + 1,
-            raw,
-            &mut indentation,
-            first,
-            prose || section.is_none(),
-            infer_unit,
-        );
+        let (line, problem) =
+            read_line(index + 1, raw, &mut indentation, first, section, infer_unit);
         let text = line.parsed_text();
         let indented = !line.leading.is_empty();
         let behavior_line = matches!(section, Some(SectionName::Actions | SectionName::Queries))

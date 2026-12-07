@@ -14,5 +14,6 @@ actions
 queries
   status (Item)
   publish (Item) : (Item)
-  current () : optional (Item)
+  current () : optional(Item)
     refuses NotReady
+  find () : many(Item, Item)

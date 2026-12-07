@@ -10,7 +10,7 @@ mod stages;
 mod types;
 mod warnings;
 
-pub(super) use signatures::check_refusals;
+pub(super) use signatures::{check_refusals, reject_query_refusals};
 
 use crate::problem::Problem;
 use crate::schema::Schema;

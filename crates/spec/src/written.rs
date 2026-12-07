@@ -29,26 +29,24 @@ pub struct Concept {
     pub purpose: Text,
     pub principle: Text,
     pub state: Vec<TopLevel>,
-    pub actions: Vec<Action>,
-    pub queries: Option<Vec<Query>>,
+    pub actions: Vec<Signature>,
+    pub queries: Option<Vec<Signature>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Action {
+pub struct Signature {
     pub name: Name,
     pub inputs: Vec<Part>,
-    pub outputs: Vec<Part>,
+    pub outputs: Option<Outputs>,
     pub refusals: Vec<Refusal>,
     pub prose: Vec<Text>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Query {
-    pub name: Name,
-    pub inputs: Vec<Part>,
+pub struct Outputs {
     pub shape: QueryShape,
-    pub outputs: Vec<Part>,
-    pub prose: Vec<Text>,
+    pub parts: Vec<Part>,
+    pub at: Position,
 }
 
 /// The number of rows returned by a query.
@@ -72,6 +70,7 @@ pub struct Part {
 pub struct Refusal {
     pub code: Name,
     pub when: Option<Text>,
+    pub at: Position,
 }
 
 /// An entry directly under `state`.

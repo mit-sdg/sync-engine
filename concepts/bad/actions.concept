@@ -1,4 +1,4 @@
-concept Example [Item]
+concept Example [Item, Target]
 
 purpose
   Show action diagnostics.
@@ -25,3 +25,10 @@ actions
   classify (Very Old Item)
   pick () : optional (Item)
   reset () : ()
+    Refuses Gone when the item is gone
+    recover (Item)
+  Bad (Targte)
+  assign (Targte)
+  remove (Items)
+  pickMany () : many (Item)
+  queue (seq of Item)

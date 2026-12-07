@@ -511,46 +511,39 @@ pub fn signature_mutations(lines: &[&str], concept: &Concept, unit: usize) -> Ve
         }
     };
     let mut mutations = Vec::new();
-    let signatures = concept
+    for signature in concept
         .actions
         .iter()
-        .map(|action| &action.name)
-        .chain(concept.queries.iter().flatten().map(|query| &query.name));
-    for name in signatures {
-        let line = line_at(name.at);
+        .chain(concept.queries.iter().flatten())
+    {
+        let at = signature.name.at;
+        let line = line_at(at);
         mutations.extend(indentation_mistakes(&line, None, &[], unit));
-        mutations.push(line.append(Mistake::Junk, " !"));
-        mutations.extend(
-            line.change_case(Mistake::CapitalSignature, Some(name.at.column), |ch| {
-                ch.to_uppercase().collect()
-            }),
-        );
-    }
-    for refusal in concept.actions.iter().flat_map(|action| &action.refusals) {
-        let code = &refusal.code;
-        let line = line_at(code.at);
-        mutations.extend(indentation_mistakes(&line, None, &[], unit));
-        mutations.extend(
-            line.change_case(Mistake::LowercaseRefusal, Some(code.at.column), |ch| {
-                ch.to_lowercase().collect()
-            }),
-        );
-    }
-    let prose = concept
-        .actions
-        .iter()
-        .flat_map(|action| &action.prose)
-        .chain(
-            concept
-                .queries
-                .iter()
-                .flatten()
-                .flat_map(|query| &query.prose),
-        );
-    for prose in prose {
-        let line = line_at(prose.at);
-        mutations.push(line.replace(Mistake::TooFar, 0..0, " "));
-        mutations.push(line.replace(Mistake::Tab, 0..unit, "\t"));
+        if unit == 2 {
+            mutations.push(line.append(Mistake::Junk, " !"));
+            mutations.extend(
+                line.change_case(Mistake::CapitalSignature, Some(at.column), |ch| {
+                    ch.to_uppercase().collect()
+                }),
+            );
+        }
+        for refusal in &signature.refusals {
+            let at = refusal.code.at;
+            let line = line_at(at);
+            mutations.extend(indentation_mistakes(&line, None, &[], unit));
+            if unit == 2 {
+                mutations.extend(line.change_case(
+                    Mistake::LowercaseRefusal,
+                    Some(at.column),
+                    |ch| ch.to_lowercase().collect(),
+                ));
+            }
+        }
+        for prose in &signature.prose {
+            let line = line_at(prose.at);
+            mutations.push(line.replace(Mistake::TooFar, 0..0, " "));
+            mutations.push(line.replace(Mistake::Tab, 0..unit, "\t"));
+        }
     }
     mutations
 }

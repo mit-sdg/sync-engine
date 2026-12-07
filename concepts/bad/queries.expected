@@ -4,3 +4,5 @@ DuplicateSignature 16:3: error: The name `publish` is already used by an action 
   Give this action or query a different name.
 RefusalInQuery 18:5: error: A query cannot refuse.
   Use `optional` on the query's outputs if the row can be absent.
+DuplicatePart 19:24: error: The part name `item` is already used on this side of the signature.
+  Give the parts distinct names, as in `(from: Item, to: Item)`.

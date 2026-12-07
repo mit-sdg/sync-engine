@@ -18,17 +18,19 @@ state
     a Title
     a Status is Draft or Published
 actions
-  record (Item, label: Caption, optional Note, chosen: set of Option) : (queued: seq of Note, Status)
-    A note is recorded.
-    refuses NotReady when the item is not ready -- a comment
-    refuses NotAllowed
+  record (Item, label: Caption, optional Note, chosen: set of Option) : (queued: seq of Note, Status, Receipt)
+    A note -- even a draft -- is recorded.
+    -- Its original title is kept.
+    refuses NotReady when the item is not ready -- even if it was ready earlier
+    refuses NotAllowed -- comment about the code
+    Refused items are archived.
   revise (Note) : (Note)
     refuses NotReady
 queries
   status (Note) : (optional Status)
-  latest (Item) : optional (Note)
+  latest (Item) : optional(Note)
     whereupon the caller may display it
-  scored () : many (Note, Score)
+  scored () : many(Note, Score)
 ";
 
 fn part(name: &str, count: Count, ty: Type) -> Part {
@@ -64,6 +66,7 @@ fn signatures_resolve_types_names_and_counts() {
         [
             part("queued", Count::Seq, member("Notes")),
             part("status", Count::One, Type::Classification("Status".into())),
+            part("receipt", Count::One, Type::Value("Receipt".into())),
         ]
     );
     assert_eq!(
@@ -71,7 +74,7 @@ fn signatures_resolve_types_names_and_counts() {
         [
             Refusal {
                 code: "NotReady".into(),
-                when: Some("the item is not ready".into())
+                when: Some("the item is not ready -- even if it was ready earlier".into())
             },
             Refusal {
                 code: "NotAllowed".into(),
@@ -79,11 +82,18 @@ fn signatures_resolve_types_names_and_counts() {
             },
         ]
     );
-    assert_eq!(record.prose, ["A note is recorded."]);
+    assert_eq!(
+        record.prose,
+        [
+            "A note -- even a draft -- is recorded.",
+            "-- Its original title is kept.",
+            "Refused items are archived."
+        ]
+    );
     let revise = &schema.actions[1];
     assert_eq!(revise.inputs, revise.outputs);
     assert_eq!(revise.refusals[0].code, "NotReady");
-    assert_eq!(schema.value_types, ["Title", "Caption", "Score"]);
+    assert_eq!(schema.value_types, ["Title", "Caption", "Receipt", "Score"]);
 
     let [status, latest, scored] = schema.queries.as_slice() else {
         panic!("three queries")
@@ -98,6 +108,7 @@ fn signatures_resolve_types_names_and_counts() {
         )]
     );
     assert_eq!(latest.shape, QueryShape::Optional);
+    assert_eq!(latest.inputs, [part("item", Count::One, member("Items"))]);
     assert_eq!(latest.outputs, [part("note", Count::One, member("Notes"))]);
     assert_eq!(latest.prose, ["whereupon the caller may display it"]);
     assert_eq!(scored.shape, QueryShape::Many);
@@ -160,10 +171,13 @@ queries
         }
     );
     assert_eq!(action.prose[0].at, Position { line: 8, column: 5 });
-    let query = &concept.queries.as_ref().unwrap()[0];
-    assert_eq!(query.shape, QueryShape::Many);
+    let outputs = concept.queries.as_ref().unwrap()[0]
+        .outputs
+        .as_ref()
+        .unwrap();
+    assert_eq!(outputs.shape, QueryShape::Many);
     assert_eq!(
-        query.outputs[0].words[0].at,
+        outputs.parts[0].words[0].at,
         Position {
             line: 10,
             column: 18
@@ -221,4 +235,76 @@ actions
         ]
     );
     assert_eq!(reading.schema.unwrap().actions[0].name, "publish");
+}
+
+#[test]
+fn unreadable_header_does_not_hide_independent_checking_errors() {
+    let source = "\
+concept example
+purpose
+principle
+state
+  a set of Ready Things
+actions
+  Bad ()
+    refuses lowercase
+queries
+  get ()
+";
+    let reading = spec::read(source);
+    assert!(reading.concept.is_none());
+    assert!(reading.schema.is_none());
+    assert_eq!(
+        located(&reading),
+        [
+            "1:1 MalformedHeader",
+            "5:18 UnknownSubsetSet",
+            "7:3 SignatureNameCase",
+            "8:13 RefusalCodeCase",
+            "10:3 QueryNeedsOutputs"
+        ]
+    );
+}
+
+#[test]
+fn discarded_signatures_and_parts_do_not_register_value_types() {
+    let source = "\
+concept Example [Target]
+purpose
+principle
+state
+  a Settings
+actions
+  Bad (Unused) : (Unseen)
+  use (x: Target, x: Ghost) : (Receipt)
+  use (Stray)
+queries
+  lookup (Phantom)
+  broken (Missed) : (Settings)
+";
+    let schema = spec::read(source).schema.unwrap();
+    assert_eq!(schema.value_types, ["Receipt"]);
+    assert_eq!(
+        schema.actions[0].inputs,
+        [part("x", Count::One, member("Targets"))]
+    );
+    assert!(schema.queries.is_empty());
+}
+
+#[test]
+fn refusal_keyword_repairs_keep_the_written_code_and_when_positions() {
+    for word in ["Refuses", "refuse"] {
+        let source = format!(
+            "concept Example\npurpose\nprinciple\nstate\nactions\n  draft ()\n    {word} Gone when the item -- now gone -- was removed\n"
+        );
+        let reading = spec::read(&source);
+        assert_eq!(located(&reading), ["7:5 MalformedRefusal"]);
+        let concept = reading.concept.unwrap();
+        let refusal = &concept.actions[0].refusals[0];
+        assert_eq!(refusal.at, Position { line: 7, column: 5 });
+        assert_eq!(refusal.code.at.column, 6 + word.len());
+        let when = refusal.when.as_ref().unwrap();
+        assert_eq!(when.at.column, 16 + word.len());
+        assert_eq!(when.text, "the item -- now gone -- was removed");
+    }
 }

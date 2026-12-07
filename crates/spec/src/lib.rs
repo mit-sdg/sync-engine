@@ -38,10 +38,7 @@ pub struct Reading {
 pub fn read(source: &str) -> Reading {
     let mut problems = Vec::new();
     let layout = core::layout::read(source, &mut problems);
-    let concept = core::concept(&layout, &mut problems);
-    let schema = concept
-        .as_ref()
-        .map(|concept| core::check::check(concept, &mut problems));
+    let (concept, schema) = core::concept(&layout, &mut problems).unzip();
     Reading {
         concept,
         schema,

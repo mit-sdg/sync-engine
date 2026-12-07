@@ -3,16 +3,17 @@
 use std::collections::HashSet;
 
 use crate::{
+    Position,
     problem::{Problem, ProblemKind::*},
     schema::{Action, Part, Query, Refusal, Type},
-    written::{self, Collection, Concept, Count, Text},
+    written::{self, Collection, Concept, Count, QueryShape, Text},
 };
 
 use super::{Check, fields::part_name};
 
-enum Signature<'a> {
-    Action(&'a written::Action),
-    Query(&'a written::Query),
+enum SignatureKind {
+    Action,
+    Query,
 }
 
 impl Check<'_> {
@@ -20,69 +21,88 @@ impl Check<'_> {
         let actions = concept
             .actions
             .iter()
-            .map(|action| (&action.name, Signature::Action(action)));
+            .map(|action| (action, SignatureKind::Action));
         let queries = concept
             .queries
             .iter()
             .flatten()
-            .map(|query| (&query.name, Signature::Query(query)));
+            .map(|query| (query, SignatureKind::Query));
         let mut signatures: Vec<_> = actions.chain(queries).collect();
-        signatures.sort_by_key(|(name, _)| name.at);
+        signatures.sort_by_key(|(signature, _)| signature.name.at);
         let mut names = HashSet::new();
-        for (name, signature) in signatures {
-            let retained = if !name.text.starts_with(char::is_lowercase) {
-                self.problems
-                    .push(SignatureNameCase(name.text.clone()).at(name.at));
-                false
+        for (signature, kind) in signatures {
+            let name = &signature.name;
+            let (shape, parts) = signature
+                .outputs
+                .as_ref()
+                .map_or((QueryShape::One, &[][..]), |out| {
+                    (out.shape, out.parts.as_slice())
+                });
+            let name_problem = if !name.text.starts_with(char::is_lowercase) {
+                Some(SignatureNameCase(name.text.clone()).at(name.at))
             } else if !names.insert(&name.text) {
-                self.problems
-                    .push(DuplicateSignature(name.text.clone()).at(name.at));
-                false
+                Some(DuplicateSignature(name.text.clone()).at(name.at))
             } else {
-                true
+                None
             };
-            match signature {
-                Signature::Action(action) => {
-                    let inputs = self.check_parts(&action.inputs);
-                    let outputs = self.check_parts(&action.outputs);
-                    let refusals = check_refusals(&action.refusals, self.problems);
-                    if retained {
-                        self.schema.actions.push(Action {
-                            name: name.text.clone(),
-                            inputs,
-                            outputs,
-                            refusals,
-                            prose: prose(&action.prose),
-                        });
+            let (rejection, refusals) = match kind {
+                SignatureKind::Action => {
+                    if let Some(outputs) = &signature.outputs {
+                        if shape != QueryShape::One {
+                            self.problems.push(ActionOutputShape.at(outputs.at));
+                        } else if parts.is_empty() {
+                            self.problems.push(EmptyActionOutputs.at(outputs.at));
+                        }
                     }
+                    (
+                        name_problem,
+                        check_refusals(&signature.refusals, self.problems),
+                    )
                 }
-                Signature::Query(query) => {
-                    if query.outputs.is_empty() {
-                        self.problems.push(QueryNeedsOutputs.at(name.at));
-                    }
-                    let inputs = self.check_parts(&query.inputs);
-                    let outputs = self.check_parts(&query.outputs);
-                    if retained && !outputs.is_empty() {
-                        self.schema.queries.push(Query {
-                            name: name.text.clone(),
-                            inputs,
-                            shape: query.shape,
-                            outputs,
-                            prose: prose(&query.prose),
-                        });
-                    }
+                SignatureKind::Query => {
+                    reject_query_refusals(&signature.refusals, self.problems);
+                    let rejection = name_problem
+                        .or_else(|| parts.is_empty().then(|| QueryNeedsOutputs.at(name.at)));
+                    (rejection, Vec::new())
                 }
+            };
+            let retained = rejection.is_none();
+            self.problems.extend(rejection);
+            let inputs = self.check_parts(&signature.inputs);
+            let outputs = self.check_parts(parts);
+            if !retained || (matches!(kind, SignatureKind::Query) && outputs.is_empty()) {
+                continue;
+            }
+            let inputs = self.keep_parts(inputs);
+            let outputs = self.keep_parts(outputs);
+            let name = name.text.clone();
+            let prose = prose(&signature.prose);
+            match kind {
+                SignatureKind::Action => self.schema.actions.push(Action {
+                    name,
+                    inputs,
+                    outputs,
+                    refusals,
+                    prose,
+                }),
+                SignatureKind::Query => self.schema.queries.push(Query {
+                    name,
+                    inputs,
+                    shape,
+                    outputs,
+                    prose,
+                }),
             }
         }
     }
 
-    fn check_parts(&mut self, parts: &[written::Part]) -> Vec<Part> {
+    fn check_parts(&mut self, parts: &[written::Part]) -> Vec<(Part, Position)> {
         let mut names = HashSet::new();
         let mut checked = Vec::new();
         for part in parts {
             match self.check_part(part) {
-                Ok(part_type) if names.insert(part_type.name.clone()) => checked.push(part_type),
-                Ok(duplicate) => self
+                Ok((part, at)) if names.insert(part.name.clone()) => checked.push((part, at)),
+                Ok((duplicate, _)) => self
                     .problems
                     .push(DuplicatePart(duplicate.name).at(part.at)),
                 Err(problem) => self.problems.push(problem),
@@ -91,7 +111,22 @@ impl Check<'_> {
         checked
     }
 
-    fn check_part(&mut self, part: &written::Part) -> Result<Part, Problem> {
+    fn keep_parts(&mut self, parts: Vec<(Part, Position)>) -> Vec<Part> {
+        parts
+            .into_iter()
+            .map(|(part, at)| {
+                if let Type::Value(name) = &part.ty
+                    && !self.schema.value_types.contains(name)
+                {
+                    self.warn_value_type(at, name);
+                    self.schema.value_types.push(name.clone());
+                }
+                part
+            })
+            .collect()
+    }
+
+    fn check_part(&self, part: &written::Part) -> Result<(Part, Position), Problem> {
         let words = &part.words;
         let word = match words.as_slice() {
             [word] => word,
@@ -115,18 +150,22 @@ impl Check<'_> {
         let ty = self
             .resolve_type_name(&word.text)
             .ok_or_else(|| SingletonPartType(word.text.clone()).at(word.at))?;
-        if let Type::Value(name) = &ty
-            && !self.schema.value_types.contains(name)
-        {
-            self.warn_value_type(word.at, name);
-            self.schema.value_types.push(name.clone());
-        }
-        Ok(Part {
-            name: part_name(part.name.as_ref(), words),
-            count: part.count,
-            ty,
-        })
+        Ok((
+            Part {
+                name: part_name(part.name.as_ref(), words),
+                count: part.count,
+                ty,
+            },
+            word.at,
+        ))
     }
+}
+
+pub(in crate::core) fn reject_query_refusals(
+    refusals: &[written::Refusal],
+    problems: &mut Vec<Problem>,
+) {
+    problems.extend(refusals.iter().map(|refusal| RefusalInQuery.at(refusal.at)));
 }
 
 pub(in crate::core) fn check_refusals(

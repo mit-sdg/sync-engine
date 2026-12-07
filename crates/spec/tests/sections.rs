@@ -93,7 +93,7 @@ actions
 }
 
 #[test]
-fn the_header_section_keywords_actions_and_queries_drop_comments() {
+fn parsed_lines_drop_comments_and_behavior_prose_keeps_double_hyphens() {
     let source = "\
 -- A concept
 concept Publishing [Item] -- header
@@ -122,7 +122,10 @@ queries -- queries follow
     assert_eq!(located(&reading), Vec::<String>::new());
     let concept = reading.concept.expect("a concept");
     assert_eq!(concept.name.at, Position { line: 2, column: 9 });
-    assert_eq!(concept.actions[0].prose[0].text, "requires a draft");
+    assert_eq!(
+        concept.actions[0].prose[0].text,
+        "requires a draft -- a condition"
+    );
     assert_eq!(
         concept.actions[0].name.at,
         Position {
@@ -262,12 +265,15 @@ fn no_state_block_crosses_a_heading() {
 fn actions_and_queries_use_the_same_indentation_unit_as_state() {
     for unit in ["  ", "    "] {
         let source = format!(
-            "concept Test\npurpose\nprinciple\nstate\n{unit}a set of Items\nactions\n{unit}run ()\n{unit}{unit}run ()\nqueries\n{unit}find () : (Item)\n{unit}{unit}filter\n"
+            "concept Test\npurpose\nprinciple\nstate\n{unit}a set of Items\nactions\n{unit}run ()\n{unit}{unit}Note (for reviewers): nothing is stored.\nqueries\n{unit}find () : (Item)\n{unit}{unit}filter\n"
         );
         let reading = spec::read(&source);
         assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);
         let concept = reading.concept.unwrap();
-        assert_eq!(concept.actions[0].prose[0].text, "run ()");
+        assert_eq!(
+            concept.actions[0].prose[0].text,
+            "Note (for reviewers): nothing is stored."
+        );
         let query = &concept.queries.as_ref().unwrap()[0];
         assert_eq!(query.prose[0].text, "filter");
         assert_eq!(query.prose[0].at.column, 2 * unit.len() + 1);

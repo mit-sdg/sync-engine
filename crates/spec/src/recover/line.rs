@@ -230,10 +230,24 @@ fn removal(text: &str, word: Range<usize>) -> Range<usize> {
     }
 }
 
-pub(crate) fn header(text: &str) -> Option<(&str, String)> {
+pub(crate) fn repair_first_keyword<'a, T>(
+    text: &'a str,
+    keyword: &str,
+    at: &dyn Fn(usize) -> Position,
+    parse: impl FnOnce(&str, &dyn Fn(usize) -> Position) -> Option<T>,
+) -> Option<(&'a str, T)> {
     let (word, rest) = text.split_once(' ')?;
-    (word != "concept" && near_keyword(&word.to_lowercase(), "concept"))
-        .then(|| (word, format!("concept {rest}")))
+    if word == keyword || !near_keyword(&word.to_lowercase(), keyword) {
+        return None;
+    }
+    let reading = parse(&format!("{keyword} {rest}"), &|offset| {
+        at(if offset < keyword.len() {
+            0
+        } else {
+            word.len() + (offset - keyword.len())
+        })
+    })?;
+    Some((word, reading))
 }
 
 fn near_keyword(text: &str, keyword: &str) -> bool {
