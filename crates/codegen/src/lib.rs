@@ -6,6 +6,7 @@
 )]
 
 mod access;
+mod application;
 mod build;
 mod classifications;
 mod collections;
@@ -24,6 +25,7 @@ use std::fmt::Write;
 
 use concept::schema::Schema;
 
+pub use application::{app_file, build_app, flow_tree, generate_app};
 pub use build::build;
 pub use input::file;
 

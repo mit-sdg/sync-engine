@@ -79,6 +79,8 @@ mod state_access {
                     }
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let items = items.observe_wire(&[]);
             Ok(Self { relations, items })
         }
 
@@ -170,7 +172,8 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_status(&mut self, id: Item, value: ItemStatus) {
-            self.0.update(id.0, |row| row.status = value);
+            self.0
+                .assign(id.0, "status", value, |row, value| row.status = value);
         }
         pub fn published(&self) -> impl Iterator<Item = Item> + '_ {
             self.0.members(PUBLISHED_ITEMS).map(Item)

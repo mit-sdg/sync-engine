@@ -35,6 +35,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct ShareId(engine::Ref);
 
+    impl ShareId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Share {
         pub item: Item,
@@ -96,6 +103,8 @@ mod state_access {
                     }
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let shares = shares.observe_wire(&[]);
             Ok(Self { relations, shares })
         }
 
@@ -198,10 +207,12 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_item(&mut self, id: ShareId, value: Item) {
-            self.0.update(id.0, |row| row.item = value);
+            self.0
+                .assign(id.0, "item", value, |row, value| row.item = value);
         }
         pub fn set_kind(&mut self, id: ShareId, value: ShareKind) {
-            self.0.update(id.0, |row| row.kind = value);
+            self.0
+                .assign(id.0, "kind", value, |row, value| row.kind = value);
         }
         pub fn direct(&self) -> impl Iterator<Item = ShareId> + '_ {
             self.0.members(DIRECT_SHARES).map(ShareId)

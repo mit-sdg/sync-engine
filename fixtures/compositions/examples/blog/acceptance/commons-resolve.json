@@ -1,0 +1,44 @@
+{
+  "source": "commons/tests/wire/fixtures/profiles-userpages.json",
+  "steps": [
+    {
+      "id": "regMara",
+      "phase": "setup",
+      "kind": "setup",
+      "target": "register-user",
+      "body": {
+        "username": "u4_mara",
+        "password": "password123",
+        "displayName": "Mara",
+        "email": "u4_mara@example.com"
+      },
+      "response": {
+        "user": "uuid#3"
+      }
+    },
+    {
+      "id": "resolveMara",
+      "phase": "assert",
+      "kind": "send",
+      "target": "/auth/resolve",
+      "body": {
+        "username": "u4_mara"
+      },
+      "response": {
+        "user": "uuid#3"
+      }
+    },
+    {
+      "id": "resolveUnknown",
+      "phase": "assert",
+      "kind": "send",
+      "target": "/auth/resolve",
+      "body": {
+        "username": "nobody_here"
+      },
+      "response": {
+        "user": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,469 @@
+use super::*;
+use crate::{accounting, categorizing, flagging, posting, publishing, sessioning};
+use engine::{
+    FaultKind, Promise, Reply, Time,
+    wire::{Value, Wire},
+};
+use serde_json::json;
+
+fn app() -> App {
+    app_with_aliases(&[])
+}
+
+fn app_with_aliases(aliases: &[OriginAlias<'_>]) -> App {
+    let mut counter = 0_u8;
+    App::start_with_origin_aliases(
+        Initial {
+            sessioning: sessioning::Initial {
+                limits: sessioning::Limits {
+                    session_lifetime: sessioning::values::Duration(100),
+                },
+            },
+        },
+        Concepts {
+            accounting: accounting::Accounting,
+            posting: posting::Posting,
+            announcements: posting::Posting,
+            publishing: publishing::Publishing,
+            flagging: flagging::Flagging,
+            sessioning: sessioning::Sessioning,
+            topics: categorizing::Categorizing,
+            computing: crate::Computing,
+        },
+        10,
+        3,
+        move |bytes| {
+            counter += 1;
+            bytes.fill(counter);
+            Ok(())
+        },
+        aliases,
+    )
+    .unwrap_or_else(|fault| panic!("startup: {fault}"))
+}
+
+fn answered<T>(reply: Reply<T, &'static str>) -> T {
+    match reply {
+        Reply::Answered(answer) => answer,
+        Reply::Failed(code) | Reply::CommittedError(code) => panic!("unexpected reply {code}"),
+        Reply::Faulted(id) => panic!("unexpected fault {id:?}"),
+    }
+}
+
+fn register(app: &mut App, name: &str) -> AccountingUserId {
+    answered(app.register(
+        11,
+        3,
+        RegisterInput {
+            name: accounting::values::Name(name.into()),
+        },
+    ))
+    .user
+}
+
+fn create(app: &mut App, author: AccountingUserId, body: &str) -> PostingPostId {
+    answered(app.create_post(
+        12,
+        3,
+        CreatePostInput {
+            author,
+            body: posting::values::Body(body.into()),
+        },
+    ))
+    .post
+}
+
+fn topic(app: &mut App, name: &str) -> TopicsCategoryId {
+    app.topic_names(12)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.name.0 == name)
+        .unwrap()
+        .category
+}
+
+#[test]
+fn instances_have_separate_state_wire_kinds_and_triggers() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let announcement = answered(app.create_announcement(
+        12,
+        3,
+        CreateAnnouncementInput {
+            author,
+            body: posting::values::Body("Announcement".into()),
+        },
+    ))
+    .post;
+    let post = create(&mut app, author, "Post");
+    let announcement_wire = announcement.encode(app.wire());
+    let post_wire = post.encode(app.wire());
+    assert_eq!(
+        announcement_wire,
+        Value::String("Announcements.Posts/1".into())
+    );
+    assert_eq!(post_wire, Value::String("Posting.Posts/1".into()));
+    assert_eq!(app.all_announcements(12).unwrap()[0].post, announcement);
+    assert!(app.is_draft(12, post).unwrap());
+    assert_eq!(
+        PostingPostId::decode(&announcement_wire, app.wire()),
+        Err(engine::wire::BadInput::WrongIdentityKind)
+    );
+    assert_eq!(
+        app.pending_after()
+            .unwrap()
+            .iter()
+            .map(AfterRun::reaction)
+            .collect::<Vec<_>>(),
+        [
+            "AfterZFails",
+            "AfterZZContinues",
+            "ParentRecordsLabel",
+            "ChildRemovesLabel"
+        ]
+    );
+}
+
+#[test]
+fn refusal_rolls_back_only_the_calls_writes_and_the_handler_answers() {
+    let mut app = app();
+    let first = register(&mut app, "ari");
+    assert_eq!(register(&mut app, "ari"), first);
+    let other = register(&mut app, "bea");
+    assert_eq!(
+        other.encode(app.wire()),
+        Value::String("Accounting.Users/3".into())
+    );
+}
+
+#[test]
+fn commit_fault_overrides_commit_error_and_restores_the_row() {
+    let mut app = app();
+    let category = topic(&mut app, "Other");
+    let Reply::Faulted(trace) = app.rename_and_reject(12, 3, RenameAndRejectInput { category })
+    else {
+        panic!("expected the unique promise to fault");
+    };
+    assert_eq!(
+        app.trace(trace).unwrap().kind,
+        FaultKind::Promise(Promise::Unique)
+    );
+    assert_eq!(topic(&mut app, "Other"), category);
+}
+
+#[test]
+fn successful_commit_error_keeps_pending_runs_and_fail_discards_them() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let body = posting::values::Body("a post".into());
+    assert_eq!(
+        app.discard_after_enqueue(
+            12,
+            3,
+            DiscardAfterEnqueueInput {
+                author,
+                body: body.clone()
+            }
+        ),
+        Reply::Failed("DeliberateRejection")
+    );
+    assert!(app.pending_after().unwrap().is_empty());
+    assert_eq!(
+        app.reject_after_enqueue(13, 3, RejectAfterEnqueueInput { author, body }),
+        Reply::CommittedError("DeliberateRejection")
+    );
+    assert_eq!(app.pending_after().unwrap().len(), 4);
+}
+
+#[test]
+fn after_payloads_are_versioned_and_drained_in_call_order() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "First");
+    let pending = app.pending_after().unwrap();
+    assert!(matches!(pending[2], AfterRun::ParentRecordsLabel { post: id } if id == post));
+    let payload = pending[2].encode(app.wire());
+    assert_eq!(payload.field("version").unwrap(), Some(&Value::Integer(1)));
+    assert_eq!(
+        payload.field("reaction").unwrap(),
+        Some(&Value::String("ParentRecordsLabel".into()))
+    );
+    assert_eq!(AfterRun::decode(&payload, app.wire()).unwrap(), pending[2]);
+    let outcomes = app.run_after(22, 3);
+    assert_eq!(
+        outcomes,
+        [
+            "AfterZFails",
+            "AfterZZContinues",
+            "ParentRecordsLabel",
+            "ChildRemovesLabel"
+        ]
+        .map(|reaction| AfterOutcome::Done { reaction })
+    );
+    assert!(app.categories_for(22, post).unwrap().is_empty());
+    assert!(app.pending_after().unwrap().is_empty());
+    assert!(app.run_after(23, 3).is_empty());
+}
+
+#[test]
+fn a_failed_after_run_is_archived_and_the_next_run_commits() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "fail after");
+    let outcomes = app.run_after(22, 3);
+    let [
+        AfterOutcome::Failed {
+            reaction: "AfterZFails",
+            trace,
+        },
+        AfterOutcome::Done {
+            reaction: "AfterZZContinues",
+        },
+        ..,
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    let failed = app.failed_after().unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].trace, *trace);
+    let dispatch = app.trace(*trace).unwrap().dispatch.as_ref().unwrap();
+    assert_eq!(dispatch.reaction_path, ["AfterZFails"]);
+    assert_eq!(dispatch.code, "DuplicateName");
+    let names: Vec<_> = app
+        .topic_names(22)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.name.0)
+        .collect();
+    assert!(!names.contains(&"Transient".to_owned()));
+    assert!(names.contains(&"After failure".to_owned()));
+    assert!(app.is_draft(22, post).unwrap());
+    assert!(app.run_after(23, 3).is_empty());
+}
+
+#[test]
+fn an_outer_handler_cannot_catch_a_reactions_refusal_with_the_same_code() {
+    let mut app = app();
+    let Reply::Faulted(trace) = app.register(
+        11,
+        3,
+        RegisterInput {
+            name: accounting::values::Name("blocked".into()),
+        },
+    ) else {
+        panic!("expected an unhandled reaction refusal");
+    };
+    let fault = app.trace(trace).unwrap();
+    assert_eq!(fault.kind, FaultKind::UnhandledRefusal);
+    let dispatch = fault.dispatch.as_ref().unwrap();
+    assert_eq!(dispatch.action, "Topics.create");
+    assert_eq!(dispatch.code, "DuplicateName");
+    assert_eq!(dispatch.reaction_path, ["RejectBlockedRegistration"]);
+    let answer = answered(app.resolve_account(
+        12,
+        3,
+        ResolveAccountInput {
+            username: accounting::values::Name("blocked".into()),
+        },
+    ));
+    assert_eq!(answer.user, None);
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn sibling_selection_precedes_writes_and_conflicts_roll_back() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "original");
+    let Reply::Faulted(trace) = app.edit_post(
+        13,
+        3,
+        EditPostInput {
+            post,
+            body: posting::values::Body("sibling conflict".into()),
+        },
+    ) else {
+        panic!("both siblings must select Featured before either renames it");
+    };
+    assert_eq!(app.trace(trace).unwrap().kind, FaultKind::SiblingWrite);
+    let body = answered(app.read_post(
+        14,
+        3,
+        ReadPostInput {
+            post,
+            requester: None,
+        },
+    ))
+    .body;
+    assert_eq!(body.0, "original");
+    let _ = topic(&mut app, "Featured");
+}
+
+#[test]
+fn views_and_registry_keep_row_names_and_reject_bad_inputs() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "Post");
+    let category = topic(&mut app, "Featured");
+    let token = answered(app.begin_session(13, 3, BeginSessionInput { subject: author })).token;
+    let published = answered(app.publish(14, 3, PublishInput { token, post }));
+    assert_eq!(published.published_at, Time(14));
+    assert!(app.is_public(14, post).unwrap());
+    app.run_after(15, 3);
+    assert_eq!(app.category_posts(15, category).unwrap()[0].post, post);
+    let feed = answered(app.dispatch("feed", 16, 3, &Value::Object(vec![])).unwrap());
+    let row = &feed.as_list().unwrap()[0];
+    assert!(
+        row.required_field("topics").unwrap().as_list().unwrap()[0]
+            .required_field("category")
+            .is_ok()
+    );
+    let bad = Value::Object(vec![("size".into(), Value::Null)]);
+    assert_eq!(
+        app.dispatch("feed", 16, 3, &bad),
+        Some(Reply::Failed("BadInput"))
+    );
+}
+
+#[test]
+fn replays_commons_account_resolution_through_the_registry() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/compositions/examples/blog/acceptance/commons-resolve.json"
+    ))
+    .unwrap();
+    let mut app = app();
+    let mut identities = Vec::new();
+    for step in fixture["steps"].as_array().unwrap() {
+        let body = &step["body"];
+        let address = step["target"].as_str().unwrap();
+        let actual = if step["kind"] == "setup" {
+            assert_eq!(address, "register-user");
+            let user = register(&mut app, body["username"].as_str().unwrap());
+            Value::Object(vec![("user".into(), user.encode(app.wire()))])
+        } else {
+            let input = Value::Object(vec![(
+                "username".into(),
+                Value::String(body["username"].as_str().unwrap().into()),
+            )]);
+            answered(app.dispatch(address, 12, 3, &input).unwrap())
+        };
+        let user = match actual.required_field("user").unwrap() {
+            Value::String(id) => {
+                if !identities.contains(id) {
+                    identities.push(id.clone());
+                }
+                let index = identities.iter().position(|other| other == id).unwrap();
+                // Earlier fixture setup steps introduced uuid#1 and uuid#2.
+                json!(format!("uuid#{}", index + 3))
+            }
+            Value::Null => serde_json::Value::Null,
+            other => panic!("unexpected user: {other:?}"),
+        };
+        assert_eq!(json!({ "user": user }), step["response"], "{}", step["id"]);
+    }
+}
+
+#[test]
+fn total_queries_report_nonmembers_before_any_lookup_fallback() {
+    let mut app = app();
+    let ghost = Value::String("Posting.Posts/999".into());
+    let post = PostingPostId::decode(&ghost, app.wire()).unwrap();
+    assert_eq!(
+        app.body_of(12, 3, BodyOfInput { post }),
+        Reply::Failed("PostNotFound")
+    );
+    assert_eq!(
+        app.read_body_using_code(12, 3, ReadBodyUsingCodeInput { post }),
+        Reply::Failed("PostNotFound")
+    );
+    assert_eq!(
+        app.body_when_present(12, 3, BodyWhenPresentInput { post: Some(post) }),
+        Reply::Failed("PostNotFound")
+    );
+    let skipped = answered(app.body_when_present(12, 3, BodyWhenPresentInput { post: None }));
+    assert_eq!(skipped.body, None);
+    assert!(answered(app.body_from_lookup(12, 3, BodyFromLookupInput { post })).is_empty());
+    assert_eq!(
+        app.edit_post(
+            12,
+            3,
+            EditPostInput {
+                post,
+                body: posting::values::Body("ignored".into())
+            }
+        ),
+        Reply::Failed("PostNotFound")
+    );
+}
+
+#[test]
+fn an_instance_rename_preserves_the_first_wire_origin() {
+    let mut app = app_with_aliases(&[OriginAlias {
+        current: "Announcements.Posts",
+        original: "Bulletins.Posts",
+    }]);
+    let author = register(&mut app, "ari");
+    let post = answered(app.create_announcement(
+        12,
+        3,
+        CreateAnnouncementInput {
+            author,
+            body: posting::values::Body("Earlier announcement".into()),
+        },
+    ))
+    .post;
+    assert_eq!(
+        post.encode(app.wire()),
+        Value::String("Bulletins.Posts/1".into())
+    );
+    for wire_name in ["Announcements.Posts/1", "Bulletins.Posts/1"] {
+        let id = AnnouncementsPostId::decode(&Value::String(wire_name.into()), app.wire()).unwrap();
+        assert_eq!(post, id);
+    }
+}
+
+#[test]
+fn handler_can_supply_missing_output_or_ignore_an_unused_output() {
+    let mut app = app();
+    let name = accounting::values::Name("ari".into());
+    let first = answered(app.register_or_none(11, 3, RegisterOrNoneInput { name: name.clone() }));
+    assert!(first.user.is_some());
+    let duplicate =
+        answered(app.register_or_none(12, 3, RegisterOrNoneInput { name: name.clone() }));
+    assert_eq!(duplicate.user, None);
+    let unchanged =
+        answered(app.register_and_ignore(13, 3, RegisterAndIgnoreInput { name: name.clone() }));
+    assert_eq!(unchanged.name, name);
+}
+
+#[test]
+fn sessions_use_supplied_entropy_and_expire_at_the_flow_time() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let token = answered(app.begin_session(13, 3, BeginSessionInput { subject: author })).token;
+    assert_eq!(token.0, [1; 32]);
+    let first = answered(app.current(14, 3, CurrentInput { token }));
+    let later = answered(app.current(113, 3, CurrentInput { token }));
+    assert_eq!(first.user, Some(author));
+    assert_eq!(later.user, None);
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn sibling_checks_include_an_explicit_assignment_of_the_existing_value() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let post = create(&mut app, author, "original");
+    let Reply::Faulted(trace) = app.edit_post(
+        13,
+        3,
+        EditPostInput {
+            post,
+            body: posting::values::Body("same value first".into()),
+        },
+    ) else {
+        panic!("an explicit assignment is a write even when it keeps the existing value");
+    };
+    assert_eq!(app.trace(trace).unwrap().kind, FaultKind::SiblingWrite);
+}

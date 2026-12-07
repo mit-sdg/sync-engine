@@ -1,0 +1,367 @@
+use std::{collections::HashMap, fmt::Write};
+
+use composition::checked as c;
+use concept::schema;
+
+use super::{App, Instance, stem};
+use crate::{
+    model::bare,
+    names::{Names, identifier, snake},
+    wire,
+};
+
+#[derive(Default)]
+pub(super) struct Types {
+    rust: Vec<String>,
+    identities: Vec<(String, Vec<String>)>,
+    rows: Vec<Row>,
+    names: Names,
+}
+
+struct Row {
+    name: String,
+    fields: Vec<(String, String, String, bool)>,
+}
+
+pub(super) fn origin(identity: &c::Identity) -> String {
+    format!("{}.{}", identity.instance, identity.set)
+}
+
+pub(super) fn field_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut rust = Names::default();
+    names
+        .into_iter()
+        .map(|name| rust.claim(&snake(name)))
+        .collect()
+}
+
+pub(super) fn field(fields: &[c::Field], name: &str) -> String {
+    fields
+        .iter()
+        .zip(field_names(fields.iter().map(|f| f.name.as_str())))
+        .find_map(|(field, rust)| (field.name == name).then_some(rust))
+        .unwrap_or_else(|| super::rust(name))
+}
+
+pub(super) fn wrap(value: String, present: c::Presence) -> String {
+    match present {
+        c::Presence::Present => value,
+        c::Presence::MaybeMissing => format!("Option<{value}>"),
+    }
+}
+
+impl Types {
+    pub(super) fn new(app: &App<'_>) -> Self {
+        let mut types = Self::default();
+        let mut preferred = HashMap::new();
+        for (i, d) in app.program.declarations.iter().enumerate() {
+            let name = stem(bare(&app.names[i]));
+            if let c::Body::Request(request) = &d.body
+                && let Some(answer) = request.answer
+            {
+                let mut ty = answer.ty;
+                if let c::Type::List { element, .. } = app.program.types[ty.0] {
+                    ty = element.ty;
+                }
+                preferred
+                    .entry(ty)
+                    .or_insert_with(|| format!("{name}AnswerRow"));
+            }
+        }
+        for (i, ty) in app.program.types.iter().enumerate() {
+            let rust = match ty {
+                c::Type::Unit => "()".into(),
+                c::Type::Value(name) => app.value_type(name),
+                c::Type::Classification { concept, name } => app.classification(concept, name).0,
+                c::Type::Identity(identities) => {
+                    let mut origins = identities.iter().map(origin).collect::<Vec<_>>();
+                    origins.sort();
+                    if let Some((name, _)) = types
+                        .identities
+                        .iter()
+                        .find(|(_, existing)| *existing == origins)
+                    {
+                        name.clone()
+                    } else {
+                        let name = identities
+                            .iter()
+                            .map(|id| format!("{}{}", id.instance, id.member))
+                            .collect::<Vec<_>>()
+                            .join("Or");
+                        let name = types.names.claim(&format!("{name}Id"));
+                        types.identities.push((name.clone(), origins));
+                        name
+                    }
+                }
+                c::Type::List { element, .. } => format!("Vec<{}>", types.value(*element)),
+                c::Type::Row { fields, .. } => {
+                    let name = preferred.get(&c::TypeId(i)).cloned().unwrap_or_else(|| {
+                        let parts = fields
+                            .iter()
+                            .map(|f| stem(&snake(&f.name)))
+                            .collect::<Vec<_>>()
+                            .join("");
+                        format!("{parts}Row")
+                    });
+                    types.add_row(fields, &name)
+                }
+            };
+            types.rust.push(rust);
+        }
+        for (i, declaration) in app.program.declarations.iter().enumerate() {
+            let name = stem(bare(&app.names[i]));
+            match &declaration.body {
+                c::Body::View(view) => {
+                    types.add_result(&view.signature.result, &format!("{name}Row"));
+                    if let c::ViewBody::Facts(rows) = &view.body {
+                        types.add_nested(rows, &name);
+                    }
+                }
+                c::Body::Computation(signature) => {
+                    if let c::ResultShape::Row { fields, .. } = &signature.result
+                        && fields.len() > 1
+                    {
+                        types.add_row(fields, &format!("{name}Output"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        types
+    }
+
+    fn add_nested(&mut self, rows: &c::ViewRows, name: &str) {
+        for line in &rows.lines {
+            if let c::ViewLine::Nested { local, rows } = line {
+                let name = format!("{name}{}", stem(&snake(&local.name)));
+                self.add_result(&rows.result, &format!("{name}Row"));
+                self.add_nested(rows, &name);
+            }
+        }
+    }
+
+    fn add_result(&mut self, result: &c::ResultShape, name: &str) {
+        if let c::ResultShape::Row { fields, .. } = result {
+            self.add_row(fields, name);
+        }
+    }
+
+    fn fields(&self, fields: &[c::Field]) -> Vec<(String, String, String, bool)> {
+        fields
+            .iter()
+            .zip(field_names(fields.iter().map(|f| f.name.as_str())))
+            .map(|(f, rust)| {
+                (
+                    f.name.clone(),
+                    rust,
+                    self.value(f.value),
+                    f.value.presence == c::Presence::MaybeMissing,
+                )
+            })
+            .collect()
+    }
+
+    fn add_row(&mut self, fields: &[c::Field], preferred: &str) -> String {
+        let fields = self.fields(fields);
+        if let Some(row) = self.rows.iter().find(|row| row.fields == fields) {
+            return row.name.clone();
+        }
+        let name = self.names.claim(preferred);
+        self.rows.push(Row {
+            name: name.clone(),
+            fields,
+        });
+        name
+    }
+
+    pub(super) fn row(&self, fields: &[c::Field]) -> &str {
+        let fields = self.fields(fields);
+        self.rows
+            .iter()
+            .find(|row| row.fields == fields)
+            .map_or("()", |row| &row.name)
+    }
+
+    pub(super) fn value(&self, value: c::Value) -> String {
+        wrap(self.rust[value.ty.0].clone(), value.presence)
+    }
+
+    pub(super) fn result(&self, shape: &c::ResultShape) -> String {
+        match shape {
+            c::ResultShape::Predicate => "bool".into(),
+            c::ResultShape::Row { count, fields } => counted(*count, self.row(fields)),
+        }
+    }
+
+    pub(super) fn kinds(&self, out: &mut String) {
+        for (name, origins) in &self.identities {
+            let _ = writeln!(
+                out,
+                "wire.set_named_kind::<{name}>(&{origins:?}).map_err(|_| Fault::execution(\"wire kind\"))?;"
+            );
+        }
+    }
+
+    pub(super) fn render(&self, app: &App<'_>, out: &mut String) {
+        for (name, _) in &self.identities {
+            let _ = writeln!(out, "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub struct {name}(Ref);\nimpl From<{name}> for Ref {{ fn from(id: {name}) -> Self {{ id.0 }} }}\nimpl {name} {{ pub(crate) fn from_ref(id: Ref) -> Self {{ Self(id) }} }}\nimpl Wire for {name} {{
+                fn encode(&self, cx: &WireCx) -> Value {{ cx.encode_identity(self.0) }}
+                fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {{ cx.decode_kind::<Self>(value).map(Self) }}
+            }}");
+        }
+        let mut codecs = String::from(
+            "mod rows_wire {\n#[allow(unused_imports)]\nuse ::engine::wire::{BadInput, Value, Wire, WireCx};\n",
+        );
+        for row in &self.rows {
+            let name = &row.name;
+            let _ = writeln!(
+                out,
+                "#[derive(Clone, Debug, PartialEq, Eq, Hash)]\npub struct {name} {{"
+            );
+            for (_, field, ty, _) in &row.fields {
+                let _ = writeln!(out, "pub {field}: {ty},");
+            }
+            out.push_str("}\n");
+            let fields: Vec<_> = row
+                .fields
+                .iter()
+                .map(|(ssf, rust, _, optional)| (ssf.as_str(), rust.as_str(), *optional))
+                .collect();
+            wire::row_codec(&mut codecs, name, &fields);
+        }
+        codecs.push_str("}\n");
+        out.push_str(&codecs);
+        let mut checked = std::collections::HashSet::new();
+        for instance in &app.instances {
+            for name in &instance.schema.value_types {
+                if !checked.insert((&instance.schema.concept, name)) {
+                    continue;
+                }
+                let actual = format!("{}::values::{}", instance.module, identifier(name));
+                let expected = app.value_type(name);
+                let _ = writeln!(
+                    out,
+                    "#[doc = {:?}]\nconst _: fn({actual}) -> {expected} = |value| value;",
+                    format!("{actual} must be the app's {name} type ({expected}).")
+                );
+                let _ = writeln!(
+                    out,
+                    "const _: fn() = || {{ fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {{}} value::<{actual}>(); }};"
+                );
+            }
+        }
+        for order in &app.program.ordering {
+            let ty = self.value(c::Value {
+                ty: order.ty,
+                presence: c::Presence::Present,
+            });
+            let _ = writeln!(
+                out,
+                "const _: fn() = || {{ fn ordered<T: Ord>() {{}} ordered::<{ty}>(); }};"
+            );
+        }
+    }
+}
+
+pub(super) fn counted(count: c::RowCount, ty: &str) -> String {
+    match count {
+        c::RowCount::One => ty.into(),
+        c::RowCount::Optional => format!("Option<{ty}>"),
+        c::RowCount::Many => format!("Vec<{ty}>"),
+    }
+}
+
+impl App<'_> {
+    pub(super) fn value_type(&self, name: &str) -> String {
+        match name {
+            "Boolean" => "bool".into(),
+            "Count" => "usize".into(),
+            "Text" => "String".into(),
+            "Time" => "::engine::Time".into(),
+            _ => self
+                .instances
+                .iter()
+                .find(|i| i.schema.value_types.iter().any(|ty| ty == name))
+                .map_or_else(
+                    || identifier(name),
+                    |i| format!("{}::values::{}", i.module, identifier(name)),
+                ),
+        }
+    }
+
+    pub(super) fn classification(
+        &self,
+        concept: &str,
+        name: &str,
+    ) -> (String, &[(String, String)]) {
+        let i = self.instances.iter().find(|i| i.schema.concept == concept);
+        if let Some(i) = i
+            && let Some(kind) = i
+                .interface
+                .kinds
+                .iter()
+                .find(|kind| kind.ssf.as_str() == name)
+        {
+            return (format!("{}::{}", i.module, kind.rust), &kind.variants);
+        }
+        (identifier(name), &[])
+    }
+}
+
+impl Instance<'_> {
+    pub(super) fn set(&self, name: &str) -> Option<(usize, &schema::Set, &str)> {
+        let (index, set) = self
+            .schema
+            .sets
+            .iter()
+            .enumerate()
+            .find(|(_, set)| set.name == name)?;
+        Some((
+            index,
+            set,
+            self.interface.sets[index].as_deref().unwrap_or_default(),
+        ))
+    }
+
+    pub(super) fn part(&self, part: &schema::Part) -> String {
+        use concept::written::Count;
+        let ty = match &part.ty {
+            schema::Type::Member { set } | schema::Type::SubsetMember { set, .. } => {
+                self.set(set).map_or_else(
+                    || identifier(set),
+                    |(index, _, _)| {
+                        format!("{}::{}", self.module, self.interface.identities[index])
+                    },
+                )
+            }
+            schema::Type::Value(name) => format!("{}::values::{}", self.module, identifier(name)),
+            schema::Type::Classification(name) => {
+                let ty = self
+                    .interface
+                    .kinds
+                    .iter()
+                    .find(|kind| kind.ssf.as_str() == name)
+                    .map_or_else(|| identifier(name), |kind| kind.rust.clone());
+                format!("{}::{ty}", self.module)
+            }
+            schema::Type::Collection { .. } => "()".into(),
+        };
+        match part.count {
+            Count::One => ty,
+            Count::Optional => format!("Option<{ty}>"),
+            Count::Set | Count::Seq => format!("Vec<{ty}>"),
+        }
+    }
+
+    pub(super) fn raw_result(
+        &self,
+        names: &crate::signatures::CallNames,
+        outputs: &[schema::Part],
+    ) -> String {
+        match outputs {
+            [] => "()".into(),
+            [part] => self.part(part),
+            _ => format!("{}::{}", self.module, names.result),
+        }
+    }
+}

@@ -12,3 +12,6 @@ concept = { path = "../concept" }
 unicode-ident = "1"
 # Rust compares identifiers in NFC, including names changed by snake casing.
 unicode-normalization = "0.1"
+# Supplies the checked application and composition models.
+app = { path = "../app" }
+composition = { path = "../composition" }

@@ -8,6 +8,14 @@ use crate::{errors, file, names};
 
 /// Generates includable Rust files from a tree of `.concept` files.
 pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
+    build_with_app(concepts_dir, out_dir, None)
+}
+
+pub(crate) fn build_with_app(
+    concepts_dir: &Path,
+    out_dir: &Path,
+    app: Option<(&Path, String)>,
+) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", concepts_dir.display());
     let mut paths = Vec::new();
     concept_paths(concepts_dir, &mut paths)?;
@@ -16,6 +24,11 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let mut outputs = Vec::new();
     let mut problems = Vec::new();
     let mut claimed: HashMap<PathBuf, &Path> = HashMap::new();
+    if let Some((path, source)) = app {
+        let output = out_dir.join("app.rs");
+        claimed.insert(output.clone(), path);
+        outputs.push((output, source));
+    }
     for path in &paths {
         println!("cargo:rerun-if-changed={}", path.display());
         match file(path, |warning| println!("cargo:warning={warning}")) {
@@ -75,7 +88,7 @@ pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
     fs::write(&manifest, names).map_err(|error| errors::io(&manifest, error))
 }
 
-fn concept_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), String> {
+pub(crate) fn concept_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), String> {
     for entry in fs::read_dir(dir).map_err(|error| errors::io(dir, error))? {
         let entry = entry.map_err(|error| errors::io(dir, error))?;
         let path = entry.path();

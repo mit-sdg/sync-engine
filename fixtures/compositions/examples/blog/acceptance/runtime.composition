@@ -1,0 +1,127 @@
+request resolveAccount(username: Accounting.Name) at "/auth/resolve"
+  user = Accounting.user(name: username) otherwise none
+  answer (user)
+
+request createAnnouncement(author, body)
+  post = Announcements.create(author, body)
+  answer (post)
+
+view allAnnouncements() : many (post, body)
+  each announcement in Announcements.posts()
+  include post, body from announcement
+
+request announcements()
+  answer allAnnouncements()
+
+reaction SetUpAcceptance
+  when started
+  then Topics.create("Other")
+
+reaction RejectBlockedRegistration
+  when Accounting.register(name)
+  where name is "blocked"
+  then Topics.create("Featured")
+
+request renameAndReject(category: Topics.Category)
+  Topics.rename(category, name: "Featured")
+  commit error CategoryRenamed
+
+reaction ParentRecordsLabel
+  after Posting.create() : (post)
+  where
+    each topic in Topics.categories()
+    topic.name is "Featured"
+  then Topics.add(topic.category, item: post)
+
+reaction ChildRemovesLabel
+  after Publishing.draft(item: post)
+  where
+    each topic in Topics.categories()
+    topic.name is "Featured"
+  then Topics.remove(topic.category, item: post)
+
+
+view topicNames() : many (category, name)
+  each topic in Topics.categories()
+  include category, name from topic
+
+request beginSession(subject: Accounting.User)
+  token = Sessioning.start(subject)
+  answer (token)
+
+request rejectAfterEnqueue(author, body)
+  post = Posting.create(author, body)
+  commit error DeliberateRejection
+
+request discardAfterEnqueue(author, body)
+  Posting.create(author, body)
+  fail DeliberateRejection
+
+reaction AfterZFails
+  after Posting.create(body)
+  where body is "fail after"
+  then
+    Topics.create("Transient")
+    Topics.create("Featured")
+
+reaction AfterZZContinues
+  after Posting.create(body)
+  where body is "fail after"
+  then Topics.create("After failure")
+
+reaction EditRenamesLeft
+  when Posting.edit(body)
+  where
+    body is "sibling conflict" or body is "same value first"
+    each topic in Topics.categories()
+    topic.name is "Featured"
+  then
+    if body is "same value first"
+      Topics.rename(topic.category, name: "Featured")
+    else
+      Topics.rename(topic.category, name: "Left")
+
+reaction EditRenamesRight
+  when Posting.edit(body)
+  where
+    body is "sibling conflict" or body is "same value first"
+    each topic in Topics.categories()
+    topic.name is "Featured"
+  then Topics.rename(topic.category, name: "Right")
+
+request editPost(post, body)
+  Posting.edit(post, body)
+  answer (post)
+
+request bodyOf(post: Posting.Post)
+  answer Posting.bodyOf(post)
+
+view bodyUsingCode(post: Posting.Post) : (body: Posting.Body)
+  reads Posting
+
+request readBodyUsingCode(post: Posting.Post)
+  answer bodyUsingCode(post)
+
+request bodyFromLookup(post: Posting.Post)
+  answer filteredBodies(post)
+
+view filteredBodies(post: Posting.Post) : many (body)
+  matching = Posting.postDetails(post)
+  body = Posting.bodyOf(post)
+
+view maybeBody(optional post: Posting.Post) : optional (body)
+  body = Posting.bodyOf(post)
+
+request bodyWhenPresent(optional post: Posting.Post)
+  body = maybeBody(post) otherwise none
+  answer (body)
+
+request registerOrNone(name: Accounting.Name)
+  user = Accounting.register(name)
+    on DuplicateName: user = Accounting.user(name: "missing") otherwise none
+  answer (user)
+
+request registerAndIgnore(name: Accounting.Name)
+  user = Accounting.register(name)
+    on DuplicateName: ignore
+  answer (name)

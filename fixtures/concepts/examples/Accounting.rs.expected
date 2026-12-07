@@ -7,6 +7,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct UserId(engine::Ref);
 
+    impl UserId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct User {
         pub name: values::Name,
@@ -35,6 +42,8 @@ mod state_access {
                     facts.unique(USERS_UNIQUE_NAME, &row.name);
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let users = users.observe_wire(&[]);
             Ok(Self { relations, users })
         }
 
@@ -134,7 +143,8 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_name(&mut self, id: UserId, value: values::Name) {
-            self.0.update(id.0, |row| row.name = value);
+            self.0
+                .assign(id.0, "name", value, |row, value| row.name = value);
         }
         pub fn find_by_name(&mut self, name: &values::Name) -> ::std::option::Option<UserId> {
             self.0

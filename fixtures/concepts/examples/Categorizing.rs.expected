@@ -17,6 +17,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct CategoryId(engine::Ref);
 
+    impl CategoryId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Category {
         pub name: values::Name,
@@ -49,6 +56,8 @@ mod state_access {
                     facts.unique(CATEGORIES_UNIQUE_NAME, &row.name);
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let categories = categories.observe_wire(&["items"]);
             Ok(Self {
                 relations,
                 categories,
@@ -177,7 +186,8 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_name(&mut self, id: CategoryId, value: values::Name) {
-            self.0.update(id.0, |row| row.name = value);
+            self.0
+                .assign(id.0, "name", value, |row, value| row.name = value);
         }
         pub fn set_items(&mut self, id: CategoryId, value: engine::Set<Item>) {
             self.0.update(id.0, |row| row.items = value);

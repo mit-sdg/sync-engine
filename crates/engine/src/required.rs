@@ -9,6 +9,8 @@ pub struct Required<T> {
     pub(crate) relations: Relations,
     pub(crate) key: Key,
     collect: fn(&T, &mut Facts),
+    #[cfg(debug_assertions)]
+    observe: Option<crate::siblings::Observe<T>>,
 }
 
 impl<T> Clone for Required<T> {
@@ -35,9 +37,23 @@ impl<T: 'static> Required<T> {
             relations,
             key,
             collect,
+            #[cfg(debug_assertions)]
+            observe: None,
         };
         relations.install(store, single.facts(&single.initial));
         single
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn observe_wire(mut self, sets: &'static [&'static str]) -> Self
+    where
+        T: crate::wire::Wire,
+    {
+        self.observe = Some(crate::siblings::Observe::new(
+            crate::wire::compare_value,
+            sets,
+        ));
+        self
     }
 
     pub fn tx<'a>(&'a self, flow: &'a mut Flow) -> RequiredTx<'a, T> {
@@ -85,6 +101,19 @@ impl<T: 'static> RequiredTx<'_, T> {
             .is_ok()
         {
             let facts = single.facts(&row);
+            #[cfg(debug_assertions)]
+            if self.flow.watch_writes
+                && let Some(observe) = single.observe
+            {
+                let before = crate::siblings::Observe::row(Some(observe), single.get(self.flow));
+                self.flow.row_writes(
+                    single.relations,
+                    single.key,
+                    None,
+                    Some(before),
+                    Some(crate::siblings::Observe::row(Some(observe), &row)),
+                );
+            }
             self.flow.replace(
                 single.replacement,
                 single.relations,

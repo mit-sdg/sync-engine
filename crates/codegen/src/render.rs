@@ -11,7 +11,25 @@ use crate::{
     signatures, wire,
 };
 
+pub(crate) struct ClassificationNames {
+    pub ssf: String,
+    pub rust: String,
+    pub variants: Vec<(String, String)>,
+}
+
+pub(crate) struct Interface {
+    pub identities: Vec<String>,
+    pub sets: Vec<Option<String>>,
+    pub kinds: Vec<ClassificationNames>,
+    pub actions: Vec<signatures::CallNames>,
+    pub queries: Vec<signatures::CallNames>,
+}
+
 pub(crate) fn items(schema: &Schema) -> String {
+    render(schema).0
+}
+
+pub(crate) fn render(schema: &Schema) -> (String, Interface) {
     let mut names = Names::default();
     for name in [
         "State", "Tx", "ReadTx", "Actions", "Queries", "Result", "Some", "None", "Ok", "Iterator",
@@ -86,7 +104,12 @@ pub(crate) fn items(schema: &Schema) -> String {
     }
     for (id, block) in model.blocks.iter().enumerate() {
         if matches!(block.kind, BlockKind::OwnedSet(_)) {
-            identity(&mut source, &model.identities[id]);
+            let name = &model.identities[id];
+            identity(&mut source, name);
+            let _ = writeln!(
+                source,
+                "impl {name} {{\n#[allow(dead_code)]\npub(crate) fn from_ref(id: engine::Ref) -> Self {{ Self(id) }}\n}}\n"
+            );
         }
         if let Some(row) = &block.row {
             let _ = writeln!(source, "#[derive(Clone)]\npub struct {row} {{");
@@ -139,7 +162,8 @@ pub(crate) fn items(schema: &Schema) -> String {
     }
     source.push_str(&access::render(&mut model, &kinds));
     let mut signature_codecs = String::new();
-    signatures::render(&mut model, &kinds, &mut source, &mut signature_codecs);
+    let (actions, queries) =
+        signatures::render(&mut model, &kinds, &mut source, &mut signature_codecs);
     let wire_module = model.names.claim("wire_impls");
     wire::render(
         &mut source,
@@ -156,7 +180,33 @@ pub(crate) fn items(schema: &Schema) -> String {
     } else {
         ""
     };
-    format!("{note}mod {module} {{\n{source}\n}}\n\npub use {module}::*;\n")
+    let interface = Interface {
+        identities: model.identities,
+        sets: model
+            .blocks
+            .iter()
+            .take(schema.sets.len())
+            .map(|block| block.access.as_ref().map(|access| access.method.clone()))
+            .collect(),
+        kinds: kinds
+            .iter()
+            .map(|kind| ClassificationNames {
+                ssf: kind.ssf_name.into(),
+                rust: kind.name.clone(),
+                variants: kind
+                    .variants
+                    .iter()
+                    .map(|(ssf, rust)| ((*ssf).into(), rust.clone()))
+                    .collect(),
+            })
+            .collect(),
+        actions,
+        queries,
+    };
+    (
+        format!("{note}mod {module} {{\n{source}\n}}\n\npub use {module}::*;\n"),
+        interface,
+    )
 }
 
 fn identity(out: &mut String, name: &str) {

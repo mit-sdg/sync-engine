@@ -31,6 +31,8 @@ pub struct Table<T> {
     order: Option<Order>,
     members: Members,
     pub(crate) key: Key,
+    #[cfg(debug_assertions)]
+    observe: Option<crate::siblings::Observe<T>>,
 }
 
 #[derive(Clone, Copy)]
@@ -80,6 +82,8 @@ impl<T: 'static> Table<T> {
             },
             members,
             key,
+            #[cfg(debug_assertions)]
+            observe: None,
         };
         let remove = move |flow: &mut Flow, id| table.erase(flow, id);
         members.register(
@@ -99,6 +103,18 @@ impl<T: 'static> Table<T> {
             matches!(kind, Kind::Subset).then(|| Rc::new(remove) as _),
         );
         Ok(table)
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn observe_wire(mut self, sets: &'static [&'static str]) -> Self
+    where
+        T: crate::wire::Wire,
+    {
+        self.observe = Some(crate::siblings::Observe::new(
+            crate::wire::compare_value,
+            sets,
+        ));
+        self
     }
 
     /// This table's allocating origin, if it owns identities.
@@ -133,6 +149,16 @@ impl<T: 'static> Table<T> {
     }
 
     fn put(self, flow: &mut Flow, id: Ref, entry: Option<Entry<T>>) {
+        #[cfg(debug_assertions)]
+        if flow.watch_writes {
+            let encode = |row: &T| crate::siblings::Observe::row(self.observe, row);
+            let before = self.get(flow, id).map(encode);
+            let after = match &entry {
+                Some(Entry::Filled(row)) => Some(encode(row)),
+                _ => None,
+            };
+            flow.row_writes(self.members.relations, self.key, Some(id), before, after);
+        }
         flow.replace(
             self.rows,
             self.members.relations,
@@ -305,6 +331,27 @@ impl<T: 'static, F: Deref<Target = Flow>> TableAccess<T, F> {
 }
 
 impl<T: Clone + 'static> TableTx<'_, T> {
+    /// Edits a scalar field and attributes the assigned value to the current sibling.
+    pub fn assign<V: crate::wire::Wire>(
+        &mut self,
+        id: Ref,
+        _field: &'static str,
+        value: V,
+        edit: impl FnOnce(&mut T, V),
+    ) {
+        #[cfg(debug_assertions)]
+        if self.flow.watch_writes && self.contains(id) {
+            self.flow.set_field(
+                self.table.members.relations,
+                self.table.key,
+                id,
+                _field,
+                crate::wire::compare_value(&value),
+            );
+        }
+        self.update(id, |row| edit(row, value));
+    }
+
     pub fn update(&mut self, id: Ref, edit: impl FnOnce(&mut T)) {
         if let Some(mut row) = self.get(id).cloned() {
             edit(&mut row);

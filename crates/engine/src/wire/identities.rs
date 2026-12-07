@@ -9,7 +9,9 @@ use super::{BadInput, Value, Wire};
 pub struct WireCx {
     names: BTreeMap<String, Ref>,
     canonical: BTreeMap<Ref, String>,
-    kinds: BTreeMap<TypeId, Vec<Origin>>,
+    kinds: BTreeMap<TypeId, Vec<Ref>>,
+    #[cfg(debug_assertions)]
+    compare: bool,
 }
 
 impl WireCx {
@@ -33,9 +35,32 @@ impl WireCx {
         Ok(())
     }
 
+    /// Checks whether an identity has a particular app origin.
+    pub fn is_origin(&self, id: Ref, name: &str) -> bool {
+        !id.is_unissued() && self.names.get(name) == Some(&Ref::unissued(id.namespace, id.origin))
+    }
+
     /// Sets the allowed origins for an identity type in this context.
     pub fn set_kind<T: 'static>(&mut self, origins: &[Origin]) {
-        self.kinds.insert(TypeId::of::<T>(), origins.to_vec());
+        self.kinds.insert(
+            TypeId::of::<T>(),
+            origins.iter().map(|origin| origin.unissued()).collect(),
+        );
+    }
+
+    /// Sets an app identity kind from its registered origin names.
+    pub fn set_named_kind<T: 'static>(&mut self, names: &[&str]) -> Result<(), BadInput> {
+        let origins = names
+            .iter()
+            .map(|name| {
+                self.names
+                    .get(*name)
+                    .copied()
+                    .ok_or(BadInput::InvalidIdentity)
+            })
+            .collect::<Result<_, _>>()?;
+        self.kinds.insert(TypeId::of::<T>(), origins);
+        Ok(())
     }
 
     /// Decodes with the kind registered for a generated identity type.
@@ -44,13 +69,17 @@ impl WireCx {
             .kinds
             .get(&TypeId::of::<T>())
             .map_or(&[][..], Vec::as_slice);
-        self.decode_identity(value, allowed)
+        self.decode_with(value, |origin| allowed.contains(&origin))
     }
 
     /// Encodes a named identity, or returns null if it is unissued or unregistered.
     pub fn encode_identity(&self, id: Ref) -> Value {
         if id.is_unissued() {
             return Value::Null;
+        }
+        #[cfg(debug_assertions)]
+        if self.compare {
+            return Value::String(format!("{}.{}/{}", id.namespace, id.origin, id.number));
         }
         let origin = Ref::unissued(id.namespace, id.origin);
         self.canonical.get(&origin).map_or(Value::Null, |name| {
@@ -60,6 +89,16 @@ impl WireCx {
 
     /// Checks the allowed origins, without checking allocation or membership.
     pub fn decode_identity(&self, value: &Value, allowed: &[Origin]) -> Result<Ref, BadInput> {
+        self.decode_with(value, |origin| {
+            allowed.iter().any(|o| o.unissued() == origin)
+        })
+    }
+
+    fn decode_with(
+        &self,
+        value: &Value,
+        allowed: impl FnOnce(Ref) -> bool,
+    ) -> Result<Ref, BadInput> {
         let Value::String(text) = value else {
             return Err(BadInput::InvalidIdentity);
         };
@@ -71,7 +110,7 @@ impl WireCx {
             .parse::<u64>()
             .map_err(|_| BadInput::InvalidIdentity)?;
         let origin = *self.names.get(name).ok_or(BadInput::InvalidIdentity)?;
-        if !allowed.iter().any(|o| o.unissued() == origin) {
+        if !allowed(origin) {
             return Err(BadInput::WrongIdentityKind);
         }
         Ok(Ref { number, ..origin })
@@ -86,4 +125,12 @@ impl Wire for Ref {
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
         cx.decode_kind::<Self>(value)
     }
+}
+
+#[cfg(debug_assertions)]
+pub(crate) fn compare_value(value: &impl Wire) -> Value {
+    value.encode(&WireCx {
+        compare: true,
+        ..WireCx::default()
+    })
 }

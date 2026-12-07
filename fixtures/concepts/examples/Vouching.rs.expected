@@ -22,6 +22,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct VouchId(engine::Ref);
 
+    impl VouchId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Vouch {
         pub sponsor: User,
@@ -62,6 +69,8 @@ mod state_access {
                 engine::TableSource::Parameter,
                 |_, _, _, _| {},
             )?;
+            #[cfg(debug_assertions)]
+            let users = users.observe_wire(&[]);
             let vouches = engine::Table::<Vouch>::new(
                 store,
                 relations,
@@ -80,6 +89,8 @@ mod state_access {
                     );
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let vouches = vouches.observe_wire(&[]);
             let verified_users = engine::Table::<VerifiedUser>::new(
                 store,
                 relations,
@@ -88,6 +99,8 @@ mod state_access {
                 engine::TableSource::Subset(users.members()),
                 |_, _, _, _| {},
             )?;
+            #[cfg(debug_assertions)]
+            let verified_users = verified_users.observe_wire(&[]);
             let trusted_users = engine::Table::<()>::new(
                 store,
                 relations,
@@ -215,7 +228,9 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_reputation(&mut self, id: User, value: values::Reputation) {
-            self.0.update(id.0, |row| row.reputation = value);
+            self.0.assign(id.0, "reputation", value, |row, value| {
+                row.reputation = value
+            });
         }
     }
 
@@ -271,10 +286,12 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_sponsor(&mut self, id: VouchId, value: User) {
-            self.0.update(id.0, |row| row.sponsor = value);
+            self.0
+                .assign(id.0, "sponsor", value, |row, value| row.sponsor = value);
         }
         pub fn set_candidate(&mut self, id: VouchId, value: User) {
-            self.0.update(id.0, |row| row.candidate = value);
+            self.0
+                .assign(id.0, "candidate", value, |row, value| row.candidate = value);
         }
         pub fn find_by_sponsor_and_candidate(
             &mut self,
@@ -387,7 +404,9 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_verified_on(&mut self, id: User, value: values::Time) {
-            self.0.update(id.0, |row| row.verified_on = value);
+            self.0.assign(id.0, "verifiedOn", value, |row, value| {
+                row.verified_on = value
+            });
         }
     }
 

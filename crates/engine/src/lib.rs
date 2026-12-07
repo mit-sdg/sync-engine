@@ -18,6 +18,8 @@ mod row_ref;
 mod savepoint;
 mod sequence;
 mod set;
+#[cfg(debug_assertions)]
+mod siblings;
 mod single;
 mod table;
 pub mod wire;
@@ -35,6 +37,8 @@ pub use row_ref::RowRef;
 pub use savepoint::Mark;
 pub use sequence::Sequence;
 pub use set::{Pairs, Set};
+#[cfg(debug_assertions)]
+pub use siblings::SiblingWrites;
 pub use single::{
     Count, Single, SingleRead, SingleSubset, SingleSubsetRead, SingleSubsetTx, SingleTx,
 };

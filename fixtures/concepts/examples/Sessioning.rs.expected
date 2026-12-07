@@ -17,6 +17,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct SessionId(engine::Ref);
 
+    impl SessionId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Session {
         pub subject: Subject,
@@ -60,6 +67,8 @@ mod state_access {
                     facts.unique(SESSIONS_UNIQUE_TOKEN, &row.token);
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let sessions = sessions.observe_wire(&[]);
             let limits = engine::Required::<Limits>::new(
                 store,
                 relations,
@@ -67,6 +76,8 @@ mod state_access {
                 initial.limits,
                 |_, _| {},
             );
+            #[cfg(debug_assertions)]
+            let limits = limits.observe_wire(&[]);
             Ok(Self {
                 relations,
                 sessions,
@@ -185,16 +196,22 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_subject(&mut self, id: SessionId, value: Subject) {
-            self.0.update(id.0, |row| row.subject = value);
+            self.0
+                .assign(id.0, "subject", value, |row, value| row.subject = value);
         }
         pub fn set_token(&mut self, id: SessionId, value: values::Token) {
-            self.0.update(id.0, |row| row.token = value);
+            self.0
+                .assign(id.0, "token", value, |row, value| row.token = value);
         }
         pub fn set_started_at(&mut self, id: SessionId, value: values::Time) {
-            self.0.update(id.0, |row| row.started_at = value);
+            self.0.assign(id.0, "startedAt", value, |row, value| {
+                row.started_at = value
+            });
         }
         pub fn set_expires_at(&mut self, id: SessionId, value: values::Time) {
-            self.0.update(id.0, |row| row.expires_at = value);
+            self.0.assign(id.0, "expiresAt", value, |row, value| {
+                row.expires_at = value
+            });
         }
         pub fn find_by_token(&mut self, token: &values::Token) -> ::std::option::Option<SessionId> {
             self.0

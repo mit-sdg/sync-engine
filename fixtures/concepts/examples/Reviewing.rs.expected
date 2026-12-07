@@ -27,6 +27,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct ReviewId(engine::Ref);
 
+    impl ReviewId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Review {
         pub item: Item,
@@ -69,6 +76,8 @@ mod state_access {
                     );
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let reviews = reviews.observe_wire(&[]);
             let pinned_reviews = engine::Table::<()>::new(
                 store,
                 relations,
@@ -199,16 +208,20 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_item(&mut self, id: ReviewId, value: Item) {
-            self.0.update(id.0, |row| row.item = value);
+            self.0
+                .assign(id.0, "item", value, |row, value| row.item = value);
         }
         pub fn set_reviewer(&mut self, id: ReviewId, value: Reviewer) {
-            self.0.update(id.0, |row| row.reviewer = value);
+            self.0
+                .assign(id.0, "reviewer", value, |row, value| row.reviewer = value);
         }
         pub fn set_rating(&mut self, id: ReviewId, value: values::Rating) {
-            self.0.update(id.0, |row| row.rating = value);
+            self.0
+                .assign(id.0, "rating", value, |row, value| row.rating = value);
         }
         pub fn set_note(&mut self, id: ReviewId, value: ::std::option::Option<values::Note>) {
-            self.0.update(id.0, |row| row.note = value);
+            self.0
+                .assign(id.0, "note", value, |row, value| row.note = value);
         }
         pub fn find_by_item_and_reviewer(
             &mut self,

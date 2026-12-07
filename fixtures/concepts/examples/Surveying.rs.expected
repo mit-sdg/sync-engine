@@ -35,6 +35,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct ResponseId(engine::Ref);
 
+    impl ResponseId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Response {
         pub respondent: Respondent,
@@ -77,6 +84,8 @@ mod state_access {
                     );
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let responses = responses.observe_wire(&["chosen"]);
             Ok(Self {
                 relations,
                 responses,
@@ -208,10 +217,13 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_respondent(&mut self, id: ResponseId, value: Respondent) {
-            self.0.update(id.0, |row| row.respondent = value);
+            self.0.assign(id.0, "respondent", value, |row, value| {
+                row.respondent = value
+            });
         }
         pub fn set_question(&mut self, id: ResponseId, value: Question) {
-            self.0.update(id.0, |row| row.question = value);
+            self.0
+                .assign(id.0, "question", value, |row, value| row.question = value);
         }
         pub fn set_chosen(&mut self, id: ResponseId, value: engine::Set<Option>) {
             self.0.update(id.0, |row| row.chosen = value);

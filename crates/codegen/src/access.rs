@@ -2,7 +2,10 @@
 
 use std::fmt::Write;
 
-use concept::{schema::SingletonCount, written::Collection};
+use concept::{
+    schema::{SingletonCount, Type},
+    written::Collection,
+};
 
 use crate::{
     collections, facts, identity_lookups,
@@ -208,6 +211,14 @@ fn table(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
     );
     for field in &block.fields {
         let name = &field.name;
+        let write = if matches!(field.ssf.ty, Type::Collection { .. }) {
+            format!("self.0.update(id.0, |row| row.{name} = value);")
+        } else {
+            format!(
+                "self.0.assign(id.0, {:?}, value, |row, value| row.{name} = value);",
+                field.ssf.name
+            )
+        };
         method(
             out,
             &format!(
@@ -215,7 +226,7 @@ fn table(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
                 field_setter(field),
                 field.ty
             ),
-            &format!("self.0.update(id.0, |row| row.{name} = value);"),
+            &write,
         );
     }
 }

@@ -49,6 +49,9 @@ impl Store {
                 journal: Journal::default(),
                 touched: BTreeMap::new(),
                 fault: None,
+                reaction_path: Vec::new(),
+                #[cfg(debug_assertions)]
+                watch_writes: false,
                 now: Time(0),
                 random: 0,
                 entropy: Box::new(entropy),
@@ -113,7 +116,7 @@ impl Store {
 }
 
 pub(crate) struct Slots {
-    namespace: u32,
+    pub(crate) namespace: u32,
     values: Vec<Box<dyn Any>>,
 }
 
@@ -168,10 +171,13 @@ impl<T> Copy for Slot<T> {}
 pub type Flow = Transaction<[()]>;
 
 pub struct Transaction<Tail: ?Sized> {
-    slots: Slots,
-    journal: Journal,
+    pub(crate) slots: Slots,
+    pub(crate) journal: Journal,
     touched: BTreeMap<usize, (Relations, Touched)>,
     fault: Option<Fault>,
+    reaction_path: Vec<&'static str>,
+    #[cfg(debug_assertions)]
+    pub(crate) watch_writes: bool,
     now: Time,
     random: u64,
     entropy: Entropy,
@@ -197,6 +203,28 @@ impl Flow {
     /// Records an unhandled refusal without replacing an earlier fault.
     pub fn record_dispatch_fault(&mut self, trace: DispatchTrace) {
         self.fault(Fault::unhandled(trace));
+    }
+
+    /// Runs a reaction with its name on the dispatch trace.
+    pub fn in_reaction<T>(&mut self, name: &'static str, run: impl FnOnce(&mut Flow) -> T) -> T {
+        self.reaction_path.push(name);
+        let result = run(self);
+        self.reaction_path.pop();
+        result
+    }
+
+    /// Records an unhandled refusal at the current reaction path.
+    pub fn record_refusal(&mut self, action: &'static str, code: crate::Code) {
+        self.record_dispatch_fault(DispatchTrace {
+            action,
+            code,
+            reaction_path: self.reaction_path.clone(),
+        });
+    }
+
+    /// Stops the flow with a fault raised by generated code.
+    pub fn record_fault(&mut self, fault: Fault) {
+        self.fault(fault);
     }
 
     #[cfg(debug_assertions)]
@@ -297,5 +325,10 @@ impl Drop for Running<'_> {
         self.0.journal.rollback(&mut self.0.slots, 0);
         self.0.touched.clear();
         self.0.fault = None;
+        self.0.reaction_path.clear();
+        #[cfg(debug_assertions)]
+        {
+            self.0.watch_writes = false;
+        }
     }
 }

@@ -49,7 +49,7 @@ pub fn file(path: &Path, mut warn: impl FnMut(&str)) -> Result<String, String> {
     format_rust(path, output)
 }
 
-fn format_rust(path: &Path, source: String) -> Result<String, String> {
+pub(crate) fn format_rust(path: &Path, source: String) -> Result<String, String> {
     static RUSTFMT: OnceLock<Option<PathBuf>> = OnceLock::new();
     let Some(rustfmt) = RUSTFMT.get_or_init(find_rustfmt) else {
         return Ok(source);

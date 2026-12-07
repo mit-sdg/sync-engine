@@ -1,0 +1,524 @@
+use std::{collections::HashMap, fmt::Write};
+
+use composition::checked as c;
+
+use super::{
+    App,
+    types::{self, field},
+};
+use crate::names::{Names, snake};
+
+pub(super) struct Body<'a, 'app> {
+    pub app: &'a App<'app>,
+    locals: HashMap<c::BindingId, (String, c::Value)>,
+    names: Names,
+    pub handlers: &'a [c::Handler],
+    pub step_outputs: Vec<c::Local>,
+    pub discard_call: Option<c::Site>,
+    pub request: bool,
+    pub answer: Option<c::Value>,
+    next: usize,
+    pub wire: &'static str,
+}
+
+impl<'a, 'app> Body<'a, 'app> {
+    pub(super) fn new(app: &'a App<'app>) -> Self {
+        let mut names = Names::default();
+        for name in ["cx", "flow", "cases", "rows", "keys", "input", "wire"] {
+            names.claim(name);
+        }
+        Self {
+            app,
+            locals: HashMap::new(),
+            names,
+            handlers: &[],
+            step_outputs: Vec::new(),
+            discard_call: None,
+            request: false,
+            answer: None,
+            next: 0,
+            wire: "cx.wire",
+        }
+    }
+
+    pub(super) fn local(&mut self, local: &c::Local) -> String {
+        self.locals
+            .entry(local.id)
+            .or_insert_with(|| (self.names.claim(&snake(&local.name)), local.value))
+            .0
+            .clone()
+    }
+
+    pub(super) fn set_local_value(&mut self, local: &c::Local) {
+        if let Some((_, value)) = self.locals.get_mut(&local.id) {
+            *value = local.value;
+        }
+    }
+
+    pub(super) fn binding_value(&self, id: c::BindingId) -> Option<c::Value> {
+        self.locals.get(&id).map(|(_, value)| *value)
+    }
+
+    pub(super) fn var(&self, id: c::BindingId) -> &str {
+        self.locals.get(&id).map_or("_binding", |(name, _)| name)
+    }
+
+    pub(super) fn temp(&mut self, purpose: &str) -> String {
+        let n = self.next;
+        self.next += 1;
+        format!("_{purpose}_{n}")
+    }
+
+    pub(super) fn ty(&self, value: c::Value) -> &c::Type {
+        &self.app.program.types[value.ty.0]
+    }
+
+    pub(super) fn expr(&mut self, expr: &c::Expr) -> String {
+        use c::Expression::*;
+        match &expr.form {
+            Literal(literal) => self.literal(literal, expr.value),
+            Now => "flow.now()".into(),
+            Binding(id) => {
+                let name = self.var(*id);
+                let original = self.locals.get(id).map_or(expr.value, |(_, value)| *value);
+                self.adapt(format!("owned(&{name})"), original, expr.value)
+            }
+            Constant(id) => {
+                let c::Body::Constant(value) = &self.app.program.declarations[id.0].body else {
+                    return "()".into();
+                };
+                self.adapt(self.expr_literal(value), value.value, expr.value)
+            }
+            Fields { row, path } => {
+                let mut code = self.expr(row);
+                let mut value = row.value;
+                for part in path {
+                    let (name, column) = match self.ty(value) {
+                        c::Type::Row { fields, .. } => (
+                            field(fields, &part.name),
+                            fields
+                                .iter()
+                                .find(|f| f.name == part.name)
+                                .map_or(part.value, |f| f.value),
+                        ),
+                        _ => (super::rust(&part.name), part.value),
+                    };
+                    code = if missing(value) {
+                        let map = if missing(column) { "and_then" } else { "map" };
+                        format!("({code}).{map}(|row| row.{name})")
+                    } else {
+                        format!("({code}).{name}")
+                    };
+                    value = c::Value {
+                        presence: if missing(value) {
+                            c::Presence::MaybeMissing
+                        } else {
+                            column.presence
+                        },
+                        ..column
+                    };
+                }
+                self.adapt(code, value, expr.value)
+            }
+            Call(call) => self.invoke(expr, call),
+            List(items) => {
+                let c::Type::List { element, .. } = self.ty(expr.value) else {
+                    return "Vec::new()".into();
+                };
+                let element = *element;
+                let items = items
+                    .iter()
+                    .map(|item| self.as_value(item, element))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("vec![{items}]")
+            }
+            Record(fields) => {
+                let c::Type::Row { fields: shape, .. } = self.ty(expr.value) else {
+                    return "()".into();
+                };
+                let shape = shape.clone();
+                let name = self.app.types.row(&shape);
+                let mut code = format!("{name} {{");
+                for arg in fields {
+                    if let Some(part) = shape.iter().find(|part| part.name == arg.part) {
+                        let _ = write!(
+                            code,
+                            "{}: {},",
+                            field(&shape, &arg.part),
+                            self.as_value(&arg.value, part.value)
+                        );
+                    }
+                }
+                code.push('}');
+                code
+            }
+            Comprehension(each, select) => {
+                let mut out = String::from("{ let mut items = Vec::new();");
+                self.each(each, &mut out);
+                let _ = write!(out, "items.push({}); }} items }}", self.expr(select));
+                out
+            }
+            Not { count, operand } => {
+                let value = self.condition(operand);
+                if count % 2 == 0 {
+                    value
+                } else {
+                    format!("!({value})")
+                }
+            }
+            Presence(test, value) => {
+                let code = self.expr(value);
+                let exists = match (self.ty(value.value), missing(value.value)) {
+                    (c::Type::List { .. }, true) => {
+                        format!("({code}).is_some_and(|items| !items.is_empty())")
+                    }
+                    (c::Type::List { .. }, false) => format!("!({code}).is_empty()"),
+                    _ => format!("({code}).is_some()"),
+                };
+                if *test == c::PresenceTest::No {
+                    format!("!({exists})")
+                } else {
+                    exists
+                }
+            }
+            Compare(op, left, right) => self.compare(expr.value, *op, left, right),
+            Member(value, identity) => {
+                let i = self.app.instance(&identity.instance);
+                let Some((index, _, method)) = i.set(&identity.set) else {
+                    return "false".into();
+                };
+                let ty = &i.interface.identities[index];
+                let instance = &i.name;
+                let module = &i.module;
+                let code = self.expr(value);
+                let contains = format!(
+                    "cx.states.{instance}.read_tx(flow).map_err(NotFound::from)?.{method}().contains({module}::{ty}::from_ref(id.into()))"
+                );
+                let result = if missing(value.value) {
+                    format!("match {code} {{ Some(id) => {contains}, None => false }}")
+                } else {
+                    format!("{{ let id = {code}; {contains} }}")
+                };
+                self.flag(result, expr.value)
+            }
+            IsKind(value, identity) => {
+                let origin = types::origin(identity);
+                let code = self.expr(value);
+                let result = if missing(value.value) {
+                    format!("({code}).is_some_and(|id| cx.wire.is_origin(id.into(), {origin:?}))")
+                } else {
+                    format!("cx.wire.is_origin(({code}).into(), {origin:?})")
+                };
+                self.flag(result, expr.value)
+            }
+            And(items) | Or(items) => {
+                let op = if matches!(&expr.form, And(_)) {
+                    " && "
+                } else {
+                    " || "
+                };
+                let operands = items
+                    .iter()
+                    .map(|item| format!("({})", self.condition(item)))
+                    .collect::<Vec<_>>()
+                    .join(op);
+                self.flag(operands, expr.value)
+            }
+        }
+    }
+
+    pub(super) fn condition(&mut self, expr: &c::Expr) -> String {
+        use c::Expression::*;
+        if missing(expr.value)
+            && matches!(
+                expr.form,
+                Compare(..) | Member(..) | IsKind(..) | And(_) | Or(_)
+            )
+        {
+            return self.expr(&c::Expr {
+                value: present(expr.value),
+                ..expr.clone()
+            });
+        }
+        let code = self.expr(expr);
+        if missing(expr.value) {
+            format!("({code}).unwrap_or(false)")
+        } else {
+            code
+        }
+    }
+
+    pub(super) fn flag(&self, code: String, value: c::Value) -> String {
+        if missing(value) {
+            format!("Some({code})")
+        } else {
+            code
+        }
+    }
+
+    pub(super) fn each(&mut self, each: &c::Each, out: &mut String) {
+        let list = self.expr(&each.list);
+        let list = if missing(each.list.value) {
+            format!("({list}).unwrap_or_default()")
+        } else {
+            list
+        };
+        let local = self.local(&each.local);
+        let _ = writeln!(out, "for {local} in {list} {{");
+        if let Some(filter) = &each.filter {
+            let _ = writeln!(out, "if !({}) {{ continue; }}", self.condition(filter));
+        }
+    }
+
+    pub(super) fn as_value(&mut self, expr: &c::Expr, expected: c::Value) -> String {
+        let code = self.expr(expr);
+        self.adapt(code, expr.value, expected)
+    }
+
+    pub(super) fn adapt(&self, code: String, actual: c::Value, expected: c::Value) -> String {
+        if self.app.types.value(actual) == self.app.types.value(expected) {
+            return code;
+        }
+        match (missing(actual), missing(expected)) {
+            (true, true) => {
+                let converted = self.adapt("value".into(), present(actual), present(expected));
+                format!("({code}).map(|value| {converted})")
+            }
+            (true, false) => self.adapt(format!("present({code})?"), present(actual), expected),
+            (false, true) => format!("Some({})", self.adapt(code, actual, present(expected))),
+            (false, false) => match (self.ty(actual), self.ty(expected)) {
+                (c::Type::Identity(_), c::Type::Identity(_)) => {
+                    format!("{}(({code}).into())", self.app.types.value(expected))
+                }
+                (c::Type::List { element: a, .. }, c::Type::List { element: b, .. }) => format!(
+                    "({code}).into_iter().map(|item| {}).collect::<Vec<_>>()",
+                    self.adapt("item".into(), *a, *b)
+                ),
+                (c::Type::Row { fields: a, .. }, c::Type::Row { fields: b, .. }) => {
+                    let mut output = format!("{{ let row = {code}; {} {{", self.app.types.row(b));
+                    for part in b {
+                        if let Some(input) = a.iter().find(|f| f.name == part.name) {
+                            let source = format!("row.{}", field(a, &part.name));
+                            let _ = write!(
+                                output,
+                                "{}: {},",
+                                field(b, &part.name),
+                                self.adapt(source, input.value, part.value)
+                            );
+                        }
+                    }
+                    output.push_str("} }");
+                    output
+                }
+                _ => code,
+            },
+        }
+    }
+
+    fn expr_literal(&self, expr: &c::Expr) -> String {
+        match &expr.form {
+            c::Expression::Literal(value) => self.literal(value, expr.value),
+            c::Expression::List(items) => format!(
+                "vec![{}]",
+                items
+                    .iter()
+                    .map(|item| self.expr_literal(item))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            _ => "()".into(),
+        }
+    }
+
+    fn literal(&self, literal: &c::Literal, value: c::Value) -> String {
+        let ty = self.app.types.value(present(value));
+        let cx = self.wire;
+        let code = match literal {
+            c::Literal::None => return format!("None::<{ty}>"),
+            c::Literal::Flag(flag) => flag.to_string(),
+            c::Literal::Text(text) => {
+                let text = unescape(text);
+                if ty == "String" {
+                    format!("String::from({text:?})")
+                } else {
+                    format!("literal::<{ty}>(Value::String({text:?}.into()), {cx})?")
+                }
+            }
+            c::Literal::Number(number) => {
+                if ty == "usize" && number.parse::<usize>().is_ok() {
+                    format!("{number}usize")
+                } else {
+                    let wire = number.parse::<i128>().map_or_else(
+                        |_| format!("Value::Decimal({number:?}.into())"),
+                        |n| format!("Value::Integer({n})"),
+                    );
+                    format!("literal::<{ty}>({wire}, {cx})?")
+                }
+            }
+            c::Literal::Classification(variant) => {
+                let rust = if let c::Type::Classification { concept, name } = self.ty(value) {
+                    self.app
+                        .classification(concept, name)
+                        .1
+                        .iter()
+                        .find(|(ssf, _)| ssf == variant)
+                        .map_or(variant.as_str(), |(_, rust)| rust)
+                } else {
+                    variant
+                };
+                format!("{ty}::{rust}")
+            }
+        };
+        self.flag(code, value)
+    }
+
+    fn compare(
+        &mut self,
+        value: c::Value,
+        op: c::Comparison,
+        left: &c::Expr,
+        right: &c::Expr,
+    ) -> String {
+        use c::Comparison::*;
+        let a = self.expr(left);
+        let b = self.expr(right);
+        if !missing(left.value)
+            && !missing(right.value)
+            && self.app.types.value(left.value) == self.app.types.value(right.value)
+            && op != In
+        {
+            let op = match op {
+                Is => "==",
+                IsNot => "!=",
+                Less => "<",
+                LessOrEqual => "<=",
+                Greater => ">",
+                GreaterOrEqual => ">=",
+                In => "==",
+            };
+            return self.flag(format!("({a}) {op} ({b})"), value);
+        }
+        let test = match op {
+            Is | IsNot => {
+                let equal = if self.app.types.value(present(left.value))
+                    == self.app.types.value(present(right.value))
+                {
+                    "a == b".into()
+                } else {
+                    self.equal(present(left.value), present(right.value), "&a", "&b")
+                };
+                if op == Is {
+                    equal
+                } else {
+                    format!("!({equal})")
+                }
+            }
+            In => {
+                if let c::Type::List { element, .. } = self.ty(right.value) {
+                    let equal = self.equal(present(left.value), present(*element), "&a", "item");
+                    let flatten = if missing(*element) { ".flatten()" } else { "" };
+                    format!("b.iter(){flatten}.any(|item| {equal})")
+                } else {
+                    "false".into()
+                }
+            }
+            Less => "a < b".into(),
+            LessOrEqual => "a <= b".into(),
+            Greater => "a > b".into(),
+            GreaterOrEqual => "a >= b".into(),
+        };
+        let code = match (missing(left.value), missing(right.value)) {
+            (false, false) => format!("{{ let a = {a}; let b = {b}; {test} }}"),
+            (a_missing, b_missing) => {
+                let a = if a_missing { a } else { format!("Some({a})") };
+                let b = if b_missing { b } else { format!("Some({b})") };
+                format!("match ({a}, {b}) {{ (Some(a), Some(b)) => {test}, _ => false }}")
+            }
+        };
+        self.flag(code, value)
+    }
+
+    fn equal(&self, left: c::Value, right: c::Value, a: &str, b: &str) -> String {
+        if self.app.types.value(left) == self.app.types.value(right) {
+            return format!("{a} == {b}");
+        }
+        if missing(left) || missing(right) {
+            let lhs = if missing(left) {
+                format!("({a}).as_ref()")
+            } else {
+                format!("Some({a})")
+            };
+            let rhs = if missing(right) {
+                format!("({b}).as_ref()")
+            } else {
+                format!("Some({b})")
+            };
+            let equal = self.equal(present(left), present(right), "left", "right");
+            return format!(
+                "match ({lhs}, {rhs}) {{ (Some(left), Some(right)) => {equal}, (None, None) => true, _ => false }}"
+            );
+        }
+        match (self.ty(left), self.ty(right)) {
+            (c::Type::Identity(_), c::Type::Identity(_)) => {
+                format!("Ref::from(*({a})) == Ref::from(*({b}))")
+            }
+            (c::Type::List { element: left, .. }, c::Type::List { element: right, .. }) => {
+                let equal = self.equal(*left, *right, "left", "right");
+                format!(
+                    "({a}).len() == ({b}).len() && ({a}).iter().zip(({b}).iter()).all(|(left, right)| {equal})"
+                )
+            }
+            (c::Type::Row { fields: left, .. }, c::Type::Row { fields: right, .. }) => {
+                let tests = left
+                    .iter()
+                    .zip(left.iter().map(|f| field(left, &f.name)))
+                    .filter_map(|(part, left_rust)| {
+                        let other = right.iter().find(|f| f.name == part.name)?;
+                        let right_rust = field(right, &other.name);
+                        let a = format!("&({a}).{left_rust}");
+                        let b = format!("&({b}).{right_rust}");
+                        Some(format!("({})", self.equal(part.value, other.value, &a, &b)))
+                    })
+                    .collect::<Vec<_>>();
+                if tests.is_empty() {
+                    "true".into()
+                } else {
+                    tests.join(" && ")
+                }
+            }
+            _ => format!("{a} == {b}"),
+        }
+    }
+}
+
+pub(super) fn missing(value: c::Value) -> bool {
+    value.presence == c::Presence::MaybeMissing
+}
+pub(super) fn present(value: c::Value) -> c::Value {
+    c::Value {
+        presence: c::Presence::Present,
+        ..value
+    }
+}
+
+pub(super) fn unescape(text: &str) -> String {
+    let mut result = String::new();
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            result.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => result.push('\n'),
+            Some('t') => result.push('\t'),
+            Some('r') => result.push('\r'),
+            Some(ch) => result.push(ch),
+            None => result.push('\\'),
+        }
+    }
+    result
+}
+
+mod invocation;

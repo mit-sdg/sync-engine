@@ -12,7 +12,9 @@ pub struct Mark {
 type Restore = Box<dyn FnOnce(&mut Slots)>;
 
 struct Undo {
-    restore: Restore,
+    restore: Option<Restore>,
+    #[cfg(debug_assertions)]
+    write: Option<crate::siblings::Write>,
     revision: usize,
     #[cfg(debug_assertions)]
     relation: usize,
@@ -56,7 +58,9 @@ impl Journal {
     pub(crate) fn push(&mut self, restore: Restore, _relation: usize) {
         self.revision = self.revision.wrapping_add(1);
         self.changes.push(Undo {
-            restore,
+            restore: Some(restore),
+            #[cfg(debug_assertions)]
+            write: None,
             revision: self.revision,
             #[cfg(debug_assertions)]
             relation: _relation,
@@ -85,10 +89,34 @@ impl Journal {
                 .is_some_and(|changes| changes.iter().any(|change| change.relation == relation))
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) fn note(&mut self, write: crate::siblings::Write) {
+        self.revision = self.revision.wrapping_add(1);
+        self.changes.push(Undo {
+            restore: None,
+            write: Some(write),
+            revision: self.revision,
+            relation: usize::MAX,
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn writes_since(&self, namespace: u32, start: Mark) -> Vec<crate::siblings::Write> {
+        if !self.valid(namespace, start) {
+            return Vec::new();
+        }
+        self.changes[start.len..]
+            .iter()
+            .filter_map(|change| change.write.clone())
+            .collect()
+    }
+
     pub(crate) fn rollback(&mut self, slots: &mut Slots, len: usize) {
         while self.changes.len() > len {
-            if let Some(change) = self.changes.pop() {
-                (change.restore)(slots);
+            if let Some(change) = self.changes.pop()
+                && let Some(restore) = change.restore
+            {
+                restore(slots);
             }
         }
     }

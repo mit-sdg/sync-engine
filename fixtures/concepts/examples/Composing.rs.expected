@@ -59,6 +59,8 @@ mod state_access {
                     });
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let wholes = wholes.observe_wire(&["parts"]);
             Ok(Self { relations, wholes })
         }
 

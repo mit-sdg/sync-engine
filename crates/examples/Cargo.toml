@@ -12,3 +12,7 @@ engine = { path = "../engine" }
 [build-dependencies]
 # Compile each example concept's checked schema into Rust items.
 codegen = { path = "../codegen" }
+
+[dev-dependencies]
+# Replay the original Commons JSON wire fixture.
+serde_json = "1"

@@ -28,6 +28,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct ListId(engine::Ref);
 
+    impl ListId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct List {
         pub owner: Owner,
@@ -60,6 +67,8 @@ mod state_access {
                     }
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let lists = lists.observe_wire(&[]);
             Ok(Self { relations, lists })
         }
 
@@ -188,10 +197,12 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_owner(&mut self, id: ListId, value: Owner) {
-            self.0.update(id.0, |row| row.owner = value);
+            self.0
+                .assign(id.0, "owner", value, |row, value| row.owner = value);
         }
         pub fn set_name(&mut self, id: ListId, value: values::Name) {
-            self.0.update(id.0, |row| row.name = value);
+            self.0
+                .assign(id.0, "name", value, |row, value| row.name = value);
         }
         pub fn set_items(&mut self, id: ListId, value: engine::Sequence<Item>) {
             self.0.update(id.0, |row| row.items = value);

@@ -16,19 +16,30 @@ use crate::{
 
 const VEC: &str = "::std::vec::Vec";
 
+pub(crate) struct CallNames {
+    pub method: String,
+    pub result: String,
+    pub fields: Vec<String>,
+    pub refusal: Option<String>,
+    pub variants: Vec<String>,
+}
+
 pub(crate) fn render(
     model: &mut Model<'_>,
     kinds: &[Kind<'_>],
     out: &mut String,
     codecs: &mut String,
-) {
+) -> (Vec<CallNames>, Vec<CallNames>) {
     let mut names = Names::default();
+    let mut action_names = Vec::new();
     let mut actions = String::from("pub trait Actions {\n");
     for action in &model.schema.actions {
         let stem = type_stem(&action.name);
         let output = output(model, kinds, &action.outputs, &stem, "Output", out, codecs);
+        let mut variant_names = Vec::new();
+        let mut refusal_name = None;
         let returns = if action.refusals.is_empty() {
-            output
+            output.clone()
         } else {
             let refusal = model.names.claim(&format!("{stem}Refusal"));
             let _ = writeln!(
@@ -38,13 +49,24 @@ pub(crate) fn render(
             let mut variants = Names::default();
             for variant in &action.refusals {
                 doc(out, variant.when.as_deref());
-                let _ = writeln!(out, "{},", variants.claim(&variant.code));
+                let name = variants.claim(&variant.code);
+                let _ = writeln!(out, "{name},");
+                variant_names.push(name);
             }
             out.push_str("}\n\n");
-            format!("Result<{output}, {refusal}>")
+            let returns = format!("Result<{output}, {refusal}>");
+            refusal_name = Some(refusal);
+            returns
         };
         let name = names.claim(&snake(&action.name));
         let params = parameters(model, kinds, &action.inputs, "&mut Tx<'_>");
+        action_names.push(CallNames {
+            method: name.clone(),
+            result: output,
+            fields: field_names(&action.outputs),
+            refusal: refusal_name,
+            variants: variant_names,
+        });
         doc(&mut actions, action.prose.first().map(String::as_str));
         let _ = writeln!(actions, "fn {name}(&self, {params}) -> {returns};");
     }
@@ -52,22 +74,39 @@ pub(crate) fn render(
     out.push_str(&actions);
 
     let mut names = Names::default();
+    let mut query_names = Vec::new();
     let mut queries = String::from("pub trait Queries {\n");
     for query in &model.schema.queries {
         let stem = type_stem(&query.name);
         let row = output(model, kinds, &query.outputs, &stem, "Row", out, codecs);
         let returns = match query.shape {
-            QueryShape::One => row,
+            QueryShape::One => row.clone(),
             QueryShape::Optional => format!("{OPTION}<{row}>"),
             QueryShape::Many => format!("{VEC}<{row}>"),
         };
         let name = names.claim(&snake(&query.name));
         let params = parameters(model, kinds, &query.inputs, "&ReadTx<'_>");
+        query_names.push(CallNames {
+            method: name.clone(),
+            result: row,
+            fields: field_names(&query.outputs),
+            refusal: None,
+            variants: Vec::new(),
+        });
         doc(&mut queries, query.prose.first().map(String::as_str));
         let _ = writeln!(queries, "fn {name}(&self, {params}) -> {returns};");
     }
     queries.push_str("}\n");
     out.push_str(&queries);
+    (action_names, query_names)
+}
+
+fn field_names(parts: &[Part]) -> Vec<String> {
+    let mut names = Names::default();
+    parts
+        .iter()
+        .map(|part| names.claim(&snake(&part.name)))
+        .collect()
 }
 
 fn type_stem(name: &str) -> String {

@@ -1,0 +1,349 @@
+use std::fmt::Write;
+
+use composition::checked as c;
+
+use super::{Body, missing, present};
+use crate::application::{
+    Instance,
+    calls::{self, Call},
+    types::field,
+};
+
+impl Body<'_, '_> {
+    pub(super) fn invoke(&mut self, expr: &c::Expr, call: &c::Invocation) -> String {
+        use c::Target::*;
+        if let Aggregate(aggregate) = call.target {
+            return self.aggregate(expr, call, aggregate);
+        }
+
+        let action = matches!(call.target, Action(_));
+        let concept = match &call.target {
+            Action(target) | Query(target) => {
+                let instance = self.app.instance(&target.instance);
+                instance
+                    .call(&target.name, action)
+                    .map(|call| (instance, call))
+            }
+            _ => None,
+        };
+        let mut arguments = Vec::new();
+        let mut has_statements = action || !call.skip_on_missing.is_empty();
+        let label = if call.skip_on_missing.is_empty() {
+            String::new()
+        } else {
+            format!("'{}", self.temp("lookup"))
+        };
+        let mut out = if label.is_empty() {
+            "{\n".into()
+        } else {
+            format!("{label}: {{\n")
+        };
+        for arg in &call.arguments {
+            let Some((index, part)) = call
+                .signature
+                .inputs
+                .iter()
+                .enumerate()
+                .find(|(_, part)| part.name == arg.part)
+            else {
+                continue;
+            };
+            let simple = !action
+                && matches!(
+                    arg.value.form,
+                    c::Expression::Binding(_)
+                        | c::Expression::Literal(_)
+                        | c::Expression::Constant(_)
+                )
+                && !call.skip_on_missing.contains(&arg.part);
+            let name = if simple {
+                String::new()
+            } else {
+                self.temp("arg")
+            };
+            let value = if call.skip_on_missing.contains(&arg.part) {
+                let value = self.expr(&arg.value);
+                let value = if value.ends_with('}') {
+                    format!("({value})")
+                } else {
+                    value
+                };
+                let absent = if let c::ResultShape::Row {
+                    count: c::RowCount::Many,
+                    ..
+                } = call.signature.result
+                {
+                    "Vec::new()"
+                } else {
+                    "None"
+                };
+                let _ = writeln!(
+                    out,
+                    "let Some({name}) = {value} else {{ break {label} {absent}; }};"
+                );
+                self.adapt(name.clone(), present(arg.value.value), part.value)
+            } else {
+                self.as_value(&arg.value, part.value)
+            };
+            let value = if let Some((instance, call)) = &concept {
+                instance.to_concept(&call.inputs[index], &value)
+            } else {
+                value
+            };
+            if simple && !value.contains('?') {
+                arguments.push((index, value));
+            } else {
+                let name = if simple { self.temp("arg") } else { name };
+                has_statements = true;
+                let _ = writeln!(out, "let {name} = {value};");
+                arguments.push((index, name));
+            }
+        }
+        let mut args = String::new();
+        for index in 0..call.signature.inputs.len() {
+            let arg = arguments
+                .iter()
+                .find(|(i, _)| *i == index)
+                .map_or("None", |(_, name)| name.as_str());
+            let _ = write!(args, ", {arg}");
+        }
+        let invoke = match &call.target {
+            Action(target) | Query(target) => {
+                let Some((instance, schema)) = &concept else {
+                    return "()".into();
+                };
+                let name = instance.function(schema, action);
+                let code = format!("{name}(cx, flow{args})");
+                if action {
+                    self.action_result(expr, target, &code)
+                } else if schema.shape == c::RowCount::One {
+                    format!("{code}?")
+                } else {
+                    code
+                }
+            }
+            View(id) => format!(
+                "view_{}(cx, flow{args})?",
+                crate::application::fragment(self.app.name(*id))
+            ),
+            Computation(id) => format!(
+                "Computations::{}(&cx.concepts.computing{args})",
+                self.app.name(*id)
+            ),
+            Aggregate(_) => String::new(),
+        };
+        let result = if self.discard_call == Some(expr.site) {
+            invoke
+        } else {
+            match &call.signature.result {
+                c::ResultShape::Predicate => self.flag(invoke, expr.value),
+                c::ResultShape::Row { fields, count } => {
+                    let named = matches!(call.target, View(_));
+                    let result = self.output(expr, *count, fields, invoke, concept.as_ref(), named);
+                    if *count == c::RowCount::One
+                        && !call.skip_on_missing.is_empty()
+                        && (named || fields.len() != 1)
+                    {
+                        format!("Some({result})")
+                    } else {
+                        result
+                    }
+                }
+            }
+        };
+        if has_statements {
+            let _ = write!(out, "{result}\n}}");
+            out
+        } else {
+            result
+        }
+    }
+
+    fn action_result(&mut self, expr: &c::Expr, target: &c::ConceptCall, invoke: &str) -> String {
+        let done = if self.discard_call == Some(expr.site) {
+            "Call::Done(_) => ()"
+        } else {
+            "Call::Done(output) => output"
+        };
+        let mut out = format!("match {invoke} {{\n{done},\n");
+        let handlers: Vec<_> = self
+            .handlers
+            .iter()
+            .filter(|handler| handler.call == expr.site)
+            .collect();
+        for handler in handlers {
+            let code = &handler.code;
+            let outcome = match &handler.action {
+                c::HandlerAction::Ignore if self.step_outputs.is_empty() => "break 'step".into(),
+                c::HandlerAction::Ignore => {
+                    let absent = self
+                        .step_outputs
+                        .iter()
+                        .map(|_| "None")
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("break 'step ({absent},)")
+                }
+                c::HandlerAction::Fail(code) => format!("return Err(Exit::Aborted({code:?}))"),
+                c::HandlerAction::CommitError(code) => {
+                    format!("return Ok(RequestEnd::CommitError({code:?}))")
+                }
+                c::HandlerAction::Bind(bind) => {
+                    let previous = self.handlers;
+                    self.handlers = &[];
+                    let mut replacement = String::from("{");
+                    let value = self.expr(&bind.value);
+                    self.bind(bind, &value, None, &mut replacement);
+                    let values = self.step_tuple(bind);
+                    let _ = write!(replacement, "break 'step {values} }}");
+                    self.handlers = previous;
+                    replacement
+                }
+            };
+            let _ = writeln!(out, "Call::Refused({code:?}) => {outcome},");
+        }
+        if self.request {
+            out.push_str("Call::Refused(code) => return Err(Exit::Aborted(code)),\n");
+        } else {
+            let call = format!("{}.{}", target.instance, target.name);
+            let _ = writeln!(
+                out,
+                "Call::Refused(code) => {{ flow.record_refusal({call:?}, code); return Err(Exit::Faulted); }},"
+            );
+        }
+        out.push_str("Call::Aborted(code) => return Err(Exit::Aborted(code)),\nCall::Faulted => return Err(Exit::Faulted),\n}");
+        out
+    }
+
+    fn output(
+        &self,
+        expr: &c::Expr,
+        count: c::RowCount,
+        fields: &[c::Field],
+        invoke: String,
+        concept: Option<&(&Instance<'_>, Call<'_>)>,
+        named: bool,
+    ) -> String {
+        let want = if count == c::RowCount::Many {
+            match self.ty(expr.value) {
+                c::Type::List { element, .. } => *element,
+                _ => expr.value,
+            }
+        } else {
+            expr.value
+        };
+        let want_row = match self.ty(want) {
+            c::Type::Row {
+                fields: desired, ..
+            } if fields.len() != 1 || desired == fields => Some(desired.as_slice()),
+            _ => None,
+        };
+        let part = |index: usize, result: &c::Field| {
+            let getter = match concept {
+                Some((_, raw)) if fields.len() > 1 => format!("row.{}", raw.names.fields[index]),
+                _ if named || fields.len() > 1 => format!("row.{}", field(fields, &result.name)),
+                _ => "row".into(),
+            };
+            if let Some((instance, raw)) = concept
+                && instance.identity_part(&raw.outputs[index]).is_some()
+            {
+                let ty = match self.ty(result.value) {
+                    c::Type::List { element, .. } => self.app.types.value(present(*element)),
+                    _ => self.app.types.value(present(result.value)),
+                };
+                return calls::map_part(&raw.outputs[index], &getter, |id| {
+                    format!("{ty}({id}.into())")
+                });
+            }
+            getter
+        };
+        let row = if let Some(shape) = want_row {
+            if named && shape == fields || concept.is_none() && fields.len() > 1 && shape == fields
+            {
+                "row".into()
+            } else {
+                let mut row = format!("{} {{", self.app.types.row(shape));
+                for field_out in shape {
+                    if let Some((index, field_in)) = fields
+                        .iter()
+                        .enumerate()
+                        .find(|(_, f)| f.name == field_out.name)
+                    {
+                        let output = field(shape, &field_out.name);
+                        let value =
+                            self.adapt(part(index, field_in), field_in.value, field_out.value);
+                        let _ = write!(row, "{output}: {value},");
+                    }
+                }
+                row.push('}');
+                row
+            }
+        } else if let [single] = fields {
+            let mut desired = want;
+            if count == c::RowCount::Optional {
+                desired.presence = single.value.presence;
+            }
+            self.adapt(part(0, single), single.value, desired)
+        } else {
+            "row".into()
+        };
+        let inner_optional =
+            want_row.is_none() && fields.first().is_some_and(|part| missing(part.value));
+        match count {
+            c::RowCount::One if row == "row" => invoke,
+            c::RowCount::One => format!("{{ let row = {invoke}; {row} }}"),
+            c::RowCount::Optional if row == "row" && !inner_optional => invoke,
+            c::RowCount::Optional if inner_optional => format!("({invoke}).and_then(|row| {row})"),
+            c::RowCount::Optional => format!("({invoke}).map(|row| {row})"),
+            c::RowCount::Many if row == "row" => invoke,
+            c::RowCount::Many => {
+                format!("({invoke}).into_iter().map(|row| {row}).collect::<Vec<_>>()")
+            }
+        }
+    }
+
+    fn aggregate(
+        &mut self,
+        expr: &c::Expr,
+        call: &c::Invocation,
+        aggregate: c::Aggregate,
+    ) -> String {
+        use c::Aggregate::*;
+        let Some(arg) = call.arguments.first() else {
+            return "()".into();
+        };
+        let list = self.expr(&arg.value);
+        if aggregate == Sum && self.app.types.value(present(expr.value)) == "usize" {
+            return if missing(arg.value.value) {
+                format!("({list}).map(sum_counts).transpose()?")
+            } else {
+                format!("sum_counts({list})?")
+            };
+        }
+        let body = match aggregate {
+            Count => "items.len()",
+            Sum => "items.into_iter().sum()",
+            Min => "items.into_iter().min()",
+            Max => "items.into_iter().max()",
+            First => "items.into_iter().next()",
+            Distinct => {
+                "{ let mut seen = ::std::collections::HashSet::new(); items.into_iter().filter(|item| seen.insert(owned(item))).collect::<Vec<_>>() }"
+            }
+        };
+        if missing(arg.value.value) {
+            let map = if matches!(aggregate, Min | Max | First) {
+                "and_then"
+            } else {
+                "map"
+            };
+            format!("({list}).{map}(|items| {body})")
+        } else {
+            let output = format!("{{ let items = {list}; {body} }}");
+            if matches!(aggregate, Min | Max | First) {
+                output
+            } else {
+                self.flag(output, expr.value)
+            }
+        }
+    }
+}

@@ -40,6 +40,8 @@ mod state_access {
                 engine::Count::Optional,
                 |_, _, _, _| {},
             );
+            #[cfg(debug_assertions)]
+            let featured_item = featured_item.observe_subset_wire(&[]);
             Ok(Self {
                 relations,
                 featured_item,

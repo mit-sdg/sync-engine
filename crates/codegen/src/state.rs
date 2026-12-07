@@ -119,6 +119,34 @@ pub(crate) fn render(
         if block.access.is_some() {
             let init = install(model, id, locals, collectors[id].as_deref());
             let _ = writeln!(out, "let {local} = {init};");
+            if block.row.is_some() {
+                let sets: Vec<_> = model
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(candidate, _)| model.root(*candidate) == id)
+                    .flat_map(|(_, candidate)| &candidate.fields)
+                    .filter_map(|field| {
+                        matches!(
+                            field.ssf.ty,
+                            Type::Collection {
+                                collection: Collection::Set,
+                                ..
+                            }
+                        )
+                        .then_some(field.ssf.name.as_str())
+                    })
+                    .collect();
+                let observe = if matches!(block.kind, BlockKind::SingletonSubset(_)) {
+                    "observe_subset_wire"
+                } else {
+                    "observe_wire"
+                };
+                let _ = writeln!(
+                    out,
+                    "#[cfg(debug_assertions)]\nlet {local} = {local}.{observe}(&{sets:?});"
+                );
+            }
         } else if matches!(block.kind, BlockKind::ImplicitSet) && has_key(model, id) {
             let _ = writeln!(
                 out,

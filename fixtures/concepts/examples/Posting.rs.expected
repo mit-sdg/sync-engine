@@ -17,6 +17,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct PostId(engine::Ref);
 
+    impl PostId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Post {
         pub body: values::Body,
@@ -45,6 +52,8 @@ mod state_access {
                     facts.outside_reference(row.author.0, "Posts.author");
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let posts = posts.observe_wire(&[]);
             Ok(Self { relations, posts })
         }
 
@@ -147,10 +156,12 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_body(&mut self, id: PostId, value: values::Body) {
-            self.0.update(id.0, |row| row.body = value);
+            self.0
+                .assign(id.0, "body", value, |row, value| row.body = value);
         }
         pub fn set_author(&mut self, id: PostId, value: Author) {
-            self.0.update(id.0, |row| row.author = value);
+            self.0
+                .assign(id.0, "author", value, |row, value| row.author = value);
         }
         pub fn by_author(&self, value: Author) -> impl Iterator<Item = PostId> + '_ {
             self.0
@@ -200,6 +211,7 @@ mod state_access {
             tx: &ReadTx<'_>,
             post: PostId,
         ) -> ::std::option::Option<PostDetailsRow>;
+        fn body_of(&self, tx: &ReadTx<'_>, post: PostId) -> values::Body;
         fn posts(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PostsRow>;
     }
     mod wire_impls {

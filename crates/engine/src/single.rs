@@ -26,6 +26,8 @@ pub struct Single<T> {
     pub(crate) relations: Relations,
     pub(crate) key: Key,
     kind: Kind<T>,
+    #[cfg(debug_assertions)]
+    observe: Option<crate::siblings::Observe<T>>,
 }
 
 impl<T> Copy for Single<T> {}
@@ -40,6 +42,18 @@ pub type SingleSubsetTx<'a, T> = SingleTx<'a, (Ref, T)>;
 pub type SingleSubsetRead<'a, T> = SingleRead<'a, (Ref, T)>;
 
 impl<T: 'static> SingleSubset<T> {
+    #[cfg(debug_assertions)]
+    pub fn observe_subset_wire(mut self, sets: &'static [&'static str]) -> Self
+    where
+        T: crate::wire::Wire,
+    {
+        self.observe = Some(crate::siblings::Observe::new(
+            |row| crate::wire::compare_value(&row.1),
+            sets,
+        ));
+        self
+    }
+
     pub fn subset(
         store: &mut Store,
         members: Members,
@@ -92,7 +106,21 @@ impl<T: 'static> Single<T> {
             relations,
             key,
             kind,
+            #[cfg(debug_assertions)]
+            observe: None,
         }
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn observe_wire(mut self, sets: &'static [&'static str]) -> Self
+    where
+        T: crate::wire::Wire,
+    {
+        self.observe = Some(crate::siblings::Observe::new(
+            crate::wire::compare_value,
+            sets,
+        ));
+        self
     }
 
     pub fn tx(self, flow: &mut Flow) -> SingleTx<'_, T> {
@@ -129,6 +157,23 @@ impl<T: 'static> Single<T> {
     }
 
     fn replace(self, flow: &mut Flow, row: Option<T>, previous: Option<Ref>) {
+        #[cfg(debug_assertions)]
+        if flow.watch_writes {
+            let encode = |row: &T| crate::siblings::Observe::row(self.observe, row);
+            let before = self.get(flow).map(encode);
+            let after = row.as_ref().map(encode);
+            if let Kind::Subset(_, id, _) = self.kind {
+                let next = row.as_ref().map(id);
+                if previous != next {
+                    flow.row_writes(self.relations, self.key, previous, before, None);
+                    flow.row_writes(self.relations, self.key, next, None, after);
+                } else {
+                    flow.row_writes(self.relations, self.key, previous, before, after);
+                }
+            } else {
+                flow.row_writes(self.relations, self.key, None, before, after);
+            }
+        }
         flow.replace(self.cell, self.relations, row, std::mem::replace);
         self.refresh(flow, previous);
     }

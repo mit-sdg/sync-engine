@@ -22,12 +22,15 @@ macro_rules! wire_value {
     )+};
 }
 
+pub mod accounting;
+pub mod blog;
 pub mod categorizing;
 pub mod composing;
 pub mod featuring;
 pub mod flagging;
 pub mod listing;
 pub mod name_checks;
+pub mod posting;
 pub mod publishing;
 pub mod reviewing;
 pub mod sessioning;
@@ -47,3 +50,6 @@ pub mod store_checks;
 mod tests;
 #[cfg(test)]
 mod wire_tests;
+
+/// Blog's computations and views written in Rust.
+pub struct Computing;

@@ -8,6 +8,8 @@ mod types;
 
 pub use decimal::Decimal;
 pub use identities::WireCx;
+#[cfg(debug_assertions)]
+pub(crate) use identities::compare_value;
 
 /// A transport-independent value, without floating-point numbers.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

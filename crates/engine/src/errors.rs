@@ -21,6 +21,8 @@ pub enum FaultKind {
     IdentityExhausted,
     EntropyUnavailable,
     UnhandledRefusal,
+    Execution,
+    SiblingWrite,
 }
 
 /// A fault that prevents a flow from committing.
@@ -39,6 +41,11 @@ pub struct Fault {
 }
 
 impl Fault {
+    /// An execution failure in an application composition.
+    pub fn execution(declaration: &'static str) -> Self {
+        Self::at(FaultKind::Execution, declaration)
+    }
+
     pub(crate) fn at(kind: FaultKind, declaration: &'static str) -> Self {
         Self::new(kind, declaration, vec![])
     }
@@ -80,6 +87,8 @@ impl fmt::Display for Fault {
             FaultKind::IdentityExhausted => "Identity numbers exhausted",
             FaultKind::EntropyUnavailable => "Secure entropy unavailable",
             FaultKind::UnhandledRefusal => "Unhandled action refusal",
+            FaultKind::Execution => "Composition execution failed",
+            FaultKind::SiblingWrite => "Sibling reactions wrote different values",
         };
         write!(f, "{reason} ({})", self.declaration)?;
         if let Some(trace) = &self.dispatch {

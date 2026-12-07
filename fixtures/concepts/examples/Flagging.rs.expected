@@ -27,6 +27,13 @@ mod state_access {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct FlagId(engine::Ref);
 
+    impl FlagId {
+        #[allow(dead_code)]
+        pub(crate) fn from_ref(id: engine::Ref) -> Self {
+            Self(id)
+        }
+    }
+
     #[derive(Clone)]
     pub struct Flag {
         pub reporter: Reporter,
@@ -106,6 +113,8 @@ mod state_access {
                     }
                 },
             )?;
+            #[cfg(debug_assertions)]
+            let flags = flags.observe_wire(&[]);
             Ok(Self { relations, flags })
         }
 
@@ -214,16 +223,20 @@ mod state_access {
             self.0.remove(id.0)
         }
         pub fn set_reporter(&mut self, id: FlagId, value: Reporter) {
-            self.0.update(id.0, |row| row.reporter = value);
+            self.0
+                .assign(id.0, "reporter", value, |row, value| row.reporter = value);
         }
         pub fn set_target(&mut self, id: FlagId, value: Target) {
-            self.0.update(id.0, |row| row.target = value);
+            self.0
+                .assign(id.0, "target", value, |row, value| row.target = value);
         }
         pub fn set_reason(&mut self, id: FlagId, value: values::Reason) {
-            self.0.update(id.0, |row| row.reason = value);
+            self.0
+                .assign(id.0, "reason", value, |row, value| row.reason = value);
         }
         pub fn set_stage(&mut self, id: FlagId, value: FlagStage) {
-            self.0.update(id.0, |row| row.stage = value);
+            self.0
+                .assign(id.0, "stage", value, |row, value| row.stage = value);
         }
         pub fn open(&self) -> impl Iterator<Item = FlagId> + '_ {
             self.0.members(OPEN_FLAGS).map(FlagId)
