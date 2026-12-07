@@ -436,3 +436,97 @@ What it costs:
 - **"Concepts need no not-found refusals for their own identities":** right in spirit. M1 makes it true without making the answer a fault: the refusal is generated, not removed.
 
 **4. Anything else that must change:** only M1. Under it, the "client identity without a lookup" warning should be dropped, not kept alongside.
+
+## Round 3 (v8)
+
+### Gemini 4 Neon
+
+### Round-2 items
+
+All of my round-2 items are resolved—and the v8 boundary rule is cleaner than v7's:
+
+- **Owned vs. parameter identities (R2 Should #1):** Generating `<Type>NotFound` refusals for owned-set action inputs while checking foreign parameters for kind only is a great synthesis. Concept code still never sees a non-member, reactions still fault on unhandled `<Type>NotFound`, post-delete cleanup (`R8`/`R9`) stays clearly valid, and `Q7` drops its extra lookup line. (In `Q6`, `Inviting.verify` can now drop its lookup line too and map `on InvitationNotFound: fail InvitationInvalid` if you want to keep unknown invitations indistinguishable from bad credentials.)
+- **`x in Concept.Set` typing (R2 Should #2):** Scoped to top-level owned sets with matching member type, orthogonal to `is`.
+- **Short alias for zero-arg queries (R2 Should #3):** Settled cleanly via a one-line `view` (`view theForum () : (forum)`), keeping `constant` pure.
+- **Nits:** `when started` sibling ordering, `no after started`, `limit 1` on `optional` views, and section 11's "v8" label are all fixed.
+
+The other v8 additions—left-to-right narrowing on `and`/`or`, committed `done`/`failed` states for `after` runs, banning `limit`/`offset` on `: (fields)` views, secure random tokens, and add/remove conflict checking in tests—all tighten the spec without adding complexity.
+
+---
+
+### Must change
+
+None.
+
+### Nit
+
+- **Section 5 duplicate sentence:** *"A session is a value (a token), not an identity: an unknown or expired token reads as none in `signedInUser (session) otherwise NotSignedIn`."* is repeated right after the `tx.random()` sentence—delete the second copy.
+
+---
+
+### Verdict: **HAPPY**
+
+Ready to freeze, teach, and build.
+
+### GPT-6.2 Astra
+
+All three round-2 blockers are resolved. I would teach and build v8.
+
+1. **Membership follows the called signature.** `Posting.delete(post)` can refuse `PostNotFound`; `Bookmarking.clearTarget(target: post)` can still clean up after that deletion because its parameter requires the right kind, not a live post. An optional lookup of the deleted post finds nothing; an exactly-one query faults rather than inventing a row.
+2. **Exactly-one views keep their cardinality.** Neither `limit 0` nor `offset 1` can erase the promised row. Pagination remains available inside a nested `many` field.
+3. **`after` has a durable outcome.** Successful writes commit with `done`; `failed(traceId)` records failure without those writes. Recovery may repeat an attempt whose outcome never committed, not its committed effects. The draft correctly limits that guarantee to the store, not email delivery.
+
+**No must-change items.** One detail when updating the examples: Q7 can simply drop its lookup, because `SeatNotFound` is already the intended public answer. Q6 can drop its lookup **if it maps the generated refusal**, so an unknown invitation and a wrong credential still give the same answer:
+
+```text
+email = Inviting.verify (invitation, credential: temporaryPassword, channel: "email").address
+  on InvitationNotFound: fail InvitationInvalid
+```
+
+That contrast is worth teaching: let the generated refusal through when it says what the client should learn; map it at the call when it would reveal too much.
+
+**Verdict: HAPPY**
+
+### Opus 5.5
+
+## Round 3: composition language v8
+
+**Verdict: NOT HAPPY**, on one small item, M1 below. With it, I'd gladly teach and build this, apart from the nits.
+
+### My round-2 items
+
+- **M1 (an unknown client identity should be a refusal, not a fault): resolved.** An action that takes a member of its own concept's sets refuses with a generated `<Type>NotFound`. Parameters are checked for kind only, and the warning is gone. Q6 and Q7 can drop their lookup lines.
+- **S1 (secure session tokens): resolved.** Tokens come from a secure random source, separate from the replayable `random`.
+- **S2 (a constant for `Hosting.forum ()`): handled another way.** The draft gives the query a short name through a view instead of allowing a constant. I can accept that.
+- **S3 (set names become interface): resolved.** It's stated, along with the matching-type rule for `x in Concept.Set`.
+- **S4 (section 11 version): resolved.**
+- **Nits: resolved.** Release builds use name order, guessable identities are stated, and the sibling check now covers adding and removing the same member.
+
+The other changes are sound:
+- `after` runs end **done** or **failed**, committed.
+- `and`/`or` narrow left to right, so `no owner or watcher != owner` checks cleanly.
+- `limit 1` is allowed only in `optional` views.
+
+### Must change
+
+**M1. A `: (…)` query on a client's stale identity is still a fault.** v8 says a query given a non-member "is a fault (a `: (…)` query, which promises a row)". That is the round-2 problem again, moved from actions to queries. "Get by id" queries that promise one row are natural concept design (round 16's `flagDetails (Flag) : (Target, Stage)` was one). Section 3 also lets a `: (…)` call be an argument because it's "never missing", which it no longer is when its input comes from a client:
+
+```text
+request renameThread (session, conversation: Conversing.Conversation, title)
+  user = signedInUser (session) otherwise NotSignedIn
+  check Conversing.details (conversation).owner = user otherwise Forbidden
+  -- details : (owner, title). A stale id from the client gives an internal error.
+```
+
+The fix is to apply the action rule to queries too:
+
+> At a call from a request's flow (its steps, its views, the `when` reactions it sets off), an owned-identity input that is not a member gives `<Type>NotFound`. For an action, that's its refusal. For a `: (…)` query, the request fails with that code at that line. For an `optional` or `many` query, the query finds nothing. In a reaction, as now, an unhandled `NotFound` is a fault.
+
+Because the code appears at the line where the query is called, a check written above that line still runs first.
+
+There's a wording question here. A `: (…)` query in a reaction head, given a stale identity from a sibling's deletion, could leave the case out or be a fault. A fault is right, since the head reads right after the triggering action and saw a member. Say so in the same paragraph.
+
+### Nits
+
+- In section 5, the old sentence "A session is a value (a token), not an identity: an unknown or expired token reads as none …" now follows its replacement. Delete the duplicate.
+- Section 3's "a call that is never missing, such as … a `: (…)` query, may be an argument" should add "(it can answer `<Type>NotFound` in a request)", or point to the M1 rule.
