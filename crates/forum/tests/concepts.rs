@@ -2,6 +2,8 @@ use engine::{Flow, Origin, Ref, Store};
 
 #[path = "concepts/authenticating.rs"]
 mod authenticating;
+#[path = "concepts/bookmarking.rs"]
+mod bookmarking;
 #[path = "concepts/categorizing.rs"]
 mod categorizing;
 #[path = "concepts/flagging.rs"]
@@ -10,18 +12,28 @@ mod flagging;
 mod hosting;
 #[path = "concepts/locking.rs"]
 mod locking;
+#[path = "concepts/mailing.rs"]
+mod mailing;
+#[path = "concepts/notifying.rs"]
+mod notifying;
 #[path = "concepts/pinning.rs"]
 mod pinning;
 #[path = "concepts/profiling.rs"]
 mod profiling;
+#[path = "concepts/reacting.rs"]
+mod reacting;
 #[path = "concepts/resolving.rs"]
 mod resolving;
 #[path = "concepts/roling.rs"]
 mod roling;
 #[path = "concepts/sessioning.rs"]
 mod sessioning;
+#[path = "concepts/subscribing.rs"]
+mod subscribing;
 #[path = "concepts/tagging.rs"]
 mod tagging;
+#[path = "concepts/tracking.rs"]
+mod tracking;
 
 fn run<T>(store: &mut Store, now: u64, f: impl FnOnce(&mut Flow) -> T) -> T {
     store.flow(now, 0, |flow| Ok::<_, ()>(f(flow))).unwrap()

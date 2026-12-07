@@ -1,0 +1,50 @@
+concept Tracking [User, Item, Scope]
+
+purpose
+  Record which items belong to each scope and which items each user has seen.
+
+principle
+  Dana registers a discussion in the Algebra course. It is unread for Bob until
+  he marks it seen. Marking it seen again or marking an unregistered item is
+  refused. Marking the whole scope seen records every remaining item and succeeds
+  when none remain. Unregistering the discussion removes it and all of its seen
+  marks; unregistering it again succeeds. Registering it twice is refused.
+
+state
+  a set of Registrations with
+    a unique Item
+    a Scope
+
+  a set of SeenMarks with
+    a User
+    a Registration
+    unique user and registration
+
+  Rule: unread items follow registration order; Tracking records no timestamps.
+  Rule: there is no action that makes a seen item unread.
+
+actions
+  register(Item, Scope) : (Item)
+    Registers the item in the scope.
+    refuses ItemAlreadyRegistered when the item is already tracked in any scope
+
+  unregister(Item) : (Item)
+    Removes the item's registration and all its seen marks, if any.
+
+  markSeen(User, Item) : (Item)
+    Records that the user has seen the registered item.
+    refuses ItemNotRegistered when the item is not tracked
+    refuses ItemAlreadySeen when the user has already seen the item
+
+  markAllSeen(User, Scope) : (User)
+    Records that the user has seen each registered item in the scope not yet marked seen.
+
+queries
+  inScope(Scope) : many (Item)
+    Answers the scope's items in registration order.
+
+  getUnread(User, Scope) : many (Item)
+    Answers the scope's unseen items in registration order.
+
+  getUnreadCount(User, Scope) : (Count)
+    Answers the number of the scope's items the user has not seen.
