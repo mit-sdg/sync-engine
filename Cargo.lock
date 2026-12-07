@@ -50,6 +50,8 @@ dependencies = [
 name = "composition"
 version = "0.1.0"
 dependencies = [
+ "app",
+ "concept",
  "pest",
  "pest_derive",
  "source",

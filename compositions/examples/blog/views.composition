@@ -1,0 +1,39 @@
+view signedInUser(token) : optional (user)
+  user = Sessioning.current(token)
+
+view recentPosts(size: Count) : many (post, body, optional status, topics)
+  each published in Publishing.published()
+  post = published.item
+  details = Posting.postDetails(post)
+  include body from details
+  status = Publishing.status(item: post)
+  topics : many (category)
+    each category in categoriesFor(post)
+  order by published.publishedAt descending, body
+  limit size
+  offset 0
+
+view categoriesFor(post: Posting.Post) : many (category)
+  each topic in Topics.categories()
+  post in Topics.items(topic.category)
+  category = topic.category
+
+view postStats() : (count, optional latest, firstPost)
+  rows = Publishing.published()
+  count = count(rows)
+  latest = max(each row in rows select row.publishedAt)
+  firstPost : (optional post)
+    post = first(each row in rows select row.item)
+
+view isDraft(post)
+  Publishing.status(item: post) is Draft
+
+view categoryPosts(category: Topics.Category) : many (post: Posting.Post)
+  reads Topics, Posting
+
+constant publicStates = [Published, Archived]
+
+computation labelFor(body: Posting.Body, at: Time) : (label: Topics.Name)
+
+view isPublic(post)
+  Publishing.status(item: post) in publicStates

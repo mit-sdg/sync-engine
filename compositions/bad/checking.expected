@@ -1,0 +1,108 @@
+DuplicateDeclaration 3:10: error: This declaration name is already used.
+  Use a different name in this namespace.
+DuplicateBinding 7:3: error: This name is already bound in this body.
+  Choose a fresh local name.
+UnknownName 11:11: error: This name is not bound here.
+  Bind it above this line or use a declared constant.
+UnknownInstance 14:3: error: This concept instance is not in the app.
+  Use an instance name from the app, including any name given with `as`.
+UnknownCall 18:11: error: This callable does not exist.
+  Use a declared action, query, view, or computation.
+UnknownType 21:28: error: This type is unknown or ambiguous.
+  Use a declared type, qualified by its instance if needed.
+CannotInfer 24:21: error: The type of this value cannot be inferred.
+  Write a type in the header or use the value where a type is known.
+TypeMismatch 28:14: error: These types do not match.
+  Use a value of the expected type.
+ClassificationValue 32:45: error: This classification value does not belong to the expected type, or has no unique type.
+  Use a value declared by that classification or give its type.
+ActionInRead 35:10: error: An action cannot be called here.
+  Call actions in a step; use queries or views to read.
+ExpectedAction 38:3: error: A bare call step must call an action.
+  Name the result if this is a read.
+UnknownPart 42:26: error: There is no part by this name.
+  Use a name from the signature.
+DuplicatePart 46:41: error: This part is supplied more than once.
+  Supply each part at most once.
+MissingPart 50:3: error: This call leaves out a required part.
+  Supply every required input by name.
+UnlabelledArgument 54:18: error: Only a one-part call can take an unlabelled argument.
+  Label arguments with their part names.
+MissingArgument 58:16: error: A possibly missing value cannot fill this required part in a step.
+  Bind it with `otherwise Code` or test that it exists first.
+SkippedManyCall 62:17: warning: This many-row call can be skipped if a required argument is missing: email.
+  Bind the lookup first if the case should be left out instead.
+ExpectedList 65:23: error: This expression does not give a list.
+  Use a many-row read or a list expression.
+ExpectedCondition 70:3: error: This expression does not give true or false.
+  Use `exists …`, a membership test, or a naming line such as `p = …`.
+UnknownField 73:26: error: This value has no field by that name.
+  Select a column from a row using its declared name.
+RowPattern 76:3: error: This pattern does not match the row's columns.
+  Name the row first or take apart all of its columns in order.
+ActionRow 81:11: error: A several-column action output cannot be passed or answered whole.
+  Select a column or take the row apart first.
+NoValue 84:12: error: This call has no output to use as a value.
+  Write it as a bare action step.
+UnknownOwnedSet 88:28: error: This is not a top-level set or seq owned by this instance.
+  Use a set declared by that concept whose members it owns.
+KindTest 92:17: error: This identity kind cannot be tested on this value.
+  Use `is a` to narrow an identity type that allows this kind.
+UnorderedType 96:14: error: This type cannot be ordered here.
+  Order using an orderable value, not a row, list, or identity.
+MissingComparison 100:14: error: This operation cannot use a possibly missing value.
+  Test that it exists first, or use a positive `is` or `in` test.
+CompareNone 104:14: error: `none` is not a value to compare against.
+  Use `no x` or `exists x` to test for a missing value.
+PresenceTest 108:9: error: This value cannot be tested with `exists` or `no`.
+  Test a lookup or list, use a true/false result directly, or test membership.
+MissingOtherwise 112:13: error: This step names a lookup without saying what happens when it is missing.
+  Use `otherwise none`, `otherwise Code` in a request, or `if name = …`.
+UnexpectedOtherwise 116:12: error: This value cannot be missing.
+  Remove `otherwise` or use a lookup that may find nothing.
+ExpectedLookup 120:14: error: This `if` binding needs a lookup that may find nothing.
+  Use a naming step if the value is always present.
+RequestOnly 127:8: error: This step or suffix is only allowed in a request.
+  In a reaction, use a condition or `fail Code` as appropriate.
+MissingExit 129:9: error: A path through this request has no ending.
+  End every path with `answer`, `fail`, or `commit error`.
+AfterExit 135:3: error: This step cannot run because all preceding paths have ended.
+  Remove it or move it before the exit.
+AnswerShape 141:5: error: These answers do not have the same shape and type.
+  Write the same fields with matching types, and use `field: none` for a missing field.
+AnswerLookup 144:3: error: A possibly missing call cannot be answered directly.
+  Name the lookup first and say what happens with `otherwise`.
+AnswerCall 148:3: error: Only a view or query can be answered directly.
+  Name the result, then use `answer (fields)`.
+HandlerCall 152:5: error: A handler needs a step with exactly one action call.
+  Split the step so the handler applies to one call.
+UnknownRefusal 157:8: error: This action cannot refuse with that code.
+  Use a declared refusal or a generated `<Part>NotFound` code.
+RepeatedHandler 163:8: error: This refusal already has a handler on this step.
+  Handle each refusal code at most once.
+IgnoredOutput 168:5: error: This handler leaves a value used later unbound.
+  Supply the output with a naming handler, or end the flow.
+HandlerBinding 173:5: error: This handler does not supply the step's bindings.
+  Bind the same names to values of the same types.
+TriggerAction 177:19: error: A reaction trigger must name an action.
+  Use `when` or `after` with a concept action, or `when started` alone.
+TriggerBindings 181:51: error: These alternative triggers do not bind the same names and types.
+  Rename their parts or split the reaction.
+TotalView 186:3: error: This line can change how many rows a total view returns.
+  Use an `optional` or `many` result or move the line into a nested field.
+MissingViewField 188:33: error: No value is bound for this view field.
+  Bind each field named in the result header.
+OptionalViewField 191:55: error: This view field may be missing but is not marked optional.
+  Mark the field `optional` or ensure its value is present.
+NestedViewField 196:3: error: This nested field is not named in the enclosing result.
+  Add it to the result header.
+DuplicateRead 200:18: error: This instance is listed more than once in `reads`.
+  List each instance once.
+ConditionNotFound 203:3: warning: `Probing.isKnown` can raise `EntryNotFound` in this condition.
+  Test membership first if a non-member should make the condition false.
+RecursiveView 206:3: error: This call makes a view recursive.
+  Break the cycle or put the walk in a view written in code.
+InvalidDefault 208:38: error: This request default must be a literal or list of literals.
+  Write a fixed value that can be decoded with the input.
+MissingComputationOutput 211:42: error: A computation cannot return a missing value.
+  Use required output parts in the computation signature.

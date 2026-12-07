@@ -9,6 +9,8 @@ readme = "README.md"
 
 [dependencies]
 source = { path = "../source" }
+app = { path = "../app" }
+concept = { path = "../concept" }
 # The grammar for composition line forms and expressions.
 pest = "2.9"
 pest_derive = "2.9"

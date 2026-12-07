@@ -1,0 +1,31 @@
+reaction StartBlog
+  when started
+  then
+    Topics.create("Featured")
+      on DuplicateName: ignore
+
+reaction DraftNewPosts
+  when Posting.create() : (post)
+  then Publishing.draft(item: post)
+
+reaction ArchiveFlaggedPosts
+  when Flagging.uphold(flag)
+  where
+    target = Flagging.flagDetails(flag).target
+    target is a Posting.Post
+  then
+    Publishing.archive(item: target)
+      on NotPublished: fail NotPublished
+
+reaction EnsureAuthor
+  when Posting.create(author) or Announcements.create(author)
+  where author in Accounting.Users
+  then Sessioning.start(subject: author)
+
+reaction LabelPublishedPosts
+  after Publishing.publish(item: post) : (publishedAt)
+  where
+    each topic in Topics.categories()
+    details = Posting.postDetails(post)
+    topic.name is labelFor(details.body, at: publishedAt)
+  then Topics.add(topic.category, item: post)

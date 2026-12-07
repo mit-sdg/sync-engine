@@ -1,3 +1,5 @@
+mod common;
+
 use std::{fs, path::Path};
 
 use composition::Kind;
@@ -9,6 +11,7 @@ fn syntax_messages_match_snapshots() {
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "composition"))
+        .filter(|path| path.file_stem().is_some_and(|name| name != "checking"))
         .collect();
     files.sort();
     let mut seen = Vec::new();
@@ -50,6 +53,116 @@ fn syntax_messages_match_snapshots() {
         Kind::HandlerWithoutStep,
     ] {
         assert!(seen.contains(&kind), "missing snapshot for {kind:?}");
+    }
+}
+
+#[test]
+fn checking_messages_match_snapshot() {
+    let file = common::root().join("compositions/bad/checking.composition");
+    let input = fs::read_to_string(&file).unwrap();
+    let reading = composition::read(&input);
+    assert!(reading.diagnostics.is_empty(), "{:#?}", reading.diagnostics);
+    let (app, schemas) = common::blog(true);
+    let checking = composition::check(&[reading.composition], &app, &schemas);
+    assert!(checking.composition.is_none());
+    let kinds = [
+        Kind::DuplicateDeclaration,
+        Kind::DuplicateBinding,
+        Kind::UnknownName,
+        Kind::UnknownInstance,
+        Kind::UnknownCall,
+        Kind::UnknownType,
+        Kind::CannotInfer,
+        Kind::TypeMismatch,
+        Kind::ClassificationValue,
+        Kind::ActionInRead,
+        Kind::ExpectedAction,
+        Kind::UnknownPart,
+        Kind::DuplicatePart,
+        Kind::MissingPart,
+        Kind::UnlabelledArgument,
+        Kind::MissingArgument,
+        Kind::SkippedManyCall,
+        Kind::ExpectedList,
+        Kind::ExpectedCondition,
+        Kind::UnknownField,
+        Kind::RowPattern,
+        Kind::ActionRow,
+        Kind::NoValue,
+        Kind::UnknownOwnedSet,
+        Kind::KindTest,
+        Kind::UnorderedType,
+        Kind::MissingComparison,
+        Kind::CompareNone,
+        Kind::PresenceTest,
+        Kind::MissingOtherwise,
+        Kind::UnexpectedOtherwise,
+        Kind::ExpectedLookup,
+        Kind::RequestOnly,
+        Kind::MissingExit,
+        Kind::AfterExit,
+        Kind::AnswerShape,
+        Kind::AnswerLookup,
+        Kind::AnswerCall,
+        Kind::HandlerCall,
+        Kind::UnknownRefusal,
+        Kind::RepeatedHandler,
+        Kind::IgnoredOutput,
+        Kind::HandlerBinding,
+        Kind::TriggerAction,
+        Kind::TriggerBindings,
+        Kind::TotalView,
+        Kind::MissingViewField,
+        Kind::OptionalViewField,
+        Kind::NestedViewField,
+        Kind::DuplicateRead,
+        Kind::ConditionNotFound,
+        Kind::RecursiveView,
+        Kind::InvalidDefault,
+        Kind::MissingComputationOutput,
+    ];
+    let marked: Vec<_> = input
+        .lines()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let (_, marker) = line.split_once(" -- ")?;
+            Some((index + 1, marker.to_owned()))
+        })
+        .collect();
+    let found: Vec<_> = checking
+        .diagnostics
+        .iter()
+        .map(|d| {
+            assert_eq!(d.file, 0);
+            assert!(d.diagnostic.hint.is_some());
+            (d.diagnostic.at.line, format!("{:?}", d.diagnostic.kind))
+        })
+        .collect();
+    let actual = checking
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let d = &d.diagnostic;
+            format!("{:?} {d}\n", d.kind)
+        })
+        .collect::<String>();
+    assert_eq!(found, marked, "{actual}");
+    for kind in kinds {
+        assert_eq!(
+            checking
+                .diagnostics
+                .iter()
+                .filter(|d| d.diagnostic.kind == kind)
+                .count(),
+            1,
+            "{kind:?}"
+        );
+    }
+    let expected = file.with_extension("expected");
+    if std::env::var_os("UPDATE_EXPECTED").is_some() {
+        fs::write(&expected, &actual).unwrap();
+    } else {
+        assert_eq!(actual, fs::read_to_string(&expected).unwrap());
     }
 }
 

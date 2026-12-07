@@ -1,16 +1,20 @@
-//! Reads the written forms in a `.composition` file.
+//! Reads and checks `.composition` declarations.
 
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod check;
 mod grammar;
 mod layout;
 mod messages;
 mod reader;
 
+pub mod checked;
 pub mod written;
+
+pub use check::{CheckDiagnostic, Checking, check};
 
 pub use messages::Kind;
 pub use source::{Position, Severity};

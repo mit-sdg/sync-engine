@@ -1,0 +1,211 @@
+-- These are valid written forms; each marked line has one checking diagnostic.
+constant duplicate = 1
+constant duplicate = 1 -- DuplicateDeclaration
+
+request duplicateBinding()
+  value = 1
+  value = 2 -- DuplicateBinding
+  answer ()
+
+request unknownName()
+  answer (unknown) -- UnknownName
+
+request unknownInstance()
+  Gone.write() -- UnknownInstance
+  answer ()
+
+request unknownCall()
+  Posting.rewrite() -- UnknownCall
+  answer ()
+
+request unknownType(input: Posting.Excerpt) -- UnknownType
+  answer (input)
+
+request cannotInfer(input) -- CannotInfer
+  answer ()
+
+request mismatchedKinds(post: Posting.Post, other: Announcements.Post)
+  check post is other otherwise Different -- TypeMismatch
+  answer ()
+
+view badClassification(post) : optional (result)
+  result = Publishing.status(item: post) is Unwritten -- ClassificationValue
+
+view actionInRead(author: Accounting.User) : (post)
+  post = Posting.create(author, body: "text") -- ActionInRead
+
+request expectedAction()
+  Posting.posts() -- ExpectedAction
+  answer ()
+
+request unknownPart(author: Accounting.User)
+  Posting.create(author, text: "text") -- UnknownPart
+  answer ()
+
+request duplicatePart(author: Accounting.User)
+  Posting.create(author, body: "first", body: "second") -- DuplicatePart
+  answer ()
+
+request missingPart(author: Accounting.User)
+  Posting.create(author) -- MissingPart
+  answer ()
+
+request unlabelledArgument()
+  Posting.create("text") -- UnlabelledArgument
+  answer ()
+
+request missingArgument(optional post: Posting.Post)
+  Posting.edit(post, body: "text") -- MissingArgument
+  answer ()
+
+view skippedManyCall(optional email: Probing.Email) : many (entry)
+  each entry in Probing.search(email) -- SkippedManyCall
+
+request expectedList()
+  for each element in 42 -- ExpectedList
+    answer ()
+  answer ()
+
+view expectedCondition()
+  Posting.posts() -- ExpectedCondition
+
+request unknownField(entry: Probing.Entry)
+  answer (mistake: entry.invalid) -- UnknownField
+
+request rowPattern()
+  (first, second, third) = Probing.add() -- RowPattern
+  answer ()
+
+request actionRow()
+  row = Probing.add()
+  answer (row) -- ActionRow
+
+request noValue(entry: Probing.Entry)
+  result = Probing.touch(entry) -- NoValue
+  answer ()
+
+request unknownSet(post: Posting.Post)
+  check post in Publishing.Items otherwise Missing -- UnknownOwnedSet
+  answer ()
+
+request wrongKind(user: Accounting.User)
+  check user is a Posting.Post otherwise Wrong -- KindTest
+  answer ()
+
+request unordered(post: Posting.Post, other: Posting.Post)
+  check post > other otherwise Wrong -- UnorderedType
+  answer ()
+
+request missingComparison(optional post: Posting.Post, other: Posting.Post)
+  check post is not other otherwise Wrong -- MissingComparison
+  answer ()
+
+request compareNone(optional post: Posting.Post)
+  check post is none otherwise Wrong -- CompareNone
+  answer ()
+
+request presenceTest(post: Posting.Post)
+  check no post otherwise Wrong -- PresenceTest
+  answer ()
+
+request missingOtherwise(post)
+  details = Posting.postDetails(post) -- MissingOtherwise
+  answer ()
+
+request unexpectedOtherwise()
+  age = 40 otherwise none -- UnexpectedOtherwise
+  answer ()
+
+request expectedLookup()
+  if value = true -- ExpectedLookup
+    answer ()
+  else
+    fail NotFound
+
+reaction RequestOnly
+  when started
+  then answer () -- RequestOnly
+
+request missingExit(entry: Probing.Entry) -- MissingExit
+  if entry in Probing.Entries
+    answer ()
+
+request afterExit()
+  fail Gone
+  answer () -- AfterExit
+
+request answerShape(test: Boolean)
+  if test
+    answer (left: 1)
+  else
+    answer (right: 2) -- AnswerShape
+
+request answerLookup(post)
+  answer Posting.postDetails(post) -- AnswerLookup
+
+computation number() : (count: Count)
+request answerCall()
+  answer number() -- AnswerCall
+
+request handlerCall(post)
+  details = Posting.postDetails(post) otherwise NotFound
+    on NotFound: ignore -- HandlerCall
+  answer ()
+
+request unknownRefusal(name)
+  Accounting.register(name)
+    on Wrong: ignore -- UnknownRefusal
+  answer ()
+
+request repeatedHandler(name)
+  Accounting.register(name)
+    on DuplicateName: ignore
+    on DuplicateName: fail Duplicate -- RepeatedHandler
+  answer ()
+
+request ignoredOutput(name)
+  user = Accounting.register(name)
+    on DuplicateName: ignore -- IgnoredOutput
+  answer (user)
+
+request handlerBinding(name)
+  user = Accounting.register(name)
+    on DuplicateName: wrong = Accounting.user(name) otherwise Missing -- HandlerBinding
+  answer (user)
+
+reaction TriggerAction
+  when Accounting.user() -- TriggerAction
+  then fail Wrong
+
+reaction TriggerBindings
+  when Posting.create() : (post) or Announcements.create() : (post) -- TriggerBindings
+  then fail Wrong
+
+view totalView() : (value)
+  value = true
+  true -- TotalView
+
+view missingViewField() : many (missing) -- MissingViewField
+  true
+
+view optionalField(optional name: Accounting.Name) : (name) -- OptionalViewField
+  order by 0
+
+view nestedField() : (value)
+  value = true
+  unlisted : (text) -- NestedViewField
+    text = "nested"
+
+view duplicateRead() : many (post: Posting.Post)
+  reads Posting, Posting -- DuplicateRead
+
+view conditionNotFound(entry: Probing.Entry)
+  Probing.isKnown(entry) -- ConditionNotFound
+
+view recursiveView()
+  recursiveView() -- RecursiveView
+
+request invalidDefault(size: Count = number()) -- InvalidDefault
+  answer (size)
+
+computation optionalResult() : (optional value: Text) -- MissingComputationOutput

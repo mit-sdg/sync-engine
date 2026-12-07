@@ -1,0 +1,48 @@
+request register(name: Accounting.Name)
+  user = Accounting.register(name)
+    on DuplicateName: user = Accounting.user(name) otherwise RegistrationFailed
+  answer (user)
+
+request publish(token, post) at "/posts/publish"
+  user = signedInUser(token) otherwise NotSignedIn
+  details = Posting.postDetails(post) otherwise PostMissing
+  check details.author is user otherwise Forbidden
+  publishedAt = Publishing.publish(item: post)
+    on NotADraft: fail AlreadyPublished
+  answer (publishedAt)
+
+request readPost(post, optional requester: Accounting.User)
+  if details = Posting.postDetails(post) where no requester or details.author is not requester
+    answer (body: details.body, author: none)
+  else if (requester in Accounting.Users) and exists Posting.postDetails(post)
+    (author, body) = Posting.postDetails(post) otherwise PostMissing
+    answer (body, author)
+  else
+    fail PostMissing
+
+request feed(size: Count = 20)
+  answer recentPosts(size)
+
+request label(post, optional category: Topics.Category)
+  if no category
+    fail CategoryRequired
+  Topics.add(category, item: post)
+    on CategoryNotFound: commit error CategoryMissing
+  answer (post)
+
+request clearLabels(post, size: Count = 20)
+  for each topic in Topics.categories() where topic.name is "Featured"
+    Topics.remove(topic.category, item: post)
+  answer recentPosts(size)
+
+request current(token)
+  user = signedInUser(token) otherwise none
+  answer (user)
+
+request self(user as target, author: Accounting.User)
+  -- The request's name is not a variable name in this body.
+  self = target is author
+  answer (self)
+
+request usingCode(category: Topics.Category)
+  answer categoryPosts(category)
