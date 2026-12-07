@@ -29,7 +29,7 @@ impl Accounts {
         wire.register_origin("Authenticating.Users", origin)
             .unwrap();
         wire.set_kind::<UserId>(&[origin]);
-        let auth = Authenticating::new(wire.clone());
+        let auth = Authenticating;
         Self {
             store,
             state,
@@ -190,22 +190,15 @@ fn search_answers_case_blind_prefixes_in_username_order_at_most_ten() {
 }
 
 #[test]
-fn resolution_prefers_existing_id_then_exact_name_then_unique_folded_name() {
+fn resolution_prefers_exact_name_then_unique_folded_name() {
     let mut accounts = Accounts::new();
     let title = accounts.add("Elena");
-    let Value::String(title_ref) = title.encode(&accounts.wire) else {
-        panic!("expected user reference")
-    };
     let resolve = |accounts: &mut Accounts, text: &str| {
         accounts.ask(|auth, read| {
             auth.resolve_identity(read, Ref(text.into()))
                 .map(|row| (row.user, row.username.0))
         })
     };
-    assert_eq!(
-        resolve(&mut accounts, &title_ref),
-        Some((title, "Elena".into()))
-    );
     assert_eq!(
         resolve(&mut accounts, "elena"),
         Some((title, "Elena".into()))
@@ -215,9 +208,6 @@ fn resolution_prefers_existing_id_then_exact_name_then_unique_folded_name() {
     assert_eq!(resolve(&mut accounts, "Authenticating.Users/999"), None);
 
     let lower = accounts.add("elena");
-    let Value::String(lower_ref) = lower.encode(&accounts.wire) else {
-        panic!("expected user reference")
-    };
     assert_eq!(
         resolve(&mut accounts, "Elena"),
         Some((title, "Elena".into()))
@@ -227,10 +217,6 @@ fn resolution_prefers_existing_id_then_exact_name_then_unique_folded_name() {
         Some((lower, "elena".into()))
     );
     assert_eq!(resolve(&mut accounts, "ELENA"), None);
-    assert_eq!(
-        resolve(&mut accounts, &lower_ref),
-        Some((lower, "elena".into()))
-    );
 }
 
 #[test]
@@ -297,7 +283,7 @@ fn change_password_checks_the_current_password_first_and_updates_the_verifier() 
 fn password_changes_survive_a_fresh_implementation_using_the_same_state() {
     let mut accounts = Accounts::new();
     let user = accounts.add("restart_user");
-    accounts.auth = Authenticating::new(accounts.wire.clone());
+    accounts.auth = Authenticating;
     assert_eq!(
         accounts.act(|auth, tx| auth.change_password(
             tx,
@@ -307,7 +293,7 @@ fn password_changes_survive_a_fresh_implementation_using_the_same_state() {
         )),
         Ok(user)
     );
-    accounts.auth = Authenticating::new(accounts.wire.clone());
+    accounts.auth = Authenticating;
     assert_eq!(
         accounts.act(|auth, tx| auth.authenticate(
             tx,
@@ -322,7 +308,7 @@ fn password_changes_survive_a_fresh_implementation_using_the_same_state() {
 fn unavailable_salt_entropy_faults_registration_and_leaves_no_account() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
-    let auth = Authenticating::new(WireCx::default());
+    let auth = Authenticating;
     let failure = store.flow(0, 0, |flow| {
         auth.register(
             &mut state.tx(flow).unwrap(),

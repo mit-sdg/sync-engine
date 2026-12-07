@@ -5,22 +5,23 @@ Authenticating, Sessioning, Profiling, and Roling. The build script reads
 [the forum specifications](app/concepts/) and generates the
 action and query traits implemented by this crate.
 
-This is an in-memory application crate, not a server. It does not yet run
-forum compositions or replay the HTTP fixtures. A caller must supply a
-secure entropy source via `Store::with_entropy` before registering users,
-changing passwords, or starting sessions.
+The generated `App` runs the forum compositions in memory. Supply a secure entropy source to `App::start` for account and session actions.
 
 ## Read the forum identity
 
 ```rust
 use engine::{Failure, Fault, Store};
-use forum::hosting::{Hosting, Queries};
+use forum::hosting::{Actions, Hosting, Queries, State};
 
 fn main() -> Result<(), Failure<Fault>> {
     let mut store = Store::new().map_err(Failure::Fault)?;
-    let (state, hosting) = Hosting::install(&mut store).map_err(Failure::Fault)?;
-    let forum = store.flow(0, 0, |flow| {
-        Ok(hosting.forum(&state.read_tx(flow)?))
+    let state = State::new(&mut store).map_err(Failure::Fault)?;
+    store.startup(0, 0, |flow| {
+        Hosting.ensure_forum(&mut state.tx(flow)?);
+        Ok(())
+    })?;
+    let forum = store.read(0, |flow| {
+        Ok(Hosting.forum(&state.read_tx(flow)?))
     })?;
     println!("Forum: {forum:?}");
     Ok(())
@@ -45,10 +46,9 @@ such as tags and categories for membership before calling the raw traits.
 Posting, Conversing, Trashing, Revising, Formatting, and Linking store
 posts, threads, trash records, revision history, renderings, and links.
 
-For `Linking::new`, supply a `WireCx` with the target origins registered and
-bound to `linking::Target`. `setLinksFrom` reads `[[origin/number]]` references
-of that kind, preserves repeats, and ignores other bracketed text. It checks
-the identity kind, not whether the target is still present.
+The `linkedPosts` computation decodes `[[origin/number]]` references in source order.
+The compositions retain current posts and pass the resulting sequence to `Linking.setLinks`.
+Repeated links keep their positions.
 
 ### Formatting and fixture replay
 
@@ -98,8 +98,7 @@ these differences from Commons' `marked` 18.0.6 and `sanitize-html` are known:
 RustCrypto's `scrypt` keeps Commons' scrypt work factor and provides a
 standard PHC verifier format and constant-time verification. Authenticating
 stores verifiers and fresh salts, not passwords. The PHC strings are not
-Commons' storage format. For textual user lookups, pass the application's
-`WireCx` with the user origins registered and the `UserId` kind bound.
+Commons' storage format. The user resolution request tries an app wire identity before looking up the username.
 
 ## Engagement
 

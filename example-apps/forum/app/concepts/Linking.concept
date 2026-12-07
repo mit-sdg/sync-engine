@@ -20,11 +20,6 @@ actions
   setLinks(Source, targets: seq of Target) : (Source)
     Replaces the source's links with the supplied targets in order.
 
-  setLinksFrom(Source, Content) : (Source)
-    Reads each nonempty reference between `[[` and `]]` from left to right.
-    Replaces the source's links with the references of the target kind,
-    preserving repeats. Text that does not name a target identity is ignored.
-
   clearLinks(Source) : (Source)
     Removes the source's list of links, if any.
 

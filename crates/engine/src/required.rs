@@ -94,6 +94,14 @@ impl<T: 'static, F: Deref<Target = Flow>> RequiredAccess<'_, T, F> {
 
 impl<T: 'static> RequiredTx<'_, T> {
     pub fn set(&mut self, row: T) {
+        self.write(row, true);
+    }
+
+    pub(crate) fn update_row(&mut self, row: T) {
+        self.write(row, false);
+    }
+
+    fn write(&mut self, row: T, _assigned: bool) {
         let single = self.single;
         if single
             .relations
@@ -106,12 +114,15 @@ impl<T: 'static> RequiredTx<'_, T> {
                 && let Some(observe) = single.observe
             {
                 let before = crate::siblings::Observe::row(Some(observe), single.get(self.flow));
+                let after = crate::siblings::Observe::row(Some(observe), &row);
+                self.flow
+                    .assign_row(single.relations, single.key, None, &after);
                 self.flow.row_writes(
                     single.relations,
                     single.key,
                     None,
                     Some(before),
-                    Some(crate::siblings::Observe::row(Some(observe), &row)),
+                    Some(after),
                 );
             }
             self.flow.replace(

@@ -84,6 +84,14 @@ impl Instance<'_> {
     }
 }
 
+pub(super) fn copy_part(part: &schema::Part) -> bool {
+    (match &part.ty {
+        schema::Type::Value(name) => matches!(name.as_str(), "Boolean" | "Count" | "Time"),
+        schema::Type::Collection { .. } => false,
+        _ => true,
+    }) && matches!(part.count, Count::One | Count::Optional)
+}
+
 pub(super) fn map_part(
     part: &schema::Part,
     value: &str,
@@ -101,6 +109,7 @@ pub(super) fn map_part(
 
 impl App<'_> {
     pub(super) fn render_calls(&self, out: &mut String) {
+        self.render_direct(out);
         for instance in &self.instances {
             for action in &instance.schema.actions {
                 if let Some(call) = instance.call(&action.name, true) {
@@ -115,23 +124,40 @@ impl App<'_> {
         }
     }
 
+    pub(super) fn checked_action(&self, i: &Instance<'_>, call: &Call<'_>, name: &str) -> String {
+        let function = i.function(call, true);
+        if self.triggers(i, name).is_some() {
+            format!("{function}_checked")
+        } else {
+            function
+        }
+    }
+
+    fn triggers(&self, i: &Instance<'_>, name: &str) -> Option<&c::ActionTriggers> {
+        self.program.graph.actions.iter().find(|t| {
+            t.action.instance == i.ssf.name.text
+                && t.action.name == name
+                && (!t.when.is_empty() || !t.after.is_empty())
+        })
+    }
+
     fn action(&self, i: &Instance<'_>, call: &Call<'_>, schema: &schema::Action, out: &mut String) {
         let params = call_parameters(i, call);
         let returns = i.raw_result(call.names, call.outputs);
         let name = i.function(call, true);
+        let checked = self.checked_action(i, call, &schema.name);
         let state = &i.name;
         let module = &i.module;
         let method = &call.names.method;
-        let args: String = params
-            .iter()
-            .map(|(name, _)| format!(", owned(&{name})"))
-            .collect();
+        let args = args(&params);
         let parts = parameters(&params);
         let label = format!("{}.{}", i.ssf.name.text, schema.name);
+        allow_arity(out, call.inputs.len() + 2);
         let _ = writeln!(
             out,
-            "fn {name}(cx: &Cx<'_>, flow: &mut Flow{parts}) -> Call<{returns}, Code> {{"
+            "fn {checked}(cx: &Cx<'_>, flow: &mut Flow{parts}) -> Call<{returns}, Code> {{"
         );
+        out.push_str("if flow.faulted() { return Call::Faulted; }\n");
         member_checks(i, call, &params, true, &label, out);
         let output = if call.outputs.is_empty() {
             "()"
@@ -148,10 +174,9 @@ impl App<'_> {
         }
         let _ = writeln!(
             out,
-            "{result}match cx.states.{state}.tx(flow) {{
-            Ok(mut tx) => {module}::Actions::{method}(&cx.concepts.{state}, &mut tx{args}),
-            Err(fault) => {{ flow.record_fault(fault); return Call::Faulted; }}
-        }};\nif flow.faulted() {{ return Call::Faulted; }}"
+            "let Ok(mut tx) = cx.states.{state}.tx(flow) else {{ return Call::Faulted; }};
+            {result}{module}::Actions::{method}(&cx.concepts.{state}, &mut tx{args});
+            if flow.faulted() {{ return Call::Faulted; }}"
         );
         if let Some(refusal) = &call.names.refusal {
             if call.outputs.is_empty() {
@@ -171,26 +196,62 @@ impl App<'_> {
             }
         }
 
-        if let Some(triggers) = self
-            .program
-            .graph
-            .actions
+        if has_owned_output(i, call) {
+            let _ = writeln!(
+                out,
+                "let read = match cx.states.{state}.read_tx(flow) {{ Ok(read) => read, Err(fault) => {{ flow.record_fault(fault); return Call::Faulted; }} }};"
+            );
+            output_checks(i, call, "output", "return Call::Faulted", &label, out);
+        }
+        let _ = writeln!(out, "Call::Done({output})\n}}");
+        let Some(triggers) = self.triggers(i, &schema.name) else {
+            return;
+        };
+        allow_arity(out, call.inputs.len() + 2);
+        let _ = writeln!(
+            out,
+            "fn {name}(cx: &Cx<'_>, flow: &mut Flow{parts}) -> Call<{returns}, Code> {{"
+        );
+        let kept = params
             .iter()
-            .find(|t| t.action.instance == i.ssf.name.text && t.action.name == schema.name)
-        {
-            let invocation = super::reactions::TriggerCall {
-                instance: i,
-                call,
-                params: &params,
-                action: &triggers.action,
-            };
-            self.enqueue_after(&triggers.after, &invocation, out);
-            if !triggers.when.is_empty() {
-                out.push_str("let reactions = (|| {\n");
-                self.dispatch_reactions("action", &triggers.when, Some(&invocation), out);
-                let _ = writeln!(out, "Ok(())\n}})();\ncall_end(reactions, {output})\n}}");
-                return;
-            }
+            .zip(call.inputs)
+            .map(|((name, _), part)| {
+                let used = self.program.declarations.iter().any(|d| {
+                    let c::Body::Reaction(r) = &d.body else {
+                        return false;
+                    };
+                    let (c::Trigger::When(ts) | c::Trigger::After(ts)) = &r.trigger else {
+                        return false;
+                    };
+                    ts.iter().any(|t| {
+                        t.action.instance == i.ssf.name.text
+                            && t.action.name == schema.name
+                            && t.inputs.iter().any(|input| input.part == part.name)
+                    })
+                });
+                if used && !copy_part(part) {
+                    format!(", owned(&{name})")
+                } else {
+                    format!(", {name}")
+                }
+            })
+            .collect::<String>();
+        let _ = writeln!(
+            out,
+            "let {output} = match {name}_checked(cx, flow{kept}) {{ Call::Done(output) => output, other => return other }};"
+        );
+        let invocation = super::reactions::TriggerCall {
+            instance: i,
+            call,
+            params: &params,
+            action: &triggers.action,
+        };
+        self.enqueue_after(&triggers.after, &invocation, out);
+        if !triggers.when.is_empty() {
+            out.push_str("let reactions = (|| {\n");
+            self.dispatch_reactions("action", &triggers.when, Some(&invocation), out);
+            let _ = writeln!(out, "Ok(())\n}})();\ncall_end(reactions, {output})\n}}");
+            return;
         }
         let _ = writeln!(out, "Call::Done({output})\n}}");
     }
@@ -210,6 +271,7 @@ impl App<'_> {
         let module = &i.module;
         let method = &call.names.method;
         let label = format!("{}.{}", i.ssf.name.text, ssf);
+        allow_arity(out, call.inputs.len() + 2);
         let _ = writeln!(
             out,
             "fn {name}(cx: &Cx<'_>, flow: &Flow{parts}) -> {result} {{"
@@ -228,11 +290,93 @@ impl App<'_> {
         }
         member_checks(i, call, &params, false, &label, out);
         let invoke = format!("{module}::Queries::{method}(&cx.concepts.{state}, &read{args})");
-        if call.shape == c::RowCount::One {
+        if has_owned_output(i, call) {
+            let _ = writeln!(out, "let output = {invoke};");
+            let failure = if call.shape == c::RowCount::One {
+                "return Err(_fault.into())"
+            } else {
+                &format!("return {}", empty(call.shape))
+            };
+            match call.shape {
+                c::RowCount::One => output_checks(i, call, "output", failure, &label, out),
+                c::RowCount::Optional => {
+                    out.push_str("for row in output.as_slice() {\n");
+                    output_checks(i, call, "(*row)", failure, &label, out);
+                    out.push_str("}\n");
+                }
+                c::RowCount::Many => {
+                    out.push_str("for row in &output {\n");
+                    output_checks(i, call, "(*row)", failure, &label, out);
+                    out.push_str("}\n");
+                }
+            }
+            if call.shape == c::RowCount::One {
+                out.push_str("Ok(output)\n}\n");
+            } else {
+                out.push_str("output\n}\n");
+            }
+        } else if call.shape == c::RowCount::One {
             let _ = writeln!(out, "Ok({invoke})\n}}");
         } else {
             let _ = writeln!(out, "{invoke}\n}}");
         }
+    }
+}
+
+fn has_owned_output(i: &Instance<'_>, call: &Call<'_>) -> bool {
+    call.outputs.iter().any(|part| {
+        i.identity_part(part)
+            .is_some_and(|(_, set, _)| set.owner == Owner::Concept)
+    })
+}
+
+fn output_checks(
+    i: &Instance<'_>,
+    call: &Call<'_>,
+    row: &str,
+    failure: &str,
+    label: &str,
+    out: &mut String,
+) {
+    for (index, part) in call.outputs.iter().enumerate() {
+        let Some((_, set, method)) = i.identity_part(part) else {
+            continue;
+        };
+        if set.owner != Owner::Concept {
+            continue;
+        }
+        let value = if call.outputs.len() == 1 {
+            row.into()
+        } else {
+            format!(
+                "{}.{}",
+                if row == "(*row)" { "row" } else { row },
+                call.names.fields[index]
+            )
+        };
+        let contains = contains(part, &value, method);
+        let declaration = format!("{label}.{}", part.name);
+        let _ = writeln!(
+            out,
+            "if let Err(_fault) = check_output(flow, {declaration:?}, {contains}) {{ {failure}; }}"
+        );
+    }
+}
+
+fn contains(part: &schema::Part, name: &str, method: &str) -> String {
+    match part.count {
+        Count::One => format!(
+            "read.{method}().contains({})",
+            if name == "(*row)" { "*row" } else { name }
+        ),
+        Count::Optional => format!("{name}.is_none_or(|id| read.{method}().contains(id))"),
+        Count::Set | Count::Seq => format!("{name}.iter().all(|id| read.{method}().contains(*id))"),
+    }
+}
+
+pub(super) fn allow_arity(out: &mut String, count: usize) {
+    if count > 7 {
+        out.push_str("#[allow(clippy::too_many_arguments)]\n");
     }
 }
 
@@ -259,13 +403,7 @@ fn member_checks(
         if set.owner != Owner::Concept {
             continue;
         }
-        let contains = match part.count {
-            Count::One => format!("read.{method}().contains({name})"),
-            Count::Optional => format!("{name}.is_none_or(|id| read.{method}().contains(id))"),
-            Count::Set | Count::Seq => {
-                format!("{name}.iter().all(|id| read.{method}().contains(*id))")
-            }
-        };
+        let contains = contains(part, name, method);
         let code = format!("{}NotFound", title(&part.name));
         if action {
             let state = &i.name;

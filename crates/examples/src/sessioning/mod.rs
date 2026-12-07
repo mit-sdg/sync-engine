@@ -36,6 +36,18 @@ impl Actions for Sessioning {
         Ok(token)
     }
 
+    fn reset_limits(&self, tx: &mut Tx<'_>) {
+        tx.limits().set(Limits {
+            session_lifetime: values::Duration(100),
+        });
+    }
+
+    fn extend_limits(&self, tx: &mut Tx<'_>) {
+        tx.limits().set(Limits {
+            session_lifetime: values::Duration(200),
+        });
+    }
+
     fn end(&self, tx: &mut Tx<'_>, token: Token) {
         let mut sessions = tx.sessions();
         if let Some(id) = sessions.find_by_token(&token) {

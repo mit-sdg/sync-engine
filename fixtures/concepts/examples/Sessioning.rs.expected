@@ -293,6 +293,8 @@ mod state_access {
             token: values::Token,
         ) -> Result<values::Token, RefreshRefusal>;
         fn end(&self, tx: &mut Tx<'_>, token: values::Token) -> ();
+        fn reset_limits(&self, tx: &mut Tx<'_>) -> ();
+        fn extend_limits(&self, tx: &mut Tx<'_>) -> ();
     }
 
     pub trait Queries {

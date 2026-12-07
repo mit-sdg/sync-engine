@@ -27,7 +27,7 @@ impl Body<'_, '_> {
             _ => None,
         };
         let mut arguments = Vec::new();
-        let mut has_statements = action || !call.skip_on_missing.is_empty();
+        let mut has_statements = !call.skip_on_missing.is_empty();
         let label = if call.skip_on_missing.is_empty() {
             String::new()
         } else {
@@ -48,14 +48,13 @@ impl Body<'_, '_> {
             else {
                 continue;
             };
-            let simple = !action
-                && matches!(
-                    arg.value.form,
-                    c::Expression::Binding(_)
-                        | c::Expression::Literal(_)
-                        | c::Expression::Constant(_)
-                )
-                && !call.skip_on_missing.contains(&arg.part);
+            let simple = matches!(
+                arg.value.form,
+                c::Expression::Binding(_)
+                    | c::Expression::Literal(_)
+                    | c::Expression::Constant(_)
+                    | c::Expression::Fields { .. }
+            ) && !call.skip_on_missing.contains(&arg.part);
             let name = if simple {
                 String::new()
             } else {
@@ -90,7 +89,9 @@ impl Body<'_, '_> {
             } else {
                 value
             };
-            if simple && !value.contains('?') {
+            if value == name
+                || simple && !value.contains('?') && (!action || !value.contains("flow"))
+            {
                 arguments.push((index, value));
             } else {
                 let name = if simple { self.temp("arg") } else { name };
@@ -119,17 +120,27 @@ impl Body<'_, '_> {
                 } else if schema.shape == c::RowCount::One {
                     format!("{code}?")
                 } else {
-                    code
+                    format!("read_result(flow, {code})?")
                 }
             }
             View(id) => format!(
                 "view_{}(cx, flow{args})?",
                 crate::application::fragment(self.app.name(*id))
             ),
-            Computation(id) => format!(
-                "Computations::{}(&cx.concepts.computing{args})",
-                self.app.name(*id)
-            ),
+            Computation(id) => {
+                let wire = if crate::application::types::identity_result(
+                    self.app.program,
+                    &call.signature.result,
+                ) {
+                    ", cx.wire"
+                } else {
+                    ""
+                };
+                format!(
+                    "Computations::{}(&cx.concepts.computing{wire}{args})",
+                    self.app.name(*id)
+                )
+            }
             Aggregate(_) => String::new(),
         };
         let result = if self.discard_call == Some(expr.site) {
@@ -139,11 +150,18 @@ impl Body<'_, '_> {
                 c::ResultShape::Predicate => self.flag(invoke, expr.value),
                 c::ResultShape::Row { fields, count } => {
                     let named = matches!(call.target, View(_));
-                    let result = self.output(expr, *count, fields, invoke, concept.as_ref(), named);
-                    if *count == c::RowCount::One
-                        && !call.skip_on_missing.is_empty()
-                        && (named || fields.len() != 1)
-                    {
+                    let skipped_total =
+                        *count == c::RowCount::One && !call.skip_on_missing.is_empty();
+                    let result = self.output(
+                        expr,
+                        *count,
+                        fields,
+                        invoke,
+                        concept.as_ref(),
+                        named,
+                        skipped_total,
+                    );
+                    if skipped_total && !self.output_is_optional(expr, fields) {
                         format!("Some({result})")
                     } else {
                         result
@@ -215,6 +233,11 @@ impl Body<'_, '_> {
         out
     }
 
+    fn output_is_optional(&self, expr: &c::Expr, fields: &[c::Field]) -> bool {
+        matches!(fields, [field] if missing(field.value) && !matches!(self.ty(expr.value), c::Type::Row { fields: desired, .. } if desired == fields))
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn output(
         &self,
         expr: &c::Expr,
@@ -223,6 +246,7 @@ impl Body<'_, '_> {
         invoke: String,
         concept: Option<&(&Instance<'_>, Call<'_>)>,
         named: bool,
+        skipped_total: bool,
     ) -> String {
         let want = if count == c::RowCount::Many {
             match self.ty(expr.value) {
@@ -280,7 +304,7 @@ impl Body<'_, '_> {
             }
         } else if let [single] = fields {
             let mut desired = want;
-            if count == c::RowCount::Optional {
+            if count == c::RowCount::Optional || skipped_total {
                 desired.presence = single.value.presence;
             }
             self.adapt(part(0, single), single.value, desired)

@@ -123,7 +123,7 @@ fn removal_keeps_the_conversation_until_the_last_node_and_missing_nodes_fault() 
     run(&mut store, 0, |flow| {
         assert_eq!(
             Conversing.remove(&mut state.tx(flow).unwrap(), reply),
-            Ok(reply)
+            Ok(())
         );
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Conversing.get_thread(&read, root.conversation).len(), 1);
@@ -134,7 +134,7 @@ fn removal_keeps_the_conversation_until_the_last_node_and_missing_nodes_fault() 
     run(&mut store, 0, |flow| {
         assert_eq!(
             Conversing.remove(&mut state.tx(flow).unwrap(), root.node),
-            Ok(root.node)
+            Ok(())
         );
         let read = state.read_tx(flow).unwrap();
         assert!(Conversing.get_thread(&read, root.conversation).is_empty());

@@ -1,24 +1,9 @@
-pub mod values;
-
 include!(concat!(env!("OUT_DIR"), "/linking.rs"));
 
-use engine::{
-    Ref, Sequence,
-    wire::{Value, Wire, WireCx},
-};
-use values::Content;
+use engine::{Ref, Sequence};
 
 /// Ordered links between typed sources and targets.
-pub struct Linking {
-    wire: WireCx,
-}
-
-impl Linking {
-    /// Uses the application's registered target origins to read references.
-    pub fn new(wire: WireCx) -> Self {
-        Self { wire }
-    }
-}
+pub struct Linking;
 
 impl Actions for Linking {
     fn set_links(&self, tx: &mut Tx<'_>, source: Source, targets: Vec<Target>) -> Source {
@@ -30,13 +15,6 @@ impl Actions for Linking {
             lists.add(LinkList { source, links });
         }
         source
-    }
-
-    fn set_links_from(&self, tx: &mut Tx<'_>, source: Source, content: Content) -> Source {
-        let targets = references(&content.0)
-            .filter_map(|text| Target::decode(&Value::String(text.into()), &self.wire).ok())
-            .collect();
-        self.set_links(tx, source, targets)
     }
 
     fn clear_links(&self, tx: &mut Tx<'_>, source: Source) -> Source {
@@ -92,20 +70,4 @@ fn sequence(targets: impl IntoIterator<Item = Target>) -> Sequence<Target> {
         links.append(target);
     }
     links
-}
-
-fn references(mut text: &str) -> impl Iterator<Item = &str> {
-    std::iter::from_fn(move || {
-        loop {
-            let (before, after) = text.split_once(']')?;
-            text = after;
-            if let Some((_, reference)) = before.split_once("[[")
-                && !reference.is_empty()
-                && let Some(rest) = after.strip_prefix(']')
-            {
-                text = rest;
-                return Some(reference);
-            }
-        }
-    })
 }

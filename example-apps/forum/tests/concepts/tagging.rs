@@ -154,7 +154,7 @@ fn deleting_a_tag_withdraws_all_its_applications_but_preserves_other_tags() {
         );
     });
     run(&mut store, 0, |flow| {
-        assert_eq!(Tagging.delete_tag(&mut state.tx(flow).unwrap(), tag), tag)
+        Tagging.delete_tag(&mut state.tx(flow).unwrap(), tag)
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();

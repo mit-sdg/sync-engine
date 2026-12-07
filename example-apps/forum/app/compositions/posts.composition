@@ -16,20 +16,24 @@ view thePublicPostsOf(author) : many (post)
 
 computation formattingSource(content: Posting.Content) : (source: Formatting.Source)
 
+computation linkedPosts(content: Posting.Content) : (targets: seq of Posting.Post)
+
 reaction CreatedPostRefreshesDerivedContent
   when Posting.create(content) : (post)
   then
     Formatting.setSource(target: post, source: formattingSource(content))
-    Linking.setLinksFrom(source: post, content)
+    targets = (each target in linkedPosts(content) where target in Posting.Posts)
+    Linking.setLinks(source: post, targets)
 
 reaction EditedPostRefreshesDerivedContent
   when Posting.edit(content) : (post)
   then
     Formatting.setSource(target: post, source: formattingSource(content))
-    Linking.setLinksFrom(source: post, content)
+    targets = (each target in linkedPosts(content) where target in Posting.Posts)
+    Linking.setLinks(source: post, targets)
 
 reaction DeletedPostClearsSatellites
-  when Posting.delete() : (post)
+  when Posting.delete(post)
   then
     Formatting.clear(post)
     Reacting.clearTarget(post)

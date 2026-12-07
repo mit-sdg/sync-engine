@@ -22,7 +22,7 @@ actions
   edit(Post, Content, at: Time) : (Post)
     Replaces the post's content and sets its edit time.
 
-  delete(Post) : (Post)
+  delete(Post)
     Removes the post.
 
 queries

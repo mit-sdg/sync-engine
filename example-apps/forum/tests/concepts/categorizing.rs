@@ -270,10 +270,7 @@ fn deleting_a_category_removes_every_membership_it_holds() {
         }
     });
     run(&mut store, 0, |flow| {
-        assert_eq!(
-            Categorizing.delete_category(&mut state.tx(flow).unwrap(), exams),
-            exams
-        )
+        Categorizing.delete_category(&mut state.tx(flow).unwrap(), exams);
     });
     assert!(catalog(&mut store, &state).is_empty());
     run(&mut store, 0, |flow| {

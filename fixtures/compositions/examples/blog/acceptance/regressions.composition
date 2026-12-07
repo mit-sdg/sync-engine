@@ -1,0 +1,62 @@
+request echoItems(items: seq of Count)
+  copied = (each item in items select item)
+  answer (copied)
+
+
+request countChoices(choices: set of Count)
+  n = count(choices)
+  answer (n)
+
+request sameChoices(left: set of Count, right: set of Count)
+  same = left is right
+  answer (same)
+
+reaction FirstLimits
+  when Posting.edit(body)
+  where body is "limits"
+  then Sessioning.resetLimits()
+
+reaction SecondLimits
+  when Posting.edit(body)
+  where body is "limits"
+  then Sessioning.extendLimits()
+
+view sortedPredicate(post: Posting.Post)
+  each topic in Topics.categories()
+  order by Posting.bodyOf(post)
+
+request rankedProbe(post: Posting.Post)
+  found = sortedPredicate(post)
+  answer (found)
+
+request containsNumber(a: seq of Count, number: Count)
+  found = number in a
+  answer (found)
+
+view totalBody(post: Posting.Post) : (body)
+  body = Posting.bodyOf(post)
+
+view maybeFromTotal(optional post: Posting.Post) : optional (body)
+  body = totalBody(post)
+
+request skippedTotal(optional post: Posting.Post)
+  body = maybeFromTotal(post) otherwise none
+  answer (body)
+
+request brokenQuery(post: Posting.Post)
+  found = Posting.brokenOptional(post) otherwise none
+  answer (found)
+
+request countPosts()
+  n = count(Posting.posts())
+  answer (n)
+
+reaction LabelCases
+  when Posting.edit(post, body)
+  where
+    body is "cached label"
+    each topic in Topics.categories()
+  then
+    label = labelFor(body, at: now)
+    if label is "Featured"
+      Topics.add(topic.category, item: post)

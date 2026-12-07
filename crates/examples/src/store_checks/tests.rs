@@ -28,17 +28,18 @@ fn fault<T>(result: Result<T, Failure<Fault>>, kind: FaultKind, declaration: &st
 }
 
 #[test]
-fn a_required_singleton_subset_reads_none_until_set_but_must_exist_at_commit() {
+fn a_required_singleton_subset_faults_when_read_before_startup_sets_it() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     for _ in 0..2 {
         fault(
             store.flow(0, 0, |flow| {
-                assert_eq!(state.tx(flow)?.root_task().get(), None);
-                assert_eq!(state.read_tx(flow)?.root_task().get(), None);
+                assert!(!state.tx(flow)?.root_task().is_set());
+                let root = state.read_tx(flow)?.root_task().get();
+                assert!(!state.read_tx(flow)?.tasks().contains(root));
                 Ok(())
             }),
-            FaultKind::Promise(Promise::Required),
+            FaultKind::UnsetAtStartup,
             "Root Task",
         );
     }
@@ -47,7 +48,7 @@ fn a_required_singleton_subset_reads_none_until_set_but_must_exist_at_commit() {
             let mut tx = state.tx(flow)?;
             let root = tx.tasks().append(task(1, None));
             tx.root_task().set(root);
-            assert_eq!(tx.root_task().get(), Some(root));
+            assert_eq!(tx.root_task().get(), root);
             Ok::<_, Fault>(())
         })
         .unwrap();
@@ -492,4 +493,22 @@ fn a_panicking_action_rolls_back_and_leaves_the_store_usable() {
             Ok::<_, Fault>(())
         })
         .unwrap();
+}
+
+#[test]
+fn read_flows_supply_time_without_checking_or_consuming_startup_promises() {
+    let mut store = Store::new().unwrap();
+    let state = State::new(&mut store).unwrap();
+    assert_eq!(
+        store.read(19, |flow| {
+            assert!(!state.read_tx(flow)?.root_task().is_set());
+            Ok::<_, Fault>(flow.now())
+        }),
+        Ok(engine::Time(19))
+    );
+    fault(
+        store.startup(20, 0, |_| Ok(())),
+        FaultKind::Promise(Promise::Required),
+        "Root Task",
+    );
 }

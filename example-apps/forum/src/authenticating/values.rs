@@ -8,10 +8,23 @@ text_values!(Username, Email, Ref);
 
 pub type Count = usize;
 
+#[derive(Clone, Eq, Hash, PartialEq)]
 pub struct Password(pub String);
 
-#[derive(Clone)]
+#[derive(Clone, Eq, Hash, PartialEq)]
 pub struct PasswordVerifier(String);
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Password([redacted])")
+    }
+}
+
+impl std::fmt::Debug for PasswordVerifier {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PasswordVerifier([redacted])")
+    }
+}
 
 const SALT_BYTES: usize = 16;
 const DUMMY: &str =
@@ -30,7 +43,7 @@ impl Password {
         Some(PasswordVerifier(hash.to_string()))
     }
 
-    pub(super) fn matches(&self, verifier: Option<&PasswordVerifier>) -> bool {
+    pub(crate) fn matches(&self, verifier: Option<&PasswordVerifier>) -> bool {
         let candidate = verifier.map_or(DUMMY, |verifier| verifier.0.as_str());
         let verified = PasswordHash::new(candidate).is_ok_and(|hash| {
             Scrypt::new()

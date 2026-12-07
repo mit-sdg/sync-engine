@@ -2,21 +2,10 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/authenticating.rs"));
 
-use engine::wire::{Value, Wire, WireCx};
-
 use values::{Count, Email, Password, Ref, Username};
 
 /// Accounts and password authentication.
-pub struct Authenticating {
-    wire: WireCx,
-}
-
-impl Authenticating {
-    /// Uses the application's registered user origins to resolve textual references.
-    pub fn new(wire: WireCx) -> Self {
-        Self { wire }
-    }
-}
+pub struct Authenticating;
 
 impl Actions for Authenticating {
     fn register(
@@ -132,11 +121,7 @@ impl Queries for Authenticating {
 
     fn resolve_identity(&self, tx: &ReadTx<'_>, reference: Ref) -> Option<ResolveIdentityRow> {
         let users = tx.users();
-        let as_id = UserId::decode(&Value::String(reference.0.clone()), &self.wire).ok();
-        let by_id = as_id.filter(|&id| users.contains(id));
-        let user = if let Some(user) =
-            by_id.or_else(|| users.find_by_username(&Username(reference.0.clone())))
-        {
+        let user = if let Some(user) = users.find_by_username(&Username(reference.0.clone())) {
             user
         } else {
             let folded = reference.0.to_lowercase();

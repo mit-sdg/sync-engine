@@ -18,7 +18,8 @@ request unpinItem(session, item, scope) at "/pins/unpin"
   user = activeUser(session) otherwise Unauthorized
   check mayPinInScope(user, scope) otherwise Forbidden
   check readable(item) otherwise NotFound
-  pin = Pinning.unpin(item, scope)
+  pin = Pinning.pinFor(item, scope) otherwise ItemNotPinned
+  Pinning.unpin(item, scope)
   answer (pin)
 
 request setPinPriority(session, item, scope, priority) at "/pins/setPriority"

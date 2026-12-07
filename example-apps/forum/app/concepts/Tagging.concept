@@ -33,7 +33,7 @@ actions
     Removes the tag and drops the target's list if it is now empty.
     refuses TagNotApplied when the tag is not applied to the target
 
-  deleteTag(Tag) : (Tag)
+  deleteTag(Tag)
     Removes the tag from every target, dropping any newly empty lists, then deletes it.
 
   clearTarget(Target) : (Target)

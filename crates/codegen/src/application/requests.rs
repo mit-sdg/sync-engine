@@ -68,26 +68,22 @@ impl App<'_> {
                 .join(", ");
             let _ = writeln!(out, "impl App {{
                 pub fn {name}(&mut self, now: u64, seed: u64, input: {input}) -> Reply<{answer}, {error}> {{
-                    let cx = Cx {{ states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after }};
-                    let result = self.store.flow(now, seed, |flow| {{
-                        let result = request_{function}(&cx, flow, input);
-                        request_end(flow, result)
-                    }});
-                    Reply::from_flow(result, |fault| record_trace(&mut self.traces, fault))
+                    self.run_request(now, seed, input, request_{function})
                 }}
             }}
             fn request_{function}(cx: &Cx<'_>, flow: &mut Flow, {input} {{ {destructure} }}: {input}) -> Result<RequestEnd<{answer}, Code>, Exit> {{");
+            for (input, local) in request.inputs.iter().zip(&locals) {
+                if body.is_set(input.local.value) {
+                    let value = if missing(input.local.value) {
+                        format!("{local}.map(normalize_set)")
+                    } else {
+                        format!("normalize_set({local})")
+                    };
+                    let _ = writeln!(out, "let {local} = {value};");
+                }
+            }
             body.steps(&request.steps, true, out);
             out.push_str("}\n");
-            let _ = writeln!(out, "fn dispatch_{function}(app: &mut App, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {{
-                let Ok(input) = {input}::decode(input, app.wire()) else {{ return Reply::Failed(\"BadInput\"); }};
-                match app.{name}(now, seed, input) {{
-                    Reply::Answered(answer) => Reply::Answered(answer.encode(app.wire())),
-                    Reply::Failed(code) => Reply::Failed(code),
-                    Reply::CommittedError(code) => Reply::CommittedError(code),
-                    Reply::Faulted(trace) => Reply::Faulted(trace),
-                }}
-            }}");
             let mut errors = Vec::new();
             for source in &request.errors {
                 if !errors.contains(&source.code.as_str()) {
@@ -97,7 +93,7 @@ impl App<'_> {
             let address = unescape(&request.address);
             let _ = writeln!(
                 registry,
-                "Request {{ name: {:?}, address: {address:?}, errors: &{errors:?}, invoke: dispatch_{function} }},",
+                "Request {{ name: {:?}, address: {address:?}, errors: &{errors:?}, invoke: |app, now, seed, input| dispatch_request(app, now, seed, input, App::{name}) }},",
                 d.name
             );
         }
@@ -126,6 +122,16 @@ impl App<'_> {
         out.push_str("])\n}\nfn decode(value: &Value, wire: &WireCx) -> Result<Self, BadInput> {\nvalue.as_object()?;\nOk(Self {\n");
         for (input, field) in request.inputs.iter().zip(&fields) {
             let part = &input.part;
+            let body = Body::new(self);
+            let decode = if body.is_set(input.local.value) {
+                if missing(input.local.value) {
+                    "decode_optional_set"
+                } else {
+                    "decode_set"
+                }
+            } else {
+                "Wire::decode"
+            };
             let value = if let Some(default) = &input.default {
                 let mut body = Body::new(self);
                 body.wire = "wire";
@@ -137,14 +143,14 @@ impl App<'_> {
                 };
                 format!(
                     "match value.field({part:?})? {{
-                    Some(value) => Wire::decode(value, wire)?,
+                    Some(value) => {decode}(value, wire)?,
                     None => {fallback},
                 }}"
                 )
             } else if missing(input.local.value) {
-                format!("Wire::decode(value.field({part:?})?.unwrap_or(&Value::Null), wire)?")
+                format!("{decode}(value.field({part:?})?.unwrap_or(&Value::Null), wire)?")
             } else {
-                format!("Wire::decode(value.required_field({part:?})?, wire)?")
+                format!("{decode}(value.required_field({part:?})?, wire)?")
             };
             let _ = writeln!(out, "{field}: {value},");
         }

@@ -82,7 +82,7 @@ impl<T: 'static> SingleSubset<T> {
             },
             Some(Rc::new(move |flow, id| {
                 if single.get(flow).is_some_and(|row| row.0 == id) {
-                    single.replace(flow, None, Some(id));
+                    single.replace(flow, None, Some(id), false);
                 }
             })),
         );
@@ -135,7 +135,7 @@ impl<T: 'static> Single<T> {
         flow.slot(self.cell)?.as_ref()
     }
 
-    fn put(self, flow: &mut Flow, row: Option<T>) {
+    fn put(self, flow: &mut Flow, row: Option<T>, assigned: bool) {
         if let Kind::Subset(members, id, _) = self.kind {
             let previous = self.get(flow).map(id);
             let next = row.as_ref().map(id);
@@ -143,7 +143,7 @@ impl<T: 'static> Single<T> {
                 flow.missing_member(self.key, Some(id));
                 return;
             }
-            self.replace(flow, row, previous);
+            self.replace(flow, row, previous, assigned);
             for member in previous
                 .filter(|&prev| Some(prev) != next)
                 .into_iter()
@@ -152,11 +152,11 @@ impl<T: 'static> Single<T> {
                 members.refresh(flow, member);
             }
         } else {
-            self.replace(flow, row, None);
+            self.replace(flow, row, None, assigned);
         }
     }
 
-    fn replace(self, flow: &mut Flow, row: Option<T>, previous: Option<Ref>) {
+    fn replace(self, flow: &mut Flow, row: Option<T>, previous: Option<Ref>, _assigned: bool) {
         #[cfg(debug_assertions)]
         if flow.watch_writes {
             let encode = |row: &T| crate::siblings::Observe::row(self.observe, row);
@@ -164,6 +164,9 @@ impl<T: 'static> Single<T> {
             let after = row.as_ref().map(encode);
             if let Kind::Subset(_, id, _) = self.kind {
                 let next = row.as_ref().map(id);
+                if _assigned && let Some(after) = &after {
+                    flow.assign_row(self.relations, self.key, next, after);
+                }
                 if previous != next {
                     flow.row_writes(self.relations, self.key, previous, before, None);
                     flow.row_writes(self.relations, self.key, next, None, after);
@@ -171,6 +174,9 @@ impl<T: 'static> Single<T> {
                     flow.row_writes(self.relations, self.key, previous, before, after);
                 }
             } else {
+                if _assigned && let Some(after) = &after {
+                    flow.assign_row(self.relations, self.key, None, after);
+                }
                 flow.row_writes(self.relations, self.key, None, before, after);
             }
         }
@@ -209,11 +215,15 @@ pub struct SingleAccess<T, F> {
 
 impl<T: 'static> SingleTx<'_, T> {
     pub fn set(&mut self, row: T) {
-        self.single.put(self.flow, Some(row));
+        self.single.put(self.flow, Some(row), true);
+    }
+
+    pub(crate) fn update_row(&mut self, row: T) {
+        self.single.put(self.flow, Some(row), false);
     }
 
     pub fn clear(&mut self) {
-        self.single.put(self.flow, None);
+        self.single.put(self.flow, None, false);
     }
 }
 
@@ -224,6 +234,19 @@ impl<T: 'static, F: Deref<Target = Flow>> SingleAccess<T, F> {
 }
 
 impl<T: 'static, F: Deref<Target = Flow>> SingleAccess<(Ref, T), F> {
+    pub fn required_identity(&self) -> Ref {
+        self.get().map_or_else(
+            || {
+                self.flow.fault(crate::Fault::at(
+                    crate::FaultKind::UnsetAtStartup,
+                    self.single.key.declaration(),
+                ));
+                Ref::unissued(self.flow.slots.namespace, 0)
+            },
+            |(id, _)| *id,
+        )
+    }
+
     pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
         self.single.relations.members(&self.flow, key)
     }

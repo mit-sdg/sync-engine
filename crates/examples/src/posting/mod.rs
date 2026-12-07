@@ -6,6 +6,9 @@ pub struct Posting;
 
 impl Actions for Posting {
     fn create(&self, tx: &mut Tx<'_>, author: Author, body: values::Body) -> PostId {
+        if body.0 == "ghost" {
+            return tx.posts().reserve();
+        }
         tx.posts().add(Post { author, body })
     }
 
@@ -30,6 +33,11 @@ impl Queries for Posting {
             .map_or_else(|| values::Body(String::new()), |row| row.body().clone())
     }
 
+    fn broken_optional(&self, tx: &ReadTx<'_>, post: PostId) -> Option<PostId> {
+        let posts = tx.posts();
+        Some(PostId::from_ref((*posts.get(post)?.author()).into()))
+    }
+
     fn posts(&self, tx: &ReadTx<'_>) -> Vec<PostsRow> {
         let posts = tx.posts();
         posts
@@ -37,7 +45,11 @@ impl Queries for Posting {
             .filter_map(|post| {
                 let row = posts.get(post)?;
                 Some(PostsRow {
-                    post,
+                    post: if row.body().0 == "broken rows" {
+                        PostId::from_ref((*row.author()).into())
+                    } else {
+                        post
+                    },
                     author: *row.author(),
                     body: row.body().clone(),
                 })

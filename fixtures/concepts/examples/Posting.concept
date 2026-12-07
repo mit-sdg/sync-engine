@@ -20,4 +20,5 @@ actions
 queries
   postDetails(Post) : optional (Author, Body)
   bodyOf(Post) : (Body)
+  brokenOptional(Post) : optional (Post)
   posts() : many (Post, Author, Body)

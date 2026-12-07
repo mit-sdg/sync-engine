@@ -28,6 +28,11 @@ impl App<'_> {
                         .collect();
                     let signature = calls::parameters(&params);
                     let args = calls::args(&params);
+                    let read = if params.is_empty() {
+                        format!("view_{function}")
+                    } else {
+                        format!("|cx, flow| view_{function}(cx, flow{args})")
+                    };
                     let result = self.types.result(&view.signature.result);
                     let returns = format!("Result<{result}, NotFound>");
                     if let c::ResultShape::Row { fields, .. } = &view.signature.result {
@@ -37,15 +42,14 @@ impl App<'_> {
                             let _ = writeln!(out, "pub type {alias} = {row};");
                         }
                     }
-                    let _ = writeln!(out, "impl App {{
+                    let _ = writeln!(
+                        out,
+                        "impl App {{
                         pub fn {name}(&mut self, now: u64{signature}) -> {returns} {{
-                            let cx = Cx {{ states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after }};
-                            self.store.flow(now, 0, |flow| view_{function}(&cx, flow{args})).map_err(|error| match error {{
-                                Failure::Refused(error) => error,
-                                Failure::Fault(fault) => fault.into(),
-                            }})
+                            self.read_view(now, {read})
                         }}
-                    }}");
+                    }}"
+                    );
                     let _ = writeln!(
                         out,
                         "fn view_{function}(cx: &Cx<'_>, flow: &Flow{signature}) -> {returns} {{"
@@ -77,6 +81,11 @@ impl App<'_> {
                         .zip(names)
                         .map(|(f, name)| (name, self.types.value(f.value)))
                         .collect();
+                    let wire = if super::types::identity_result(self.program, &signature.result) {
+                        ", wire: &WireCx"
+                    } else {
+                        ""
+                    };
                     let result = match &signature.result {
                         c::ResultShape::Row { fields, .. } if let [single] = fields.as_slice() => {
                             self.types.value(single.value)
@@ -85,7 +94,7 @@ impl App<'_> {
                     };
                     let _ = writeln!(
                         computing,
-                        "fn {name}(&self{}) -> {result};",
+                        "fn {name}(&self{wire}{}) -> {result};",
                         calls::parameters(&params)
                     );
                 }
@@ -188,7 +197,8 @@ impl Body<'_, '_> {
         let bounds = self.temp("bounds");
         let case = self.temp("case");
         let has_bounds = rows.limit.is_some() || rows.offset.is_some();
-        if !total && (!predicate || has_bounds) {
+        let count_cases = has_bounds || predicate && !rows.order_by.is_empty();
+        if !total && (!predicate || count_cases) {
             let _ = writeln!(out, "let mut {selected} = Vec::new();");
             if has_bounds {
                 let _ = writeln!(out, "let mut {bounds} = None;");
@@ -250,8 +260,12 @@ impl Body<'_, '_> {
             for (part, id) in fields.iter().zip(&rows.fields) {
                 let name = self.var(*id);
                 let value = self.binding_value(*id).unwrap_or(part.value);
-                let expr = self.adapt(format!("owned(&{name})"), value, part.value);
-                let _ = writeln!(row, "{}: {expr},", field(fields, &part.name));
+                let expr = self.adapt(self.use_value(name, value, total), value, part.value);
+                let _ = writeln!(
+                    row,
+                    "{},",
+                    super::types::initialize(&field(fields, &part.name), &expr)
+                );
             }
             row.push('}');
             if total {
@@ -299,19 +313,26 @@ impl Body<'_, '_> {
                 };
                 let _ = writeln!(out, "{selected}.push(({key}, {row}));");
             }
-        } else if has_bounds {
-            let limit = rows
-                .limit
-                .as_ref()
-                .map_or_else(|| "usize::MAX".into(), |expr| self.expr(expr));
-            let offset = rows
-                .offset
-                .as_ref()
-                .map_or_else(|| "0".into(), |expr| self.expr(expr));
-            let _ = writeln!(
-                out,
-                "if {bounds}.is_none() {{ {bounds} = Some(({offset}, {limit})); }}\n{selected}.push(());"
-            );
+        } else if count_cases {
+            for key in &rows.order_by {
+                let _ = writeln!(out, "let _ = {};", self.expr(&key.key));
+            }
+            if !has_bounds {
+                let _ = writeln!(out, "{selected}.push(());");
+            } else {
+                let limit = rows
+                    .limit
+                    .as_ref()
+                    .map_or_else(|| "usize::MAX".into(), |expr| self.expr(expr));
+                let offset = rows
+                    .offset
+                    .as_ref()
+                    .map_or_else(|| "0".into(), |expr| self.expr(expr));
+                let _ = writeln!(
+                    out,
+                    "if {bounds}.is_none() {{ {bounds} = Some(({offset}, {limit})); }}\n{selected}.push(());"
+                );
+            }
         } else if !has_skip && levels == 0 {
             out.push_str("Ok(true)\n");
             return;
@@ -327,6 +348,8 @@ impl Body<'_, '_> {
                     out,
                     "let (offset, limit) = {bounds}.unwrap_or((0, 0));\nOk(limit != 0 && {selected}.len() > offset)"
                 );
+            } else if count_cases {
+                let _ = writeln!(out, "Ok(!{selected}.is_empty())");
             } else {
                 out.push_str("Ok(false)\n");
             }

@@ -2,6 +2,7 @@
 
 mod after;
 mod calls;
+mod direct;
 mod expressions;
 mod input;
 mod reactions;
@@ -115,7 +116,7 @@ pub fn generate_app(
     };
     app.types = types::Types::new(&app);
     let mut out = String::from(
-        "// Generated application.\n#[allow(dead_code, unused_variables, unused_mut, clippy::type_complexity, clippy::too_many_arguments)]\nmod generated_app {\n",
+        "// Generated application.\n#[allow(dead_code, unused_variables)]\nmod generated_app {\n",
     );
     out.push_str(include_str!("application/prelude.rs.txt"));
     app.types.render(&app, &mut out);
