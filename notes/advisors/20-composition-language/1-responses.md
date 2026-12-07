@@ -558,3 +558,51 @@ Drop *"and the `when` reactions it sets off"*:
 - In any reaction (head or body): a **fault** (consistent with unhandled action refusals in reactions).
 
 With that wording fix: **Verdict: HAPPY**.
+
+## Round 5 (v10)
+
+### GPT-6.2 Astra
+
+The `when` / `where` / `then` split is an improvement. R11 shows why: the conversation is found in `where`, before a sibling can delete its node; `then` uses that captured identity. The layout now explains *when the read happens*, not just where to indent it. And once `=` only introduces a name, `if node = …` no longer needs `let` to distinguish it from a comparison.
+
+### Must change
+
+**Distinguish a missing argument to a required part from `none` passed to an optional part.** Section 3 currently says both “a call whose argument is missing finds nothing” and that a missing value may be passed to an optional part. Those give different answers for a perfectly useful read:
+
+```text
+bySection = Rostering.students(section: none)
+```
+
+If `section` is optional and the query returns students without a section, it must actually receive `none`. Specify the rule by the **callee’s part**:
+
+- Optional part: pass the missing value and run the call.
+- Required part, in a declarative read: if the argument is missing, skip the call and find nothing (no row, or an empty list for `many`). Even an ordinarily exactly-one result can then be missing; account for that when checking total views.
+- Required part, in a step: require a present value before calling. Naming it with `otherwise none` does not make it present.
+
+That preserves R4: if `getItem` finds nothing, `getPost(post: …)` is not called. It also distinguishes absence from a *present but stale identity*, for which the generated not-found rule still applies.
+
+### Both open points
+
+**Keep view conditions bare.** Teach one rule for reactions and views: “A line that does not name or enumerate anything must be true for the case to survive.” Thus `intact(c.item)` filters; `locked = Locking.isLocked(…)` returns a field and keeps a row even when `locked` is false. Marking just the filter in views gives students two spellings for the same facts. Instead, require a boolean condition and give a specific diagnostic for a bare row-valued call: “Did you mean `exists …` or `p = …`?” Never discard a result as an effect in a view.
+
+**Choose (d): `each` for cases and list expressions; `for each` only for a step block.**
+
+```text
+where each review in Reviewing.pinned(item)
+replies = count(each p in posts where exists Conversing.parent(p.node))
+
+for each review in Reviewing.pinned(item)
+  Reviewing.unpin(review)
+```
+
+Now “`for each` opens an indented block” has **no exception**. Students can tell whether they are describing rows or running steps without counting indentation or remembering that `count(for each …)` is special. Inline `each` ends at the closing parenthesis; its variable does not escape.
+
+### Should change
+
+- Make the teaching examples pass the proposed checker. In `homeFeed`, `post : (…)` promises one row but binds an optional `Posting.post` inside it; also `c.item` supplies a part named `item`, not `post`. If the feed should omit a missing post, write `p = Posting.post(post: c.item)` **outside** the nested field, then `include author, content, createdAt from p` inside. That demonstrates the exact difference between omitting the feed row and returning `"post": null`.
+- Keep `reads` as specified. Its generated reader should use the caller’s flow snapshot, and the flow tree should conservatively include the possible generated not-found codes from its available queries. A code-backed view must not become a way to hide dependencies or turn a failed required query into a successful read.
+- Q6 needs a handler on an action followed by a projection; it does not need two actions nested on one line. Require a unique action call on a step with `on`, or ask the author to split the step. Then handler attachment stays obvious.
+
+I see no need for another composition form. The blocker is the missing-argument contract, not the section syntax or Commons coverage.
+
+**Verdict: NOT HAPPY**
