@@ -31,6 +31,7 @@ networking lives in `transport-http`.
 | TypeScript | One generated `client.ts` per app, a tracked snapshot, checked by `tsc --strict` | Unanimous |
 | Commons' frontend | Native wire only; adapt commons' `api.ts` when needed | Unanimous |
 | Crate and binary | `crates/transport-http`; `example-apps/forum/src/bin/serve.rs` | Unanimous |
+| Methods | `POST` only; `OPTIONS` for CORS; 405 with `Allow` otherwise | The lead designer, after round 25 |
 
 ## The server and the one writer
 
@@ -78,6 +79,20 @@ networking lives in `transport-http`.
 - **Times: integer milliseconds,** as decided for the wire. The transport
   refuses to send an integer outside ±(2^53−1) (a fault), since JavaScript
   would round it. TypeScript gets a branded `Millis` type.
+
+## Methods
+
+**`POST` only** (decided by the lead designer after advisor round 25,
+[../advisors/25-http-methods/](../advisors/25-http-methods/)). One body
+format carries every input (rows, lists, absent versus `null`) through one
+decoder, and a client's method never depends on an analysis. `OPTIONS`
+answers CORS preflight for configured origins; any other method on a known
+address answers 405 with `Allow: POST`. If `GET` is wanted later, it is an
+opt-in list in the API contract, checked by the build (a listed request
+must not write, and must not issue or clear a cookie), carrying the input
+as one JSON query parameter (`?input=…`) through the same decoder; the
+build's "may write" fact is a check, never a trigger. No HTTP in the
+language; no REST verbs or path templates.
 
 ## Errors
 
