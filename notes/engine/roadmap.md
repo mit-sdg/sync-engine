@@ -1,9 +1,9 @@
 # Engine roadmap
 
-Status as of 2026-12-06: SSF is decided ([../ssf/](../ssf/)), and so is the
-`.concept` file ([../spec/01-concept-file.md](../spec/01-concept-file.md)).
-Parsing and code guidelines are decided; coding has started with the `spec`
-crate.
+Status as of 2026-12-07: SSF, the `.concept` file, and the action and query
+syntax are decided ([../ssf/](../ssf/), [../spec/](../spec/)). The `spec`,
+`codegen`, and `engine` crates read a concept, generate its Rust, and run its
+state in memory; three example concepts run their principles as tests.
 
 ## First milestone: the state engine
 
@@ -18,9 +18,9 @@ Rust and an in-memory store that enforces everything at commit.
 - Check the five promises at every commit.
 - Run a minimal startup flow, so plain singletons get their first value.
 
-Actions in this milestone are plain Rust functions called directly by tests:
-no reactions, no HTTP, and no query language yet. Those depend on decisions
-not made yet (action syntax, compositions, queries).
+Actions in this milestone implement generated traits and are called directly
+by tests: no reactions, no HTTP, and no query language yet. Those depend on
+compositions and the server.
 
 When it is done, every example concept in
 [../proposals/2026-12-ssf-email/ssf-example-concepts.txt](../proposals/2026-12-ssf-email/ssf-example-concepts.txt)
@@ -54,11 +54,24 @@ drops `publishedAt`, and so on.
   containment, and near-miss warnings. Implemented by GPT-6.2 Sol workers
   from the design (briefs in [tasks/](tasks/)), steps 4 and 5 in parallel.
   83 tests.
-- **Next: decision 6, generating Rust from the schema.**
+- **Done (2026-12-06): decisions 6, 8, and 9** ([04-codegen.md](04-codegen.md),
+  [05-store.md](05-store.md)). The `codegen` crate generates each concept's
+  types and a transaction handle from a build script; the `engine` crate
+  keeps the state in memory with one writer and an undo log, and checks the
+  five promises at commit. Two independent review rounds.
+- **Done (2026-12-06): actions and queries**
+  ([../spec/02-actions-and-queries.md](../spec/02-actions-and-queries.md)).
+  `spec` reads and checks them; `codegen` generates the `Actions` and
+  `Queries` traits, refusal enums, and a read-only `ReadTx`. Publishing,
+  Flagging, and Sessioning implement them in `examples-app`.
+- **In progress (2026-12-07):** faults never reach concept code (decided
+  after advisor round 16), and a review of actions and queries in `spec`.
+- **Next:** implementations and principle tests for the other eight example
+  concepts, which finishes the first milestone; then compositions.
 
 ## After the first milestone
 
-The action and query syntax, then compositions, then the server. Until
+Compositions, then the server. Until
 compositions exist, a flow runs only what a test writes inside
 `store.flow(…)`: there is no action registry and no reactions. A Rust-only
 reaction API as a stepping stone was considered and deferred (2026-12-06):
