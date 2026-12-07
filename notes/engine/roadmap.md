@@ -172,3 +172,17 @@ The earlier design draft, before the piece-by-piece restart, is kept in
 reference. Several of its engine ideas (transactions per flow, optimistic
 concurrency, planning reads, write-ahead log) will come back when those pieces
 are decided.
+
+## Third milestone: the HTTP transport (started 2026-12-07)
+
+Plan: [07-http-transport.md](07-http-transport.md) (advisor rounds 24 and
+25; approved, `POST` only). Steps: 1, identity spelling `~`, wire shapes,
+and a generic registry (`engine::Request<A>`, `engine::Served`): done.
+2, the `transport-http` crate: running. 3, the generated `client.ts`; 4,
+the forum served, with commons' 411 fixture steps over real HTTP: briefs
+ready. Then fresh GPT reviews until happy. Also done: `crates/examples`
+renamed to `crates/codegen-tests`.
+
+After it, for a forum a class can use: persistence; then accounts by
+invitation (commons' Inviting, outside the forum port), mail delivery and
+timers (the outside world); then adapting commons' frontend (`api.ts`).
