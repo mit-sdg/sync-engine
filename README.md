@@ -51,16 +51,19 @@ state
     a publishedAt Time
 
 actions
-  draft (item: Item)
+  draft (Item)
     the item becomes a draft
-  publish (item: Item)
-    requires a draft; it becomes published, and publishedAt is now
-  archive (item: Item)
-    requires a published item; it becomes archived
+    refuses AlreadyKnown when the item is already in the concept
+  publish (Item) : (publishedAt: Time)
+    the draft becomes published, and publishedAt is now
+    refuses NotADraft when the item is not a draft
+  archive (Item)
+    the published item becomes archived
+    refuses NotPublished when the item is not published
 
 queries
-  _status (item: Item) : (status: Status)
-  _published () : many (item: Item, publishedAt: Time)
+  status (Item) : optional (Status)
+  published () : many (Item, publishedAt: Time)
 ```
 
 Reading it from the top:
@@ -71,17 +74,30 @@ Reading it from the top:
   each line declares something the concept keeps. Here: every item has a
   status, which is Draft, Published, or Archived; and the items that are
   published also have the time they were published.
-- The **actions** and **queries** list what the concept does and answers.
+- Each **action** starts with its signature: a name, what it takes in
+  parentheses, and, after a colon, what it gives back. `publish (Item) :
+  (publishedAt: Time)` takes an item and gives back the time it was
+  published.
+- The indented lines under an action say what it does. A line starting with
+  `refuses` names a way the action can say no: `NotADraft` is the code the
+  rest of the application sees, and the text after `when` explains it to
+  developers.
+- Each **query** gives back rows: exactly one, `optional` (none or one), or
+  `many`. `status (Item) : optional (Status)` has no answer for an item that
+  was never drafted.
 
 ## What sync-engine does with it
 
 1. **Checks the specification.** The `state` section must make sense: for
    example, a subset must belong to a set that exists, and nothing may be
-   declared twice. Mistakes are reported with their line, column, and a hint.
+   declared twice. Actions and queries must use types the concept knows.
+   Mistakes are reported with their line, column, and a hint.
 2. **Generates Rust from it.** The concept's code, which you write in Rust,
    must use the generated types. For example, an item cannot be marked
-   Published without a published time: that would not compile. So the code
-   cannot drift from the specification.
+   Published without a published time: that would not compile. Each action
+   and query becomes a method the code must implement, with exactly the
+   declared inputs, outputs, and refusals. So the code cannot drift from the
+   specification.
 3. **Runs it.** The engine keeps every concept's state in memory. A **flow**
    is one request worked through the application: an action, and the
    reactions it sets off. Each flow runs as one transaction: it keeps all its
@@ -93,11 +109,11 @@ Reading it from the top:
 
 Early work. Nothing is published yet, and interfaces are still changing.
 
-Built today: checking specifications, generating Rust from the `state`
-section, and running flows in memory, one at a time, with the promises
-checked. Not built yet: the syntax of actions and queries (they are kept as
-plain text for now), reactions, running flows in parallel, saving state to
-disk, and a server.
+Built today: checking specifications, generating Rust from them (the state,
+and the actions and queries the code must implement), and running flows in
+memory, one at a time, with the promises checked. Not built yet: reactions
+between concepts, running flows in parallel, saving state to disk, and a
+server.
 
 ## The code
 
@@ -105,10 +121,10 @@ The three steps above are three crates, in this order:
 
 - [`crates/spec`](crates/spec/README.md) does step 1. It reads a `.concept`
   file, reports mistakes, and produces the **schema**: the checked meaning of
-  the `state` section.
+  the state, actions, and queries.
 - [`crates/codegen`](crates/codegen/README.md) does step 2. It generates the
-  Rust that a concept's code must use (from the state today; from actions and
-  queries once their syntax is designed).
+  Rust that a concept's code must use: types and accessors for the state,
+  and the actions and queries to implement.
 - [`crates/engine`](crates/engine/README.md) does step 3. It keeps the state
   in memory, runs flows, and checks the promises.
 - [`crates/examples-app`](crates/examples-app/README.md) is not an
@@ -120,6 +136,7 @@ The three steps above are three crates, in this order:
 - [`concepts/examples/`](concepts/examples/): eleven example concept specifications.
 - [`concepts/bad/`](concepts/bad/): specifications with mistakes and their expected diagnostic messages.
 - [`notes/spec/01-concept-file.md`](notes/spec/01-concept-file.md): the `.concept` file format.
+- [`notes/spec/02-actions-and-queries.md`](notes/spec/02-actions-and-queries.md): how actions, refusals, and queries are written.
 - [`notes/ssf/`](notes/ssf/): what SSF means.
 - `notes/engine/`: design notes for the workspace:
   - [`01-parsing.md`](notes/engine/01-parsing.md)

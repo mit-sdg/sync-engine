@@ -23,8 +23,7 @@ It takes text and returns data; it reads no files and prints nothing.
 
 Early, unpublished, and still changing. `spec` checks the header, state,
 actions, and queries. It keeps behavior prose but does not check effects or
-the text after `refuses Code when`. Rust generation still covers state, not
-action or query interfaces.
+the text after `refuses Code when`.
 
 ## Example
 
