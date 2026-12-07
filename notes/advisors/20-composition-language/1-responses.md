@@ -249,3 +249,190 @@ Make a later use of `role` a build error unless the handler binds it, e.g. `on R
 6. **Completeness:** I found nothing commons does that v4 can't express. I checked the construct counts in `~/Dev/commons/src/compositions` (`where`, `each`, `whether`, `splicing`, `compute`, `is.among`, `.arranged`/`.first`/`.count`/`.distinct`, endpoint `required`/`defaults`). Each maps onto a v4 form; the session guard is dropped on purpose. What reads worse than it should: missing values in comparisons (M1), implicit `include` (S3), and what an `ignore` leaves bound (S2).
 
 **Verdict: NOT HAPPY.** I'm close. M1–M3 are small, local changes: one comparison rule, one default, one durability and cycle rule. With those and S1–S3 I would gladly teach and build this.
+
+## Round 2 (v7)
+
+### GPT-6.2 Astra
+
+V7 keeps the strongest improvement: a student can read Q7 from top to bottom and predict **Unauthorized → Forbidden → SeatNotFound → SeatNotActive** without knowing how requests compile. I would keep the syntax. Three semantic rules need tightening before I would build from it.
+
+### Must change
+
+1. **Narrow “at any call, a non-member is a fault.”** Taken literally, that breaks both the lookup that establishes membership and the cleanup that follows deletion:
+
+   ```text
+   p = Posting.getPost (post) otherwise PostNotFound  -- stale post must yield no row
+   ```
+   ```text
+   when Posting.delete (post)
+   then Bookmarking.clearTarget (target: post)        -- post is already gone
+   ```
+
+   State the rule in terms of the **called signature**, not the provenance of the argument. An action taking one of its *own* set members requires live membership at entry. A parameter such as `Bookmarking.Target` accepts an identity of the bound kind; it does not require that identity still to be live in Posting. An optional query probing an owned identity must be able to return no row for a non-member. For queries requiring a live member, specify that precondition separately. Otherwise Q9 can fault instead of answering `PostNotFound`, and R9 cannot perform its job. A successful membership check is evidence *at that point*, not proof across a later action and its reactions.
+
+2. **Close the hole in “total by construction.”** V7 forbids a top-level `where` or `for each` in an exactly-one view, but `limit` and `offset` can also eliminate its one row:
+
+   ```text
+   view echo (item) : (item)
+     limit 0
+   ```
+
+   Reject `limit` and `offset` wherever the current result is exactly one. Pagination on a nested `: many` field remains fine. That keeps the promise static and the explanation short.
+
+3. **Give a failed `after` run a durable terminal state.** Recording pending work in the triggering commit fixes lost notifications. Marking it done “by its own flow’s commit” covers success, not failure: a fault rolls that flow back. Logging alone leaves a pending record for recovery to run again.
+
+   ```text
+   pending → done                     -- commit with successful store effects
+   pending → failed(traceId)          -- discard effects; commit failure disposition
+   ```
+
+   Say **effects commit at most once**, not that the Rust body executes at most once. Recovery may re-execute an attempt whose outcome never committed. A recorded failure is terminal and does not block the next pending run. This needs no new `.sync` syntax.
+
+### Answers to 1–4
+
+1. **Round-one items:** direct-call refusal handlers, undo before recovery, used outputs on every continuing path, `none`, named wire shapes, and cycles through `after` are resolved. F3 now clearly returns `[{user: …}]`, not a list of bare IDs. The remaining cardinality and delivery holes are narrow. I support an unhandled reaction refusal becoming an internal fault rather than silently adding a public error to every triggering request.
+2. **Keep `include` explicit.** In F2, `createdAt` comes from the conversation row, but `lastActivityAt` must come from *public* thread statistics. `include conversation, root, item, createdAt from c` lets a reviewer verify that distinction locally. Removing a binding elsewhere should never silently change where a field comes from. The repetition in a small projection is worth it.
+3. **Yes** to `x in Concept.Set`, token-valued sessions, and kind-only decoding with `BadInput`. Q7 needs no invented seat query; Q2 can authorize before testing existence. Tokens are a Sessioning design choice, not a special request-language type. No concept refusal is needed **solely for violating an owned-member precondition**. Keep genuine domain refusals: a live seat can be inactive; a live user can lack a profile.
+4. No further language forms needed. R12 demonstrates that an expired session can be ended transactionally without restoring an invisible global guard.
+
+**Should change:** Describe the sibling-write diagnostic as one useful check, not “the one case” the compiler misses. Adding and removing the **same** set element do not commute. Also state the short-circuit narrowing that makes `no owner or watcher != owner` legal; that example teaches the missing-value rule better than the operator list.
+
+**Nit:** Update Q7’s parity note when promoting the examples: v7 removes the missing-query qualification. Keep Q5/Q9’s formerly undefined answers separate from differences in committed writes.
+
+**Verdict: NOT HAPPY**
+
+### Gemini 4 Neon
+
+### Must change
+
+None. v7 resolves every round-1 blocker cleanly and consistently.
+
+---
+
+### Should change
+
+1. **Clarify runtime membership checks vs. the build warning for parameter identities (Section 5).**
+   Section 5 says *"at any call, from a request or a reaction, a non-member is a fault (decided: owned identities are checked at the call boundary)."* Spell out in one sentence that the runtime check applies only to **the called concept's own sets**—not to foreign parameter identities—otherwise readers will wonder why `R8`/`R9` (`when Posting.delete (post)` calling `Bookmarking.clearTarget (target: post)` or `Trashing.purge` on an already-deleted post) don't fault. The build warning still checks client inputs against their owning concept before *any* action (catching Q2's `Trashing.trash`), which is exactly the right split.
+
+2. **Define the typing rule for `x in Concept.Set` (Section 3).**
+   State whether `Set` must be a top-level owned set (or may also be a declared subset like `Publishing.Published`), and require `x`'s static type to match that set's identity type (so a union-typed `target` must be narrowed with `target is Posting.Post` first, keeping `is` and `in` orthogonal). Note also that `Q6` can now use `check invitation in Inviting.Invitations otherwise InvitationInvalid` instead of `Inviting.getAvailable`.
+
+3. **Allow `constant forum = Hosting.forum ()` (or a zero-arg total-view/query alias) later if noise grates.**
+   Repeating `Hosting.forum ()` at ten call sites is mildly noisy, though bearable. If you add named aliases for zero-arg `: (…)` queries, keep them distinct from compile-time literal `constant`s (or document that a `constant` initialized by a `: (…)` query is read once per flow).
+
+---
+
+### Nits
+
+- **`when started` siblings:** State that multiple `when started` reactions run in name order (like sibling `when` reactions), and whether `after started` is disallowed.
+- **Section 11 stale prompt:** Question 6 still says "v5" instead of "v7".
+- **`optional` view with `for each`:** Faulting on a second row is fine, though worth noting in one clause that `limit 1` avoids the fault when "any/first matching row" is intended.
+
+---
+
+### Answers to questions 1–4
+
+1. **Round-1 must-change items:** **All five are resolved**—and two came back better than my original suggestions:
+   - *Missing values:* Rejecting `!=`, ordering, and `not` on maybe-missing values (including comparisons with a maybe-missing operand) makes Principle 4 airtight and easy to teach.
+   - *Sibling write/write:* Runtime conflict detection in tests/debug builds for differing field writes on the same member—paired with static read/write warnings and flow-tree order diffs—solves determinism without the R3/R4 false alarms.
+   - *Reaction refusals:* Making unhandled reaction refusals a **fault** (never a leaked answer code) is cleaner than forcing explicit handlers on already-guarded calls like R8's `TargetNotLocked` and R13's `AssignmentNotPublished`.
+   - *Total `: (fields)` views:* Static totality eliminates an entire class of runtime faults.
+   - *`commit error`, `on Code:` output binding, durable `after` + `after` cycle rejection:* All clean and sound.
+
+2. **`include`: always name fields, or also allow `include from p`?**
+   **Always name the fields (`include author, title from p`).** It obeys Principle 5 ("one way to write each thing"), makes every column's provenance obvious without opening `.concept` files, and prevents a newly added concept column or header field from silently capturing the wrong meaning (the exact F2 `lastActivityAt` bug). Writing four field names in `thePostSummaryOf` is a tiny, worthwhile price.
+
+3. **`x in Concept.Set`, token sessions, `BadInput`, and dropping concept not-found refusals:**
+   **All four are right.**
+   - `x in Concept.Set` cleanly solves Q7 (and simplifies Q6) without polluting concepts with dummy existence queries.
+   - Sessions as bearer token values match reality—an unknown/expired token is ordinary untrusted input, not a typed entity identity.
+   - Checking **kind** at decode (`BadInput`) and **membership** in the body restores security/precedence parity across all 10 Commons requests (permission checks before existence checks).
+   - Removing owned-identity "not found" refusals from concepts removes dead code and keeps concepts focused on domain rules—just clarify Should #1 so foreign cleanup calls remain clearly valid.
+
+4. **Anything else before teaching and building this?**
+   Nothing blocking. The split between declarative heads/views and sequential bodies, the 632 → ~261-line clarity gain on real Commons code, and the direct compilation to plain Rust all hang together unusually well.
+
+---
+
+### Verdict: **HAPPY**
+
+I would gladly teach this language to students new to concept design and build the Rust compiler for it.
+
+### Opus 5.5
+
+## Round 2 review: composition language v7
+
+**Verdict: NOT HAPPY**, by one item, M1. The rest of v7 I'd gladly teach. With M1, Q6 and Q7 lose their extra lookup lines, Rostering needs no new query, and the warning, with its fuzzy definition of "shown to be a member", disappears.
+
+### Must change
+
+**M1. An unknown identity from a client should be a refusal, not a fault.** Under v7, a client sending a stale link gets an internal error unless the request author remembered to look the identity up first. The build warns, but it has to decide what "shown to be a member" means, and section 12 still settles that case by case. The examples show the cost:
+- Q6 copies `verify`'s own condition into a `check` (108 characters).
+- Q7 needs a new Rostering query.
+- Every concept's declared "not found" refusal can no longer be reached.
+
+A stale link is the client's mistake, not a bug in the app, so a fault is the wrong kind of outcome.
+
+Proposed rule: a non-member owned identity passed to an action makes the call **refuse with a generated `<Type>NotFound`**. Every action implicitly declares this refusal for each owned-identity input. The engine raises it at the call boundary, so concept code still never sees a non-member (this keeps the decided boundary check; only the kind of outcome changes). Everything else reuses rules v7 already has:
+- **In a request,** it's let through on the call's own line, so permission checks written above it still come first.
+- **In a reaction,** it's unhandled, so it's a fault, as v5 decided.
+- **To rename it,** the author uses an ordinary handler.
+
+```text
+-- before (v7)
+check exists Inviting.getAvailable (invitation, credential: temporaryPassword) otherwise InvitationInvalid
+email = Inviting.verify (invitation, credential: temporaryPassword, channel: "email").address
+
+-- after
+email = Inviting.verify (invitation, credential: temporaryPassword, channel: "email").address
+  on InvitationNotFound: fail InvitationInvalid
+```
+
+```text
+-- Q7, no new Rostering query; an unknown seat answers SeatNotFound after the permission check
+Roling.requireCapability (user, context: forum, capability: "roster:manage")
+Rostering.dropSeat (seat)
+```
+
+What this gives:
+- The build warning and its "shown to be a member" rules go away.
+- Concepts drop their own not-found refusals, and the generated code replaces them consistently. It matches commons' names (`PostNotFound`, `SeatNotFound`).
+- `x in Concept.Set` stays for requests that want the not-found answer at a point of their own choosing.
+
+What it costs:
+- Client error lists gain these codes. They're real answers, so that's honest.
+- An action with its own permission refusal (`edit` refusing `NotAuthor`) answers `PostNotFound` before `NotAuthor`. The author can write `on PostNotFound: fail Forbidden` when existence must stay hidden. Commons ordered it the same way.
+
+**Parameter identities stay unchecked.** R9 clears Formatting, Pinning, and the others with a post that `Posting.delete` just removed, so checking parameters would break cleanup. The draft should say so: only owned identities are checked at the call.
+
+### Should change
+
+- **S1. Session tokens need secure randomness.** Once a session is a bearer token, its token is a credential. The engine's `random` is SplitMix64, seeded by the caller: predictable, and fine for tests only. Sessioning needs a token from a cryptographically secure source, either through a separate engine call or as an input from the app boundary. This is an engine change, not a language one, but sessions as tokens are only right with it.
+- **S2. Allow `constant forum = Hosting.forum ()`** for a query that takes no inputs and is never missing, read fresh in each flow. That removes ten call sites and the wrapped lines in R14 and Q10.
+- **S3. `x in Rostering.Seats` makes a concept's set names part of its public interface.** I think that's right: `is Seat` asks the kind, `in Seats` asks membership, as SSF reads. Say it, so renaming a set is known to break compositions.
+- **S4. Section 11 still says "v5"**, and its question 6 asks about the wrong version.
+
+### Nits
+
+- R3's stale-head warning is still a false alarm, which is acceptable. A later refinement: skip the warning when the two heads exclude each other on the same fact.
+- The sibling field check is a fault only in tests and debug builds. Say plainly that release builds take the name order.
+- Identities are sequential numbers on the wire, so clients can enumerate them. That's fine as long as no permission depends on an identity being unguessable; teach that.
+
+### Answers
+
+**1. Are my round-1 must-change items resolved?** Yes, all three.
+- **M1 (missing values):** resolved. Treating a comparison with a maybe-missing operand as maybe-missing also closes the `not (a = b)` gap, and `none` and `exists` on lists make it complete.
+- **M2 (refusals in reactions):** resolved. An unhandled refusal is a fault, never an answer code. Handlers catch only their own call's refusal, and `ignore` can't leave an output that is used later unbound.
+- **M3 (`after`):** resolved. Runs are recorded in the triggering commit, run once with respect to the store, cycles through `after` are errors, and failures never reach the request.
+
+`commit error` now has a real use (ending an expired session and answering `Unauthorized`), so I withdraw my request to drop it. The name says what it does.
+
+**2. `include`: keep naming the fields always.** An implicit `include from p` brings back the F2 trap. If the author forgets to bind `lastActivity` explicitly, it silently comes from the row's column of the same name, which means something else (all activity, not public activity). Repeating the header is a few words and shows the reader exactly where each field comes from. If repetition really grates, the only safe shortcut is `include p` when every header field is a column of `p`, and that's rare enough to skip.
+
+**3. The four questions in turn:**
+- **`x in Concept.Set`:** right (see S3), and less often needed under M1.
+- **Sessions as token values:** right. A session is something a client holds, and expiry reading as none keeps every request's first line honest. It needs S1.
+- **`BadInput` for a wrong-kind identity:** right. It's a client bug, caught when the request is decoded, and it reveals nothing.
+- **"Concepts need no not-found refusals for their own identities":** right in spirit. M1 makes it true without making the answer a fault: the refusal is generated, not removed.
+
+**4. Anything else that must change:** only M1. Under it, the "client identity without a lookup" warning should be dropped, not kept alongside.
