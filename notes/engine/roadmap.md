@@ -137,11 +137,14 @@ and has no known bugs before anything is optimized or extended.
   6.4 s for the whole cargo command). Replay still 410/411; 440 tests.
 - Done: the generated app's verification round and polish (445 tests;
   replay 410/411). The generator series is finished.
-- Running: the `composition` crate's review fixes and simplification (two
-  fresh reviewers: stale membership proofs across ordered evaluation,
-  aggregates and built-in literals, split computation headers, loop
-  writes, cascades; then one record per call site). Checking the forum
-  takes 20–30 ms; no performance work needed.
+- Done: the `composition` crate's review fixes and simplification (two
+  fresh reviewers; seven correctness fixes, one record per call site,
+  shared ordered evaluation). The forum's flow tree lost eleven impossible
+  faults and reply errors. Source 8,947 to 9,280 lines (the fixes cost more
+  than the simplifications saved). 465 tests.
+- **The second milestone is done:** the language, the engine, and commons'
+  forum (410 of 411 fixture steps; the one left is commons' own fixture
+  bug), with the comparison in [forum-before-after.md](forum-before-after.md).
 - Next milestone: the lead designer's choice (persistence, an HTTP
   transport with TypeScript types, the outside world, the PR replay, or
   benchmarks against commons).
