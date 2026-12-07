@@ -3,27 +3,26 @@
 ## In short
 
 - **Same behavior where it was measured.** Commons' eight forum wire
-  fixtures (411 steps) run against the generated forum; 398 match exactly,
-  12 wait on one generator change (named one-column rows on the wire), and
-  one is a bug in commons' own fixture.
+  fixtures (411 steps) run against the generated forum; 410 match exactly,
+  and the one left is a bug in commons' own fixture.
 - **Much less to write and read.** The compositions are 1,027 lines against
   commons' 2,666 (61% fewer). Concept specifications are 1,040 lines against
   1,906. Hand-written concept code is about the same (2,649 against 2,534).
 - **More checked for you.** Membership and kind checks, missing values,
   atomic flows, and the flow tree come from the language and the build; the
   order analysis caught a real ordering bug in commons' purge.
-- **The costs.** About 30,000 lines of generated Rust (no one writes or
+- **The costs.** About 31,000 lines of generated Rust (no one writes or
   reads it day to day, but it is compiled); a few explicit conversions
   between concepts' value types; some commons conveniences (aliases, string
   contexts) left out or moved to the edge.
 
 ## 1. What was compared
 
-The Rust port keeps the 96 Commons forum and access request addresses and adds `/forum`. Commons is pinned to `78d7167`. The port is pinned to `30e3aaf`, the fixture replay commit.
+The Rust port keeps the 96 Commons forum and access request addresses and adds `/forum`. Commons is pinned to `78d7167`. The port is pinned to `624368f`.
 
 The comparison covers threads, posts, moderation, feeds, notifications, and the related forum features. It includes sign-in, sessions, roles, and the policy rules the forum calls. It leaves out course and task workflows, invitations, and mail delivery.
 
-The replay matched **398 of 411 steps** across eight Commons fixtures. The steps include 370 requests, 23 setup calls, and 18 direct concept calls. The harness normalizes identities, time placeholders, and error names. Twelve steps expose the same wire-shape difference. The generated Rust emits bare identities where Commons sends named one-column view rows. The generator change is in progress. One Commons fixture sends `user` to a query that reads `reactor` and records an empty list. The replay passes Mara as the reactor and finds her two reactions. `example-apps/forum/tests/wire_replay/mod.rs` · `notes/compositions/02-language.md` section 3.
+The replay matches **410 of 411 steps** across eight Commons fixtures. The steps include 370 requests, 23 setup calls, and 18 direct concept calls. The harness normalizes identities, time placeholders, and error names. One Commons fixture sends `user` to a query that reads `reactor` and records an empty list. The replay passes Mara as the reactor and finds her two reactions. `example-apps/forum/tests/wire_replay/mod.rs` · `notes/compositions/02-language.md` section 3.
 
 ## 2. Size
 
@@ -35,7 +34,7 @@ These are physical lines, including blank lines and comments. Counts use the pin
 | Concept specifications | 1,906 lines, 22 files | 1,040 lines, 23 files | The full `design/concepts/<Name>.md` files in Commons and `app/concepts/*.concept` files in the port. The port adds Hosting. Composition design notes and generated read-back are outside this row. |
 | Handwritten concept code | 2,534 lines, 65 files | 2,649 lines, 45 files | All `.ts` files in the 22 Commons concept directories, including registries, errors, and helpers. All `.rs` files in the port’s 23 concept directories under `src/`, including value types and rendering helpers. Shared assembly, app computations, and engine code are outside this row. |
 | Concept tests | 2,220 lines, 22 files | 3,944 lines, 24 files | Commons’ corresponding `tests/concepts/*.test.ts` files. The port’s `tests/concepts/*.rs` files and their `tests/concepts.rs` driver. Both counts leave out fixture replay, app integration tests, and shared test infrastructure outside those files. |
-| Generated code and types | 2,256 lines in one file | 30,345 lines, 24 files | Commons’ `generated/wire.ts` blocks for the 96 in-scope endpoints in `CommonsWire` and `CommonsWireHttp`. Those blocks account for 1,165 and 1,091 lines respectively. Shared type helpers, other routes, and generated documentation are outside the count. The port includes `app.rs` (20,798 lines) and 23 generated concept interfaces (9,547 lines). It leaves out the flow tree, shared engine, and build tooling. |
+| Generated code and types | 2,256 lines in one file | 31,056 lines, 24 files | Commons’ `generated/wire.ts` blocks for the 96 in-scope endpoints in `CommonsWire` and `CommonsWireHttp`. Those blocks account for 1,165 and 1,091 lines respectively. Shared type helpers, other routes, and generated documentation are outside the count. The port includes `app.rs` (21,509 lines) and 23 generated concept interfaces (9,547 lines). It leaves out the flow tree, shared engine, and build tooling. |
 
 The Commons access count includes `roles.ts` and `session.ts` in full. In `auth.ts` it leaves out `AcceptInvitation`. In `capabilities.ts` it counts the forum and bootstrap constants through `INITIAL_ROSTER_BOOTSTRAP_CAPABILITIES`. In `policy.ts` it counts the preamble and thirteen definitions. These are the positive and negative moderation, administration, roster-management, pinning, and edit rules, plus `isActiveCourseMember`, `authored`, and `didNotAuthor`. The roster checks count because profile endpoints use them.
 
@@ -372,7 +371,7 @@ request removeTag(session, target, tag) at "/tags/remove"
 - **Failure boundaries.** Commons can keep earlier concept writes if a later step fails. In the port, the request and its immediate reactions commit or roll back together. This changes failure behavior beyond the successful paths in the fixtures.
 - **Profiles and search.** There is no Rostering state in the forum port. A caller can read their own profile, and a caller with roster-management capability can read another user’s private profile. The course-member profile branch is absent. A signed-in search returns `NotFound`.
 - **Role and scope aliases.** The port accepts a role ID or exact role name for `/roles/revoke`. `/roles/grant` still takes a role ID. Role endpoints that accept a user require a typed user ID. Commons’ user-name aliases and arbitrary string contexts remain outside that contract. The replay maps `"forum"` to the Hosting identity for role and pin scopes.
-- **Wire values.** The in-process registry uses origin-qualified identity strings and integer times. Commons uses UUID strings and JSON date strings. Flag status spelling and error codes also differ at that boundary. The fixture adapter accounts for those representations. The twelve named-row mismatches described above remain at the pinned commit.
+- **Wire values.** The in-process registry uses origin-qualified identity strings and integer times. Commons uses UUID strings and JSON date strings. Flag status spelling and error codes also differ at that boundary. The fixture adapter accounts for those representations.
 - **Link text.** Commons stores strings extracted from post content. The port keeps decoded links to posts that exist when the links are set. A new post with a future target key does not establish a link until its content is processed again.
 - **Expired sessions and missing data.** An expired token reads as absent. Session checks reject it without the synchronous deletion done by Commons’ session guard. The port gives explicit errors for missing placement on edit or delete and for a post whose rendering cannot be loaded.
 - **Mail.** The port records notification mail in a queue. Delivery by a mail worker is outside this comparison.

@@ -118,16 +118,18 @@ and has no known bugs before anything is optimized or extended.
   flow); advisor round 23 (identity singletons set by startup, text into
   identities through computations, `app.without_reactions`); the forum
   builds its generated app (about 20,700 lines) with clippy clean.
-- Done: the fixture replay. 398 of commons' 411 forum steps match; 12
-  answer a one-column view as bare identities (decided: a view's declared
-  rows keep their names on the wire; the generator change is running), and
-  one is a bug in commons' own fixture (`user` sent where the query reads
-  `reactor`).
+- Done: the fixture replay: 410 of commons' 411 forum steps match; the one
+  left is a bug in commons' own fixture (`user` sent where the query reads
+  `reactor`). A view's declared rows keep their names on the wire (decided
+  on the way).
 - Done: the before/after comparison
-  ([forum-before-after.md](forum-before-after.md)).
-- Running: the generated app's second review fixes (with the named rows).
-- Next: a third review round of the generated app; update the comparison's
-  fixture count when the named rows land.
+  ([forum-before-after.md](forum-before-after.md)); two review rounds of the
+  generated app, fixed.
+- Measured: the forum's generated app is about 21,500 lines; rebuilding the
+  forum crate takes about 32 s in debug (1.1 GB). The generator is about
+  4,400 lines. Both are the next things to shrink.
+- Next: a third review round of the generated app, aimed at size and
+  plainness now that the reviewers' correctness items are fixed.
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 
