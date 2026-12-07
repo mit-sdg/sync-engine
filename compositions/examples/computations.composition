@@ -1,0 +1,4 @@
+computation notificationMail(kind: Notifying.Kind, subject: Notifying.Subject) : (text: Mailing.Text)
+computation taskListKey(members: set of Accounting.User) : (key: Categorizing.Name)
+
+constant staffCapabilities = [Grade, ManageRoster, Moderate]

@@ -1,0 +1,3 @@
+view mayModerate(user)
+  Roling.hasCapability(user, context: Hosting.forum(), capability: "moderate")
+    or not Roling.hasCapabilityHolder(context: Hosting.forum(), capability: "administer")

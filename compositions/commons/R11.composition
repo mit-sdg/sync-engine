@@ -1,0 +1,4 @@
+reaction PurgeClearsConversationSubscriptions
+  when Trashing.purge(item)
+  where conversation = rootConversationOf(item)
+  then Subscribing.clearTarget(conversation)

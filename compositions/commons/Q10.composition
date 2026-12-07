@@ -1,0 +1,9 @@
+request latest(session, assignment, submitter) at "/submissions/latest"
+  user = activeUser(session) otherwise Unauthorized
+  check Rostering.isActiveStudent(submitter) otherwise NotFound
+  check user is submitter or mayViewAllSubmissions(user) otherwise NotFound
+  latest = Submitting.getLatest(assignment, submitter) otherwise none
+  answer (submission: latest)
+
+view mayViewAllSubmissions(user)
+  Roling.hasCapability(user, context: Hosting.forum(), capability: "submissions:view-all")

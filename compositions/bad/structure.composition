@@ -1,0 +1,27 @@
+request empty()
+
+reaction OnlyThen
+  then App.read()
+
+reaction NoThen
+  when started
+
+reaction Duplicate
+  when started
+  after App.read()
+  then App.read()
+
+constant kind = Draft
+  surprise
+
+view misplaced()
+  limit 3
+  limit 1
+  App.ready()
+
+view typed(user: App.User) : (item)
+  reads App
+
+request strayElse()
+  else
+    answer ()

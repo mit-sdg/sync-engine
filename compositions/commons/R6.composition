@@ -1,0 +1,8 @@
+reaction NotificationQueuesEmail
+  after Notifying.notify(recipient, at) : (notification)
+  where email = Authenticating.getById(recipient).email
+  then
+    text = notificationMailText(notification)
+    html = notificationMailHtml(notification)
+    Mailing.enqueue(key: notification, recipient: email,
+                    subject: "New Commons notification", text, html, at)

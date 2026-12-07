@@ -1,0 +1,15 @@
+HandlerWithoutStep 1:1: error: This refusal handler does not follow a step.
+Declaration 2:22: error: This is not a composition declaration.
+  Write a reaction, request, view, computation, or constant header.
+Trigger 6:5: error: This is not a reaction trigger.
+  Write a concept action with the parts it binds, or `when started` for startup. Join action triggers with `or`.
+ReactionSection 11:3: error: This is not a reaction section.
+  Write `when` or `after`, an optional `where`, then `then`.
+Fact 17:11: error: This is not a fact.
+  Write a naming line, an `each` line, an `include` line, or a condition.
+ViewLine 21:10: error: This is not a view body line.
+  Write a fact, a nested field, or a clause such as `order by`.
+Step 24:13: error: This is not a step.
+  Write a call, naming line, check, block opener, or request ending.
+Handler 26:23: error: This is not a refusal handler.
+  After `on Code:`, write `ignore`, `fail`, `commit error`, or a naming step.

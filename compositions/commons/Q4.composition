@@ -1,0 +1,7 @@
+request replyToThread(session, parent, content) at "/threads/reply"
+  user = activeUser(session) otherwise Unauthorized
+  conversation = Conversing.getConversation(parent) otherwise ParentNodeNotFound
+  check not Locking.isLocked(conversation) otherwise Forbidden
+  post = Posting.create(author: user, content, at: now)
+  node = Conversing.reply(item: post, parent, at: now)
+  answer (post, node)

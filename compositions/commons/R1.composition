@@ -1,0 +1,5 @@
+reaction CreatedPostRefreshesDerivedContent
+  when Posting.create(content) : (post)
+  then
+    Formatting.setSource(target: post, source: content)
+    Linking.setLinksFrom(source: post, content)

@@ -47,6 +47,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "composition"
+version = "0.1.0"
+dependencies = [
+ "pest",
+ "pest_derive",
+ "source",
+]
+
+[[package]]
 name = "concept"
 version = "0.1.0"
 dependencies = [

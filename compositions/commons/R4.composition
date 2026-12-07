@@ -1,0 +1,12 @@
+reaction ReplyNotifiesWatchers
+  when Conversing.reply(item, parent, at)
+  where
+    conversation = Conversing.getConversation(parent)
+    replyAuthor = Posting.getPost(item).author
+    parentAuthor = Posting.getPost(Conversing.getItem(parent)).author
+    each subscriber in Subscribing.getSubscribers(conversation)
+    username = Authenticating.getById(subscriber).username
+    subscriber is not replyAuthor and subscriber is not parentAuthor
+    not Posting.isMentioned(post: item, handle: username)
+  then Notifying.notify(recipient: subscriber, kind: "followed_reply", subject: item,
+                        link: item, at)

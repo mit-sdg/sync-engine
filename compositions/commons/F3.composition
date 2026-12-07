@@ -1,0 +1,11 @@
+view theTaskList(list, at) : optional (list, title, members, present, openTasks)
+  detail = TaskLists.getCategoryDetail(list)
+  title = detail.description
+  members : many (user, displayName)
+    each p in Profiling.getProfilesOf(taskListMembers(detail.name))
+    include user, displayName from p
+  present : many (user)
+    each user in TaskListMembership.getHoldersOfRoleNamed(context: list,
+                                                          name: taskListMemberRole)
+  openTasks = count(each t in TaskLists.getItems(list)
+                    where Tasking.getTask(task: t, at).state is Open)

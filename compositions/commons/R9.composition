@@ -1,0 +1,13 @@
+reaction DeletedPostClearsSatellites
+  when Posting.delete(post)
+  then
+    Formatting.clear(post)
+    Reacting.clearTarget(post)
+    Pinning.clearItem(post)
+    Bookmarking.clearItem(post)
+    Tagging.clearTarget(post)
+    Tracking.unregister(post)
+    Linking.clearLinks(source: post)
+    Linking.clearBacklinks(target: post)
+    if node = Conversing.getNodeByItem(post) where not Conversing.hasChildren(node)
+      Conversing.remove(node)

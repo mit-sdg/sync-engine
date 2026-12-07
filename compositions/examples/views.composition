@@ -1,0 +1,38 @@
+view signedInUser(session) : optional (user)
+  user = Sessioning.current(session)
+
+view mayModerate(user)
+  Roling.has(user, capability: Moderate) or Roling.isAdmin(user)
+
+view feedFor(user, size: Count) : many (post, author, title)
+  each post in Publishing.published()
+  p = Posting.post(post)
+  include author, title from p
+  order by p.pinned descending, p.createdAt descending
+  limit size
+
+view threadStats(conversation) : (replies, optional lastActivity, participants)
+  posts = publicPosts(conversation)
+  replies = count(each p in posts where exists Conversing.parent(p.node))
+  lastActivity = max(each p in posts select p.createdAt)
+  participants = distinct(each p in posts select p.author)
+
+view homeFeed() : many (conversation, optional category, tags, locked, post,
+                         replies, optional lastActivity, participants)
+  each c in Conversing.byLastActivity()
+  intact(c.item)
+  conversation = c.conversation
+  category = Categorizing.home(item: c.item)
+  tags = Tagging.tags(target: c.item)
+  locked = Locking.isLocked(target: c.conversation)
+  p = Posting.post(post: c.item)                       -- no post: the row is left out
+  post : (author, content, createdAt)                  -- a nested row
+    include author, content, createdAt from p
+  include replies, lastActivity, participants from threadStats(conversation)
+
+view gradebook(course) : many (student, cells)
+  each student in Rostering.students(course)
+  cells : many (item, optional score, optional status)
+    each item in Grading.items(course)
+    include score, status from Grading.grade(student, item)   -- null if there is no grade
+  order by student.name

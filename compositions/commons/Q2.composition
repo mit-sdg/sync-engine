@@ -1,0 +1,6 @@
+request trashItem(session, item) at "/trash/trash"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check item in Posting.Posts otherwise NotFound
+  Trashing.trash(item, by: user, at: now)
+  answer (item)

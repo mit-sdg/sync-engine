@@ -1,0 +1,8 @@
+reaction PublishedAssignmentAssignsAudienceStudents
+  when Assigning.publish(at) : (assignment, audience, targets)
+  where
+    each student in Rostering.getActiveStudents()
+    audience is Everyone or (audience is Targets and student.section in targets)
+  then
+    Assigning.assign(assignment, assignee: student.user, at)
+      on ReleaseAlreadyExists: ignore

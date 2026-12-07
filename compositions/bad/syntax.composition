@@ -1,0 +1,27 @@
+on Missing: ignore
+constant broken = App.read()
+
+reaction BrokenTrigger
+  after
+    started
+  then App.read()
+
+reaction UnknownSection
+  after App.read()
+  middle
+  then App.read()
+
+reaction BrokenFact
+  when started
+  where
+    item =
+  then App.read()
+
+view bad()
+  collect;
+
+request malformed()
+  App.read(1, 2)
+  App.write()
+    on AlreadyExists: answer ()
+  answer ()

@@ -1,0 +1,4 @@
+request setDisplayName(session, displayName) at "/profiles/setDisplayName"
+  user = activeUser(session) otherwise Unauthorized
+  Profiling.setDisplayName(user, displayName)
+  answer (user)

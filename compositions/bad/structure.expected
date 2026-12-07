@@ -1,0 +1,15 @@
+MissingBody 1:1: error: This line needs an indented body.
+MissingTrigger 3:10: error: This reaction has no trigger.
+  Start the reaction body with `when` or `after`.
+MissingThen 6:10: error: This reaction has no `then` section.
+  Add `then` followed by its steps.
+SectionOrder 11:3: error: This reaction section is repeated or out of order.
+  Start with `when` or `after`, follow with `where` if needed, and end with `then`.
+UnexpectedBody 15:3: error: This line cannot open an indented body.
+RepeatedViewClause 19:3: error: This clause is already written for these rows.
+ViewTail 20:3: error: This line must come before the view's final clauses.
+  Put `order by`, `limit`, and `offset` after every fact and nested field.
+CodeViewType 22:31: error: A view written in code needs a type for this part.
+  Write the type after a colon.
+ElseWithoutIf 26:3: error: This branch has no matching `if`.
+  Put it immediately after the preceding branch, at the same indentation as that branch's opener.

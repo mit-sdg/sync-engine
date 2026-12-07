@@ -1,0 +1,31 @@
+reaction UnpinReviewsOfArchived
+  when Publishing.archive(item)
+  where each review in Reviewing.pinned(item)
+  then Reviewing.unpin(review)
+
+reaction ArchiveUpheldPosts
+  when Flagging.uphold(flag)
+  where
+    target = Flagging.flagDetails(flag).target
+    target is a Posting.Post
+  then Publishing.archive(item: target)
+
+reaction ReplyNotifiesWatchers
+  when Commenting.add(target: post, author) : (comment)
+  where
+    owner = Posting.post(post).author
+    each watcher in Subscribing.subscribers(target: post)
+    watcher is not author and watcher is not owner
+  then Notifying.notify(recipient: watcher, kind: NewComment, subject: comment)
+
+reaction PurgeClearsPost
+  when Trashing.purge(item)
+  then
+    Formatting.clear(target: item)
+    Linking.clearLinks(source: item)
+    if Locking.isLocked(target: item)
+      Locking.unlock(target: item)
+    if post = Posting.post(item)
+      Posting.delete(post)
+    else if node = Conversing.nodeOf(item) where no Conversing.children(node)
+      Conversing.remove(node)
