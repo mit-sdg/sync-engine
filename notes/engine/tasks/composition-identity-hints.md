@@ -58,3 +58,23 @@ warnings.
 ## Report back
 
 The new entries for the bad fixture, line counts, and judgment calls.
+
+## Addendum (2026-12-07): two more, from the forum port
+
+4. **A concept's own member, answered by that concept, is a member.** When a
+   query of concept C answers an identity of one of C's own sets (for
+   example `node = Conversing.getNodeByItem(post)`), that identity counts as
+   tested for that set, both here and for `ConditionNotFound`, until the
+   path writes to C. A concept that answers a non-member of its own set is
+   a concept bug, and the generated member check still faults at run time.
+   The forum then drops tests such as `node in Conversing.Nodes and not
+   Conversing.hasChildren(node)` (posts.composition:42, 69;
+   notifications.composition:22; purge.composition:20).
+5. **A field answered under its own name.** `answer (user, account.username,
+   account.email, profile)` answers `username` and `email`, as a field passed
+   to a call fills the part of the same name (language section 3). Today
+   this reads "This is not a step." (profiles.composition:50,
+   auth.composition:55, roles.composition:35).
+
+Update the language note's examples if needed is not your job; list what
+you changed in the report.
