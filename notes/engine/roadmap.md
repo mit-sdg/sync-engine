@@ -112,11 +112,15 @@ and has no known bugs before anything is optimized or extended.
   conditions directly; value types are known by name across the app; a
   concept's own members answered by it count as members; `answer
   (account.username)` answers `username`.
-- Running: the fixture replay; reviews of the generated app and of the
-  identity analysis (Astra asked for fixes: two wrongly quieted
-  `ConditionNotFound` cases, an undercount, missed proofs).
-- Next: the review fixes (the generated app's readability and size among
-  them), then the before/after comparison.
+- Done since: the identity analysis review fixes (two reviewers); the
+  generated app's review fixes (returned members checked, name capture,
+  set inputs, after-run archiving, fewer clones, views without a write
+  flow); advisor round 23 (identity singletons set by startup, text into
+  identities through computations, `app.without_reactions`); the forum
+  builds its generated app (about 20,700 lines) with clippy clean.
+- Running: the fixture replay for real; a second review round of the
+  generated app (Astra and Sol).
+- Next: the before/after comparison once the fixtures pass.
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 
