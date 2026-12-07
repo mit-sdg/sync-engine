@@ -71,3 +71,73 @@ Do **not** have `build.rs` write into the source tree (breaks read-only builds a
 ### Verdict: **NOT HAPPY**
 
 Close—fix the `Computations` trait/field collision, the 4-variant `ActionOutcome`, context-aware identity wire decoding, and the missing query-boundary / sibling-conflict / `secure_random` hooks, then build.
+
+## Opus 5.5
+
+## Running compositions (round 22): review of `06-running-compositions.md`
+
+**Verdict: NOT HAPPY.** M1–M4 below are small and local; with them fixed, I'm happy. The overall shape is right and buildable: static dispatch, one generated function per action that does the member check, the savepoint, the call and the reactions, plus views as functions and a registry only at the transport. The four must-changes are places where the note, as written, doesn't compile, can't do what it promises, or contradicts a decision.
+
+### Must change
+
+**M1. Decoding an identity needs context.** `decode(&Value) -> Result<Self, BadInput>` can't reject a wrong-kind identity. The kind is the identity's origin, origins are assigned when the store is created, and `as` instances share a Rust type but not an origin. A parameter filled by several types (`Target = Posting.Post or Commenting.Comment`) needs a set of allowed origins. Also, `Ref` contains a per-process `namespace`, which must never reach the wire.
+
+```rust
+pub trait Wire: Sized {
+    fn encode(&self, cx: &WireCx) -> Value;
+    fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput>;
+}
+// WireCx maps each stable origin name ("Topics.Categories") to its origin
+// number, and back; an identity encodes as "<origin>-<number>".
+```
+
+Encoding by origin name rather than number keeps wire identities stable across restarts. That is the same stable origin record the store note already requires for persistence.
+
+**M2. `Concepts { …, computations: Computations }` uses a trait as a field type.** That doesn't compile. Either follow the same convention as concepts (`crate::Computing` implements `Computations`, and views written in code likewise), or make `App<C: Computations>` generic. I'd use the convention, for consistency with question 1.
+
+**M3. What AfterRunning stores for each run can't be a parameter or a fixed type.** Each pending run carries its own reaction's trigger values, which differ per reaction. Concept parameters are identities only (round 18), and a spec written once inside the engine can't name app types. So generate the run's type per app, as a value type in the app's `values` module:
+
+```rust
+pub enum AfterRun { NotificationQueuesEmail { recipient: User, at: Time, notification: Notification }, … }
+// AfterRunning: a seq of Runs with an AfterRun value, a Status is Pending or Failed, and a trace id when failed
+```
+
+- **Make it a seq.** Runs execute in the order of their triggering calls, so a set doesn't fit.
+- **Delete a run when it's done.** Keeping `Done` rows grows the state forever; only failed runs need to stay, for their trace ids.
+
+**M4. The flow tree can't sit in `OUT_DIR` if it's to be "diffed in review".** Build scripts shouldn't write outside `OUT_DIR`, and `OUT_DIR` isn't tracked. Produce it the way snapshots are produced: `cargo run -p codegen -- flow-tree app/`, plus a test that fails when the tracked `app/flow-tree.txt` is stale (`UPDATE_EXPECTED=1` refreshes it). That's the pattern the repo already uses.
+
+### Should change
+
+- **Requesting with no state:** drop it. A concept with no state and no actions is a hook for a feature nobody has designed, and guideline 17 rules that out. Add it when it holds something real, such as idempotency keys.
+- **Who runs `after` runs, and with what time.** Say it explicitly. Have `app.drain_after(now, seed) -> Vec<AfterOutcome>` called by the transport after it sends the answer. The fixture harness calls it explicitly, so tests stay deterministic, and runs never add latency to a request.
+- **Secure randomness at the request boundary.** Session tokens must come from a secure source (decided), but `delete_post(now, seed, input)` passes only a replayable seed. Add an entropy argument, or an entropy source given to `App::new`. Tests pass fixed bytes; production passes OS randomness. Guideline 14 (no input or output in the core) still holds.
+- **Engine APIs the generated code needs.** They're small, but they should be named in the note:
+  - `flow.savepoint() -> Mark` and `flow.undo_to(mark)`: replay the undo log down to the mark. The "touched" set doesn't need to shrink, since checking extra rows is harmless.
+  - `flow.faulted() -> bool`, so an action-call function stops at the first fault instead of running more reactions.
+  - `State::tx(&self, …)` instead of `&'a mut self`. `Tx` only holds `&State` anyway, and `&mut` makes the generated context fight the borrow checker once reactions recurse into other concepts.
+- **The action-call function's signature.** State it, because it settles the borrow plan:
+
+  ```rust
+  fn posting_delete(cx: &Cx, flow: &mut Flow, post: PostId) -> Call<(), DeleteRefusal>;
+  // Cx: &states, &concepts, &computations; Call::{Done(T), Refused(R), Faulted}
+  ```
+
+  `where` sections read through `&*flow` and gather owned cases (identities are `Copy`, values are cloned) into a `Vec`. Then the `then` sections run with `&mut flow`. Views return owned rows for the same reason.
+- **The golden fixtures need identities and times normalized.** Commons' identities are Mongo ids and the port's are origin-number strings. The harness should map each identity to a placeholder in order of first appearance, and take times from a fixed clock, before comparing field by field. Otherwise every fixture differs on identities alone. This is the first goal, so specify it now.
+
+### The five questions
+
+1. **Naming convention vs. a generated trait:** use the convention. The concept traits are already generated (`posting::Actions`). A second trait adds nothing, and making `App` generic over every concept would put type parameters everywhere. A missing struct is a clear compile error naming the module. Generate a compile-time assertion that names the convention:
+
+   ```rust
+   const _: fn() = || { fn implements<T: posting::Actions + posting::Queries>() {} implements::<posting::Posting>(); };
+   ```
+
+2. **Running siblings:** the rules are right. Three additions:
+   - Stop at the first recorded fault.
+   - A refused action sets off nothing, so a handler's undo never has to remove `after` records.
+   - Recursion depth is bounded by the depth of the acyclic graph checked at build time, while fan-out from `each` is a loop, not recursion, so the stack is safe.
+3. **Built-in concepts:** yes for AfterRunning, with M3. No for Requesting, for now.
+4. **Wire and decision 7:** yes, with M1. For decision 7, `Clone + Eq + Hash + Debug + Wire`, plus `Ord` where ordered, is enough. Say how `Value` holds decimals: as text, so nothing passes through a float. Also say how `null` versus an absent key reaches a value's decoder; that's the known nullable-input gap.
+5. **The flow tree:** yes, as a tracked snapshot (M4). Make it deterministic in declaration and name order, so a diff shows only real changes.
