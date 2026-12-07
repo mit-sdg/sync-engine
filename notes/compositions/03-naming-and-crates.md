@@ -46,6 +46,8 @@ tests goes under `fixtures/` (`fixtures/concepts/{examples,bad}`,
 an example app is a crate under `example-apps/`, with its source beside it
 (`example-apps/forum/app/`: `Forum.app`, `concepts/`, `compositions/`);
 `crates/` holds only the engine's own crates (decided 2026-12-07, the lead
-designer). The repository's root keeps only the README, the workspace files,
+designer); the crate that compiles and runs generated code for the example
+concepts and the Blog app is test infrastructure, `crates/codegen-tests`
+(renamed from `examples`, 2026-12-07). The repository's root keeps only the README, the workspace files,
 `crates/`, `example-apps/`, `fixtures/`, and `notes/`, so users do not land on
 test data first.

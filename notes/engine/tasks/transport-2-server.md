@@ -66,7 +66,7 @@ corrupt the app.
 - **Logs:** one line per request to stderr (method, path, status, code,
   duration, trace id); never bodies or cookies.
 
-## Tests (against the Blog app from `crates/examples`, as a dev-dependency)
+## Tests (against the Blog app from `crates/codegen-tests`, formerly `crates/examples`, as a dev-dependency)
 
 Every bullet above, over real HTTP on `127.0.0.1:0` with hyper's client,
 including: malformed and duplicate-key JSON; deep nesting; oversized and
