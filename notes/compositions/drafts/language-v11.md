@@ -116,7 +116,7 @@ happens when it finds nothing depends on where it stands:
   receives the missing value and the call runs (`Rostering.students(section:
   none)`); a **required part** in a `where` section or a view body: the call
   is skipped and finds nothing (no row, or an empty list), even for a
-  `: (…)` query; a required part in a step needs a present value, so bind it
+  `: (…)` query, so the build treats such a call as a lookup; a required part in a step needs a present value, so bind it
   first (`otherwise none` does not make it present). A call that is never
   missing, such as a computation, may be an argument.
 

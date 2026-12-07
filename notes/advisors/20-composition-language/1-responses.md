@@ -734,3 +734,56 @@ The other options:
 - **(b), one word everywhere,** hides that difference in exactly the place where order and failure matter.
 - **(c), `for each` everywhere,** is v9's form, which the lead designer already found confusing in declarative sections.
 - **(a), as v10 stands,** is right apart from list expressions. They're declarative, yet use the loop word; S1 fixes that.
+
+## Round 6 (v11, confirmation)
+
+### Gemini 4 Neon
+
+### Round-5 items
+
+Every round-5 item is resolved cleanly:
+
+- **`include … from <lookup>` (Must #1):** Now follows `=` exactly—bare drops the case when nothing is found, `otherwise none` keeps it with missing fields, and including from a maybe-missing name or optional column gives missing fields. No more silent semantic flips when refactoring a temporary variable.
+- **`homeFeed` example (Must #2):** Lifting `p = Posting.post(post: c.item)` to the outer body makes the nested `post : (author, content, createdAt)` field genuinely total.
+- **`each` vs. `for each` (Should #1):** One zero-exception rule—`each` describes items in `where`, views, and list expressions; `for each` loops over a block in steps.
+- **Section 8 spacing nit (Should #2):** Gone.
+
+The remaining v11 refinements—missing arguments following optional vs. required parts, helpful hints on bare row-valued calls in views, `Result<…, NotFound>` for code-backed views, and one-action-per-handled-step—all tighten the spec without adding complexity.
+
+### Must change
+
+None.
+
+### Verdict: **HAPPY**
+
+Clean, cohesive, teachable, and ready to build.
+
+### Opus 5.5
+
+**Verdict: HAPPY.** Nothing must still change. One wording nit below.
+
+**My round-5 items:**
+- **S1 (`each` in list expressions): resolved.** `each` now describes and `for each` only loops over a block in steps, and the `threadStats` example uses `each`.
+- **S2 (generated `NotFound` from a view written in code): resolved.** A `: (…)` query on the handle returns `Result<Row, NotFound>`, the function returns `Result<…, NotFound>`, the caller maps it by context, and the flow tree lists its codes.
+- **S3 (the forum's identity): resolved by my fallback.** The suggestion of a view for a query with no inputs is gone. I'd still welcome a constant for such a query later, but it's not blocking.
+- **Nits: resolved.** Codes are shown with their types, "only what decides goes in `where`" is stated as style, and `where` as a guard is explained.
+
+**The new rules hold together:**
+- A missing argument now depends on the called part. That's the right split: an optional part receives `none`, and a required part skips the call in declarative sections and must be bound first in steps.
+- `include … from <lookup>` now leaves the case out, the same as `=`.
+- The hint for a bare call that returns a row, plus predicate names, covers the view-condition concern.
+- One action per step under a handler removes the question of which call a handler belongs to.
+
+**The wording nit:** a `: (…)` query whose required argument may be missing is skipped in a declarative section, so it may find nothing. Section 3 should add "so the build treats it as a lookup". Otherwise a total `: (fields)` view could contain one without `otherwise none`, and a `not` in front of it is rejected as maybe-missing.
+
+### GPT-6.2 Astra
+
+Yes. V11 resolves my round-5 items. `Rostering.students(section: none)` runs when `section` is optional. If a required argument is missing, a declarative read skips the call; a step must first establish a present value. That distinguishes absence from a stale identity, which reaches the call and follows its membership rule.
+
+The syntax now has a reliable scope cue: `each` describes rows; `for each` opens a step block. Bare view predicates remain filters, not actions. In `homeFeed`, the outer lookup drops a feed item with no post, and the nested field shapes a post already found.
+
+A handler attaches to exactly one action call. A code-backed view reads on its caller’s flow, propagates `NotFound` in the caller’s context, and exposes its possible codes in the flow tree.
+
+Nothing must still change.
+
+**Verdict: HAPPY**
