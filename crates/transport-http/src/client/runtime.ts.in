@@ -1,0 +1,89 @@
+const httpErrors = [
+  "BadInput", "Unauthorized", "Forbidden", "NotFound", "MethodNotAllowed",
+  "UnsupportedMediaType", "PayloadTooLarge", "RequestTimeout", "Unavailable",
+] as const;
+
+export type ClientError = (typeof httpErrors)[number]
+  | "InvalidInput" | "NetworkError" | "InvalidResponse";
+
+export type Result<Value, ErrorCode extends string> =
+  | { ok: true; value: Value }
+  | { ok: false; error: ErrorCode | ClientError; committed?: true; trace?: string };
+
+export type ClientOptions = {
+  /** Server origin or proxy prefix. The app's contract path is appended. */
+  baseUrl?: string;
+  credentials?: RequestCredentials;
+};
+
+type CallArgs = {
+  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"]];
+}[keyof Requests];
+
+function hasCode<Code extends string>(codes: readonly Code[], value: unknown): value is Code {
+  return codes.some((code) => code === value);
+}
+
+export function createClient({ baseUrl = "", credentials = "same-origin" }: ClientOptions = {}) {
+  const base = baseUrl.replace(/\/+$/, "");
+
+  async function call<Address extends keyof Requests>(
+    ...args: [address: Address, input: unknown] & Extract<CallArgs, [NoInfer<Address>, unknown]>
+  ): Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>> {
+    const address = args[0];
+    if (!Object.hasOwn(routes, address)) return { ok: false, error: "InvalidInput" };
+
+    const route: { path: string; errors: readonly Requests[Address]["error"][] } = routes[address];
+    let body: string | undefined;
+    try {
+      body = JSON.stringify(args[1], (_key, value: unknown) => {
+        if (typeof value === "number" && !Number.isSafeInteger(value)) {
+          throw new RangeError("Wire numbers must be safe integers");
+        }
+        return value;
+      });
+    } catch {
+      return { ok: false, error: "InvalidInput" };
+    }
+    if (body === undefined) return { ok: false, error: "InvalidInput" };
+
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetch(base + route.path, {
+        method: "POST",
+        credentials,
+        headers: { "Content-Type": "application/json" },
+        redirect: "error",
+        body,
+      });
+      text = await response.text();
+    } catch {
+      return { ok: false, error: "NetworkError" };
+    }
+
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { ok: false, error: "InvalidResponse" };
+    }
+    if (response.ok) return { ok: true, value: data as Requests[Address]["answer"] };
+
+    if (typeof data !== "object" || data === null || !("error" in data)) {
+      return { ok: false, error: "InvalidResponse" };
+    }
+    const error = hasCode(route.errors, data.error) || hasCode(httpErrors, data.error)
+      ? data.error
+      : "InvalidResponse";
+    return {
+      ok: false,
+      error,
+      ...("committed" in data && data.committed === true ? { committed: true } : {}),
+      ...("trace" in data && typeof data.trace === "string" ? { trace: data.trace } : {}),
+    };
+  }
+
+  return {
+    call,
+    requests: {

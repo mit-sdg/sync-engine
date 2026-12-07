@@ -60,6 +60,18 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/app.rs"));
 }
 
+/// The forum's HTTP contract.
+pub fn http() -> transport_http::Contract {
+    transport_http::Contract::new("/api").session(transport_http::SessionCookie {
+        name: "__Host-forum",
+        input: "session",
+        issue: "login",
+        token: "session",
+        expiry: "expiresAt",
+        clear: &["logout", "changePassword"],
+    })
+}
+
 #[cfg(test)]
 #[path = "../tests/wire_replay/mod.rs"]
 mod wire_replay;

@@ -263,6 +263,7 @@ dependencies = [
  "pulldown-cmark",
  "scrypt",
  "serde_json",
+ "transport-http",
 ]
 
 [[package]]

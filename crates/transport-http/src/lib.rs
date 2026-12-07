@@ -2,6 +2,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod client;
 mod contract;
 mod http;
 mod json;
@@ -17,6 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub use client::client_ts;
 pub use contract::{Contract, ContractError, ContractIssue, SessionCookie};
 pub use server::serve;
 pub use writer::{RunError, WriterHandle};
