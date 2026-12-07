@@ -138,38 +138,7 @@ impl Node<'_> {
         if self.rule() == Rule::call {
             Some(Answer::Call(self.call()?))
         } else {
-            let fields = self
-                .children()
-                .map(|field| {
-                    let field = field.argument()?;
-                    match field.value {
-                        ArgumentForm::Labelled { name, value } => Some(AnswerField {
-                            name,
-                            value: Some(value),
-                        }),
-                        ArgumentForm::Shorthand { name, fields } => {
-                            if let Some(last) = fields.last().cloned() {
-                                Some(AnswerField {
-                                    name: last,
-                                    value: Some(Located {
-                                        at: field.at,
-                                        value: Expression::Fields {
-                                            row: Box::new(Located {
-                                                at: name.at,
-                                                value: Expression::Name(name),
-                                            }),
-                                            fields,
-                                        },
-                                    }),
-                                })
-                            } else {
-                                Some(AnswerField { name, value: None })
-                            }
-                        }
-                        ArgumentForm::Unlabelled(_) => None,
-                    }
-                })
-                .collect::<Option<_>>()?;
+            let fields = self.children().map(Self::argument).collect::<Option<_>>()?;
             Some(Answer::Fields(fields))
         }
     }

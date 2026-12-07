@@ -62,6 +62,7 @@ pub enum Kind {
     AnswerShape,
     AnswerLookup,
     AnswerCall,
+    UnnamedAnswerField,
     HandlerCall,
     UnknownRefusal,
     RepeatedHandler,
@@ -302,6 +303,10 @@ pub(super) fn error(kind: Kind, at: Position) -> Diagnostic {
         Kind::AnswerLookup => (
             "A possibly missing call cannot be answered directly.",
             Some("Name the lookup first and say what happens with `otherwise`."),
+        ),
+        Kind::UnnamedAnswerField => (
+            "This answer expression needs a field name.",
+            Some("Name the field, for example `answer (time: now)`."),
         ),
         Kind::AnswerCall => (
             "Only a view or query can be answered directly.",

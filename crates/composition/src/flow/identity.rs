@@ -3,14 +3,14 @@ mod proof;
 mod reaches;
 mod value;
 
-use std::collections::VecDeque;
+use std::collections::HashSet;
 
-use crate::{check::effects::TrustedChecks, checked as c};
+use crate::checked as c;
 
 use self::calls::expression_writes;
 use self::proof::Proofs;
 pub(super) use self::reaches::Hint;
-use self::reaches::{Calls, TriggeredBy};
+use self::reaches::Reaches;
 use self::value::{Part, Scope, Summary, Token, Value, input, leaves, project, wrap};
 use super::{
     graph::{Graph, Write},
@@ -22,9 +22,9 @@ pub(super) fn check<'a>(
     graph: &Graph,
     footprints: &[Vec<Write<'_>>],
     view_order: &[c::DeclarationId],
-) -> (Vec<Vec<Hint<'a>>>, TrustedChecks) {
+) -> (Vec<Vec<Hint<'a>>>, HashSet<(c::Site, String)>) {
     let mut views = vec![Summary::default(); program.declarations.len()];
-    let mut trusted = TrustedChecks::new();
+    let mut trusted = HashSet::new();
     for id in view_order {
         if let c::Body::View(view) = &program.declarations[id.0].body
             && let c::ViewBody::Facts(rows) = &view.body
@@ -35,7 +35,7 @@ pub(super) fn check<'a>(
             }
             let mut check = Check::new(program, graph, footprints, &views);
             check.view(rows, &mut scope);
-            trusted.extend(check.trusted);
+            trusted.extend(check.trusted.into_iter().flatten());
             views[id.0] = scope.summary();
         }
     }
@@ -52,23 +52,18 @@ pub(super) fn check<'a>(
                         input(&program.types, &part.part, part.local.value.ty),
                     );
                 }
-                check.calls = Some(Calls::default());
+                check.reaches = Some(Reaches::default());
                 check.steps(&request.steps, scope);
-                trusted.extend(std::mem::take(&mut check.trusted));
-                while let Some((id, scope, parent)) = check.pending.pop_front() {
-                    if let c::Body::Reaction(reaction) = &program.declarations[id.0].body {
-                        check.parent = parent;
-                        check.reaction(id, reaction, scope);
-                    }
-                }
+                trusted.extend(check.trusted.take().into_iter().flatten());
+                hints.push(check.after());
             }
             c::Body::Reaction(reaction) => {
-                check.reaction(c::DeclarationId(index), reaction, scope);
-                trusted.extend(check.trusted);
+                check.reaction(c::DeclarationId(index), reaction, scope, None);
+                trusted.extend(check.trusted.into_iter().flatten());
+                hints.push(Vec::new());
             }
-            _ => {}
+            _ => hints.push(Vec::new()),
         }
-        hints.push(check.calls.map_or_else(Vec::new, |calls| calls.hints()));
     }
     (hints, trusted)
 }
@@ -78,10 +73,8 @@ struct Check<'a, 'p> {
     graph: &'p Graph,
     footprints: &'p [Vec<Write<'p>>],
     proofs: Proofs<'p, 'a>,
-    parent: TriggeredBy,
-    calls: Option<Calls<'a>>,
-    trusted: TrustedChecks,
-    pending: VecDeque<(c::DeclarationId, Scope<'a>, TriggeredBy)>,
+    reaches: Option<Reaches<'a>>,
+    trusted: Option<HashSet<(c::Site, String)>>,
 }
 
 impl<'a, 'p> Check<'a, 'p> {
@@ -96,10 +89,8 @@ impl<'a, 'p> Check<'a, 'p> {
             graph,
             footprints,
             proofs: Proofs(views),
-            parent: TriggeredBy::Request,
-            calls: None,
-            trusted: TrustedChecks::new(),
-            pending: VecDeque::new(),
+            reaches: None,
+            trusted: Some(HashSet::new()),
         }
     }
 
@@ -112,20 +103,56 @@ impl<'a, 'p> Check<'a, 'p> {
         }
     }
 
-    fn reaction(&mut self, id: c::DeclarationId, reaction: &'a c::Reaction, mut scope: Scope<'a>) {
+    fn reaction(
+        &mut self,
+        id: c::DeclarationId,
+        reaction: &'a c::Reaction,
+        mut scope: Scope<'a>,
+        trigger: Option<&c::ConceptCall>,
+    ) {
         for fact in &reaction.where_ {
             self.fact(fact, &mut scope);
         }
         match &reaction.trigger {
             c::Trigger::When(triggers) => {
-                for trigger in triggers {
-                    self.before_siblings(self.graph.when(&trigger.action), id, &mut scope);
+                for case in triggers
+                    .iter()
+                    .filter(|case| trigger.is_none_or(|action| action == &case.action))
+                {
+                    self.before_siblings(self.graph.when(&case.action), id, &mut scope);
                 }
             }
             c::Trigger::Started => self.before_siblings(&self.graph.model.started, id, &mut scope),
             c::Trigger::After(_) => {}
         }
+        if reaction
+            .where_
+            .iter()
+            .any(|fact| matches!(fact.form, c::FactForm::Each(_)))
+        {
+            for write in &self.footprints[id.0] {
+                scope.write(&write.site.action.instance);
+            }
+        }
         self.steps(&reaction.then, scope);
+    }
+
+    fn after(&mut self) -> Vec<Hint<'a>> {
+        while let Some((id, scope, following)) = self
+            .reaches
+            .as_mut()
+            .and_then(|trace| trace.after.pop_front())
+        {
+            if let Some(trace) = &mut self.reaches {
+                trace.following = following;
+            }
+            if let c::Body::Reaction(reaction) = &self.program.declarations[id.0].body {
+                self.reaction(id, reaction, scope, None);
+            }
+        }
+        self.reaches
+            .take()
+            .map_or_else(Vec::new, |trace| trace.hints)
     }
 
     fn steps(&mut self, steps: &'a [c::Step], mut scope: Scope<'a>) -> Option<Scope<'a>> {
@@ -154,9 +181,14 @@ impl<'a, 'p> Check<'a, 'p> {
                     let mut selected = scope.clone();
                     let mut writes = Vec::new();
                     walk::steps(body, &mut |expr| {
-                        expression_writes(self.graph, self.footprints, expr, &mut writes);
+                        for instance in expression_writes(self.graph, self.footprints, expr) {
+                            super::add_once(&mut writes, &instance);
+                        }
                     });
-                    self.each_with_writes(each, &mut selected, &writes);
+                    self.each(each, &mut selected);
+                    for instance in &writes {
+                        selected.write(instance);
+                    }
                     self.steps(body, selected);
                     for instance in writes {
                         scope.write(instance);
@@ -211,7 +243,7 @@ impl<'a, 'p> Check<'a, 'p> {
     }
 
     fn bind(&mut self, bind: &'a c::Bind, scope: &mut Scope<'a>) {
-        let value = self.expr(&bind.value, scope);
+        let mut value = self.expr(&bind.value, scope);
         if bind.missing != c::Missing::Keep
             || bind
                 .pattern
@@ -219,6 +251,10 @@ impl<'a, 'p> Check<'a, 'p> {
                 .any(|part| part.missing != c::Missing::Keep)
         {
             self.proofs.present(&bind.value, scope);
+        } else if bind.value.value.presence == c::Presence::MaybeMissing {
+            let mut selected = scope.clone();
+            self.proofs.present(&bind.value, &mut selected);
+            scope.remember_presence(selected, &mut value);
         }
         for part in &bind.pattern {
             let value = part.field.as_deref().map_or_else(
@@ -241,10 +277,6 @@ impl<'a, 'p> Check<'a, 'p> {
     }
 
     fn each(&mut self, each: &'a c::Each, scope: &mut Scope<'a>) {
-        self.each_with_writes(each, scope, &[]);
-    }
-
-    fn each_with_writes(&mut self, each: &'a c::Each, scope: &mut Scope<'a>, writes: &[&str]) {
         let mut list = project(self.expr(&each.list, scope), &Part::Item);
         self.proofs.present(&each.list, scope);
         for trace in &mut list.traces {
@@ -255,9 +287,6 @@ impl<'a, 'p> Check<'a, 'p> {
             }
         }
         scope.set(each.local.id, list);
-        for instance in writes {
-            scope.write(instance);
-        }
         if let Some(filter) = &each.filter {
             self.expr(filter, scope);
             self.proofs.assume(filter, true, scope);
@@ -275,12 +304,18 @@ impl<'a, 'p> Check<'a, 'p> {
                 self.narrow(value, expr.value.ty, scope)
             }
             List(items) => {
-                let mut items = items.iter().map(|item| self.expr(item, scope));
-                let mut list = items.next().unwrap_or_default();
+                let mut list = None::<Value<'a>>;
                 for item in items {
-                    list.join(item);
+                    let value = self.expr(item, scope);
+                    if let Some(earlier) = &mut list {
+                        let writes = expression_writes(self.graph, self.footprints, item);
+                        earlier.forget_members(&writes);
+                        earlier.join(value);
+                    } else {
+                        list = Some(value);
+                    }
                 }
-                wrap(list, Part::Item)
+                wrap(list.unwrap_or_default(), Part::Item)
             }
             Record(fields) => {
                 let mut row = Value::default();

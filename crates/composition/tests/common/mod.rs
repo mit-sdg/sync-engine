@@ -26,7 +26,8 @@ pub fn blog(extra: bool) -> (app::App, HashMap<String, concept::schema::Schema>)
     let mut text = fs::read_to_string(root().join("fixtures/apps/examples/Blog.app")).unwrap();
     if extra {
         add_schema(&mut schemas, PROBE);
-        text.push_str("  Probing\n");
+        add_schema(&mut schemas, PAIRING);
+        text.push_str("  Probing\n  Pairing [Item = Probing.Entry]\n");
         text.push_str("  Sessioning as EntrySessions [Subject = Probing.Entry]\n");
     }
     let reading = app::read(&text, &schemas);
@@ -58,6 +59,8 @@ actions
   add(email: optional Email) : (Entry, email: optional Email)
     refuses Rejected
   touch(Entry)
+  remove(Entry)
+  stash(items: seq of Entry)
   hide(Entry)
     refuses EntryNotFound
   set(Entry, email: optional Email)
@@ -65,7 +68,26 @@ actions
 queries
   isKnown(Entry) : (known: Boolean)
   emailOf(Entry) : (email: optional Email)
+  lookup(items: seq of Entry) : optional (Entry)
   entry(Entry) : optional (Entry, email: optional Email)
   entries() : many (Entry, email: optional Email)
   search(Email) : many (Entry)
+";
+
+const PAIRING: &str = "\
+concept Pairing [Item]
+
+purpose
+  Associate items with email addresses.
+
+principle
+  Ada associates an item with her email.
+
+state
+  a set of Pairs with
+    an Item
+    an optional Email
+
+actions
+  pair(Item, email: optional Email)
 ";

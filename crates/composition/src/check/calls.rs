@@ -217,21 +217,14 @@ impl Checker<'_> {
         arg: &w::Argument,
         inputs: &'f [c::Field],
     ) -> Option<&'f c::Field> {
-        let name = match &arg.value {
-            w::ArgumentForm::Labelled { name, .. } => name,
-            w::ArgumentForm::Shorthand { name, fields } => {
-                if let [part] = inputs {
-                    return Some(part);
-                }
-                fields.last().unwrap_or(name)
-            }
-            w::ArgumentForm::Unlabelled(_) => {
-                if let [part] = inputs {
-                    return Some(part);
-                }
-                self.error(Kind::UnlabelledArgument, arg.at);
-                return None;
-            }
+        if !matches!(arg.value, w::ArgumentForm::Labelled { .. })
+            && let [part] = inputs
+        {
+            return Some(part);
+        }
+        let Some(name) = argument_name(arg) else {
+            self.error(Kind::UnlabelledArgument, arg.at);
+            return None;
         };
         let found = inputs.iter().find(|part| part.name == name.value);
         if found.is_none() {
@@ -240,7 +233,12 @@ impl Checker<'_> {
         found
     }
 
-    fn argument_expr(&mut self, arg: &w::Argument, env: &Env, context: Context) -> c::Expr {
+    pub(super) fn argument_expr(
+        &mut self,
+        arg: &w::Argument,
+        env: &Env,
+        context: Context,
+    ) -> c::Expr {
         match &arg.value {
             w::ArgumentForm::Labelled { value, .. } | w::ArgumentForm::Unlabelled(value) => {
                 self.expression(value, env, context)
@@ -364,4 +362,12 @@ fn aggregate(name: &str) -> Option<c::Aggregate> {
 
 fn definitely_none(expr: &c::Expr) -> bool {
     matches!(expr.form, c::Expression::Literal(c::Literal::None))
+}
+
+pub(super) fn argument_name(arg: &w::Argument) -> Option<&w::Name> {
+    match &arg.value {
+        w::ArgumentForm::Labelled { name, .. } => Some(name),
+        w::ArgumentForm::Shorthand { name, fields } => Some(fields.last().unwrap_or(name)),
+        w::ArgumentForm::Unlabelled(_) => None,
+    }
 }

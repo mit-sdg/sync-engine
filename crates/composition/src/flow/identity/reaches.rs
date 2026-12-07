@@ -1,17 +1,17 @@
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 
-use crate::checked::{ConceptCall, Site};
+use crate::checked::{ConceptCall, DeclarationId, Site};
 
 use super::super::{add_once, call_name, location};
-use super::value::{Origin, Part};
+use super::value::{Origin, Part, Scope};
 
 pub(in crate::flow) struct Hint<'a> {
     origin: Origin<'a>,
     site: Site,
     call: &'a ConceptCall,
     part: &'a str,
-    further: Vec<&'a ConceptCall>,
+    further: Vec<Site>,
 }
 
 impl Hint<'_> {
@@ -45,95 +45,35 @@ impl Hint<'_> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub(super) enum TriggeredBy {
-    #[default]
-    Request,
-    When(usize),
-    After(usize),
-}
-
-impl TriggeredBy {
-    fn action(self) -> Option<usize> {
-        match self {
-            Self::Request => None,
-            Self::When(id) | Self::After(id) => Some(id),
-        }
-    }
-}
-
-struct Call<'a> {
-    parent: TriggeredBy,
-    action: &'a ConceptCall,
-    site: Site,
-    unchecked: Vec<(Origin<'a>, &'a str)>,
-    when: Vec<usize>,
-    after: Vec<usize>,
-}
-
 #[derive(Default)]
-pub(super) struct Calls<'a> {
-    roots: Vec<usize>,
-    calls: Vec<Call<'a>>,
+pub(super) struct Reaches<'a> {
+    pub hints: Vec<Hint<'a>>,
+    pub following: Vec<usize>,
+    pub after: VecDeque<(DeclarationId, Scope<'a>, Vec<usize>)>,
 }
 
-impl<'a> Calls<'a> {
-    pub fn record(
+impl<'a> Reaches<'a> {
+    pub fn unchecked(
         &mut self,
-        parent: TriggeredBy,
-        action: &'a ConceptCall,
+        origin: &Origin<'a>,
+        call: &'a ConceptCall,
         site: Site,
-        unchecked: Vec<(Origin<'a>, &'a str)>,
-    ) -> usize {
-        let id = self.calls.len();
-        match parent {
-            TriggeredBy::Request => self.roots.push(id),
-            TriggeredBy::When(parent) => self.calls[parent].when.push(id),
-            TriggeredBy::After(parent) => self.calls[parent].after.push(id),
-        }
-        self.calls.push(Call {
-            parent,
-            action,
-            site,
-            unchecked,
-            when: Vec::new(),
-            after: Vec::new(),
-        });
-        id
-    }
-
-    pub fn hints(&self) -> Vec<Hint<'a>> {
-        let mut found = Vec::<(usize, Hint<'a>)>::new();
-        let mut pending: Vec<_> = self.roots.iter().rev().copied().collect();
-        let mut after = VecDeque::new();
-        while let Some(id) = pending.pop().or_else(|| after.pop_front()) {
-            let call = &self.calls[id];
-            pending.extend(call.when.iter().rev().copied());
-            after.extend(call.after.iter().copied());
-            for (origin, part) in &call.unchecked {
-                if let Some((first, hint)) = found.iter_mut().find(|(_, h)| h.origin == *origin) {
-                    let mut parent = call.parent.action();
-                    while let Some(id) = parent {
-                        if id == *first {
-                            add_once(&mut hint.further, &call.action);
-                            break;
-                        }
-                        parent = self.calls[id].parent.action();
-                    }
-                } else {
-                    found.push((
-                        id,
-                        Hint {
-                            origin: origin.clone(),
-                            site: call.site,
-                            call: call.action,
-                            part,
-                            further: Vec::new(),
-                        },
-                    ));
-                }
+        part: &'a str,
+    ) {
+        if let Some(index) = self.hints.iter().position(|hint| &hint.origin == origin) {
+            let hint = &mut self.hints[index];
+            if self.following.contains(&index) && hint.site != site {
+                add_once(&mut hint.further, &site);
             }
+        } else {
+            self.hints.push(Hint {
+                origin: origin.clone(),
+                site,
+                call,
+                part,
+                further: Vec::new(),
+            });
+            self.following.push(self.hints.len() - 1);
         }
-        found.into_iter().map(|(_, hint)| hint).collect()
     }
 }

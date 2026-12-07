@@ -1,7 +1,5 @@
-use std::collections::HashMap;
-
 use super::{Checker, Header};
-use crate::{CheckDiagnostic, Kind, checked as c, messages};
+use crate::{CheckDiagnostic, Kind, checked as c, flow::Effect, messages};
 
 pub(crate) enum Event {
     Call(CallEvent),
@@ -94,14 +92,11 @@ impl Checker<'_> {
     }
 }
 
-pub(crate) type TrustedChecks = HashMap<c::Site, Vec<(String, c::Identity)>>;
-
-pub(crate) fn warn_conditions(
+pub(super) fn condition_warnings(
     declarations: &[c::Declaration],
     effects: &[Vec<Event>],
-    trusted: &TrustedChecks,
-    diagnostics: &mut Vec<CheckDiagnostic>,
-) {
+) -> Vec<((c::Site, String), CheckDiagnostic)> {
+    let mut warnings = Vec::new();
     for event in effects.iter().flatten() {
         let Event::Call(call) = event else { continue };
         let Some(site) = call.condition else { continue };
@@ -117,20 +112,36 @@ pub(crate) fn warn_conditions(
             _ => continue,
         };
         for error in errors {
-            if let c::ErrorOrigin::NotFound(_, part, kind) = &error.origin
-                && !trusted.get(&error.site).is_some_and(|checks| {
-                    checks
-                        .iter()
-                        .any(|(name, identity)| name == part && identity == kind)
-                })
-            {
-                diagnostics.push(CheckDiagnostic {
-                    file: site.file,
-                    diagnostic: messages::condition_not_found(site.at, &name, &error.code),
-                });
+            if let c::ErrorOrigin::NotFound(_, part, _) = &error.origin {
+                warnings.push((
+                    (error.site, part.clone()),
+                    CheckDiagnostic {
+                        file: site.file,
+                        diagnostic: messages::condition_not_found(site.at, &name, &error.code),
+                    },
+                ));
             }
         }
     }
+    warnings
+}
+
+pub(super) fn flow_effects(effects: &[Vec<Event>]) -> Vec<Vec<Effect<'_>>> {
+    effects
+        .iter()
+        .map(|events| {
+            events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Error(error) => Some(Effect::Error(error)),
+                    Event::Call(call) => match &call.target {
+                        c::Target::Action(action) => Some(Effect::Action(action, call.site)),
+                        _ => None,
+                    },
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn summarize(events: &[Event], views: &[Option<Vec<c::ErrorSource>>]) -> Vec<c::ErrorSource> {
