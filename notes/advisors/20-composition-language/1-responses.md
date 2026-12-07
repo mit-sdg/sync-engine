@@ -858,3 +858,59 @@ Nothing must still change.
 ### 4. Verdict: **HAPPY**
 
 Apply the `must` fixes (including the #3/#4 refinements and the Section 2/5 cleanups), freeze v12, and build.
+
+### Opus 5.5
+
+## Round 7: what to change after the weirdness checks
+
+**Verdict: HAPPY,** provided items 1–4 and M-a below land. All of them are rules or wording; none adds syntax.
+
+### 1. Per item
+
+| # | Call | Reason |
+|---|---|---|
+| 1 | **Must** | Today, forgetting `otherwise none` silently drops rows. Putting `optional` in the header moves that choice to where the client's type is decided, and the build can enforce it. Keep `otherwise none` for steps and for names that aren't header fields. |
+| 2 | **Must** | Answering a whole several-column action output compiles and answers a plausible but nested shape. Actions gain columns all the time, so this would recur. |
+| 3 | **Must** | `exists`/`no` are questions by intent, so they should never fail a request. `in Concept.Set` narrowing the right side of `and` (like `exists` and `is a`) gives the fix for the remaining `: (…)` cases, and the hint makes the hidden exit visible. Keep the v9 order everywhere else: the generated `NotFound` comes before `otherwise`. |
+| 4 | **Must** | These are rules already in force but unstated. Also correct the gradebook example, which puts `order by` among the facts, and add the adversarial report's matrix of `is not`, `not (…)`, and `not` of a condition view. |
+| 5 | **Keep** | Requests and variables are different things, so separate namespaces cost nothing. |
+| 6 | **Keep** | Unifying answers that differ only by missing fields follows directly from item 1, and the client type is honest (`T \| null`). |
+| 7 | **Keep** | Taking a row apart with `otherwise` combines two existing rules, so there's nothing new to learn. |
+| 8 | **Keep** | Omitting the label on a one-part call is a rule, not syntax. If the concept later adds a part, every call site fails to compile, so the change is loud, never silent. |
+| 9 | **Keep (I disagree with the triage)** | `user as target` prevents a silent **permission** mistake. In `linkUser` or `grantRole`, writing `check mayManageRoster(user)` out of habit checks the target, not the caller. That's an authorization bug in about five commons requests, and exactly the kind of silent wrong answer this round's lens says a change must prevent. `as` already means "a second name" in the application file, so it adds no new word. |
+| 10 | **Drop** | `include all` reopens the implicit-fill trap. Repeating a few field names is clearer. |
+
+### 2. Missed items that must change
+
+**M-a. The line-continuation rule needs to be a grammar rule.** Today any line starting with `otherwise` or `on` continues the previous line, so `on = c.createdAt` is ambiguous. A real parser needs a firm rule:
+
+```text
+-- continuation only for a grammatical suffix of the previous step:
+--   otherwise <Code | none>      on <Code>: <step>
+on = c.createdAt          -- a naming line
+  on NotFound: fail Gone  -- a handler
+```
+
+In the same way, tell `answer = …` (a naming line) apart from `answer (…)` (an ending) by form, not by position.
+
+### Should change
+
+- **A skipped call that returns a list.** In a declarative section, a maybe-missing argument to a required part skips the call. For a `many` call, that yields an empty list, so the cases disappear silently. The adversarial report's example: a student with no section gets no assignments that were published to everyone. Have the build hint when a maybe-missing argument skips a `many` call. It is the same class of silent drop as item 1.
+- **One code from two sources.** Remove the absolute sentence "concepts do not declare their own not-found refusals", which contradicts "a concept may refuse with that code to hide a member". Have the build check that a concept's declared `<X>NotFound` matches the generated name.
+- **Nullable vs. omittable inputs.** `optional note` accepts both a missing key and `null`. Say how a required input whose value may be `null` is written, or record it as an input shape the language doesn't have yet.
+- **The adversarial report's tooling items.** A flow tree that shows the two phases (decide, then act), warnings that name the sibling, the write, and the read, and teaching that `after` reads fresh state. Put these in the first build, not later.
+
+### 3. Readiness
+
+Yes. With items 1–9 and M-a, plus the concept changes in `concept-changes-before-after.md`, the language can express all of commons.
+
+**Confidence: high on what the language can express (about 90%).** Two sweeps covered 371 compositions, plus the 19 oddest cases, and nothing was blocked. **Medium on getting a faithful port the first time.**
+
+What would most likely go wrong is the port, not the language:
+- **Wire shapes.** Q7 answers the seat's identity where commons answered the seat's row. `present : many (user)` and a bare one-column query look the same in source but answer different shapes.
+- **Concept-change choices.** Typed identities versus value keys for course data are each client-visible.
+- **Purge cascades.** Their behaviour depends on the order of siblings and on whether a read sits in `where` or `then`.
+
+Mitigation:
+- Record commons' answers for every endpoint and compare the port's output against them field by field, not just its types.
+- Make the adversarial report's mutations regression tests: purge of a reply-less root post, an ungraded cell, a student with no section, a self-answered question.
