@@ -76,5 +76,5 @@ The new entries for the bad fixture, line counts, and judgment calls.
    this reads "This is not a step." (profiles.composition:50,
    auth.composition:55, roles.composition:35).
 
-Update the language note's examples if needed is not your job; list what
-you changed in the report.
+Leave the notes and the forum's compositions alone; list what changed in
+your report.
