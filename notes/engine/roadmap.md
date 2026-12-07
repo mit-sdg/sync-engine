@@ -102,9 +102,18 @@ and has no known bugs before anything is optimized or extended.
   format); dense rows and identity lookups; all 23 forum concepts
   implemented, with 114 tests ported from commons; Formatting on
   `pulldown-cmark` and `ammonia`.
-- Next: the fixtures move; then, in parallel, generating the app (with the
-  first acceptance slice) and the forum's compositions; then the fixture
-  replay and the comparison.
+- Done: the fixtures move (`fixtures/`, the forum's source in
+  `crates/forum/app/`); the forum's app file and compositions (97 requests,
+  27 reactions, 77 views; branch `rust-engine-forum-compositions`, merged
+  once app generation lands).
+- Decided on the way: true/false query results are `Boolean` and are
+  conditions directly; value types are known by name across the app;
+  unchecked client identities are flow-tree entries, not warnings; a
+  concept's own members answered by it count as members; `answer
+  (account.username)` answers `username`.
+- Running: generating the app (with the first acceptance slice); the
+  identity analysis and the two language refinements.
+- Next: the fixture replay (brief ready), then the before/after comparison.
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 
