@@ -1,0 +1,16 @@
+[package]
+name = "forum"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# Run generated state access, flows, and wire codecs.
+engine = { path = "../engine" }
+# Keep Commons' scrypt work factor and use RustCrypto's verifier and constant-time check.
+scrypt = { version = "0.12", features = ["alloc", "phc"] }
+
+[build-dependencies]
+# Read and compile the forum's concept specifications.
+codegen = { path = "../codegen" }
