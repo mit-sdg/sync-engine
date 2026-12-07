@@ -817,3 +817,44 @@ Nothing must still change.
 **Readiness:** High confidence the composition language is ready to implement Commons; moderate confidence in client parity until tested. The remaining decisions are real: role contexts and course keys need a migration choice, and task lists should store member identities rather than assume a computation can reconstruct them from text. The likeliest failures are plausible successful answers with the wrong shape or missing rows. Start with wire fixtures for DropSeat, an ungraded cell, and an inbox notification without presentation; pair those with authorization fixtures where caller and target differ.
 
 **Verdict: HAPPY**
+
+### Gemini 4 Neon
+
+### 1. Triage of 1–10
+
+1. **`optional` on view header fields — `must`.** Prevents silent row-dropping (C2, C3, C4, F1) and resolves Adversarial #3 (`parent = t.parent` vs `include parent from t`) with zero new syntax; disallow redundant `otherwise none` on direct `optional` header-field bindings so there is one way.
+2. **Forbid answering/passing a multi-column action output whole — `must`.** Closes a silent wire-shape bug (C9, C13) whenever an action adds columns for reactions.
+3. **`exists`/`no` + `in` narrowing + hint — `must`, with one disagreement.** Keep `x in Concept.Set` narrowing `and`/`or` and the condition hint for generated `NotFound`. **Disagree** on making `exists`/`no` swallow `NotFound` on `: (…)` queries: `exists Conversing.hasChildren(node)` would compile and return `true` for a present `false` (Adversarial #2). Instead, reject `exists`/`no` on `: (…)` queries with a diagnostic pointing to `x in Concept.Set`; `optional`/`many` queries already never raise `NotFound`.
+4. **State the surprising rules — `must`, with one disagreement.** Agree on `order by`/`limit`/`offset` as view-body trailers (fixing `gradebook`) and specifying `fail` in `after`/startup (better: disallow `fail Code` where there is no client, or mark the run failed). **Disagree** on `for each … where` running per iteration: filter the list **once at entry** (matching `each x in list where …` and "the list is read once"), and put live re-checks in an inner `if` (Adversarial #9).
+5. **Separate namespace for requests — `keep`.** Zero syntax, removes pointless clashes (`grant`, `latest`, `balance`).
+6. **Unify request answers differing only by missing fields — `keep`, with a guardrail.** Fixes C1 cleanly, but require one answer's field set to be a **subset** of the other's (or nested row fields) so a misspelled field name (`profiel` vs `profile`) doesn't silently unify into two nullable fields.
+7. **Destructuring lookups with `otherwise` — `keep`.** Matches action outputs, cuts C7/C8/C10 boilerplate at zero syntax cost; also state `answer <optional query>` is disallowed (bind with `otherwise`).
+8. **Omit label on one-part calls — `keep`.** Removes ~22 noisy labels across 19 compositions with zero ambiguity.
+9. **`user as target` input rename — `drop`.** "Bound once" already catches the habitual `user = activeUser(session)` slip on line 1; not worth new syntax for ~3 endpoints.
+10. **`include all from t` — `drop`.** Reopens silent column-capture bugs when schemas change.
+
+---
+
+### 2. Missed items from the two reports that must change
+
+- **Grammatical continuation, not line-prefix (Adversarial #12; Ergonomics #15):** `on` and `otherwise` should continue only when forming an `on Code:` handler or `otherwise` suffix (so `on = c.createdAt` stays a valid binding); distinguish `answer = expr` from `answer (fields)`; allow `at "/..."` to continue a request header.
+- **Remove Section 5's self-contradiction on `<Part>NotFound` (Adversarial #10):** Delete *"Concepts do not declare their own 'not found' refusals for their own identities"* (which contradicts *"A concept may also refuse a member with that same code on purpose"*) and state that one `on NotificationNotFound:` catches both origins.
+- **Include `not (x in list)` in Section 3's maybe-missing rule (Adversarial #7):** State explicitly that `not (x in targets)` is rejected when `x` may be missing.
+- **Tooling note (Adversarial #6):** Warn when a maybe-missing argument implicitly skips a required-part call returning a list (catches sectionless students silently getting no assignments).
+
+---
+
+### 3. Readiness
+
+**Ready to build all of Commons** (high confidence). Testing 51 hard/representative compositions plus the 371-composition sweep turned up no expressiveness blockers—only edge-case semantics that this round closes.
+
+**Most likely failure modes during implementation:**
+1. **Wire-shape mismatches** during migration (`{ seat: id }` vs `{ seat: { … } }`, `[{"user": …}]` vs `[user]`, required-nullable JSON `null` vs omitted keys in Adversarial #11/#14)—mitigate with golden JSON fixtures from Commons.
+2. **Silent behavior drift from concept signature changes** (`optional` ↔ required parts or queries in Adversarial #2/#6)—mitigate with the compiler diagnostics and flow-tree diffs.
+3. **Concept-layer scope** (`Hosting`, string→classification updates, open-context `/roles/grant`) taking more churn than the `.sync` compiler itself.
+
+---
+
+### 4. Verdict: **HAPPY**
+
+Apply the `must` fixes (including the #3/#4 refinements and the Section 2/5 cleanups), freeze v12, and build.
