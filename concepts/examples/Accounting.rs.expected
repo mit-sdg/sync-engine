@@ -38,7 +38,7 @@ mod state_access {
             Ok(Self { relations, users })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Accounting")?;
             Ok(Tx { state: self, flow })
         }
@@ -47,8 +47,23 @@ mod state_access {
             self.relations.check_read(flow, "Accounting")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            [("Users", self.users.origin())]
+                .into_iter()
+                .filter_map(|(name, origin)| origin.map(|origin| (name, origin)))
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -60,6 +75,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn users(&mut self) -> UsersTx<'_> {
             UsersTx(self.state.users.tx(self.flow))
@@ -156,6 +174,32 @@ mod state_access {
 
     pub trait Queries {
         fn user(&self, tx: &ReadTx<'_>, name: values::Name) -> ::std::option::Option<UserId>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::UserId {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::UserId> for ::engine::Ref {
+            fn from(id: super::UserId) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::User {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![("name".into(), Wire::encode(&self.name, cx))])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    name: Wire::decode(value.required_field("name")?, cx)?,
+                })
+            }
+        }
     }
 }
 
