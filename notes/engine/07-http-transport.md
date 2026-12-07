@@ -1,6 +1,6 @@
 # The HTTP transport and the TypeScript client
 
-**Status: proposed (2026-12-07), for the lead designer's approval.** Every
+**Status: approved by the lead designer (2026-12-07).** Every
 recommendation below passed advisor round 24
 ([../advisors/24-http-transport/](../advisors/24-http-transport/): Opus 5.5,
 GPT-6.2 Astra, Gemini 4 Neon). Unanimous unless marked; where one advisor
