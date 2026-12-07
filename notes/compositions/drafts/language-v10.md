@@ -60,7 +60,8 @@ app.sync          app Blog / concepts ...           (decided: the application fi
   are `UpperCamel`, like refusal codes (`Forbidden`, `NotADraft`).
 - Words of the language are words only where they act: `count`, `sum`, `min`,
   `max`, `distinct`, `first` only when called on a list; `answer`, `fail`,
-  `check`, `commit` only at the start of a step. Anywhere else a lowerCamel
+  `check`, `commit` only at the start of a step; `at` only in a request
+  header, after the inputs. Anywhere else a lowerCamel
   word may name an input, field, column, or part (commons answers fields
   named `count` and `answer`).
 - `as` uses a concept a second time, with entirely separate state
@@ -122,7 +123,8 @@ fields and never leaves a case out. A value that may be missing:
 - may be answered (the client sees `null`, typed `T | null`), passed to an
   optional part, or tested with `exists x` / `no x`;
 - in `is`, `in`, or used as a condition, makes it false (a missing value is
-  nothing, not even another missing value);
+  nothing, not even another missing value; `x is none` and `x is not none`
+  are rejected, with a message pointing to `no x` and `exists x`);
 - may not be used with `is not`, `<`, `<=`, `>`, `>=`, or `not`: those would
   turn "missing" into "true", so the build asks the author to say what
   missing means. A comparison with a maybe-missing operand counts as
@@ -170,7 +172,9 @@ reaction UnpinReviewsOfArchived
 
 reaction ArchiveUpheldPosts
   when Flagging.uphold(flag)
-  where target = Flagging.flagDetails(flag).target and target is a Posting.Post
+  where
+    target = Flagging.flagDetails(flag).target
+    target is a Posting.Post
   then Publishing.archive(item: target)
 
 reaction ReplyNotifiesWatchers
@@ -207,7 +211,8 @@ case must satisfy all of them:
 - `name = <lookup>`: names something that must exist; if it finds nothing,
   the case is left out;
 - `each x in <list>`: one case per row;
-- anything else is a condition the case must meet.
+- anything else is a condition the case must meet (`and` / `or` join
+  conditions; a naming fact or an `each` stands on its own line).
 
 It reads like a description of a set ("each watcher of the post who is not
 the author or the owner"), not like a loop. If no case remains, the reaction
@@ -420,7 +425,9 @@ view gradebook(course) : many (student, cells)
   out; `otherwise none` keeps it with the field missing.
 - **A nested field** is declared like a small view, `cells : many (item,
   score, status)` or `post : (author, content, createdAt)`, with an indented
-  body of the same kind.
+  body of the same kind. A nested `: (fields)` field must be total, like a
+  `: (fields)` view; `: optional (fields)` gives `null` when it finds nothing.
+  To leave the outer case out instead, name the lookup in the outer body.
 - **A view written in code** (specified now; built when an application first
   needs one): in place of a body, it says which concepts it reads, and its
   header gives full types:
@@ -535,6 +542,10 @@ query with no inputs gets a short name through a view (`view theForum () :
   unchecked; a handler binds to its call even inside an expression; a
   generated `NotFound` comes before the line's `otherwise`; `x in
   Concept.Set` covers top-level sets and seqs.
+- **From the v10 examples:** `and` / `or` join conditions only (naming facts
+  on their own lines); `x is none` is rejected in favour of `no x`; nested
+  one-row fields are total or `optional`; `at` is a word only in a request
+  header.
 - **From the commons sweep:** a call with a missing argument finds nothing in
   a `where` section or a view body; words of the language are words only
   where they act; a concept may refuse with the generated not-found code to
