@@ -128,8 +128,12 @@ and has no known bugs before anything is optimized or extended.
 - Measured: the forum's generated app is about 21,500 lines; rebuilding the
   forum crate takes about 32 s in debug (1.1 GB). The generator is about
   4,400 lines. Both are the next things to shrink.
-- Next: a third review round of the generated app, aimed at size and
-  plainness now that the reviewers' correctness items are fixed.
+- Done: a third review round of the generated app (size and build time).
+  Measured: the forum library compiles in about 19 s from scratch and
+  7.6 s after a one-request edit; wire codecs cost the most compile time.
+- Running: a smaller generated app (three bugs, then wire shapes declared
+  once, shared flow logic in the engine, a compact request façade); target
+  3,000–5,000 fewer forum lines and 1–3 s off its build.
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 

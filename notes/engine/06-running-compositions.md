@@ -40,6 +40,17 @@ The build script reads every `.concept`, the `.app` file, and every
 Static dispatch throughout: generated code calls the concept structs directly.
 Names are looked up only in the transport registry.
 
+**The shape of generated code** (decided 2026-12-07, after the third review
+round of the generated app): the generator emits from the checked model and
+never edits its own output. What every request, row, or call repeats lives
+in the engine as plain functions; a row's or an input's wire fields are
+declared once next to its struct with a narrow `macro_rules!` from the
+engine. No proc-macro crate. The typed request methods and
+`without_reactions` stay. Open, each a separate decision after measuring:
+a wire-only build without typed request methods, pruning direct calls, and
+compiling an app's concepts as their own crate (faster rebuilds after a
+composition edit).
+
 ## Calling an action
 
 One generated function per action and instance:
