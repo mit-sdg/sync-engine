@@ -35,8 +35,8 @@ actions
   markAllRead(recipient: Person) : (recipient: Person)
     Removes every notification of the recipient from Unread, if any.
 
-  dismiss(Notification, recipient: Person) : (Notification)
-    Deletes and returns the notification.
+  dismiss(Notification, recipient: Person)
+    Deletes the notification.
     refuses NotificationNotFound when the notification belongs to another recipient
 
   clearSubject(Subject) : (Subject)

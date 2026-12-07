@@ -38,8 +38,8 @@ actions
   ensureGrant(User, Context, Role) : (Grant)
     Returns the existing grant or creates it.
 
-  revoke(User, Context, Role) : (Grant)
-    Removes and returns the user's grant for the role in the context.
+  revoke(User, Context, Role)
+    Removes the user's grant for the role in the context.
     refuses GrantNotFound when the user does not hold the role there
 
   requireCapability(User, Context, Capability) : (allowed: Boolean)
@@ -47,6 +47,9 @@ actions
     refuses Forbidden when the user does not hold the capability there
 
 queries
+  getGrant(User, Context, Role) : optional (Grant)
+    Answers the matching grant, or no row if the user does not hold the role there.
+
   hasCapability(User, Context, Capability) : (allowed: Boolean)
     Answers whether any of the user's roles in the context has the capability.
 

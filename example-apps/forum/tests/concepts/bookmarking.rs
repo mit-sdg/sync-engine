@@ -57,9 +57,9 @@ fn unsave_removes_only_the_named_bookmark_and_refuses_repetition() {
     let (mut store, state, [ada, ..], [first, second, ..]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let id = Bookmarking.save(&mut tx, ada, first, Time(10)).unwrap();
+        Bookmarking.save(&mut tx, ada, first, Time(10)).unwrap();
         Bookmarking.save(&mut tx, ada, second, Time(20)).unwrap();
-        assert_eq!(Bookmarking.unsave(&mut tx, ada, first), Ok(id));
+        assert_eq!(Bookmarking.unsave(&mut tx, ada, first), Ok(()));
         let read = state.read_tx(flow).unwrap();
         let rows: Vec<_> = Bookmarking
             .get_saved(&read, ada)

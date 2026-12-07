@@ -75,6 +75,14 @@ impl crate::generated::Computations for Computing {
         decode_identity(wire, &reference.0).into_iter().collect()
     }
 
+    fn role_reference(
+        &self,
+        wire: &engine::wire::WireCx,
+        reference: crate::roling::values::Name,
+    ) -> Vec<crate::generated::RolingRoleId> {
+        decode_identity(wire, &reference.0).into_iter().collect()
+    }
+
     fn formatting_source(&self, content: Content) -> Source {
         Source(content.0)
     }

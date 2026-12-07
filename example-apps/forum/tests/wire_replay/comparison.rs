@@ -61,9 +61,10 @@ impl Comparison {
                         differences.push(difference);
                     }
                 }
-                for (name, _) in values {
+                for (name, value) in values {
                     if !fields.contains_key(name) {
-                        differences.push(format!("{}: unexpected field", child(path, name)));
+                        differences
+                            .push(format!("{}: unexpected field {value:?}", child(path, name)));
                     }
                 }
                 return if differences.is_empty() {

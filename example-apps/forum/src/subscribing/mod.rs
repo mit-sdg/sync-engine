@@ -34,13 +34,13 @@ impl Actions for Subscribing {
         tx: &mut Tx<'_>,
         user: Person,
         target: Target,
-    ) -> Result<SubscriptionId, UnsubscribeRefusal> {
+    ) -> Result<(), UnsubscribeRefusal> {
         let mut subscriptions = tx.subscriptions();
         let id = subscriptions
             .find_by_user_and_target(&user, &target)
             .ok_or(UnsubscribeRefusal::NotSubscribed)?;
         let _ = subscriptions.remove(id);
-        Ok(id)
+        Ok(())
     }
 
     fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {
@@ -54,6 +54,15 @@ impl Actions for Subscribing {
 }
 
 impl Queries for Subscribing {
+    fn get_subscription(
+        &self,
+        tx: &ReadTx<'_>,
+        user: Person,
+        target: Target,
+    ) -> Option<SubscriptionId> {
+        tx.subscriptions().find_by_user_and_target(&user, &target)
+    }
+
     fn get_subscribers(&self, tx: &ReadTx<'_>, target: Target) -> Vec<Person> {
         let subscriptions = tx.subscriptions();
         subscriptions

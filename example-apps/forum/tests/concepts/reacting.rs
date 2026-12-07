@@ -79,13 +79,13 @@ fn unreact_removes_only_the_named_reaction_and_refuses_repetition() {
     let (mut store, state, [noah, _], [post, _]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let up = Reacting
+        Reacting
             .react(&mut tx, noah, post, kind("up"), Time(10))
             .unwrap();
         Reacting
             .react(&mut tx, noah, post, kind("heart"), Time(10))
             .unwrap();
-        assert_eq!(Reacting.unreact(&mut tx, noah, post, kind("up")), Ok(up));
+        assert_eq!(Reacting.unreact(&mut tx, noah, post, kind("up")), Ok(()));
         let read = state.read_tx(flow).unwrap();
         let kinds: Vec<_> = Reacting
             .get_reactions_for_target(&read, post)

@@ -1,13 +1,15 @@
-//! Commons fixtures checked against the registry and replay input format.
+//! Replays Commons fixtures through the generated forum.
 //! The JSON copies are from Commons 78d716747dfba439d5ad15270bed5709306c0f4d.
 
 use std::collections::BTreeMap;
 
+use crate::generated::{AfterOutcome, App, Initial, REQUESTS, Request};
 use engine::{EntropyUnavailable, Fault, Reply, wire::Value};
-use forum::generated::{App, Concepts, Initial, REQUESTS, Request};
 use serde_json::Value as Json;
 
-#[path = "wire_replay/support.rs"]
+#[path = "direct.rs"]
+mod direct;
+#[path = "support.rs"]
 mod support;
 use support::{Comparison, adapt_input, resolve, wire};
 
@@ -97,7 +99,8 @@ fn replay(
 }
 
 /// Starts a replay with deterministic entropy, clock, and random seed.
-pub fn start_replay_app(concepts: Concepts) -> Result<App, Fault> {
+fn start_replay_app() -> Result<App, Fault> {
+    let concepts = direct::concepts();
     let mut draw = 0_u64;
     App::start(Initial {}, concepts, START, SEED, move |bytes| {
         for chunk in bytes.chunks_mut(8) {
@@ -108,12 +111,10 @@ pub fn start_replay_app(concepts: Concepts) -> Result<App, Fault> {
     })
 }
 
-/// Replays a fixture once startup and direct access to the app's concepts are available.
-pub fn replay_app(
+fn replay_app(
     app: &mut App,
     fixture: &str,
     unordered: &[(&str, &str)],
-    mut direct: impl FnMut(&mut App, &str, u64, u64, &Value) -> Result<Value, String>,
 ) -> Result<Vec<String>, String> {
     let fixture: Json = serde_json::from_str(fixture).map_err(|error| error.to_string())?;
     let steps = steps(&fixture)?;
@@ -131,12 +132,23 @@ pub fn replay_app(
         &steps,
         forum,
         unordered,
-        |step, now, seed, input| match step.operation {
-            Operation::Request(request) => match request.run(app, now, seed, input) {
-                Reply::Faulted(id) => Err(format!("app fault {id:?}: {:?}", app.trace(id))),
-                reply => support::reply(reply),
-            },
-            _ => direct(app, step.target(), now, seed, input),
+        |step, now, seed, input| {
+            let response = match step.operation {
+                Operation::Request(request) => match request.run(app, now, seed, input) {
+                    Reply::Faulted(id) => Err(format!("app fault {id:?}: {:?}", app.trace(id))),
+                    reply => support::reply(reply),
+                },
+                _ => direct::execute(app, step.target(), now, seed, input),
+            }?;
+            for outcome in app.run_after(now, seed) {
+                if let AfterOutcome::Failed { reaction, trace } = outcome {
+                    return Err(format!(
+                        "after reaction {reaction} faulted: {:?}",
+                        app.trace(trace)
+                    ));
+                }
+            }
+            Ok(response)
         },
     ))
 }
@@ -154,8 +166,7 @@ fn check_fixture(text: &str, count: usize) {
     let fixture: Json = serde_json::from_str(text).unwrap();
     let steps = steps(&fixture).unwrap();
     assert_eq!(steps.len(), count);
-    // App startup and direct concept calls are blocked. Check the fixtures' reference graph
-    // and registry addresses against the recorded responses without invoking any request.
+    // Check the fixture references and registry addresses before running real requests.
     let mut responses = BTreeMap::new();
     for step in steps {
         resolve(&wire(step.body), &responses)
@@ -166,28 +177,6 @@ fn check_fixture(text: &str, count: usize) {
             step.id
         );
     }
-}
-
-macro_rules! check_fixtures {
-    ($($name:ident, $file:literal, $count:literal;)*) => {
-        $(
-            #[test]
-            fn $name() {
-                check_fixture(include_str!(concat!("fixtures/", $file, ".json")), $count);
-            }
-        )*
-    };
-}
-
-check_fixtures! {
-    threads_fixture_inputs, "threads", 21;
-    moderation_fixture_inputs, "moderation", 61;
-    notifications_mentions_fixture_inputs, "notifications-mentions", 60;
-    profiles_userpages_fixture_inputs, "profiles-userpages", 37;
-    reactions_bookmarks_fixture_inputs, "reactions-bookmarks", 48;
-    revisions_posts_fixture_inputs, "revisions-posts", 44;
-    feed_satellites_fixture_inputs, "feed-satellites", 76;
-    forum_links_pins_unread_account_fixture_inputs, "forum-links-pins-unread-account", 64;
 }
 
 #[test]
@@ -293,11 +282,11 @@ fn replay_keeps_identities_after_a_different_field_mismatches() {
 
 #[test]
 fn threads_ghost_parent_decodes_as_a_node_without_allocating_it() {
+    use crate::generated::{ConversingNodeId, ReplyToThreadInput};
     use engine::{
         Origin, Ref, Store,
         wire::{Wire, WireCx},
     };
-    use forum::generated::{ConversingNodeId, ReplyToThreadInput};
     use serde_json::json;
 
     let mut store = Store::new().unwrap();
@@ -320,5 +309,97 @@ fn threads_ghost_parent_decodes_as_a_node_without_allocating_it() {
     assert_eq!(
         context.encode_identity(parent),
         Value::String(format!("Conversing.Nodes/{}", u64::MAX - 2))
+    );
+}
+
+fn check_replay(fixture: &str, count: usize, known: &[&str]) {
+    check_fixture(fixture, count);
+    let mut app = start_replay_app().unwrap();
+    let differences = replay_app(&mut app, fixture, &[]).unwrap();
+    assert_eq!(differences, known, "\n{}", differences.join("\n"));
+}
+
+#[test]
+fn threads() {
+    check_replay(include_str!("../fixtures/threads.json"), 21, &[]);
+}
+
+#[test]
+fn moderation() {
+    check_replay(include_str!("../fixtures/moderation.json"), 61, &[]);
+}
+
+#[test]
+fn notifications_mentions() {
+    check_replay(
+        include_str!("../fixtures/notifications-mentions.json"),
+        60,
+        // A named one-column view must serialize as rows (02-language.md §3).
+        &[
+            r#"subscribersT1 (/subscriptions/subscribers): subscribers.0: expected {"user":"uuid#7"}, got String("Authenticating.Users/4")"#,
+        ],
+    );
+}
+
+#[test]
+fn profiles_userpages() {
+    check_replay(
+        include_str!("../fixtures/profiles-userpages.json"),
+        37,
+        &[
+            r#"pageByAuthor (/posts/byAuthor): posts.0: expected {"post":"uuid#13"}, got String("Posting.Posts/3")"#,
+        ],
+    );
+}
+
+#[test]
+fn reactions_bookmarks() {
+    check_replay(
+        include_str!("../fixtures/reactions-bookmarks.json"),
+        48,
+        // Commons passes `user` to a query that reads `reactor`, so its fixture records no rows.
+        &[
+            r#"reactionsByUserMara (Reacting._getReactionsByUser): : expected [], got List([Object([("reaction", String("Reacting.Reactions/2")), ("target", String("Posting.Posts/1")), ("kind", String("up"))]), Object([("reaction", String("Reacting.Reactions/3")), ("target", String("Posting.Posts/1")), ("kind", String("heart"))])])"#,
+        ],
+    );
+}
+
+#[test]
+fn revisions_posts() {
+    check_replay(
+        include_str!("../fixtures/revisions-posts.json"),
+        44,
+        &[
+            r#"linksP1AfterEdit (/links/forward): targets.0: expected {"target":"uuid#12"}, got String("Posting.Posts/3")"#,
+            r#"byAuthorNoah (/posts/byAuthor): posts.0: expected {"post":"uuid#12"}, got String("Posting.Posts/3")"#,
+            r#"byAuthorNoahAfterTrash (/posts/byAuthor): posts.0: expected {"post":"uuid#12"}, got String("Posting.Posts/3")"#,
+        ],
+    );
+}
+
+#[test]
+fn feed_satellites() {
+    check_replay(
+        include_str!("../fixtures/feed-satellites.json"),
+        76,
+        &[
+            r#"catItemsLogistics (/categories/items): items.0: expected {"item":"uuid#10"}, got String("Posting.Posts/1")"#,
+            r#"tagTargetsUrgent (/tags/targets): targets.0: expected {"target":"uuid#10"}, got String("Posting.Posts/1")"#,
+            r#"catItemsAfterPurge (/categories/items): items.0: expected {"item":"uuid#10"}, got String("Posting.Posts/1")"#,
+        ],
+    );
+}
+
+#[test]
+fn forum_links_pins_unread_account() {
+    check_replay(
+        include_str!("../fixtures/forum-links-pins-unread-account.json"),
+        64,
+        &[
+            r#"unreadListBob (/unread/list): items.0: expected {"item":"uuid#7"}, got String("Posting.Posts/1")"#,
+            r#"backlinksP1 (/links/backlinks): sources.0: expected {"source":"uuid#12"}, got String("Posting.Posts/3")"#,
+            r#"forwardR2 (/links/forward): targets.0: expected {"target":"uuid#7"}, got String("Posting.Posts/1")"#,
+            r#"backlinksAfterDelete (/links/backlinks): sources.0: expected {"source":"uuid#14"}, got String("Posting.Posts/4")"#,
+        ],
     );
 }

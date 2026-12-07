@@ -55,3 +55,7 @@ pub use computing::Computing;
 pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/app.rs"));
 }
+
+#[cfg(test)]
+#[path = "../tests/wire_replay/mod.rs"]
+mod wire_replay;
