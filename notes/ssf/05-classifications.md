@@ -213,6 +213,10 @@ a set of Submissions with
   a Progress is Pending or Graded     ✓
 ```
 
+**A value's name is not a type.** `Draft` is a value of `Status`; it cannot
+also be used as a value type in the same concept (`submit (Draft)` is an
+error). See [Value types](02-value-types.md).
+
 **Values must name distinct subsets.** Two classifications on one set cannot
 share a value, because both would name the same subset:
 

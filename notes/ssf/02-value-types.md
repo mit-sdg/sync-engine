@@ -34,6 +34,27 @@ a set of Posts with
 | `Author` | a parameter | listed in the concept header |
 | `Title`, `Body`, `PublishedAt` | value types | used, but neither a set nor a parameter |
 
+**A value type cannot take a name the concept already uses** (decided
+2026-12-07). A new value type's name may not be a classification value, a
+subset's qualifier, or a set's name. Each would give one word two meanings
+in one concept, and the author almost always meant the other one:
+
+```text
+a set of Items with
+  a Status is Draft, Published, or Archived
+a set of Featured Items
+
+actions
+  submit (Draft)          ✗ Draft is a value of Status: take Item and refuse
+  promote (Featured)      ✗ Featured names a subset: take Item and refuse
+  remove (Items)          ✗ Items is a set: write Item
+```
+
+The plural stays correct wherever SSF expects a set's name (`a set of Items
+with`, `Published Items`, an unnamed collection field `a set of Items`).
+Where a type belongs (a field's type, a signature part, the element type of
+a named collection), the type is written singular.
+
 **Classification types are the exception.** A classification such as `a
 Status is Open, Resolved, or Archived` ([Classifications](05-classifications.md)) lists its values in the
 state, so its type is not opaque. The engine generates its Rust

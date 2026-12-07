@@ -64,8 +64,11 @@ drops `publishedAt`, and so on.
   `spec` reads and checks them; `codegen` generates the `Actions` and
   `Queries` traits, refusal enums, and a read-only `ReadTx`. Publishing,
   Flagging, and Sessioning implement them in `examples-app`.
-- **In progress (2026-12-07):** faults never reach concept code (decided
-  after advisor round 16), and a review of actions and queries in `spec`.
+- **Done (2026-12-07):** faults never reach concept code (advisor round 16),
+  and the review fixes for actions and queries in `spec` (round 17).
+- **Decided (2026-12-07):** compositions piece 1, the application file
+  ([../compositions/01-application-file.md](../compositions/01-application-file.md)),
+  and an SSF rule: a value type cannot take a name the concept already uses.
 - **Next:** implementations and principle tests for the other eight example
   concepts, which finishes the first milestone; then compositions.
 

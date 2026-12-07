@@ -190,6 +190,15 @@ than there are steps (see "Order of work"). Message wording goes in
   type, or a parameter. A repeated declaration's block adds nothing to the
   schema (no fields, no classifications, no stages), but it is still checked
   for its own mistakes.
+- **A value type taking a used name** (decided 2026-12-07; replaces the
+  `ValueTypeIsSetName` warning). Error, in state and in signatures: a new
+  value type named like a classification value (`submit (Draft)`), a
+  subset's qualifier (`promote (Featured)`), or a set's name (`remove
+  (Items)`, `a pinned set of Notes`, including a parameter's implicit set).
+  The hint names the intended type: the set's member type for a set's name
+  ("write `Item`"), and for a value or qualifier the member type of the set
+  it belongs to, with "take `Item` and refuse when …" in a signature. When
+  the intended type is clear, the part keeps it.
 
 ### Step 2: subsets and stages
 
@@ -332,9 +341,7 @@ blocks of set fields.
   (`an Amount` on Ingredients and inside Recipes' `a set of Ingredients
   with`): one indentation level is the whole difference in meaning. Both
   fields are kept.
-- **A value type named like a set.** A value type equal to a declared set's
-  plural name (`a pinned set of Notes`, where a named collection takes its
-  words as the element type): suggest the member type (`Note`).
+- **A value type named like a set** (an error since 2026-12-07, see below).
 - **A missing singular on an irregular plural (decided 2026-12-06).**
   `a set of People` keeps the set, with an unknown member type: one error at
   the declaration (`MissingSetSingular`), and the block is still checked. A

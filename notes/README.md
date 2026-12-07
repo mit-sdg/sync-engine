@@ -8,23 +8,26 @@ decided, one piece at a time.
 | Path | What it holds |
 | --- | --- |
 | [ssf/](ssf/) | The agreed design for concepts and their state (SSF), one file per topic. Start with [ssf/README.md](ssf/README.md). |
-| [spec/](spec/) | The specification format: the `.concept` file. |
+| [spec/](spec/) | The specification format: the `.concept` file, actions, and queries. |
+| [compositions/](compositions/) | How an application connects its concepts (`.sync` files), one piece at a time. Start with [compositions/README.md](compositions/README.md). |
 | [open-questions.md](open-questions.md) | Everything still undecided, with current thinking, grouped by area. |
 | [engine/](engine/) | The engine roadmap, parsing decision, and code guidelines. Start with [engine/roadmap.md](engine/roadmap.md). |
 | [proposals/](proposals/) | Write-ups sent, or to be sent, to others. [2026-12-ssf-email/](proposals/2026-12-ssf-email/) is the SSF proposal to Daniel and Eagon, with its attachment of example concepts. |
 | [advisors/](advisors/) | Every advisory round: the brief, the answers, and the outcome. Index in [advisors/README.md](advisors/README.md). |
 | [archive/](archive/) | Superseded material, kept for reference. |
 
-## Status (2026-12-06)
+## Status (2026-12-07)
 
 - **SSF:** decided. See [ssf/README.md](ssf/README.md).
 - **SSF proposal email:** drafted, not sent
   ([proposals/2026-12-ssf-email/email.md](proposals/2026-12-ssf-email/email.md)).
-- **`.concept` file format:** decided ([spec/01-concept-file.md](spec/01-concept-file.md)).
-- **Engine:** started. Parsing and code guidelines are decided; the `spec`
-  crate (reading `.concept` files) is being built. See
-  [engine/roadmap.md](engine/roadmap.md).
-- **Not yet designed:** action and query syntax, compositions, the server, and the Rust interface.
+- **`.concept` file:** decided, with actions and queries
+  ([spec/](spec/)).
+- **Engine:** `spec`, `codegen`, and `engine` read a concept, generate its
+  Rust, and run its state in memory. See [engine/roadmap.md](engine/roadmap.md).
+- **Compositions:** piece 1 (the application file) decided; reactions next
+  ([compositions/](compositions/)).
+- **Not yet designed:** the rest of compositions, and the server.
 
 ## Conventions
 

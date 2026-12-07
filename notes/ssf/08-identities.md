@@ -192,8 +192,9 @@ author can still declare `Token` as a plain string.
   before the wire protocol is fixed**: for a sync engine, optimistic creation
   is a core path, and the response must carry the mapping from temporary
   reference to real identity.
-- **What a parameter may be bound to:** only identities from owned sets, or
-  also values such as an external identifier. This belongs with compositions.
+- **What a parameter may be bound to:** decided 2026-12-07: a type a
+  concept in the app owns, or a closed list of them with `or`; never a value
+  ([../compositions/01-application-file.md](../compositions/01-application-file.md)).
 - **Symbolic names for members in tests,** so tests do not depend on counter
   values, decided together with **what error messages print**. Errors shown to
   clients must print the wire form, never internal counters, which would leak

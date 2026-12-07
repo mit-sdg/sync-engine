@@ -58,10 +58,6 @@ These go into the SSF proposal as open questions.
 
 ## Compositions and the client protocol
 
-- **Identities crossing concepts:** how Posting's `Post` comes to fill
-  Commenting's `Target`. This belongs with compositions.
-- **What a parameter may be bound to:** only identities from owned sets, or also
-  values such as an external identifier.
 - **Classifications crossing concepts.** Whether two concepts' classifications
   with the same values are compatible when a reaction passes one into the
   other, and how a reaction maps between different value sets.
