@@ -122,9 +122,13 @@ so a column an action adds for its reactions never changes what a client
 receives. Adding a column to a query changes the other uses; the type checker
 points to each. Taking a row apart works on lookups too: `(username, email) =
 Authenticating.getById(user) otherwise UserNotFound`. On the wire, shapes keep their names:
-a view field declared `present : many (user)` answers `[{"user": …}]`; a
-field bound to a several-column query answers rows named by its columns; a
-field bound to a one-column query answers bare values.
+a view's declared rows keep their column names, whether the view is answered
+whole or as a nested field, so `view theSubscribersOf(conversation) : many
+(user)` answered as `subscribers` and a field declared `present : many
+(user)` both answer `[{"user": …}]` **(decided 2026-12-07, found by the
+forum's fixture replay)**; a field bound to a several-column query answers
+rows named by its columns; a field bound to a one-column query answers bare
+values. In expressions a one-column result is still the value.
 
 **Value types.** A concept's value types are known by name across the app:
 `Posting.Content` and `Linking.Content` are one type, so a post's content
