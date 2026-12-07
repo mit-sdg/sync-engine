@@ -8,7 +8,7 @@ placeholders).
 
 ## What to build
 
-1. **The harness** (a test in `crates/forum`, with `serde_json` as a
+1. **The harness** (a test in `example-apps/forum`, with `serde_json` as a
    dev-dependency): builds the forum `App` with a fixed clock, seed, and
    entropy; runs each fixture's steps through the request registry by
    address; maps setup steps (`register-user` and the others the fixtures

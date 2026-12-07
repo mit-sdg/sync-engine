@@ -43,7 +43,9 @@ members as users; closed sets of strings become classifications.
 **Where files live** (decided 2026-12-07): test data shared by the crates'
 tests goes under `fixtures/` (`fixtures/concepts/{examples,bad}`,
 `fixtures/apps/{examples,bad}`, `fixtures/compositions/{examples,bad,grammar,commons}`);
-a real app's source lives with its crate (`crates/forum/app/`: `Forum.app`,
-`concepts/`, `compositions/`). The repository's root keeps only the README,
-the workspace files, `crates/`, and `notes/`, so users do not land on test
-data first.
+an example app is a crate under `example-apps/`, with its source beside it
+(`example-apps/forum/app/`: `Forum.app`, `concepts/`, `compositions/`);
+`crates/` holds only the engine's own crates (decided 2026-12-07, the lead
+designer). The repository's root keeps only the README, the workspace files,
+`crates/`, `example-apps/`, `fixtures/`, and `notes/`, so users do not land on
+test data first.

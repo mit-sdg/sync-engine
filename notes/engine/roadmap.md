@@ -103,7 +103,7 @@ and has no known bugs before anything is optimized or extended.
   implemented, with 114 tests ported from commons; Formatting on
   `pulldown-cmark` and `ammonia`.
 - Done: the fixtures move (`fixtures/`, the forum's source in
-  `crates/forum/app/`); the forum's app file and compositions (97 requests,
+  `example-apps/forum/app/`); the forum's app file and compositions (97 requests,
   27 reactions, 77 views; branch `rust-engine-forum-compositions`, merged
   once app generation lands).
 - Decided on the way: true/false query results are `Boolean` and are
