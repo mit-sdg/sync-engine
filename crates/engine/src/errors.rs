@@ -15,15 +15,19 @@ pub enum Promise {
 pub enum FaultKind {
     Promise(Promise),
     AmbiguousLookup,
-    MissingSingleton,
-    StartupOnly,
-    StartupRequired,
     WrongStore,
     NoReservation,
     MissingMember,
     IdentityExhausted,
 }
 
+/// An engine-detected failure.
+///
+/// ```compile_fail,E0639
+/// use engine::{Fault, FaultKind};
+/// let _ = Fault { kind: FaultKind::MissingMember, declaration: "Items", members: vec![] };
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fault {
     pub kind: FaultKind,
@@ -36,7 +40,7 @@ impl Fault {
         Self::new(kind, declaration, vec![])
     }
 
-    pub fn new(kind: FaultKind, declaration: &'static str, members: Vec<RowRef>) -> Self {
+    pub(crate) fn new(kind: FaultKind, declaration: &'static str, members: Vec<RowRef>) -> Self {
         let mut named = Vec::new();
         for member in members {
             if !named.contains(&member) {
@@ -60,9 +64,6 @@ impl fmt::Display for Fault {
             FaultKind::Promise(Promise::Containment) => "Containment is broken",
             FaultKind::Promise(Promise::Unique) => "Members share a unique key",
             FaultKind::AmbiguousLookup => "Unique lookup found more than one member",
-            FaultKind::MissingSingleton => "Singleton has not been set",
-            FaultKind::StartupOnly => "try_get is only available during startup",
-            FaultKind::StartupRequired => "Startup has not committed",
             FaultKind::WrongStore => "State belongs to another store",
             FaultKind::NoReservation => "No unfilled reservation for this identity",
             FaultKind::MissingMember => "No such member to change",

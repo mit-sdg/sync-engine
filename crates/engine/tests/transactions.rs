@@ -1,5 +1,5 @@
 use engine::{
-    Count, Facts, Failure, Fault, FaultKind, Key, KeyPart, Promise, Ref, Relations, RowRef, Single,
+    Facts, Failure, Fault, FaultKind, Key, KeyPart, Promise, Ref, Relations, Required, RowRef,
     Store, Table, TableOrder, TableSource, Time,
 };
 
@@ -17,7 +17,7 @@ impl Thing {
 }
 
 #[derive(Clone)]
-struct First(Ref);
+struct First(Option<Ref>);
 
 fn things(store: &mut Store, order: TableOrder) -> (Relations, Table<Thing>) {
     let index = Relations::new(store, &[THINGS, FIRST]);
@@ -39,13 +39,13 @@ fn things(store: &mut Store, order: TableOrder) -> (Relations, Table<Thing>) {
 fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
     let mut store = Store::new().unwrap();
     let (index, things) = things(&mut store, TableOrder::Seq);
-    let cell = Single::new(&mut store, index, FIRST, Count::Required, |_, _| {});
+    let cell = Required::new(&mut store, index, FIRST, First(None), |_, _| {});
     let (first, last) = store
         .startup(0, 0, |flow| {
             let mut things = things.tx(flow);
-            let first = things.add(Thing("one"))?;
-            let last = things.add(Thing("last"))?;
-            cell.tx(flow).set(First(first));
+            let first = things.add(Thing("one"));
+            let last = things.add(Thing("last"));
+            cell.tx(flow).set(First(Some(first)));
             Ok::<_, Fault>((first, last))
         })
         .unwrap();
@@ -55,17 +55,17 @@ fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
         assert_eq!(flow.now(), Time(7));
         draw = flow.random();
         let mut things = things.tx(flow);
-        failed = things.add(Thing("two")).unwrap();
+        failed = things.add(Thing("two"));
         assert!(things.move_before(failed, first));
         assert!(things.remove(first));
-        cell.tx(flow).set(First(failed));
+        cell.tx(flow).set(First(Some(failed)));
         Err("refused")
     });
     assert_eq!(result, Err(Failure::Refused("refused")));
     store
         .flow(8, 42, |flow| {
             assert_eq!(flow.random(), draw);
-            assert_eq!(cell.tx(flow).get()?.0, first);
+            assert_eq!(cell.tx(flow).get().0, Some(first));
             let mut things = things.tx(flow);
             assert_eq!(things.get(first).map(|row| row.0), Some("one"));
             assert!(things.get(failed).is_none());
@@ -76,7 +76,7 @@ fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
                 Some(first)
             );
             assert_eq!(things.find_parts(NAME, vec![KeyPart::new(&"two")]), None);
-            let next = things.reserve()?;
+            let next = things.reserve();
             assert_ne!(next, failed);
             things.fill(next, Thing("next"));
             Ok::<_, Fault>(())
@@ -85,12 +85,51 @@ fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
 }
 
 #[test]
+fn initial_rows_participate_in_commit_checks_before_any_write() {
+    let mut store = Store::new().unwrap();
+    let relations = Relations::new(&mut store, &[THINGS, FIRST]);
+    let things = Table::new(
+        &mut store,
+        relations,
+        THINGS,
+        TableOrder::Set,
+        TableSource::Parameter,
+        |_, _, _, _| {},
+    )
+    .unwrap();
+    let origin = engine::Origin::new(&mut store).unwrap();
+    let id = store.flow(0, 0, |flow| origin.allocate(flow)).unwrap();
+    let _first = Required::new(&mut store, relations, FIRST, id, |id, facts| {
+        facts.set_member(THINGS, *id, "First.thing");
+    });
+
+    let check = |result| {
+        let Err(Failure::Fault(fault)) = result else {
+            panic!("dangling initial reference committed")
+        };
+        assert_eq!(fault.kind, FaultKind::Promise(Promise::SetMember));
+        assert_eq!(fault.declaration, "First.thing");
+    };
+    check(store.flow(0, 0, |_| Ok::<_, ()>(())));
+    store
+        .startup(0, 0, |flow| {
+            things.tx(flow).set(id, ());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    check(store.flow(0, 0, |flow| {
+        assert!(things.tx(flow).remove(id));
+        Ok(())
+    }));
+}
+
+#[test]
 fn an_unfilled_reservation_breaks_promise_two() {
     let mut store = Store::new().unwrap();
     let (_, things) = things(&mut store, TableOrder::Set);
     let mut reserved = None;
     let result = store.startup(0, 0, |flow| {
-        reserved = Some(things.tx(flow).reserve()?);
+        reserved = Some(things.tx(flow).reserve());
         Ok::<_, Fault>(())
     });
     let Err(Failure::Fault(fault)) = result else {
@@ -114,7 +153,7 @@ fn a_read_only_lookup_of_a_mid_swap_duplicate_does_not_fault() {
     let (a, b) = store
         .startup(0, 0, |flow| {
             let mut things = things.tx(flow);
-            Ok::<_, Fault>((things.add(Thing("a"))?, things.add(Thing("b"))?))
+            Ok::<_, Fault>((things.add(Thing("a")), things.add(Thing("b"))))
         })
         .unwrap();
     let result = store.flow(1, 0, |flow| {
@@ -200,8 +239,8 @@ fn promises_one_and_three_report_the_source_and_the_removed_member() {
     .unwrap();
     let (task, review) = store
         .startup(0, 0, |flow| {
-            let task = tasks.tx(flow).add(Task(true))?;
-            let review = reviews.tx(flow).add(Review(task))?;
+            let task = tasks.tx(flow).add(Task(true));
+            let review = reviews.tx(flow).add(Review(task));
             Ok::<_, Fault>((task, review))
         })
         .unwrap();
@@ -232,34 +271,32 @@ fn filling_a_filled_slot_and_updating_a_removed_row_fault() {
     let mut store = Store::new().unwrap();
     let (_, table) = things(&mut store, TableOrder::Set);
     let id = store
-        .startup(0, 0, |flow| table.tx(flow).add(Thing("one")))
+        .startup(0, 0, |flow| {
+            Ok::<_, Fault>(table.tx(flow).add(Thing("one")))
+        })
         .unwrap();
     let result = store.flow(0, 0, |flow| {
         table.tx(flow).fill(id, Thing("two"));
         Ok::<_, Fault>(())
     });
-    assert_eq!(
-        result,
-        Err(Failure::Fault(Fault::new(
-            FaultKind::NoReservation,
-            "Things",
-            vec![RowRef::row(THINGS, id)]
-        )))
-    );
+    let Err(Failure::Fault(fault)) = result else {
+        panic!("invalid write committed");
+    };
+    assert_eq!(fault.kind, FaultKind::NoReservation);
+    assert_eq!(fault.declaration, "Things");
+    assert_eq!(fault.members, [RowRef::row(THINGS, id)]);
     let result = store.flow(0, 0, |flow| {
         let mut table = table.tx(flow);
         assert!(table.remove(id));
         table.update(id, |row| row.0 = "two");
         Ok::<_, Fault>(())
     });
-    assert_eq!(
-        result,
-        Err(Failure::Fault(Fault::new(
-            FaultKind::MissingMember,
-            "Things",
-            vec![RowRef::row(THINGS, id)]
-        )))
-    );
+    let Err(Failure::Fault(fault)) = result else {
+        panic!("invalid write committed");
+    };
+    assert_eq!(fault.kind, FaultKind::MissingMember);
+    assert_eq!(fault.declaration, "Things");
+    assert_eq!(fault.members, [RowRef::row(THINGS, id)]);
     store
         .flow(0, 0, |flow| {
             assert_eq!(table.tx(flow).get(id).map(|row| row.0), Some("one"));
@@ -274,7 +311,9 @@ fn origin_numbers_are_store_local_but_references_do_not_alias() {
         let mut store = Store::new().unwrap();
         let (_, table) = things(&mut store, TableOrder::Set);
         store
-            .startup(0, 0, |flow| table.tx(flow).add(Thing("first")))
+            .startup(0, 0, |flow| {
+                Ok::<_, Fault>(table.tx(flow).add(Thing("first")))
+            })
             .unwrap()
     }
 
@@ -314,13 +353,17 @@ fn a_refusal_rolls_back_only_its_own_store_during_a_nested_flow() {
     let mut b = Store::new().unwrap();
     let (_, first) = things(&mut a, TableOrder::Set);
     let (_, second) = things(&mut b, TableOrder::Set);
-    a.startup(0, 0, |flow| first.tx(flow).add(Thing("one")))
-        .unwrap();
+    a.startup(0, 0, |flow| {
+        Ok::<_, Fault>(first.tx(flow).add(Thing("one")))
+    })
+    .unwrap();
     b.startup(0, 0, |_| Ok::<_, Fault>(())).unwrap();
     let result = a.flow(0, 0, |outer| {
-        first.tx(outer).add(Thing("refused")).unwrap();
-        b.flow(0, 0, |inner| second.tx(inner).add(Thing("committed")))
-            .unwrap();
+        first.tx(outer).add(Thing("refused"));
+        b.flow(0, 0, |inner| {
+            Ok::<_, Fault>(second.tx(inner).add(Thing("committed")))
+        })
+        .unwrap();
         Err::<(), _>("refused")
     });
     assert_eq!(result, Err(Failure::Refused("refused")));
@@ -356,10 +399,10 @@ fn repeated_seq_moves_roll_back_in_reverse_order_before_the_next_move() {
         .startup(0, 0, |flow| {
             let mut table = table.tx(flow);
             Ok::<_, Fault>([
-                table.add(Thing("a"))?,
-                table.add(Thing("b"))?,
-                table.add(Thing("c"))?,
-                table.add(Thing("d"))?,
+                table.add(Thing("a")),
+                table.add(Thing("b")),
+                table.add(Thing("c")),
+                table.add(Thing("d")),
             ])
         })
         .unwrap();

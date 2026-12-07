@@ -128,6 +128,41 @@ actions
 }
 
 #[test]
+fn initial_contains_only_required_singletons_with_required_values() {
+    let rust = generate(
+        r#"concept Setup
+
+purpose
+  Keep configuration.
+
+principle
+  Empty defaults need no input.
+
+state
+  a Limits with
+    a Code
+  a Defaults with
+    an optional Code
+    a set of Codes
+  a Initial with
+    a Code
+  an optional Override with
+    a Code
+
+actions
+  act ()
+"#,
+    );
+    assert!(
+        rust.contains("pub struct Initial {\npub limits: Limits,\npub initial: InitialType,\n}"),
+        "{rust}"
+    );
+    assert!(rust.contains("let initial_field = engine::Required::<InitialType>::new"));
+    assert!(rust.contains("initial.initial"));
+    assert!(rust.contains("pub fn get(&self) -> DefaultsView<'_>"));
+}
+
+#[test]
 fn signatures_use_checked_parts_and_keep_state_names() {
     let rust = generate(
         r#"concept Signatures [Actor]

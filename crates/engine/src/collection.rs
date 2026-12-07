@@ -1,21 +1,24 @@
 use std::{borrow::Borrow, ops::Deref};
 
 use crate::{
-    Flow, Key, KeyPart, Pairs, Ref, Relations, RowRef, Sequence, Set, Single, SingleSubset, Table,
+    Flow, Key, KeyPart, Pairs, Ref, Relations, Required, RowRef, Sequence, Set, Single,
+    SingleSubset, Table,
 };
 
 /// The stored row containing a collection.
 pub enum RowSource<R> {
     Table(Table<R>, Ref),
     Single(Single<R>),
+    Required(Required<R>),
     Subset(SingleSubset<R>),
 }
 
 impl<R: 'static> RowSource<R> {
-    fn get<'a>(&self, flow: &'a Flow) -> Option<&'a R> {
+    fn get<'a>(&'a self, flow: &'a Flow) -> Option<&'a R> {
         match *self {
             Self::Table(table, id) => table.get(flow, id),
             Self::Single(single) => single.get(flow),
+            Self::Required(ref single) => Some(single.get(flow)),
             Self::Subset(subset) => subset.get(flow).map(|(_, row)| row),
         }
     }
@@ -24,6 +27,7 @@ impl<R: 'static> RowSource<R> {
         match *self {
             Self::Table(table, id) => table.tx(flow).set(id, row),
             Self::Single(single) => single.tx(flow).set(row),
+            Self::Required(ref single) => single.tx(flow).set(row),
             Self::Subset(subset) => {
                 if let Some(&(id, _)) = subset.get(flow) {
                     subset.tx(flow).set((id, row));
@@ -36,6 +40,7 @@ impl<R: 'static> RowSource<R> {
         match *self {
             Self::Table(table, _) => table.key,
             Self::Single(single) => single.key,
+            Self::Required(ref single) => single.key,
             Self::Subset(subset) => subset.key,
         }
     }
@@ -45,6 +50,7 @@ impl<R: 'static> RowSource<R> {
         Some(match *self {
             Self::Table(table, id) => (table.members().relations, RowRef::row(key, id)),
             Self::Single(single) => (single.relations, RowRef::singleton(key)),
+            Self::Required(ref single) => (single.relations, RowRef::singleton(key)),
             Self::Subset(subset) => (subset.relations, RowRef::row(key, subset.get(flow)?.0)),
         })
     }
@@ -75,11 +81,6 @@ impl<'a, R: Clone + 'static, C, K> FieldTx<'a, R, C, K> {
         read: Project<R, C, K>,
         write: ProjectMut<R, C, K>,
     ) -> Self {
-        match row {
-            RowSource::Single(single) => single.check_required(flow),
-            RowSource::Subset(subset) => subset.check_required(flow),
-            RowSource::Table(..) => (),
-        }
         Self {
             flow,
             row,

@@ -34,16 +34,20 @@ mod state_access {
     const SESSIONS_UNIQUE_TOKEN: engine::Key = engine::Key::new("Sessions: unique token");
     const LIMITS: engine::Key = engine::Key::new("Limits");
 
+    pub struct Initial {
+        pub limits: Limits,
+    }
+
     /// Sessioning's state.
     #[derive(Clone)]
     pub struct State {
         relations: engine::Relations,
         sessions: engine::Table<Session>,
-        limits: engine::Single<Limits>,
+        limits: engine::Required<Limits>,
     }
 
     impl State {
-        pub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {
+        pub fn new(store: &mut engine::Store, initial: Initial) -> Result<Self, engine::Fault> {
             let relations = engine::Relations::new(store, &[SESSIONS, LIMITS]);
             let sessions = engine::Table::<Session>::new(
                 store,
@@ -55,11 +59,11 @@ mod state_access {
                     facts.unique(SESSIONS_UNIQUE_TOKEN, &row.token);
                 },
             )?;
-            let limits = engine::Single::<Limits>::new(
+            let limits = engine::Required::<Limits>::new(
                 store,
                 relations,
                 LIMITS,
-                engine::Count::Required,
+                initial.limits,
                 |_, _| {},
             );
             Ok(Self {
@@ -139,11 +143,11 @@ mod state_access {
     pub struct SessionsTx<'a>(engine::TableTx<'a, Session>);
 
     impl SessionsTx<'_> {
-        pub fn add(&mut self, row: Session) -> Result<SessionId, engine::Fault> {
-            self.0.add(row).map(SessionId)
+        pub fn add(&mut self, row: Session) -> SessionId {
+            SessionId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<SessionId, engine::Fault> {
-            self.0.reserve().map(SessionId)
+        pub fn reserve(&mut self) -> SessionId {
+            SessionId(self.0.reserve())
         }
         pub fn fill(&mut self, id: SessionId, row: Session) {
             self.0.fill(id.0, row);
@@ -208,31 +212,40 @@ mod state_access {
         }
     }
 
-    pub struct LimitsTx<'a>(engine::SingleTx<'a, Limits>);
+    pub struct LimitsTx<'a>(engine::RequiredTx<'a, Limits>);
 
     impl LimitsTx<'_> {
-        pub fn get(&mut self) -> Result<LimitsView<'_>, engine::Fault> {
-            self.0.get().map(LimitsView)
-        }
-        pub fn try_get(&mut self) -> ::std::option::Option<LimitsView<'_>> {
-            self.0.try_get().map(LimitsView)
+        pub fn get(&self) -> LimitsView<'_> {
+            LimitsView(self.0.get())
         }
         pub fn set(&mut self, row: Limits) {
             self.0.set(row);
         }
     }
 
-    pub struct LimitsRead<'a>(engine::SingleRead<'a, Limits>);
+    pub struct LimitsRead<'a>(engine::RequiredRead<'a, Limits>);
 
     impl LimitsRead<'_> {
-        pub fn get(&self) -> ::std::option::Option<LimitsView<'_>> {
-            self.0.optional().map(LimitsView)
+        pub fn get(&self) -> LimitsView<'_> {
+            LimitsView(self.0.get())
         }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RefreshRefusal {
+        /// no session has the token
+        UnknownToken,
+        /// the session has expired
+        Expired,
     }
 
     pub trait Actions {
         fn start(&self, tx: &mut Tx<'_>, subject: Subject) -> values::Token;
-        fn refresh(&self, tx: &mut Tx<'_>, token: values::Token) -> values::Token;
+        fn refresh(
+            &self,
+            tx: &mut Tx<'_>,
+            token: values::Token,
+        ) -> Result<values::Token, RefreshRefusal>;
         fn end(&self, tx: &mut Tx<'_>, token: values::Token) -> ();
     }
 

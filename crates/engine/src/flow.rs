@@ -7,7 +7,6 @@ use crate::{
 };
 
 type Undo = Box<dyn FnOnce(&mut Slots)>;
-type Startup = Box<dyn Fn(&mut Flow)>;
 
 /// The time supplied to a flow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -21,9 +20,8 @@ pub enum Failure<E> {
 
 pub struct Store {
     transaction: Transaction<[(); 0]>,
-    startup: Vec<Startup>,
+    installed: BTreeMap<usize, (Relations, Touched)>,
     origins: u32,
-    ready: bool,
 }
 
 impl Store {
@@ -39,28 +37,21 @@ impl Store {
                 fault: None,
                 now: Time(0),
                 random: 0,
-                mode: Mode::Startup,
                 _tail: [],
             },
-            startup: vec![],
+            installed: BTreeMap::new(),
             origins: 0,
-            ready: false,
         })
     }
 
-    /// Registers a callback for store startup.
-    pub fn on_startup(&mut self, start: impl Fn(&mut Flow) + 'static) {
-        self.ready = false;
-        self.startup.push(Box::new(start));
-    }
-
+    /// Runs a flow to seed application state.
     pub fn startup<T, E>(
         &mut self,
         now: u64,
         seed: u64,
         action: impl FnOnce(&mut Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        self.run(Mode::Startup, now, seed, action)
+        self.flow(now, seed, action)
     }
 
     pub fn flow<T, E>(
@@ -69,32 +60,11 @@ impl Store {
         seed: u64,
         action: impl FnOnce(&mut Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        if !self.ready {
-            return Err(Failure::Fault(Fault::at(
-                FaultKind::StartupRequired,
-                "store",
-            )));
-        }
-        self.run(Mode::Action, now, seed, action)
-    }
-
-    fn run<T, E>(
-        &mut self,
-        mode: Mode,
-        now: u64,
-        seed: u64,
-        action: impl FnOnce(&mut Flow) -> Result<T, E>,
-    ) -> Result<T, Failure<E>> {
+        self.transaction.touched.clone_from(&self.installed);
         let running = Running(&mut self.transaction);
         let flow = &mut *running.0;
         flow.now = Time(now);
         flow.random = seed;
-        flow.mode = mode;
-        if flow.is_startup() {
-            for start in &self.startup {
-                start(flow);
-            }
-        }
         let result = action(flow);
         if let Some(fault) = flow.fault.take() {
             return Err(Failure::Fault(fault));
@@ -104,7 +74,7 @@ impl Store {
             relations.check(flow, touched).map_err(Failure::Fault)?;
         }
         flow.undo.clear();
-        self.ready = true;
+        self.installed.clear();
         Ok(value)
     }
 
@@ -121,8 +91,8 @@ impl Store {
         Ok(self.origins)
     }
 
-    pub(crate) fn require_startup(&mut self) {
-        self.ready = false;
+    pub(crate) fn installed(&mut self, index: usize, relations: Relations) -> &mut Touched {
+        touched(&mut self.installed, index, relations)
     }
 }
 
@@ -166,11 +136,6 @@ impl<T> Clone for Slot<T> {
 }
 impl<T> Copy for Slot<T> {}
 
-enum Mode {
-    Startup,
-    Action,
-}
-
 /// A store's borrowed transaction. It cannot be moved out of a callback.
 ///
 /// ```compile_fail,E0277
@@ -193,7 +158,6 @@ pub struct Transaction<Tail: ?Sized> {
     fault: Option<Fault>,
     now: Time,
     random: u64,
-    mode: Mode,
     // Callbacks see an unsized view, so they cannot replace the transaction.
     _tail: Tail,
 }
@@ -212,15 +176,13 @@ impl Flow {
         n ^ (n >> 31)
     }
 
-    pub fn is_startup(&self) -> bool {
-        matches!(self.mode, Mode::Startup)
+    pub(crate) fn fault(&mut self, fault: Fault) {
+        if self.fault.is_none() {
+            self.fault = Some(fault);
+        }
     }
 
-    pub fn fault(&mut self, fault: Fault) -> Fault {
-        record_fault(&mut self.fault, fault)
-    }
-
-    pub fn missing_member(&mut self, key: Key, id: Option<Ref>) {
+    pub(crate) fn missing_member(&mut self, key: Key, id: Option<Ref>) {
         let member = id.map_or_else(|| RowRef::singleton(key), |id| RowRef::row(key, id));
         self.fault(Fault::new(
             FaultKind::MissingMember,
@@ -235,22 +197,6 @@ impl Flow {
 
     pub(crate) fn slot_mut<T: 'static>(&mut self, slot: Slot<T>) -> Option<&mut T> {
         self.slots.get_mut(slot)
-    }
-
-    pub(crate) fn require<T: 'static>(
-        &mut self,
-        slot: Slot<Option<T>>,
-        declaration: &'static str,
-    ) -> Result<&T, Fault> {
-        self.slots
-            .get(slot)
-            .and_then(Option::as_ref)
-            .ok_or_else(|| {
-                record_fault(
-                    &mut self.fault,
-                    Fault::at(FaultKind::MissingSingleton, declaration),
-                )
-            })
     }
 
     pub(crate) fn replace<T: 'static, V: 'static>(
@@ -271,19 +217,19 @@ impl Flow {
     }
 
     pub(crate) fn touched(&mut self, index: usize, relations: Relations) -> &mut Touched {
-        &mut self
-            .touched
-            .entry(index)
-            .or_insert_with(|| (relations, Touched::default()))
-            .1
+        touched(&mut self.touched, index, relations)
     }
 }
 
-fn record_fault(first: &mut Option<Fault>, fault: Fault) -> Fault {
-    if first.is_none() {
-        *first = Some(fault.clone());
-    }
-    fault
+fn touched(
+    relations_touched: &mut BTreeMap<usize, (Relations, Touched)>,
+    index: usize,
+    relations: Relations,
+) -> &mut Touched {
+    &mut relations_touched
+        .entry(index)
+        .or_insert_with(|| (relations, Touched::default()))
+        .1
 }
 
 struct Running<'a>(&'a mut Flow);

@@ -1,4 +1,4 @@
-use engine::{Failure, Fault, FaultKind, Origin, Promise, Store};
+use engine::{Failure, Fault, Origin, Store};
 
 use crate::{flagging, publishing, sessioning};
 
@@ -71,7 +71,7 @@ fn publishing_keeps_the_time_only_while_published() {
 #[test]
 fn only_one_open_flag_per_reporter_and_target() {
     use flagging::{
-        Actions, FlagDetailsRow, FlagRefusal, Flagging, Queries, Stage,
+        Actions, DismissRefusal, FlagRefusal, Flagging, Queries, Stage, UpholdRefusal,
         values::{Explanation, Reason},
     };
 
@@ -87,10 +87,7 @@ fn only_one_open_flag_per_reporter_and_target() {
             ))
         })
         .unwrap();
-    let app = Flagging::new(FlagDetailsRow {
-        target,
-        stage: Stage::Open,
-    });
+    let app = Flagging;
     let reason = Reason("spam".into());
     let first = store
         .flow(1, 0, |flow| {
@@ -123,15 +120,28 @@ fn only_one_open_flag_per_reporter_and_target() {
             assert_eq!(rows[0].reason, reason);
 
             let mut tx = state.tx(flow).unwrap();
-            app.dismiss(&mut tx, first, Explanation("not spam".into()));
+            app.dismiss(&mut tx, first, Explanation("not spam".into()))
+                .unwrap();
             app.flag(&mut tx, reporter, target, reason)
         })
         .unwrap();
     assert_ne!(next, first);
+    assert_eq!(
+        store.flow(4, 0, |flow| app.uphold(&mut state.tx(flow).unwrap(), first)),
+        Err(Failure::Refused(UpholdRefusal::NotOpen))
+    );
+    assert_eq!(
+        store.flow(4, 0, |flow| app.dismiss(
+            &mut state.tx(flow).unwrap(),
+            first,
+            Explanation("still not spam".into())
+        )),
+        Err(Failure::Refused(DismissRefusal::NotOpen))
+    );
     store
         .flow(4, 0, |flow| {
             let read = state.read_tx(flow)?;
-            let details = app.flag_details(&read, first);
+            let details = app.flag_details(&read, first).unwrap();
             assert_eq!(details.target, target);
             assert_eq!(details.stage, Stage::Dismissed);
             assert_eq!(
@@ -142,10 +152,65 @@ fn only_one_open_flag_per_reporter_and_target() {
                 [next]
             );
 
-            app.uphold(&mut state.tx(flow)?, next);
+            app.uphold(&mut state.tx(flow)?, next).unwrap();
             let read = state.read_tx(flow)?;
-            assert_eq!(app.flag_details(&read, next).stage, Stage::Upheld);
+            assert_eq!(app.flag_details(&read, next).unwrap().stage, Stage::Upheld);
             assert!(app.open(&read).is_empty());
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
+fn limits(lifetime: u64) -> sessioning::Limits {
+    sessioning::Limits {
+        session_lifetime: sessioning::values::Duration(lifetime),
+    }
+}
+
+#[test]
+fn a_required_singleton_is_readable_in_the_first_flow_and_rolls_back() {
+    use sessioning::{Initial, State};
+
+    let mut store = Store::new().unwrap();
+    let mut state = State::new(&mut store, Initial { limits: limits(30) }).unwrap();
+    assert_eq!(
+        store.flow(0, 0, |flow| {
+            assert_eq!(
+                state
+                    .read_tx(flow)
+                    .unwrap()
+                    .limits()
+                    .get()
+                    .session_lifetime()
+                    .0,
+                30
+            );
+            let mut tx = state.tx(flow).unwrap();
+            assert_eq!(tx.limits().get().session_lifetime().0, 30);
+            tx.limits().set(limits(15));
+            assert_eq!(tx.limits().get().session_lifetime().0, 15);
+            Err::<(), _>("refused")
+        }),
+        Err(Failure::Refused("refused"))
+    );
+    store
+        .flow(0, 0, |flow| {
+            assert_eq!(state.read_tx(flow)?.limits().get().session_lifetime().0, 30);
+            state.tx(flow)?.limits().set(limits(60));
+            assert_eq!(state.read_tx(flow)?.limits().get().session_lifetime().0, 60);
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+    assert_eq!(
+        store.flow(0, 0, |flow| {
+            state.tx(flow).unwrap().limits().set(limits(10));
+            Err::<(), _>("refused")
+        }),
+        Err(Failure::Refused("refused"))
+    );
+    store
+        .flow(0, 0, |flow| {
+            assert_eq!(state.read_tx(flow)?.limits().get().session_lifetime().0, 60);
             Ok::<_, Fault>(())
         })
         .unwrap();
@@ -153,31 +218,18 @@ fn only_one_open_flag_per_reporter_and_target() {
 
 #[test]
 fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
-    use sessioning::{Actions, Queries, Sessioning};
+    use sessioning::{Actions, Initial, Queries, RefreshRefusal, Sessioning};
 
     let mut store = Store::new().unwrap();
-    let mut state = sessioning::State::new(&mut store).unwrap();
+    let mut state = sessioning::State::new(&mut store, Initial { limits: limits(30) }).unwrap();
     let people = Origin::new(&mut store).unwrap();
-    let Err(Failure::Fault(missing)) = store.startup(0, 0, |_| Ok::<_, Fault>(())) else {
-        panic!("startup committed without Limits");
-    };
-    assert_eq!(missing.kind, FaultKind::Promise(Promise::Required));
-    assert_eq!(missing.declaration, "Limits");
     let subject = store
         .startup(0, 0, |flow| {
-            assert!(state.read_tx(flow)?.limits().get().is_none());
-            let mut tx = state.tx(flow)?;
-            let mut limits = tx.limits();
-            if limits.try_get().is_none() {
-                limits.set(sessioning::Limits {
-                    session_lifetime: sessioning::values::Duration(30),
-                });
-            }
             Ok::<_, Fault>(sessioning::Subject::bind(people.allocate(flow)?))
         })
         .unwrap();
     let (token, id) = store
-        .flow(10, 0, |flow| {
+        .flow(10, 1, |flow| {
             let token = Sessioning.start(&mut state.tx(flow)?, subject);
             let read = state.read_tx(flow)?;
             assert_eq!(Sessioning.current(&read, token), Some(subject));
@@ -188,18 +240,24 @@ fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
         })
         .unwrap();
     let refreshed = store
-        .flow(11, 0, |flow| {
-            let refreshed = Sessioning.refresh(&mut state.tx(flow)?, token);
+        .flow(11, 2, |flow| {
+            let refreshed = Sessioning.refresh(&mut state.tx(flow).unwrap(), token)?;
             assert_ne!(refreshed, token);
-            let read = state.read_tx(flow)?;
+            let read = state.read_tx(flow).unwrap();
             assert_eq!(read.sessions().find_by_token(&refreshed), Some(id));
+            assert_eq!(read.sessions().get(id).unwrap().expires_at().0, 40);
             assert_eq!(Sessioning.current(&read, token), None);
             assert_eq!(Sessioning.current(&read, refreshed), Some(subject));
-            Ok::<_, Fault>(refreshed)
+            Ok::<_, RefreshRefusal>(refreshed)
         })
         .unwrap();
+    assert_eq!(
+        store.flow(12, 3, |flow| Sessioning
+            .refresh(&mut state.tx(flow).unwrap(), token)),
+        Err(Failure::Refused(RefreshRefusal::UnknownToken))
+    );
     store
-        .flow(12, 0, |flow| {
+        .flow(12, 4, |flow| {
             Sessioning.end(&mut state.tx(flow)?, refreshed);
             let read = state.read_tx(flow)?;
             assert_eq!(Sessioning.current(&read, refreshed), None);
@@ -208,23 +266,21 @@ fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
         })
         .unwrap();
     let expiring = store
-        .flow(12, 0, |flow| {
+        .flow(12, 5, |flow| {
             Ok::<_, Fault>(Sessioning.start(&mut state.tx(flow)?, subject))
         })
         .unwrap();
     store
-        .flow(42, 0, |flow| {
+        .flow(42, 6, |flow| {
             let read = state.read_tx(flow)?;
             assert_eq!(Sessioning.current(&read, expiring), None);
             assert_eq!(Sessioning.current(&read, refreshed), None);
             Ok::<_, Fault>(())
         })
         .unwrap();
-    let Err(Failure::Fault(fault)) = store.flow(43, 0, |flow| {
-        assert!(state.tx(flow)?.limits().try_get().is_none());
-        Ok::<_, Fault>(())
-    }) else {
-        panic!("try_get is only for startup")
-    };
-    assert_eq!(fault.kind, FaultKind::StartupOnly);
+    assert_eq!(
+        store.flow(42, 7, |flow| Sessioning
+            .refresh(&mut state.tx(flow).unwrap(), expiring)),
+        Err(Failure::Refused(RefreshRefusal::Expired))
+    );
 }

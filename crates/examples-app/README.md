@@ -4,7 +4,7 @@ A test fixture, not a runnable application. Its build script generates Rust inte
 
 ## Status
 
-Early test fixture in an unpublished workspace; it changes with the other crates. Three concepts implement the generated `Actions` and `Queries` traits. The other eight compile their interfaces without implementing them. Sessioning's deterministic tokens are not production credentials.
+Early test fixture in an unpublished workspace; it changes with the other crates. Three concepts implement the generated `Actions` and `Queries` traits. The other eight compile their interfaces without implementing them. Sessioning's tokens come from flow randomness and are not production credentials. The principle test supplies distinct seeds to flows that issue tokens.
 
 ## Example
 
@@ -23,7 +23,7 @@ pub mod values;                                         // hand-written value ty
 include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 ```
 
-After startup and a successful `draft`, a test can publish the item at
+After seeding an item and a successful `draft`, a test can publish it at
 the flow's time and read back the resulting row:
 
 ```rust
@@ -42,8 +42,10 @@ let rows = store
 assert_eq!(rows[0].published_at, published_at);
 ```
 
-See [the principle tests](src/principles.rs) for the full setup and refusal
-checks.
+Sessioning supplies its limits at state creation with `sessioning::Initial`.
+Flagging returns no details for a missing flag and refuses to decide a flag
+that is not open. Sessioning refuses refresh for unknown or expired tokens.
+See [the principle tests](src/principles.rs) for setup and refusal checks.
 
 ## How it fits
 

@@ -152,11 +152,11 @@ mod state_access {
     pub struct SharesTx<'a>(engine::TableTx<'a, Share>);
 
     impl SharesTx<'_> {
-        pub fn add(&mut self, row: Share) -> Result<ShareId, engine::Fault> {
-            self.0.add(row).map(ShareId)
+        pub fn add(&mut self, row: Share) -> ShareId {
+            ShareId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<ShareId, engine::Fault> {
-            self.0.reserve().map(ShareId)
+        pub fn reserve(&mut self) -> ShareId {
+            ShareId(self.0.reserve())
         }
         pub fn fill(&mut self, id: ShareId, row: Share) {
             self.0.fill(id.0, row);

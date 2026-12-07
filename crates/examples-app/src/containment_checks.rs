@@ -8,7 +8,7 @@ fn every_member_of_a_fieldless_set_must_stay_in_its_target() {
     let mut state = State::new(&mut store).unwrap();
     let mut escaped = None;
     let missing_target = store.startup(0, 0, |flow| {
-        escaped = Some(state.tx(flow)?.tasks().add()?);
+        escaped = Some(state.tx(flow)?.tasks().add());
         Ok::<_, Fault>(())
     });
 
@@ -16,7 +16,7 @@ fn every_member_of_a_fieldless_set_must_stay_in_its_target() {
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
             assert!(!tx.tasks().contains(escaped.unwrap()));
-            let task = tx.tasks().add()?;
+            let task = tx.tasks().add();
             tx.done_tasks().add(task);
             Ok::<_, Fault>(task)
         })

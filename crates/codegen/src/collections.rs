@@ -8,7 +8,7 @@ use crate::{
     access::{Mode, lookup_key, method},
     classifications::Kind,
     facts::key_parts,
-    model::{BlockId, BlockKind, Model, OPTION, bare},
+    model::{BlockId, BlockKind, Model, OPTION, Storage, bare},
     names::{snake, title},
 };
 
@@ -108,9 +108,10 @@ impl Access {
         let Some(access) = &root.access else { return };
         let stored = format!("self.state.{}", access.method);
         let mut params = String::new();
-        let source = match root.kind {
-            BlockKind::Singleton(_) => format!("Single({stored})"),
-            BlockKind::SingletonSubset(_) => format!("Subset({stored})"),
+        let source = match root.kind.storage() {
+            Some(Storage::Single) => format!("Single({stored})"),
+            Some(Storage::Required) => format!("Required({stored}.clone())"),
+            Some(Storage::SingleSubset) => format!("Subset({stored})"),
             _ => {
                 let Some(base) = root.base else { return };
                 let _ = write!(params, ", id: {}", model.identities[base]);

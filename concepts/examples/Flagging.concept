@@ -27,8 +27,10 @@ actions
   flag (Reporter, Target, Reason) : (Flag)
     refuses AlreadyOpen when the reporter already has an open flag for the target
   uphold (Flag)
+    refuses NotOpen when the flag is not open
   dismiss (Flag, Explanation)
+    refuses NotOpen when the flag is not open
 
 queries
   open () : many (Flag, Target, Reason)
-  flagDetails (Flag) : (Target, Stage)
+  flagDetails (Flag) : optional (Target, Stage)

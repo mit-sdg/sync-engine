@@ -3,19 +3,27 @@
 use std::fmt::Write;
 
 use spec::{
-    schema::{SingletonCount, Type},
+    schema::{Field, SingletonCount, Type},
     written::Collection,
 };
 
 use crate::{
-    model::{BlockId, BlockKind, Model, bare},
+    model::{Block, BlockId, BlockKind, Model, bare},
     names::Names,
 };
 
 pub(crate) fn locals(model: &Model<'_>) -> Vec<String> {
     let mut names = Names::default();
     // Collectors can capture a base table by its local name.
-    for name in ["store", "relations", "row", "flow", "id", "facts"] {
+    for name in [
+        "store",
+        "initial",
+        "relations",
+        "row",
+        "flow",
+        "id",
+        "facts",
+    ] {
         names.claim(name);
     }
     model
@@ -29,6 +37,25 @@ pub(crate) fn locals(model: &Model<'_>) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn needs_initial<'a>(
+    count: &SingletonCount,
+    mut fields: impl Iterator<Item = &'a Field>,
+) -> bool {
+    *count == SingletonCount::Exactly
+        && fields.any(|field| !field.optional && !matches!(field.ty, Type::Collection { .. }))
+}
+
+fn initial_field<'a>(block: &'a Block<'_>) -> Option<&'a str> {
+    let BlockKind::Singleton(count) = block.kind else {
+        return None;
+    };
+    if needs_initial(count, block.fields.iter().map(|field| field.ssf)) {
+        Some(&block.access.as_ref()?.method)
+    } else {
+        None
+    }
+}
+
 pub(crate) fn render(
     model: &Model<'_>,
     locals: &[String],
@@ -36,6 +63,21 @@ pub(crate) fn render(
     out: &mut String,
 ) {
     let concept = &model.schema.concept;
+    let mut initial = model
+        .blocks
+        .iter()
+        .filter_map(|block| Some((initial_field(block)?, block.row_type())))
+        .peekable();
+    let parameter = if initial.peek().is_some() {
+        out.push_str("pub struct Initial {\n");
+        for (name, row) in initial {
+            let _ = writeln!(out, "pub {name}: {row},");
+        }
+        out.push_str("}\n\n");
+        ", initial: Initial"
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
         "/// {concept}'s state.\n#[derive(Clone)]\npub struct State {{\nrelations: engine::Relations,"
@@ -57,7 +99,10 @@ pub(crate) fn render(
             }
         }
     }
-    out.push_str("}\n\nimpl State {\npub fn new(store: &mut engine::Store) -> Result<Self, engine::Fault> {\n");
+    let _ = writeln!(
+        out,
+        "}}\n\nimpl State {{\npub fn new(store: &mut engine::Store{parameter}) -> Result<Self, engine::Fault> {{"
+    );
     let declarations = model
         .blocks
         .iter()
@@ -128,28 +173,15 @@ fn install(model: &Model<'_>, id: BlockId, locals: &[String], collect: Option<&s
                 "engine::Table::<{row}>::new(store, relations, {key}, {order}, engine::TableSource::{source}, {collect})?"
             )
         }
-        BlockKind::Singleton(required) => {
+        BlockKind::Singleton(SingletonCount::Exactly) => {
             let collect = collect.unwrap_or("|_, _| {}");
-            let mut init = format!(
-                "engine::Single::<{row}>::new(store, relations, {key}, {count}, {collect})"
-            );
-            if *required == SingletonCount::Exactly
-                && block.fields.iter().all(|field| {
-                    field.ssf.optional || matches!(field.ssf.ty, Type::Collection { .. })
-                })
-            {
-                if block.row.is_some() {
-                    let _ = write!(init, ".initially(store, || {row} {{");
-                    for field in &block.fields {
-                        let _ =
-                            writeln!(init, "{}: ::std::default::Default::default(),", field.name);
-                    }
-                    init.push_str("})");
-                } else {
-                    init.push_str(".initially(store, ::std::default::Default::default)");
-                }
-            }
-            init
+            let initial = initial_field(block)
+                .map_or_else(|| empty_row(block), |name| format!("initial.{name}"));
+            format!("engine::Required::<{row}>::new(store, relations, {key}, {initial}, {collect})")
+        }
+        BlockKind::Singleton(_) => {
+            let collect = collect.unwrap_or("|_, _| {}");
+            format!("engine::Single::<{row}>::new(store, relations, {key}, {collect})")
         }
         BlockKind::Subset(_) | BlockKind::SingletonSubset(_) => {
             let Some(base) = block.base else {
@@ -176,4 +208,16 @@ fn install(model: &Model<'_>, id: BlockId, locals: &[String], collect: Option<&s
         }
         _ => String::new(),
     }
+}
+
+fn empty_row(block: &Block<'_>) -> String {
+    let Some(row) = &block.row else {
+        return "()".into();
+    };
+    let mut value = format!("{row} {{");
+    for field in &block.fields {
+        let _ = writeln!(value, "{}: ::std::default::Default::default(),", field.name);
+    }
+    value.push('}');
+    value
 }

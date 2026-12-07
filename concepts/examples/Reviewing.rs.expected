@@ -152,11 +152,11 @@ mod state_access {
     pub struct ReviewsTx<'a>(engine::TableTx<'a, Review>);
 
     impl ReviewsTx<'_> {
-        pub fn append(&mut self, row: Review) -> Result<ReviewId, engine::Fault> {
-            self.0.add(row).map(ReviewId)
+        pub fn append(&mut self, row: Review) -> ReviewId {
+            ReviewId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<ReviewId, engine::Fault> {
-            self.0.reserve().map(ReviewId)
+        pub fn reserve(&mut self) -> ReviewId {
+            ReviewId(self.0.reserve())
         }
         pub fn fill(&mut self, id: ReviewId, row: Review) {
             self.0.fill(id.0, row);

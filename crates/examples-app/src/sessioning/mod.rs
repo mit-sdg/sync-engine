@@ -8,45 +8,32 @@ pub struct Sessioning;
 
 impl Actions for Sessioning {
     fn start(&self, tx: &mut Tx<'_>, subject: Subject) -> Token {
-        let mut limits = tx.limits();
-        let Ok(limits) = limits.get() else {
-            return Token::default();
-        };
-        let lifetime = limits.session_lifetime().0;
+        let lifetime = tx.limits().get().session_lifetime().0;
         let started_at = tx.now();
         let expires_at = values::Time(started_at.0.saturating_add(lifetime));
-        let mut sessions = tx.sessions();
-        let Ok(id) = sessions.reserve() else {
-            return Token::default();
-        };
-        let token = Token::for_session(id);
-        sessions.fill(
-            id,
-            Session {
-                subject,
-                token,
-                started_at,
-                expires_at,
-            },
-        );
+        let token = Token(tx.random());
+        tx.sessions().add(Session {
+            subject,
+            token,
+            started_at,
+            expires_at,
+        });
         token
     }
 
-    fn refresh(&self, tx: &mut Tx<'_>, token: Token) -> Token {
+    fn refresh(&self, tx: &mut Tx<'_>, token: Token) -> Result<Token, RefreshRefusal> {
         let now = tx.now();
         let mut sessions = tx.sessions();
-        let Some(id) = sessions.find_by_token(&token) else {
-            return token;
-        };
-        if !sessions.get(id).is_some_and(|row| now < *row.expires_at()) {
-            return token;
+        let id = sessions
+            .find_by_token(&token)
+            .ok_or(RefreshRefusal::UnknownToken)?;
+        let row = sessions.get(id).ok_or(RefreshRefusal::UnknownToken)?;
+        if now >= *row.expires_at() {
+            return Err(RefreshRefusal::Expired);
         }
-        let Some(token) = token.next() else {
-            let _ = sessions.remove(id);
-            return Token::default();
-        };
-        sessions.set_token(id, token);
-        token
+        let token = Token(tx.random());
+        tx.sessions().set_token(id, token);
+        Ok(token)
     }
 
     fn end(&self, tx: &mut Tx<'_>, token: Token) {

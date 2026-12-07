@@ -1,0 +1,113 @@
+use super::*;
+use crate::Failure;
+
+const THINGS: Key = Key::new("Things");
+
+fn table(store: &mut Store, source: TableSource) -> Table<u64> {
+    let relations = Relations::new(store, &[THINGS]);
+    Table::new(
+        store,
+        relations,
+        THINGS,
+        TableOrder::Seq,
+        source,
+        |_, _, _, _| {},
+    )
+    .unwrap()
+}
+
+fn assert_fault<T>(result: Result<T, Failure<()>>, kind: FaultKind) {
+    let Err(Failure::Fault(fault)) = result else {
+        panic!("expected {kind:?}");
+    };
+    assert_eq!(fault.kind, kind);
+}
+
+#[test]
+fn exhaustion_returns_an_unissued_identity_that_cannot_be_written() {
+    let mut store = Store::new().unwrap();
+    let things = table(&mut store, TableSource::Owned);
+    let Kind::Owned(origin) = things.kind else {
+        panic!("owned table has no origin");
+    };
+    *store.get_mut(origin.counter).unwrap() = u64::MAX - 1;
+    let last = store
+        .flow(0, 0, |flow| Ok::<_, ()>(things.tx(flow).add(1)))
+        .unwrap();
+    assert_eq!(last.number, u64::MAX);
+
+    let mut unissued = last;
+    assert_fault(
+        store.flow(0, 0, |flow| {
+            let mut tx = things.tx(flow);
+            unissued = tx.add(2);
+            assert!(unissued.is_unissued());
+            assert_eq!(tx.get(unissued), None);
+            assert_eq!(tx.reserve(), unissued);
+            assert_eq!(tx.iter().collect::<Vec<_>>(), [last]);
+            Err::<(), _>(())
+        }),
+        FaultKind::IdentityExhausted,
+    );
+
+    let outside = table(&mut store, TableSource::Parameter);
+    let writes: [fn(TableTx<'_, u64>, Ref); 3] = [
+        |mut tx, id| tx.fill(id, 3),
+        |mut tx, id| tx.set(id, 3),
+        |mut tx, id| tx.update(id, |row| *row = 3),
+    ];
+    for write in writes {
+        assert_fault(
+            store.flow(0, 0, |flow| {
+                write(things.tx(flow), unissued);
+                Ok(())
+            }),
+            FaultKind::MissingMember,
+        );
+    }
+    assert_fault(
+        store.flow(0, 0, |flow| {
+            outside.tx(flow).set(unissued, 4);
+            assert_eq!(outside.read(flow).get(unissued), None);
+            Ok(())
+        }),
+        FaultKind::MissingMember,
+    );
+
+    store
+        .flow(0, 0, |flow| {
+            assert_eq!(things.read(flow).get(unissued), None);
+            assert_eq!(things.read(flow).get(last), Some(&1));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn allocation_defenses_return_an_unissued_identity() {
+    let mut store = Store::new().unwrap();
+    let mut other = Store::new().unwrap();
+    let owned = table(&mut store, TableSource::Owned);
+    let parameter = table(&mut store, TableSource::Parameter);
+
+    assert_fault(
+        other.flow(0, 0, |flow| {
+            let mut tx = owned.tx(flow);
+            let id = tx.add(1);
+            assert!(id.is_unissued());
+            assert_eq!(tx.get(id), None);
+            Ok(())
+        }),
+        FaultKind::WrongStore,
+    );
+    assert_fault(
+        store.flow(0, 0, |flow| {
+            let mut tx = parameter.tx(flow);
+            let id = tx.reserve();
+            assert!(id.is_unissued());
+            assert!(!tx.contains(id));
+            Ok(())
+        }),
+        FaultKind::NoReservation,
+    );
+}

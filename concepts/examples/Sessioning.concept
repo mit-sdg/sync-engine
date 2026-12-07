@@ -24,6 +24,8 @@ state
 actions
   start (Subject) : (Token)
   refresh (Token) : (Token)
+    refuses UnknownToken when no session has the token
+    refuses Expired when the session has expired
   end (Token)
 
 queries

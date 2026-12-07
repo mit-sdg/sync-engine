@@ -19,6 +19,13 @@ pub(crate) fn items(schema: &Schema) -> String {
     ] {
         names.claim(name);
     }
+    if schema
+        .singletons
+        .iter()
+        .any(|row| crate::state::needs_initial(&row.count, row.fields.iter()))
+    {
+        names.claim("Initial");
+    }
     let parameters: Vec<_> = schema
         .parameters
         .iter()

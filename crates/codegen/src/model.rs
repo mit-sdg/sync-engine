@@ -39,6 +39,7 @@ pub(crate) enum BlockKind<'a> {
 pub(crate) enum Storage {
     Table,
     Single,
+    Required,
     SingleSubset,
 }
 
@@ -47,6 +48,7 @@ impl Storage {
         match self {
             Self::Table => "Table",
             Self::Single => "Single",
+            Self::Required => "Required",
             Self::SingleSubset => "SingleSubset",
         }
     }
@@ -56,6 +58,7 @@ impl<'a> BlockKind<'a> {
     pub fn storage(self) -> Option<Storage> {
         match self {
             Self::OwnedSet(_) | Self::ParameterSet(_) | Self::Subset(_) => Some(Storage::Table),
+            Self::Singleton(SingletonCount::Exactly) => Some(Storage::Required),
             Self::Singleton(_) => Some(Storage::Single),
             Self::SingletonSubset(_) => Some(Storage::SingleSubset),
             _ => None,

@@ -197,7 +197,7 @@ impl Graph {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Touched {
     rows: BTreeSet<Root>,
     memberships: BTreeSet<Membership>,
@@ -208,7 +208,6 @@ pub struct Relations(Slot<Graph>);
 
 impl Relations {
     pub fn new(store: &mut Store, declarations: &'static [Key]) -> Self {
-        store.require_startup();
         Self(store.slot(Graph {
             declarations,
             ..Graph::default()
@@ -217,7 +216,7 @@ impl Relations {
 
     pub fn check_store(self, flow: &mut Flow, concept: &'static str) -> Result<(), Fault> {
         self.check_read(flow, concept)
-            .map_err(|fault| flow.fault(fault))
+            .inspect_err(|fault| flow.fault(fault.clone()))
     }
 
     pub fn check_read(self, flow: &Flow, concept: &'static str) -> Result<(), Fault> {
@@ -232,6 +231,14 @@ impl Relations {
             .into_iter()
             .flatten()
             .copied()
+    }
+
+    pub(crate) fn install(self, store: &mut Store, facts: Facts) {
+        if let Some(graph) = store.get_mut(self.0) {
+            let root = facts.source.root;
+            graph.replace(facts);
+            store.installed(self.0.index, self).rows.insert(root);
+        }
     }
 
     pub(crate) fn replace(self, flow: &mut Flow, facts: Facts) {

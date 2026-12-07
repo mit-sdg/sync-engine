@@ -43,7 +43,9 @@ include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
 
 Implement the generated `Actions` and `Queries` traits on your concept's Rust type. For Publishing, `publish` takes an item and a writable transaction and returns either `values::Time` or `PublishRefusal`. The `published` query takes a read-only transaction and returns `Vec<PublishedRow>`. Define any value types used only in signatures in the same `values` module.
 
-Compositions and tests bind an outside `engine::Ref` with the generated parameter type's `bind` method. Owned-set `add` and `reserve` (and owned-seq `append`) return `Result<Id, engine::Fault>`. A seq field's `append` returns `()`; a failed projection faults the flow. Concept actions receive typed identities; their underlying references are private.
+Compositions and tests bind an outside `engine::Ref` with the generated parameter type's `bind` method. Owned-set `add` and `reserve` (and owned-seq `append`) return the new identity directly. A seq field's `append` returns `()`; a failed projection faults the flow. Concept actions receive typed identities; their underlying references are private. Engine faults are reported by the flow, not by concept code.
+
+If a required singleton has a required scalar field, pass its row in the generated `Initial` struct: `State::new(store, Initial { limits })`. Required singletons with only optional or collection fields start empty. If none need a row, use `State::new(store)`. Both `Tx` and `ReadTx` return the row view directly for a required singleton, or an `Option` for a singleton subset. A required subset must be set by commit.
 
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
 

@@ -228,13 +228,13 @@ fn table_insert(
         let add = if ordered { "append" } else { "add" };
         method(
             out,
-            &format!("{add}(&mut self{parameter}) -> Result<{identity}, engine::Fault>"),
-            &format!("self.0.add({value}).map({identity})"),
+            &format!("{add}(&mut self{parameter}) -> {identity}"),
+            &format!("{identity}(self.0.add({value}))"),
         );
         method(
             out,
-            &format!("reserve(&mut self) -> Result<{identity}, engine::Fault>"),
-            &format!("self.0.reserve().map({identity})"),
+            &format!("reserve(&mut self) -> {identity}"),
+            &format!("{identity}(self.0.reserve())"),
         );
         method(
             out,
@@ -267,23 +267,15 @@ fn row_argument(row: Option<&str>) -> (String, &'static str) {
 
 fn singleton(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
     let block = &model.blocks[id];
-    let required = mode == Mode::Write && block.kind.count() == Some(&SingletonCount::Exactly);
+    let required = matches!(block.kind.storage(), Some(Storage::Required));
     let (ty, map, set, value) = if let Some(base) = block.base {
         let identity = &model.identities[base];
         if let Some(view) = &block.view {
-            if required {
-                method(
-                    out,
-                    &format!("fields(&mut self) -> Result<{view}<'_>, engine::Fault>"),
-                    &format!("self.0.get().map(|(_, row)| {view}(row))"),
-                );
-            } else {
-                method(
-                    out,
-                    &format!("fields(&self) -> {OPTION}<{view}<'_>>"),
-                    &format!("self.0.optional().map(|(_, row)| {view}(row))"),
-                );
-            }
+            method(
+                out,
+                &format!("fields(&self) -> {OPTION}<{view}<'_>>"),
+                &format!("self.0.get().map(|(_, row)| {view}(row))"),
+            );
         }
         let (param, value) = row_argument(block.row.as_deref());
         (
@@ -303,23 +295,20 @@ fn singleton(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
         ("()".into(), ".copied()".into(), String::new(), "()".into())
     };
     if required {
-        method(
-            out,
-            &format!("get(&mut self) -> Result<{ty}, engine::Fault>"),
-            &format!("self.0.get(){map}"),
-        );
-        method(
-            out,
-            &format!("try_get(&mut self) -> {OPTION}<{ty}>"),
-            &format!("self.0.try_get(){map}"),
-        );
+        let body = block
+            .view
+            .as_ref()
+            .map_or("*self.0.get()".to_owned(), |view| {
+                format!("{view}(self.0.get())")
+            });
+        method(out, &format!("get(&self) -> {ty}"), &body);
     } else {
         method(
             out,
             &format!("get(&self) -> {OPTION}<{ty}>"),
-            &format!("self.0.optional(){map}"),
+            &format!("self.0.get(){map}"),
         );
-        if mode == Mode::Write {
+        if mode == Mode::Write && block.kind.count() != Some(&SingletonCount::Exactly) {
             method(out, "clear(&mut self)", "self.0.clear();");
         }
     }
@@ -341,7 +330,6 @@ fn lookups(model: &Model<'_>, block: BlockId, mode: Mode, out: &mut String) {
     for name in [
         "get",
         "set",
-        "try_get",
         "clear",
         "fields",
         "contains",

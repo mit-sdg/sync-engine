@@ -14,6 +14,20 @@ pub struct Ref {
     pub(crate) number: u64,
 }
 
+impl Ref {
+    pub(crate) fn unissued(namespace: u32, origin: u32) -> Self {
+        Self {
+            namespace,
+            origin,
+            number: 0,
+        }
+    }
+
+    pub(crate) fn is_unissued(self) -> bool {
+        self.number == 0
+    }
+}
+
 impl fmt::Debug for Ref {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Ref")
@@ -38,7 +52,7 @@ pub(crate) fn exhausted() -> Fault {
 #[derive(Clone, Copy)]
 pub struct Origin {
     origin: u32,
-    counter: Slot<u64>,
+    pub(crate) counter: Slot<u64>,
 }
 
 impl Origin {
@@ -49,12 +63,20 @@ impl Origin {
         })
     }
 
+    pub(crate) fn unissued(self) -> Ref {
+        Ref::unissued(self.counter.namespace, self.origin)
+    }
+
     pub fn allocate(self, flow: &mut Flow) -> Result<Ref, Fault> {
         let Some(counter) = flow.slot_mut(self.counter) else {
-            return Err(flow.fault(Fault::at(FaultKind::WrongStore, "identity origin")));
+            let fault = Fault::at(FaultKind::WrongStore, "identity origin");
+            flow.fault(fault.clone());
+            return Err(fault);
         };
         let Some(number) = counter.checked_add(1) else {
-            return Err(flow.fault(exhausted()));
+            let fault = exhausted();
+            flow.fault(fault.clone());
+            return Err(fault);
         };
         // A rolled-back flow may leak an identity, so never reuse it.
         *counter = number;

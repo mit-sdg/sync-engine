@@ -162,11 +162,11 @@ mod state_access {
     pub struct ResponsesTx<'a>(engine::TableTx<'a, Response>);
 
     impl ResponsesTx<'_> {
-        pub fn add(&mut self, row: Response) -> Result<ResponseId, engine::Fault> {
-            self.0.add(row).map(ResponseId)
+        pub fn add(&mut self, row: Response) -> ResponseId {
+            ResponseId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<ResponseId, engine::Fault> {
-            self.0.reserve().map(ResponseId)
+        pub fn reserve(&mut self) -> ResponseId {
+            ResponseId(self.0.reserve())
         }
         pub fn fill(&mut self, id: ResponseId, row: Response) {
             self.0.fill(id.0, row);

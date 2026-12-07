@@ -133,11 +133,11 @@ mod state_access {
     pub struct CategoriesTx<'a>(engine::TableTx<'a, Category>);
 
     impl CategoriesTx<'_> {
-        pub fn add(&mut self, row: Category) -> Result<CategoryId, engine::Fault> {
-            self.0.add(row).map(CategoryId)
+        pub fn add(&mut self, row: Category) -> CategoryId {
+            CategoryId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<CategoryId, engine::Fault> {
-            self.0.reserve().map(CategoryId)
+        pub fn reserve(&mut self) -> CategoryId {
+            CategoryId(self.0.reserve())
         }
         pub fn fill(&mut self, id: CategoryId, row: Category) {
             self.0.fill(id.0, row);

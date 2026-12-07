@@ -18,6 +18,9 @@ pub enum TableSource {
     Subset(Members),
 }
 
+#[cfg(test)]
+mod tests;
+
 enum Entry<T> {
     Reserved,
     Filled(T),
@@ -146,31 +149,48 @@ pub struct TableAccess<T, F> {
 }
 
 impl<T: 'static> TableTx<'_, T> {
-    pub fn add(&mut self, row: T) -> Result<Ref, Fault> {
-        let id = self.allocate()?;
-        self.set(id, row);
-        Ok(id)
+    pub fn add(&mut self, row: T) -> Ref {
+        let id = self.allocate();
+        if !id.is_unissued() {
+            self.set(id, row);
+        }
+        id
     }
 
-    pub fn reserve(&mut self) -> Result<Ref, Fault> {
-        let id = self.allocate()?;
-        self.table.put(self.flow, id, Some(Entry::Reserved));
-        self.table.members.refresh(self.flow, id);
-        Ok(id)
+    pub fn reserve(&mut self) -> Ref {
+        let id = self.allocate();
+        if !id.is_unissued() {
+            self.table.put(self.flow, id, Some(Entry::Reserved));
+            self.table.members.refresh(self.flow, id);
+        }
+        id
     }
 
-    fn allocate(&mut self) -> Result<Ref, Fault> {
+    fn allocate(&mut self) -> Ref {
         if let Kind::Owned(origin) = self.table.kind {
-            origin.allocate(self.flow)
+            origin
+                .allocate(self.flow)
+                .unwrap_or_else(|_| origin.unissued())
         } else {
-            Err(self.flow.fault(Fault::at(
+            self.flow.fault(Fault::at(
                 FaultKind::NoReservation,
                 self.table.key.declaration(),
-            )))
+            ));
+            Ref::unissued(self.table.rows.namespace, 0)
         }
     }
 
+    fn reject_unissued(&mut self, id: Ref) -> bool {
+        if id.is_unissued() {
+            self.flow.missing_member(self.table.key, Some(id));
+        }
+        id.is_unissued()
+    }
+
     pub fn fill(&mut self, id: Ref, row: T) {
+        if self.reject_unissued(id) {
+            return;
+        }
         if matches!(self.table.entry(self.flow, id), Some(Entry::Reserved)) {
             self.set(id, row);
         } else {
@@ -184,6 +204,9 @@ impl<T: 'static> TableTx<'_, T> {
     }
 
     pub fn set(&mut self, id: Ref, row: T) {
+        if self.reject_unissued(id) {
+            return;
+        }
         if let Some(order) = self.table.order
             && !self.contains(id)
         {
@@ -194,13 +217,16 @@ impl<T: 'static> TableTx<'_, T> {
     }
 
     pub fn move_before(&mut self, id: Ref, before: Ref) -> bool {
+        if self.reject_unissued(id) || self.reject_unissued(before) {
+            return false;
+        }
         self.table
             .order
             .is_some_and(|order| order.move_before(self.flow, id, before))
     }
 
     pub fn remove(&mut self, id: Ref) -> bool {
-        if !self.contains(id) {
+        if self.reject_unissued(id) || !self.contains(id) {
             return false;
         }
         if !matches!(self.table.kind, Kind::Subset) {

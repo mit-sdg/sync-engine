@@ -169,11 +169,11 @@ mod state_access {
     pub struct FlagsTx<'a>(engine::TableTx<'a, Flag>);
 
     impl FlagsTx<'_> {
-        pub fn add(&mut self, row: Flag) -> Result<FlagId, engine::Fault> {
-            self.0.add(row).map(FlagId)
+        pub fn add(&mut self, row: Flag) -> FlagId {
+            FlagId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<FlagId, engine::Fault> {
-            self.0.reserve().map(FlagId)
+        pub fn reserve(&mut self) -> FlagId {
+            FlagId(self.0.reserve())
         }
         pub fn fill(&mut self, id: FlagId, row: Flag) {
             self.0.fill(id.0, row);
@@ -267,6 +267,18 @@ mod state_access {
         AlreadyOpen,
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum UpholdRefusal {
+        /// the flag is not open
+        NotOpen,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DismissRefusal {
+        /// the flag is not open
+        NotOpen,
+    }
+
     pub trait Actions {
         fn flag(
             &self,
@@ -275,8 +287,13 @@ mod state_access {
             target: Target,
             reason: values::Reason,
         ) -> Result<FlagId, FlagRefusal>;
-        fn uphold(&self, tx: &mut Tx<'_>, flag: FlagId) -> ();
-        fn dismiss(&self, tx: &mut Tx<'_>, flag: FlagId, explanation: values::Explanation) -> ();
+        fn uphold(&self, tx: &mut Tx<'_>, flag: FlagId) -> Result<(), UpholdRefusal>;
+        fn dismiss(
+            &self,
+            tx: &mut Tx<'_>,
+            flag: FlagId,
+            explanation: values::Explanation,
+        ) -> Result<(), DismissRefusal>;
     }
 
     pub struct OpenRow {
@@ -292,7 +309,11 @@ mod state_access {
 
     pub trait Queries {
         fn open(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<OpenRow>;
-        fn flag_details(&self, tx: &ReadTx<'_>, flag: FlagId) -> FlagDetailsRow;
+        fn flag_details(
+            &self,
+            tx: &ReadTx<'_>,
+            flag: FlagId,
+        ) -> ::std::option::Option<FlagDetailsRow>;
     }
 }
 

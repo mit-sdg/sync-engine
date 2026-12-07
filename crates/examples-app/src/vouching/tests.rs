@@ -62,7 +62,7 @@ fn vouching_for_a_user_without_reputation_breaks_promise_one() {
         state.tx(flow)?.vouches().add(Vouch {
             sponsor: ari,
             candidate: bo,
-        })?;
+        });
         Ok::<_, Fault>(())
     }) else {
         panic!("vouched for a user without reputation");

@@ -142,11 +142,11 @@ mod state_access {
     pub struct ListsTx<'a>(engine::TableTx<'a, List>);
 
     impl ListsTx<'_> {
-        pub fn add(&mut self, row: List) -> Result<ListId, engine::Fault> {
-            self.0.add(row).map(ListId)
+        pub fn add(&mut self, row: List) -> ListId {
+            ListId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<ListId, engine::Fault> {
-            self.0.reserve().map(ListId)
+        pub fn reserve(&mut self) -> ListId {
+            ListId(self.0.reserve())
         }
         pub fn fill(&mut self, id: ListId, row: List) {
             self.0.fill(id.0, row);

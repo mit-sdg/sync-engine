@@ -230,11 +230,11 @@ mod state_access {
     pub struct VouchesTx<'a>(engine::TableTx<'a, Vouch>);
 
     impl VouchesTx<'_> {
-        pub fn add(&mut self, row: Vouch) -> Result<VouchId, engine::Fault> {
-            self.0.add(row).map(VouchId)
+        pub fn add(&mut self, row: Vouch) -> VouchId {
+            VouchId(self.0.add(row))
         }
-        pub fn reserve(&mut self) -> Result<VouchId, engine::Fault> {
-            self.0.reserve().map(VouchId)
+        pub fn reserve(&mut self) -> VouchId {
+            VouchId(self.0.reserve())
         }
         pub fn fill(&mut self, id: VouchId, row: Vouch) {
             self.0.fill(id.0, row);
