@@ -98,7 +98,7 @@ runs flows with them.
 ## Module map
 
 - `lib.rs`: connects the reader, recovery, and the report.
-- `core/layout.rs`: lines, indentation characters, comments, sections.
+- `core/layout.rs`: the header and sections, using shared line, indentation, and comment handling from [`source`](../source/README.md).
 - `core/grammar.rs`: line forms, using `concept.pest`.
 - `core/wrap.rs`: classifications that span lines.
 - `core/tree.rs`: blocks of indented state lines.

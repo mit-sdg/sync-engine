@@ -1,5 +1,7 @@
 //! Problems found while reading and checking.
 
+use source::IndentationProblem;
+
 use crate::{Position, schema::Owner, written::Collection};
 
 #[derive(Debug)]
@@ -11,6 +13,20 @@ pub(crate) struct Problem {
 impl ProblemKind {
     pub fn at(self, at: Position) -> Problem {
         Problem { what: self, at }
+    }
+}
+
+impl From<IndentationProblem> for ProblemKind {
+    fn from(problem: IndentationProblem) -> Self {
+        match problem {
+            IndentationProblem::NonSpace(unit) => Self::TabInIndentation(unit.spaces()),
+            IndentationProblem::InvalidUnit(spaces) => Self::IndentationUnit(spaces),
+            IndentationProblem::NotMultiple(spaces, unit) => {
+                Self::OddIndentation(spaces, unit.spaces())
+            }
+            IndentationProblem::TooFar(levels) => Self::IndentedTooFar(levels),
+            IndentationProblem::TooLittle(levels) => Self::IndentedTooLittle(levels),
+        }
     }
 }
 

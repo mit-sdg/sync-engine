@@ -9,12 +9,7 @@ pub struct Name {
     pub at: Position,
 }
 
-/// Unparsed concept text.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Text {
-    pub text: String,
-    pub at: Position,
-}
+pub use source::Text;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unrecognized {

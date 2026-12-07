@@ -8,6 +8,7 @@ description = "Reads .concept files."
 readme = "README.md"
 
 [dependencies]
+source = { path = "../source" }
 # The grammar for SSF line forms.
 pest = "2.9"
 pest_derive = "2.9"

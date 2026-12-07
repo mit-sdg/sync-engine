@@ -1,0 +1,8 @@
+[package]
+name = "source"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared building blocks for language readers."
+readme = "README.md"

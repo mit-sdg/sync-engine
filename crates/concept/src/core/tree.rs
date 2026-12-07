@@ -215,18 +215,7 @@ fn read_line<'a, T: ReadForm>(
     );
     for continuation in line.misaligned {
         // Moving the head can fix the continuation's indentation.
-        let expected = depth + 1;
-        let what = if continuation.depth > expected {
-            IndentedTooFar(continuation.depth - expected)
-        } else if continuation.depth < expected {
-            IndentedTooLittle(expected - continuation.depth)
-        } else {
-            continue;
-        };
-        problems.push(what.at(Position {
-            line: continuation.number,
-            column: 1,
-        }));
+        continuation.check_depth(depth + 1, problems);
     }
     if misplaced {
         problems.push(unrecognized());

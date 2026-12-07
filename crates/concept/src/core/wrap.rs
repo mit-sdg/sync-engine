@@ -14,10 +14,10 @@ use super::{
 };
 
 pub(crate) struct ReadLine<'a> {
-    pub line: &'a Line,
+    pub line: &'a Line<'a>,
     pub text: std::borrow::Cow<'a, str>,
     pub reading: StateForm,
-    pub misaligned: Vec<&'a Line>,
+    pub misaligned: Vec<&'a Line<'a>>,
 }
 
 pub(crate) enum StateForm {
@@ -26,7 +26,7 @@ pub(crate) enum StateForm {
     Unread,
 }
 
-pub(crate) fn read(section: &Section) -> Vec<ReadLine<'_>> {
+pub(crate) fn read<'a>(section: &'a Section<'_>) -> Vec<ReadLine<'a>> {
     let lines: Vec<_> = section
         .lines
         .iter()
@@ -79,13 +79,13 @@ fn can_wrap(forms: Option<&Forms>) -> bool {
 }
 
 struct Wrap<'lines, 'a> {
-    lines: &'lines [&'a Line],
+    lines: &'lines [&'a Line<'a>],
     parts: Vec<(usize, usize)>,
     pub text: String,
 }
 
 impl<'lines, 'a> Wrap<'lines, 'a> {
-    pub fn join(lines: &'lines [&'a Line], start: usize) -> Option<Self> {
+    pub fn join(lines: &'lines [&'a Line<'a>], start: usize) -> Option<Self> {
         let head = lines[start];
         let mut joined = Self {
             lines,
@@ -140,7 +140,7 @@ impl<'lines, 'a> Wrap<'lines, 'a> {
         })
     }
 
-    fn consume(&self, count: usize, continued: &mut [bool]) -> Vec<&'a Line> {
+    fn consume(&self, count: usize, continued: &mut [bool]) -> Vec<&'a Line<'a>> {
         let expected = self.lines[self.parts[0].1].depth + 1;
         let mut misaligned = Vec::new();
         for &(_, index) in &self.parts[1..count] {

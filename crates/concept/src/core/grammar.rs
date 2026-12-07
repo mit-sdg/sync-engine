@@ -159,7 +159,7 @@ pub(super) enum Behavior {
 }
 
 pub(super) fn behavior(line: &Line, problems: &mut Vec<Problem>) -> Option<Behavior> {
-    let text = &line.text;
+    let text = line.source.text;
     let at = |offset| line.position(offset);
     let pair = Grammar::parse(Rule::behavior_line, text).ok()?.next()?;
     match pair.as_rule() {
@@ -283,10 +283,10 @@ fn rule_text(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Text> {
     })
 }
 
-pub fn state_text(line: &Line) -> &str {
+pub fn state_text<'a>(line: &Line<'a>) -> &'a str {
     // Double hyphens belong to the prose in `Rule:` lines.
-    if line.text.starts_with("Rule:") {
-        &line.text
+    if line.source.text.starts_with("Rule:") {
+        line.source.text
     } else {
         line.parsed_text()
     }

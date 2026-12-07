@@ -114,6 +114,15 @@ fn comments_and_blank_lines_do_not_end_a_block() {
 }
 
 #[test]
+fn a_stray_quote_does_not_hide_a_comment_in_ssf() {
+    let reference = concept::read(&with_state(&[r#"a set of Items ""#]));
+    let reading = concept::read(&with_state(&[r#"a set of Items " -- comment"#]));
+    assert_eq!(common::located(&reading), ["10:3 UnrecognizedLine"]);
+    assert_eq!(reading.diagnostics, reference.diagnostics);
+    assert_eq!(reading.schema, reference.schema);
+}
+
+#[test]
 fn an_invalid_first_indent_keeps_later_state_lines() {
     let (state, _) = read_state(&["    a set of Notes", "???", "a set of Logs"]);
     let [

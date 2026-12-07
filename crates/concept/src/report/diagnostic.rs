@@ -1,13 +1,3 @@
-use std::fmt;
-
-use crate::Position;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Severity {
-    Error,
-    Warning,
-}
-
 /// A stable diagnostic kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -98,29 +88,5 @@ pub enum Kind {
     ValueTypeNameInUse,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Diagnostic {
-    pub kind: Kind,
-    pub severity: Severity,
-    pub at: Position,
-    pub message: String,
-    pub hint: Option<String>,
-}
-
-impl fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let severity = match self.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        write!(
-            f,
-            "{}:{}: {}: {}",
-            self.at.line, self.at.column, severity, self.message
-        )?;
-        if let Some(hint) = &self.hint {
-            write!(f, "\n  {hint}")?;
-        }
-        Ok(())
-    }
-}
+/// A diagnostic from reading or checking a `.concept` file.
+pub type Diagnostic = source::Diagnostic<Kind>;

@@ -12,17 +12,11 @@ mod report;
 pub mod schema;
 pub mod written;
 
-pub use report::{Diagnostic, Kind, Severity};
+pub use report::{Diagnostic, Kind};
+pub use source::{Position, Severity};
 
 use schema::Schema;
 use written::Concept;
-
-/// A position in a `.concept` file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Position {
-    pub line: usize,
-    pub column: usize,
-}
 
 /// The result of reading a `.concept` file.
 #[derive(Clone, Debug)]

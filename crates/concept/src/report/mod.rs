@@ -1,12 +1,13 @@
-//! Selects and formats diagnostics.
+//! Selects diagnostics and supplies their wording.
 
 mod diagnostic;
 mod messages;
 
-pub use diagnostic::{Diagnostic, Kind, Severity};
+pub use diagnostic::{Diagnostic, Kind};
 
 use std::collections::HashSet;
 
+use crate::Severity;
 use crate::problem::{MissingSubset, Problem, ProblemKind::*};
 
 pub(crate) fn diagnostics(problems: Vec<Problem>) -> Vec<Diagnostic> {

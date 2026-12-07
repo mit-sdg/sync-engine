@@ -2,15 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use source::IndentationProblem;
+
 use crate::{
     core::tree::{Block, Facts, Form, Placement},
     problem::ProblemKind,
 };
-
-pub(crate) fn indentation(leading: &str, characters: usize, unit: usize) -> usize {
-    let tabs = leading.chars().filter(|&c| c == '\t').count();
-    (tabs + (characters - tabs) / unit).max(1)
-}
 
 fn starts_run(movement: isize, previous: Option<isize>) -> bool {
     movement != 0 && Some(movement) != previous
@@ -28,12 +25,7 @@ pub(crate) fn place(lines: &[Facts]) -> Vec<Placement> {
         .map(|(&line, depth)| {
             let delta = movement(line, depth);
             let correction = if !line.reported && starts_run(delta, previous) {
-                let levels = delta.unsigned_abs();
-                Some(if delta < 0 {
-                    ProblemKind::IndentedTooFar(levels)
-                } else {
-                    ProblemKind::IndentedTooLittle(levels)
-                })
+                IndentationProblem::between(line.written, depth).map(ProblemKind::from)
             } else {
                 None
             };
