@@ -22,9 +22,9 @@ state
     an expiresAt Time
 
 actions
-  start (subject: Subject) : (token: Token)
-  refresh (token: Token) : (token: Token)
-  end (token: Token)
+  start (Subject) : (Token)
+  refresh (Token) : (Token)
+  end (Token)
 
 queries
-  _current (token: Token) : optional (subject: Subject)
+  current (Token) : optional (Subject)

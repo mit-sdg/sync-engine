@@ -1,4 +1,4 @@
-//! Exercise state recovery through the public reader with repeatable one- and two-line mistakes.
+//! Exercise recovery through the public reader with repeatable one- and two-line mistakes.
 
 mod common;
 #[path = "mistakes/mutations.rs"]
@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 use common::{FIRST_STATE_LINE, concept_files, located, with_state};
 use mutations::{
-    Expectation, Mistake, Mutation, four_spaces, indentation_mistakes, mutations, state_lines,
-    whole_file_width,
+    Expectation, Mistake, Mutation, four_spaces, indentation_mistakes, mutations,
+    signature_mutations, state_lines, whole_file_width,
 };
 use spec::{
     Kind, Reading, Severity,
@@ -242,11 +242,12 @@ fn check_concept(
 
     let mut passes = vec![(2, source, &original)];
     let (wide, wide_control);
-    // Exercise wide indentation on wraps, set fields, and singleton blocks.
-    if matches!(
-        file,
-        "subset-stage.concept" | "set-field.concept" | "singleton-set-field.concept"
-    ) {
+    if expected_name.is_some()
+        || matches!(
+            file,
+            "subset-stage.concept" | "set-field.concept" | "singleton-set-field.concept"
+        )
+    {
         wide = four_spaces(source);
         wide_control = spec::read(&wide);
         assert!(
@@ -263,7 +264,8 @@ fn check_concept(
     }
     for (unit, source, control) in passes {
         let lines: Vec<_> = source.lines().collect();
-        let state = state_lines(&lines, &control.concept.as_ref().unwrap().state);
+        let concept = control.concept.as_ref().unwrap();
+        let state = state_lines(&lines, &concept.state);
         let original_lines = written_lines(control);
         if unit == 2 {
             check_mutation(
@@ -300,6 +302,20 @@ fn check_concept(
                 }
             }
         }
+        for mutation in signature_mutations(&lines, concept, unit) {
+            let reading = check_mutation(
+                file,
+                &lines,
+                &mutation,
+                schema,
+                &original_lines,
+                mutation.error_line,
+                failures,
+            );
+            if mutation.kind == Mistake::Junk && error_at(&reading, mutation.error_line) {
+                junk.extend(mutation.edits);
+            }
+        }
         for pair in junk.windows(2) {
             check_pair(file, &lines, pair, &original_lines);
         }
@@ -307,7 +323,7 @@ fn check_concept(
 }
 
 #[test]
-fn ordinary_state_mistakes() {
+fn ordinary_state_and_signature_mistakes() {
     let mut failures = Vec::new();
     let files = concept_files("examples");
     assert_eq!(files.len(), 11);
@@ -350,10 +366,8 @@ fn an_unknown_heading_does_not_bind_its_name_or_its_body() {
         let reading = spec::read(&bad);
         let concept = reading.concept.as_ref().unwrap();
         assert_eq!(concept.state, clean.concept.as_ref().unwrap().state);
-        assert_eq!(
-            concept.actions.text,
-            clean.concept.as_ref().unwrap().actions.text
-        );
+        assert_eq!(concept.actions.len(), 1);
+        assert_eq!(concept.actions[0].name.text, "act");
         assert_eq!(reading.schema, clean.schema, "{heading}");
         assert_eq!(located(&reading), ["12:1 UnknownSection"], "{heading}");
     }

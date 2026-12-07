@@ -1,4 +1,4 @@
-//! One-edit repairs for state lines, the header, and section headings.
+//! One-edit repairs for parsed lines.
 
 use std::ops::Range;
 
@@ -25,20 +25,49 @@ pub(crate) fn state(text: &str, at: &dyn Fn(usize) -> Position, depth: usize) ->
             })
         }
     };
-    for rank in [Rank::Spelling, Rank::Insertion, Rank::Removal] {
-        match repair_at_rank(text, at, parse, rank) {
-            Repair::None => {}
-            Repair::Ambiguous => break,
-            Repair::Found(reading, edit) => return StateForm::Edited(*reading, edit),
-        }
+    match repair(text, at, parse, LineForm::State) {
+        Some((reading, edit)) => StateForm::Edited(reading, edit),
+        None => StateForm::Unread,
     }
-    StateForm::Unread
 }
 
-enum Repair {
+#[derive(Clone, Copy)]
+pub(crate) enum LineForm {
+    State,
+    Signature,
+    Refusal,
+}
+
+impl LineForm {
+    fn keywords(self) -> &'static [&'static str] {
+        match self {
+            Self::State => &KEYWORDS,
+            Self::Signature => &["optional", "many", "set", "seq", "of"],
+            Self::Refusal => &["when"],
+        }
+    }
+}
+
+pub(crate) fn repair<T: PartialEq>(
+    text: &str,
+    at: &dyn Fn(usize) -> Position,
+    parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
+    form: LineForm,
+) -> Option<(T, Edit)> {
+    for rank in [Rank::Spelling, Rank::Insertion, Rank::Removal] {
+        match repair_at_rank(text, at, &parse, rank, form) {
+            Repair::None => {}
+            Repair::Ambiguous => break,
+            Repair::Found(reading, edit) => return Some((reading, edit)),
+        }
+    }
+    None
+}
+
+enum Repair<T> {
     None,
     Ambiguous,
-    Found(Box<Forms>, Edit),
+    Found(T, Edit),
 }
 
 #[derive(Clone, Copy)]
@@ -48,13 +77,14 @@ enum Rank {
     Removal,
 }
 
-fn repair_at_rank(
+fn repair_at_rank<T: PartialEq>(
     text: &str,
     at: &dyn Fn(usize) -> Position,
-    parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<Forms>,
+    parse: impl Fn(&str, &dyn Fn(usize) -> Position) -> Option<T>,
     rank: Rank,
-) -> Repair {
-    let mut first: Option<(Forms, Forms, Edit)> = None;
+    form: LineForm,
+) -> Repair<T> {
+    let mut first: Option<(T, T, Edit)> = None;
     let mut disagree = false;
     let mut try_edit = |range: Range<usize>, replacement: &str, hint| {
         let mut edited = String::from(&text[..range.start]);
@@ -86,8 +116,13 @@ fn repair_at_rank(
         }
     };
 
-    let separator = |ch: char| ch.is_whitespace() || matches!(ch, ',' | '(' | ')');
-    let starts_line = grammar::starts_state_line(text);
+    let separator = |ch: char| {
+        ch.is_whitespace()
+            || matches!(ch, ',' | '(' | ')')
+            || (matches!(form, LineForm::Signature) && ch == ':')
+    };
+    let starts_line = !matches!(form, LineForm::State) || grammar::starts_state_line(text);
+    let keywords = form.keywords();
     let mut start = 0;
     for chunk in text.split_inclusive(separator) {
         if start > 0 && !starts_line {
@@ -103,7 +138,7 @@ fn repair_at_rank(
             Rank::Spelling => {
                 let lower = word.to_lowercase();
                 let mut is_keyword = false;
-                for keyword in KEYWORDS {
+                for &keyword in keywords {
                     if word != keyword && (lower == keyword || one_edit_apart(word, keyword)) {
                         is_keyword |= try_edit(
                             range.clone(),
@@ -117,7 +152,7 @@ fn repair_at_rank(
                 }
                 // A keyword repair must not compete with a name repair.
                 if !is_keyword
-                    && !KEYWORDS.contains(&word)
+                    && !keywords.contains(&word)
                     && let Some((changed, hint)) = change_first_case(word)
                 {
                     try_edit(range, &changed, hint);
@@ -127,10 +162,11 @@ fn repair_at_rank(
                 try_edit(removal(text, range), "", Edit::RemoveWord(word.to_owned()));
             }
             Rank::Insertion => {
-                let keywords: &[_] = if range.start == 0 {
-                    &["a"]
-                } else {
-                    &["of", "is", "or", "and"]
+                let keywords: &[_] = match form {
+                    LineForm::State if range.start == 0 => &["a"],
+                    LineForm::State => &["of", "is", "or", "and"],
+                    LineForm::Signature => &["of"],
+                    LineForm::Refusal => &[],
                 };
                 for &keyword in keywords {
                     let space = if text[..range.start].ends_with(',') {
@@ -144,17 +180,19 @@ fn repair_at_rank(
                         Edit::InsertKeyword(keyword),
                     );
                 }
-                if text[..range.start].ends_with('(') && !text.contains(')') {
-                    try_edit(range.end..range.end, ")", Edit::CloseSingular);
-                } else if text[range.end..].starts_with(')') && !text.contains('(') {
-                    try_edit(range.start..range.start, "(", Edit::OpenSingular);
+                if matches!(form, LineForm::State) {
+                    if text[..range.start].ends_with('(') && !text.contains(')') {
+                        try_edit(range.end..range.end, ")", Edit::CloseSingular);
+                    } else if text[range.end..].starts_with(')') && !text.contains('(') {
+                        try_edit(range.start..range.start, "(", Edit::OpenSingular);
+                    }
                 }
             }
         }
     }
 
     match first {
-        Some((_, reading, edit)) if !disagree => Repair::Found(Box::new(reading), edit),
+        Some((_, reading, edit)) if !disagree => Repair::Found(reading, edit),
         Some(_) => Repair::Ambiguous,
         None => Repair::None,
     }

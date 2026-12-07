@@ -29,8 +29,49 @@ pub struct Concept {
     pub purpose: Text,
     pub principle: Text,
     pub state: Vec<TopLevel>,
-    pub actions: Text,
-    pub queries: Option<Text>,
+    pub actions: Vec<Action>,
+    pub queries: Option<Vec<Query>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Action {
+    pub name: Name,
+    pub inputs: Vec<Part>,
+    pub outputs: Vec<Part>,
+    pub refusals: Vec<Refusal>,
+    pub prose: Vec<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Query {
+    pub name: Name,
+    pub inputs: Vec<Part>,
+    pub shape: QueryShape,
+    pub outputs: Vec<Part>,
+    pub prose: Vec<Text>,
+}
+
+/// The number of rows returned by a query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryShape {
+    One,
+    Optional,
+    Many,
+}
+
+/// An input or output as written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub name: Option<Name>,
+    pub count: Count,
+    pub words: Vec<Name>,
+    pub at: Position,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: Name,
+    pub when: Option<Text>,
 }
 
 /// An entry directly under `state`.
@@ -42,7 +83,7 @@ pub enum TopLevel {
     Unrecognized(Unrecognized),
 }
 
-/// The count in a top-level declaration.
+/// The count in a declaration or signature part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Count {
     /// `a set of`

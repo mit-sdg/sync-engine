@@ -7,11 +7,11 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::layout::Line;
 use crate::Position;
-use crate::problem::{Problem, ProblemKind::MalformedHeader};
-use crate::recover;
+use crate::problem::{Problem, ProblemKind::*};
+use crate::recover::{self, line::LineForm};
 use crate::written::{
-    Collection, Containment, Count, Declaration, Field, FieldKind, Member, Name, Text, TopLevel,
-    UniqueLine,
+    Collection, Containment, Count, Declaration, Field, FieldKind, Member, Name, Part, QueryShape,
+    Refusal, Text, TopLevel, UniqueLine,
 };
 
 #[derive(Parser)]
@@ -94,18 +94,137 @@ pub fn wrapped_classification(text: &str, at: &dyn Fn(usize) -> Position) -> Opt
     field(pair, at)
 }
 
-fn declaration(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Declaration> {
-    let count = if child(&pair, Rule::set_of).is_some() {
+#[derive(PartialEq, Eq)]
+pub(super) struct Signature {
+    pub name: Name,
+    pub inputs: Vec<Part>,
+    pub outputs: Option<Outputs>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct Outputs {
+    pub shape: QueryShape,
+    pub parts: Vec<Part>,
+    pub at: Position,
+}
+
+pub(super) fn starts_signature(text: &str) -> bool {
+    Grammar::parse(Rule::signature_start, text).is_ok()
+}
+
+pub(super) fn starts_directive(text: &str) -> bool {
+    Grammar::parse(Rule::refusal_start, text).is_ok()
+        || Grammar::parse(Rule::reserved_where, text).is_ok()
+}
+
+pub(super) fn signature(line: &Line, problems: &mut Vec<Problem>) -> Option<Signature> {
+    let text = line.parsed_text();
+    let at = |offset| line.position(offset);
+    if let Some(signature) = parse_signature(text, &at) {
+        return Some(signature);
+    }
+    let repair = recover::line::repair(text, &at, parse_signature, LineForm::Signature);
+    let (reading, edit) = repair.unzip();
+    problems.push(MalformedSignature(edit.map(Box::new)).at(at(0)));
+    reading
+}
+
+fn parse_signature(text: &str, at: &dyn Fn(usize) -> Position) -> Option<Signature> {
+    let pair = Grammar::parse(Rule::signature_line, text).ok()?.next()?;
+    let outputs = if let Some(outputs) = child(&pair, Rule::outputs) {
+        let shape = if child(&outputs, Rule::optional).is_some() {
+            QueryShape::Optional
+        } else if child(&outputs, Rule::many).is_some() {
+            QueryShape::Many
+        } else {
+            QueryShape::One
+        };
+        Some(Outputs {
+            shape,
+            parts: parts(child(&outputs, Rule::parts)?, at)?,
+            at: at(outputs.as_span().start()),
+        })
+    } else {
+        None
+    };
+    Some(Signature {
+        name: name_of(&child(&pair, Rule::signature_name)?, at),
+        inputs: parts(child(&pair, Rule::parts)?, at)?,
+        outputs,
+    })
+}
+
+fn parts(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Vec<Part>> {
+    pair.into_inner()
+        .map(|part| {
+            Some(Part {
+                name: child(&part, Rule::part_name).map(|name| name_of(&name, at)),
+                count: count(&part),
+                words: names(child(&part, Rule::type_words)?, at)?,
+                at: at(part.as_span().start()),
+            })
+        })
+        .collect()
+}
+
+pub(super) enum Behavior {
+    Refusal(Refusal),
+    Prose(Text),
+}
+
+pub(super) fn behavior(line: &Line, problems: &mut Vec<Problem>) -> Option<Behavior> {
+    let text = line.parsed_text();
+    let at = |offset| line.position(offset);
+    let pair = Grammar::parse(Rule::behavior_line, text).ok()?.next()?;
+    match pair.as_rule() {
+        Rule::refusal_line => refusal(pair, &at).map(Behavior::Refusal),
+        Rule::refusal_start => {
+            let parse = |text: &str, at: &dyn Fn(usize) -> Position| {
+                refusal(Grammar::parse(Rule::refusal_line, text).ok()?.next()?, at)
+            };
+            let repair = recover::line::repair(text, &at, parse, LineForm::Refusal);
+            let (reading, edit) = repair.unzip();
+            problems.push(MalformedRefusal(edit.map(Box::new)).at(at(0)));
+            reading.map(Behavior::Refusal)
+        }
+        Rule::reserved_where => {
+            problems.push(ReservedWhere.at(at(0)));
+            None
+        }
+        Rule::behavior_prose => Some(Behavior::Prose(text_of(&pair, &at))),
+        _ => None,
+    }
+}
+
+fn refusal(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Refusal> {
+    Some(Refusal {
+        code: name_of(&child(&pair, Rule::signature_name)?, at),
+        when: child(&pair, Rule::when_text).map(|text| text_of(&text, at)),
+    })
+}
+
+fn text_of(pair: &Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Text {
+    Text {
+        text: pair.as_str().to_owned(),
+        at: at(pair.as_span().start()),
+    }
+}
+
+fn count(pair: &Pair<Rule>) -> Count {
+    if child(pair, Rule::set_of).is_some() {
         Count::Set
-    } else if child(&pair, Rule::seq_of).is_some() {
+    } else if child(pair, Rule::seq_of).is_some() {
         Count::Seq
-    } else if child(&pair, Rule::optional).is_some() {
+    } else if child(pair, Rule::optional).is_some() {
         Count::Optional
     } else {
         Count::One
-    };
+    }
+}
+
+fn declaration(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Declaration> {
     Some(Declaration {
-        count,
+        count: count(&pair),
         words: names(child(&pair, Rule::type_words)?, at)?,
         singular: child(&pair, Rule::type_name).map(|part| name_of(&part, at)),
         with: child(&pair, Rule::with).is_some(),

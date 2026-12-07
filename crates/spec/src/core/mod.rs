@@ -1,5 +1,6 @@
 //! Concept reading and checking.
 
+mod behavior;
 pub(crate) mod check;
 pub(crate) mod grammar;
 pub(crate) mod layout;
@@ -19,6 +20,8 @@ pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Co
         .as_ref()
         .and_then(|line| grammar::header(line, problems));
     let state = tree::read(layout, problems);
+    let actions = behavior::actions(layout, problems);
+    let queries = behavior::queries(layout, problems);
     let (name, parameters) = header?;
     let empty = Text {
         text: String::new(),
@@ -37,8 +40,8 @@ pub(crate) fn concept(layout: &Layout, problems: &mut Vec<Problem>) -> Option<Co
             .section(SectionName::Principle)
             .map_or_else(|| empty.clone(), Section::prose),
         state,
-        actions: layout.raw(SectionName::Actions).unwrap_or(empty),
-        queries: layout.raw(SectionName::Queries),
+        actions,
+        queries,
     })
 }
 

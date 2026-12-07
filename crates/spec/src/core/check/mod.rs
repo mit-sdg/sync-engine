@@ -1,13 +1,16 @@
-//! Resolves the state as written into a checked schema.
+//! Resolves a written concept into a checked schema.
 
 mod classifications;
 mod containment;
 mod fields;
 mod names;
 mod resolve;
+mod signatures;
 mod stages;
 mod types;
 mod warnings;
+
+pub(super) use signatures::check_refusals;
 
 use crate::problem::Problem;
 use crate::schema::Schema;
@@ -42,6 +45,7 @@ pub fn check(concept: &Concept, problems: &mut Vec<Problem>) -> Schema {
             TopLevel::Containment(_) => {}
         }
     }
+    check.check_signatures(concept);
     check.schema
 }
 

@@ -1,5 +1,6 @@
 //! Reads the layout of a `.concept` file.
 
+use super::grammar;
 use crate::Position;
 use crate::problem::{Problem, ProblemKind::*};
 use crate::recover;
@@ -23,6 +24,21 @@ impl Line {
 
     pub fn is_blank(&self) -> bool {
         self.parsed_text().is_empty()
+    }
+
+    pub fn check_depth(&self, expected: usize, problems: &mut Vec<Problem>) {
+        if self.bad_indent || self.depth == expected {
+            return;
+        }
+        let what = if self.depth > expected {
+            IndentedTooFar(self.depth - expected)
+        } else {
+            IndentedTooLittle(expected - self.depth)
+        };
+        problems.push(what.at(Position {
+            line: self.number,
+            column: 1,
+        }));
     }
 
     pub fn position(&self, offset: usize) -> Position {
@@ -174,16 +190,11 @@ pub struct Section {
 pub struct Layout {
     pub header: Option<Line>,
     sections: Vec<Section>,
-    unit: usize,
 }
 
 impl Layout {
     pub fn section(&self, name: SectionName) -> Option<&Section> {
         self.sections(name).next()
-    }
-
-    pub fn raw(&self, name: SectionName) -> Option<Text> {
-        self.section(name).map(|section| section.raw(self.unit))
     }
 
     pub fn sections(&self, name: SectionName) -> impl Iterator<Item = &Section> {
@@ -219,14 +230,12 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
     let mut previous = None;
     let mut skipping = false;
     let mut first = header.is_none();
-    let mut raw_depth = 0;
     let mut continues_classification = false;
     while let Some((index, raw)) = lines.next() {
         let section = current
             .filter(|_| !skipping)
             .map(|index| sections[index].name);
-        let raw_section = matches!(section, Some(SectionName::Actions | SectionName::Queries));
-        if raw.starts_with("--") && !raw_section {
+        if raw.starts_with("--") {
             continue;
         }
         let prose = matches!(section, Some(SectionName::Purpose | SectionName::Principle));
@@ -242,7 +251,12 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         );
         let text = line.parsed_text();
         let indented = !line.leading.is_empty();
-        let name = if !indented || first {
+        let behavior_line = matches!(section, Some(SectionName::Actions | SectionName::Queries))
+            && !indented
+            && (grammar::starts_signature(text) || grammar::starts_directive(text));
+        let name = if behavior_line {
+            None
+        } else if !indented || first {
             heading(text)
         } else if prose {
             SectionName::heading(text)
@@ -270,7 +284,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
         if state_line && !indentation.seen && indentation.unit.is_none() {
             indentation.unit = infer_unit(text);
         }
-        let body = name.is_none() && (line.is_blank() || indented || state_line);
+        let body = name.is_none() && (line.is_blank() || indented || state_line || behavior_line);
         if body {
             if skipping {
                 continue;
@@ -283,15 +297,6 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
                             || (capitalized && continues_classification && !rule)
                             || first_word == Some("is"));
                 }
-                if raw_section && !line.is_blank() {
-                    if line.depth > raw_depth + 1 && !line.bad_indent {
-                        problems.push(IndentedTooFar(line.depth - raw_depth - 1).at(Position {
-                            line: line.number,
-                            column: 1,
-                        }));
-                    }
-                    raw_depth = line.depth;
-                }
                 sections[index].lines.push(line);
             } else if !line.is_blank() {
                 problems.push(LineOutsideSection.at(line.position(0)));
@@ -299,7 +304,6 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             }
             continue;
         }
-        raw_depth = 0;
         continues_classification = false;
         problems.extend(problem);
         let at = line.position(0);
@@ -317,7 +321,9 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
                 problems.push(SectionOutOfOrder(name.keyword()).at(at));
             }
             current = Some(match existing {
-                Some(index) if name != SectionName::State => index,
+                Some(index) if matches!(name, SectionName::Purpose | SectionName::Principle) => {
+                    index
+                }
                 _ => {
                     let index = sections.len();
                     sections.push(Section {
@@ -342,11 +348,7 @@ pub fn read(source: &str, problems: &mut Vec<Problem>) -> Layout {
             problems.push(MissingSection(name.keyword()).at(header_at));
         }
     }
-    Layout {
-        header,
-        sections,
-        unit: indentation.unit.unwrap_or(2),
-    }
+    Layout { header, sections }
 }
 
 impl Section {
@@ -354,17 +356,6 @@ impl Section {
         Text {
             text: prose(&self.lines),
             at: self.at,
-        }
-    }
-
-    fn raw(&self, unit: usize) -> Text {
-        Text {
-            text: raw(&self.lines, unit),
-            at: self
-                .lines
-                .iter()
-                .find(|line| !line.is_blank())
-                .map_or(self.at, |line| line.position(0)),
         }
     }
 }
@@ -383,28 +374,4 @@ fn prose(lines: &[Line]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n\n")
-}
-
-/// Section text with relative indentation.
-fn raw(lines: &[Line], unit: usize) -> String {
-    let kept: Vec<String> = lines
-        .iter()
-        .map(|line| {
-            let text = line.parsed_text();
-            if text.is_empty() {
-                String::new()
-            } else {
-                let indent = line.leading.strip_prefix('\t').unwrap_or_else(|| {
-                    let first_level = line
-                        .leading
-                        .char_indices()
-                        .nth(unit)
-                        .map_or(line.leading.len(), |(index, _)| index);
-                    &line.leading[first_level..]
-                });
-                format!("{indent}{text}")
-            }
-        })
-        .collect();
-    kept.join("\n").trim_matches('\n').to_string()
 }

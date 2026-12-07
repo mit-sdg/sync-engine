@@ -6,22 +6,25 @@ see the [root README](../../README.md).)
 A specification is a `.concept` file with plain sections: `purpose`,
 `principle`, `state`, `actions`, and `queries`. The `state` section is
 written in SSF (Simple State Form), where each line declares something the
-concept keeps; it is indented with two or four spaces per level, the same
-throughout the file.
+concept keeps. Actions and queries declare inputs and outputs in signatures;
+indented lines under a signature describe its behavior. Use two or four
+spaces per level throughout the file.
 
 `spec` returns three things:
 
 - **what was written**, with the position of each name;
-- **the schema**: the checked meaning of the `state` section, with every name
-  resolved (its sets, singletons, subsets, classifications and their stages,
-  fields and their types, uniqueness, and containment);
+- **the schema**: checked state, action and query signatures with resolved
+  types and names, action refusals, and query row shapes;
 - **every mistake it found**, each with a line, a column, and a hint.
 
 It takes text and returns data; it reads no files and prints nothing.
 
 ## Status
 
-Early, unpublished, and still changing. Today `spec` parses and checks the header and the `state` section: sets, singletons, subsets, classifications and their stages, fields and their types, uniqueness, and containment. `actions` and `queries` are kept as plain text for now, comments removed, one level of indentation stripped, the rest kept as written, until their syntax is designed.
+Early, unpublished, and still changing. `spec` checks the header, state,
+actions, and queries. It keeps behavior prose but does not check effects or
+the text after `refuses Code when`. Rust generation still covers state, not
+action or query interfaces.
 
 ## Example
 
@@ -58,12 +61,29 @@ state
 
 With `a set of People (Person)`, the file reads with no diagnostics. `reading.schema` then holds two sets: `Groups` (member `Group`, fields `name` and `people`) and `Persons`, the set of the `Person` parameter.
 
+The same member types can appear in signatures:
+
+```text
+actions
+  create (Name) : (Group)
+    refuses DuplicateName when a group already has that name
+
+queries
+  people (Group) : many (Person)
+```
+
+`create` takes `name` and returns `group`. `people` takes `group` and returns
+zero or more rows, each with `person`. A type alone supplies the part name;
+write `name: Type` to give it a different name. Use `optional (Person)` for
+zero or one row, which is different from `(optional Person)`: one row whose
+`person` can be absent.
+
 ## Reading and diagnostics
 
 `spec::read(&str) → Reading` is the only entry point. `Reading` contains:
 
 - `concept: Option<Concept>` (`spec::written`): what was written; `None` only when the header cannot be read.
-- `schema: Option<Schema>` (`spec::schema`): the checked state, resolved as far as possible; consistent only when there are no errors.
+- `schema: Option<Schema>` (`spec::schema`): the checked concept, resolved as far as possible; consistent only when there are no errors.
 - `diagnostics: Vec<Diagnostic>`: all reported errors and warnings, sorted by position.
 
 Each `Diagnostic` has a `kind` (a stable `Kind` that tests match on, so wording can change), a `severity` (`Error` or `Warning`), a position `at` (1-based line and column, counting characters rather than bytes), a `message`, and usually a `hint`. Displaying it prints `line:column: severity: message`, followed by the hint indented on the next line.
@@ -78,11 +98,12 @@ The reader keeps going after a mistake, for example, repairing a one-edit misspe
 
 - `lib.rs`: connects the reader, recovery, and the report.
 - `core/layout.rs`: lines, indentation characters, comments, sections.
-- `core/grammar.rs`: header and state line forms, using `concept.pest`.
+- `core/grammar.rs`: line forms, using `concept.pest`.
 - `core/wrap.rs`: classifications that span lines.
-- `core/tree.rs`: blocks of indented lines.
-- `core/check/`: names, stages, fields and types, uniqueness, containment.
-- `recover/line.rs`: one-edit repairs of state lines, the header, and headings.
+- `core/tree.rs`: blocks of indented state lines.
+- `core/behavior.rs`: signatures and their indented behavior lines.
+- `core/check/`: names, types, and state and signature checks.
+- `recover/line.rs`: one-edit repairs of parsed lines.
 - `recover/structure.rs`: the block structure with the fewest corrections when indentation is wrong.
 - `problem.rs`: raw problems before reporting.
 - `report/`: which problems to show; kinds, severity, wording, and hints.
@@ -96,7 +117,7 @@ Tests read real `.concept` text through `spec::read`:
 
 - [`concepts/examples/`](../../concepts/examples/) must read with no diagnostics.
 - [`concepts/bad/`](../../concepts/bad/) files have `.expected` snapshots pinning each message's kind, position, and wording.
-- `tests/mistakes.rs` applies ordinary mistakes to every state line of the examples (and four-space copies) and checks for a message at the edit or its opener, the original schema for clear repairs, that no state line is lost, and a message on each line when two mistakes are made together.
+- `tests/mistakes.rs` edits state lines, signatures, and refusals. It checks for diagnostics at the edit or its opener and for the original schema after clear repairs.
 
 ```sh
 cargo test -p spec
@@ -108,6 +129,7 @@ cargo fmt
 ## Design notes
 
 - [`notes/spec/01-concept-file.md`](../../notes/spec/01-concept-file.md): the `.concept` file format.
+- [`notes/spec/02-actions-and-queries.md`](../../notes/spec/02-actions-and-queries.md): signatures, refusals, and behavior prose.
 - [`notes/ssf/`](../../notes/ssf/): what SSF means.
 - [`notes/engine/01-parsing.md`](../../notes/engine/01-parsing.md), [`02-checking.md`](../../notes/engine/02-checking.md), [`03-recovery.md`](../../notes/engine/03-recovery.md): reader, checker, and recovery design.
 - [`AGENTS.md`](../../AGENTS.md): code guidelines.

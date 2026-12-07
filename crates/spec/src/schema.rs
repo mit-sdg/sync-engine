@@ -1,8 +1,8 @@
-//! The checked meaning of a concept's state.
+//! The checked meaning of a concept.
 
-use crate::written::Collection;
+use crate::written::{Collection, Count, QueryShape};
 
-/// The resolved state schema.
+/// The resolved concept schema.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Schema {
     pub concept: String,
@@ -16,6 +16,41 @@ pub struct Schema {
     /// Value types in first-use order.
     pub value_types: Vec<String>,
     pub rules: Vec<String>,
+    pub actions: Vec<Action>,
+    pub queries: Vec<Query>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Action {
+    pub name: String,
+    pub inputs: Vec<Part>,
+    pub outputs: Vec<Part>,
+    pub refusals: Vec<Refusal>,
+    pub prose: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Query {
+    pub name: String,
+    pub inputs: Vec<Part>,
+    pub shape: QueryShape,
+    pub outputs: Vec<Part>,
+    pub prose: Vec<String>,
+}
+
+/// A checked input or output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub name: String,
+    pub count: Count,
+    /// The resolved type of one value, even when the part is a collection.
+    pub ty: Type,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: String,
+    pub when: Option<String>,
 }
 
 /// A top-level collection of members.

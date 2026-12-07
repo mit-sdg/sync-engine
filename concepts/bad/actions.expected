@@ -1,0 +1,26 @@
+MalformedSignature 14:3: error: This line is not an action or query signature.
+  Remove `!`.
+DuplicateRefusal 16:13: error: This action already has the refusal code `NotReady`.
+  Use each refusal code once per action.
+RefusalCodeCase 17:13: error: The refusal code `tooEarly` must start with an uppercase letter.
+  Start the code with an uppercase letter, as in `NotADraft`.
+MalformedRefusal 18:5: error: This line is not a refusal.
+  Did you mean `when` instead of `whne`?
+ReservedWhere 19:5: error: `where` is reserved for checkable conditions.
+  Use a prose sentence, or write `refuses Code when ...` for an action's refusal.
+SignatureNameCase 20:3: error: The action or query name `Publish` must start with a lowercase letter.
+  Start the name with a lowercase letter, as in `publish`.
+DuplicatePart 21:15: error: The part name `item` is already used on this side of the signature.
+  Give the parts distinct names, as in `(from: Item, to: Item)`.
+SubsetPartType 22:12: error: A signature cannot use the subset type `Published Item`.
+  Take `Item` and refuse in the action if the member is not in the subset. A query can return no row.
+SingletonPartType 23:14: error: A signature cannot use the singleton `Settings` as a type.
+  Use a value type, a set's member type, or a classification type.
+UnnamedPartCollection 24:11: error: A `set of` part must have a name.
+  Write the name and element type, as in `chosen: set of Option`.
+PartTypeWordCount 25:13: error: A signature part takes one type name.
+  Use one type name, optionally preceded by `optional`, `set of`, or `seq of`.
+ActionOutputShape 26:13: error: An action has one success shape.
+  Remove `optional` or `many` before the outputs. An individual output can be optional or a named collection.
+EmptyActionOutputs 27:14: error: This action has an empty output list.
+  Omit `: ()` when the action has no outputs.

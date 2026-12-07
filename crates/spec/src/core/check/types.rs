@@ -1,4 +1,4 @@
-//! Resolves field type words and collection elements.
+//! Resolves type words and collection elements.
 
 use crate::{
     Position,
@@ -10,6 +10,20 @@ use crate::{
 use super::Check;
 
 impl Check<'_> {
+    pub(super) fn resolve_type_name(&self, name: &str) -> Option<Type> {
+        if let Some(&index) = self.resolver.members.get(name) {
+            Some(Type::Member {
+                set: self.schema.sets[index].name.clone(),
+            })
+        } else if self.resolver.singletons.contains_key(name) {
+            None
+        } else if self.resolver.classifications.contains_key(name) {
+            Some(Type::Classification(name.into()))
+        } else {
+            Some(Type::Value(name.into()))
+        }
+    }
+
     fn resolve<'a>(
         &self,
         words: impl IntoIterator<Item = &'a str>,
@@ -17,19 +31,9 @@ impl Check<'_> {
     ) -> Result<Type, Problem> {
         let mut words = words.into_iter();
         match (words.next(), words.next(), words.next()) {
-            (Some(name), None, None) => {
-                if let Some(&index) = self.resolver.members.get(name) {
-                    Ok(Type::Member {
-                        set: self.schema.sets[index].name.clone(),
-                    })
-                } else if self.resolver.singletons.contains_key(name) {
-                    Err(SingletonFieldType(name.into()).at(at))
-                } else if self.resolver.classifications.contains_key(name) {
-                    Ok(Type::Classification(name.into()))
-                } else {
-                    Ok(Type::Value(name.into()))
-                }
-            }
+            (Some(name), None, None) => self
+                .resolve_type_name(name)
+                .ok_or_else(|| SingletonFieldType(name.into()).at(at)),
             (Some(qualifier), Some(member), None) => {
                 let unknown =
                     |missing| UnknownSubsetMember(qualifier.into(), member.into(), missing).at(at);

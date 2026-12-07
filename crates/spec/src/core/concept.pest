@@ -29,6 +29,24 @@ field_names = _{ field_reference ~ ((sp? ~ "," ~ sp ~ field_reference)* ~ (sp? ~
 rule_line = { "Rule:" ~ sp? ~ rule_text }
 rule_text = { ANY+ }
 
+signature_line  = _{ (SOI ~ signature ~ EOI)? }
+signature_start = _{ signature_name ~ sp? ~ "(" }
+signature       = { signature_name ~ sp? ~ parts ~ (sp? ~ ":" ~ sp? ~ outputs)? }
+outputs         = { ((optional | many) ~ sp)? ~ parts }
+parts           = { "(" ~ sp? ~ (part ~ (sp? ~ "," ~ sp? ~ part)* ~ sp?)? ~ ")" }
+part            = { (part_name ~ sp? ~ ":" ~ sp?)? ~ (count ~ sp)? ~ type_words }
+signature_name  = @{ LETTER ~ name_char* }
+part_name       = @{ LOWERCASE_LETTER ~ name_char* }
+many            = { "many" }
+
+behavior_line  = _{ refusal_line | refusal_start | reserved_where | behavior_prose }
+refusal_line   = { refuses ~ sp ~ signature_name ~ (sp ~ "when" ~ sp ~ when_text)? ~ EOI }
+refusal_start  = { refuses }
+refuses        = _{ "refuses" ~ end }
+reserved_where = { "where" ~ end }
+when_text      = { ANY+ }
+behavior_prose = { ANY+ }
+
 singular   = _{ "(" ~ type_name ~ ")" }
 type_words = { type_name ~ (sp ~ type_name)* }
 

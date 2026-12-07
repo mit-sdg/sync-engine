@@ -14,9 +14,9 @@ state
     a featuredAt Time
 
 actions
-  feature (item: Item)
+  feature (Item)
     the item becomes the featured one, replacing any other
   unfeature ()
 
 queries
-  _featured () : optional (item: Item, featuredAt: Time)
+  featured () : optional (Item, featuredAt: Time)

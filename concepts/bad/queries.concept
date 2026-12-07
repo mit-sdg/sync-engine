@@ -1,0 +1,18 @@
+concept Example [Item]
+
+purpose
+  Show query diagnostics.
+
+principle
+  Nothing happens.
+
+state
+
+actions
+  publish (Item)
+
+queries
+  status (Item)
+  publish (Item) : (Item)
+  current () : optional (Item)
+    refuses NotReady

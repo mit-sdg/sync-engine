@@ -21,16 +21,17 @@ state
   a seq of Pinned Reviews
 
 actions
-  review (item: Item, reviewer: Reviewer, rating: Rating, note: Note) : (review: Review)
-  edit (review: Review, rating: Rating, note: Note)
-  pin (review: Review)
-  movePin (review: Review, before: Review)
-  unpin (review: Review)
+  review (Item, Reviewer, Rating, Note) : (Review)
+    refuses AlreadyReviewed when the reviewer has already reviewed the item
+  edit (Review, Rating, Note)
+  pin (Review)
+  movePin (Review, before: Review)
+  unpin (Review)
 
 queries
-  _reviews (item: Item) : many (review: Review, reviewer: Reviewer, rating: Rating)
+  reviews (Item) : many (Review, Reviewer, Rating)
     in the order the reviews arrived
-  _pinned () : many (review: Review)
+  pinned () : many (Review)
     in pin order
-  _average (item: Item) : optional (average: Rating)
+  average (Item) : optional (average: Rating)
     computed from the reviews; not stored

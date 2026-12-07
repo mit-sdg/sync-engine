@@ -28,7 +28,7 @@ actions
 
       ??? jumped
 queries
-    ??? first
-  ??? second
-   ??? odd
-	??? tab
+    first () : (Item)
+  second () : (Item)
+   odd () : (Item)
+	mixed () : (Item)

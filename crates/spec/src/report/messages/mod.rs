@@ -209,6 +209,73 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             "Every concept has `purpose`, `principle`, `state`, and `actions`; only `queries` may be left out.",
         ),
         UnrecognizedLine(top_level, line) => unrecognized(top_level, line),
+        MalformedSignature(edit) => error(
+            "This line is not an action or query signature.",
+            edit.map_or_else(|| "Write a name and its inputs in parentheses, as in `publish (Item)` or `status (Item) : optional (Status)`.".into(), |edit| edit_hint(*edit)),
+        ),
+        MalformedRefusal(edit) => error(
+            "This line is not a refusal.",
+            edit.map_or_else(|| "Write `refuses Code` or `refuses Code when ...`.".into(), |edit| edit_hint(*edit)),
+        ),
+        ReservedWhere => error(
+            "`where` is reserved for checkable conditions.",
+            "Use a prose sentence, or write `refuses Code when ...` for an action's refusal.",
+        ),
+        RefusalInQuery => error(
+            "A query cannot refuse.",
+            "Use `optional` on the query's outputs if the row can be absent.",
+        ),
+        ActionOutputShape => error(
+            "An action has one success shape.",
+            "Remove `optional` or `many` before the outputs. An individual output can be optional or a named collection.",
+        ),
+        EmptyActionOutputs => error(
+            "This action has an empty output list.",
+            "Omit `: ()` when the action has no outputs.",
+        ),
+        QueryNeedsOutputs => error(
+            "A query must have at least one output.",
+            "Write the outputs after `:`, as in `status (Item) : optional (Status)`.",
+        ),
+        SignatureNameCase(name) => error(
+            format!("The action or query name `{name}` must start with a lowercase letter."),
+            "Start the name with a lowercase letter, as in `publish`.",
+        ),
+        DuplicateSignature(name) => error(
+            format!("The name `{name}` is already used by an action or query."),
+            "Give this action or query a different name.",
+        ),
+        DuplicatePart(name) => error(
+            format!("The part name `{name}` is already used on this side of the signature."),
+            "Give the parts distinct names, as in `(from: Item, to: Item)`.",
+        ),
+        PartTypeWordCount => error(
+            "A signature part takes one type name.",
+            "Use one type name, optionally preceded by `optional`, `set of`, or `seq of`.",
+        ),
+        SubsetPartType(qualifier, member) => error(
+            format!("A signature cannot use the subset type `{qualifier} {member}`."),
+            format!("Take `{member}` and refuse in the action if the member is not in the subset. A query can return no row."),
+        ),
+        SingletonPartType(name) => error(
+            format!("A signature cannot use the singleton `{name}` as a type."),
+            "Use a value type, a set's member type, or a classification type.",
+        ),
+        UnnamedPartCollection(collection) => {
+            let collection = collection_keyword(collection);
+            error(
+                format!("A `{collection} of` part must have a name."),
+                format!("Write the name and element type, as in `chosen: {collection} of Option`."),
+            )
+        },
+        RefusalCodeCase(code) => error(
+            format!("The refusal code `{code}` must start with an uppercase letter."),
+            "Start the code with an uppercase letter, as in `NotADraft`.",
+        ),
+        DuplicateRefusal(code) => error(
+            format!("This action already has the refusal code `{code}`."),
+            "Use each refusal code once per action.",
+        ),
         MissingWith => error(
             "This line has lines indented under it, but does not end in `with`.",
             "Add `with` at the end of the line, or unindent the lines under it.",
@@ -378,17 +445,7 @@ fn unrecognized(top_level: bool, line: Result<String, Box<Edit>>) -> Message {
         "This line is not a field, a classification, a `unique` line, or a `Rule:` line."
     };
     let hint = match hint {
-        Some(Edit::Keyword { written, keyword }) => {
-            format!("Did you mean `{keyword}` instead of `{written}`?")
-        }
-        Some(Edit::Capitalize(word)) => format!("Write `{word}` with a capital letter."),
-        Some(Edit::Lowercase(word)) => format!("Write `{word}` with a lowercase letter."),
-        Some(Edit::RemoveWord(word)) => format!("Remove `{word}`."),
-        Some(Edit::InsertKeyword("or")) => "Add `or` before the last value.".into(),
-        Some(Edit::InsertKeyword("and")) => "Add `and` before the last field.".into(),
-        Some(Edit::InsertKeyword(word)) => format!("Add `{word}`."),
-        Some(Edit::CloseSingular) => "Add `)` after the singular.".into(),
-        Some(Edit::OpenSingular) => "Add `(` before the singular.".into(),
+        Some(edit) => edit_hint(edit),
         None if text == "Rule:" => "Write the rule after `Rule:`.".into(),
         None if rule_marker(&text) => "Prose goes on a line that starts with `Rule:`.".into(),
         None if !top_level && misplaced_modifiers(&text) => {
@@ -406,6 +463,22 @@ fn unrecognized(top_level: bool, line: Result<String, Box<Edit>>) -> Message {
         None => "Write a field such as `a Title`, a `unique` line, or a `Rule:` line.".into(),
     };
     error(message, hint)
+}
+
+fn edit_hint(edit: Edit) -> String {
+    match edit {
+        Edit::Keyword { written, keyword } => {
+            format!("Did you mean `{keyword}` instead of `{written}`?")
+        }
+        Edit::Capitalize(word) => format!("Write `{word}` with a capital letter."),
+        Edit::Lowercase(word) => format!("Write `{word}` with a lowercase letter."),
+        Edit::RemoveWord(word) => format!("Remove `{word}`."),
+        Edit::InsertKeyword("or") => "Add `or` before the last value.".into(),
+        Edit::InsertKeyword("and") => "Add `and` before the last field.".into(),
+        Edit::InsertKeyword(word) => format!("Add `{word}`."),
+        Edit::CloseSingular => "Add `)` after the singular.".into(),
+        Edit::OpenSingular => "Add `(` before the singular.".into(),
+    }
 }
 
 fn rule_marker(text: &str) -> bool {

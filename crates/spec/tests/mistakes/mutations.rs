@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use spec::{
     Kind, Position,
-    written::{FieldKind, Member, Name, TopLevel},
+    written::{Concept, FieldKind, Member, Name, TopLevel},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -14,6 +14,8 @@ pub enum Mistake {
     Junk,
     LowercaseType,
     CapitalField,
+    CapitalSignature,
+    LowercaseRefusal,
     TooFar,
     TooLittle,
     Tab,
@@ -221,9 +223,8 @@ impl StateLine<'_> {
         let expectation = match kind {
             Junk | ExtraWith if self.form.role == Role::Rule => ValidChange,
             TooFar if replacement == " " => Repair,
-            ExtraWith | BrokenWrap | SplitWrap | TooFar | TooLittle | ColumnOne | BlockShift => {
-                Error
-            }
+            CapitalSignature | LowercaseRefusal | ExtraWith | BrokenWrap | SplitWrap | TooFar
+            | TooLittle | ColumnOne | BlockShift => Error,
             _ if matches!(
                 self.form.role,
                 Role::WrappedHead | Role::WrappedContinuation
@@ -488,6 +489,68 @@ pub fn indentation_mistakes(
     // Moving an opener alone may leave its children too far in instead.
     if line.indent > unit && !has_children {
         mutations.push(line.replace(TooLittle, 0..unit, ""));
+    }
+    mutations
+}
+
+pub fn signature_mutations(lines: &[&str], concept: &Concept, unit: usize) -> Vec<Mutation> {
+    let line_at = |at: Position| {
+        let index = at.line - 1;
+        let raw = lines[index];
+        let content = raw
+            .split_once("--")
+            .map_or(raw, |(code, _)| code)
+            .trim_end();
+        StateLine {
+            index,
+            owner: index,
+            raw,
+            content,
+            indent: content.len() - content.trim_start().len(),
+            form: Form::default(),
+        }
+    };
+    let mut mutations = Vec::new();
+    let signatures = concept
+        .actions
+        .iter()
+        .map(|action| &action.name)
+        .chain(concept.queries.iter().flatten().map(|query| &query.name));
+    for name in signatures {
+        let line = line_at(name.at);
+        mutations.extend(indentation_mistakes(&line, None, &[], unit));
+        mutations.push(line.append(Mistake::Junk, " !"));
+        mutations.extend(
+            line.change_case(Mistake::CapitalSignature, Some(name.at.column), |ch| {
+                ch.to_uppercase().collect()
+            }),
+        );
+    }
+    for refusal in concept.actions.iter().flat_map(|action| &action.refusals) {
+        let code = &refusal.code;
+        let line = line_at(code.at);
+        mutations.extend(indentation_mistakes(&line, None, &[], unit));
+        mutations.extend(
+            line.change_case(Mistake::LowercaseRefusal, Some(code.at.column), |ch| {
+                ch.to_lowercase().collect()
+            }),
+        );
+    }
+    let prose = concept
+        .actions
+        .iter()
+        .flat_map(|action| &action.prose)
+        .chain(
+            concept
+                .queries
+                .iter()
+                .flatten()
+                .flat_map(|query| &query.prose),
+        );
+    for prose in prose {
+        let line = line_at(prose.at);
+        mutations.push(line.replace(Mistake::TooFar, 0..0, " "));
+        mutations.push(line.replace(Mistake::Tab, 0..unit, "\t"));
     }
     mutations
 }

@@ -15,11 +15,12 @@ state
     an items set of Item
 
 actions
-  create (name: Name) : (category: Category)
-  rename (category: Category, name: Name)
-  add (category: Category, item: Item)
-  remove (category: Category, item: Item)
+  create (Name) : (Category)
+    refuses DuplicateName when a category already has that name
+  rename (Category, Name)
+  add (Category, Item)
+  remove (Category, Item)
 
 queries
-  _categories () : many (category: Category, name: Name)
-  _items (category: Category) : many (item: Item)
+  categories () : many (Category, Name)
+  items (Category) : many (Item)

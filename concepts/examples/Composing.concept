@@ -16,10 +16,10 @@ state
       an Amount
 
 actions
-  set (whole: Whole, part: Part, amount: Amount)
-  remove (whole: Whole, part: Part)
-  clear (whole: Whole)
+  set (Whole, Part, Amount)
+  remove (Whole, Part)
+  clear (Whole)
 
 queries
-  _parts (whole: Whole) : many (part: Part, amount: Amount)
-  _wholesUsing (part: Part) : many (whole: Whole, amount: Amount)
+  parts (Whole) : many (Part, Amount)
+  wholesUsing (Part) : many (Whole, Amount)

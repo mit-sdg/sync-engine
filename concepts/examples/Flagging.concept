@@ -24,10 +24,11 @@ state
     an Explanation
 
 actions
-  flag (reporter: Reporter, target: Target, reason: Reason) : (flag: Flag)
-  uphold (flag: Flag)
-  dismiss (flag: Flag, explanation: Explanation)
+  flag (Reporter, Target, Reason) : (Flag)
+    refuses AlreadyOpen when the reporter already has an open flag for the target
+  uphold (Flag)
+  dismiss (Flag, Explanation)
 
 queries
-  _open () : many (flag: Flag, target: Target, reason: Reason)
-  _flag (flag: Flag) : (target: Target, stage: Stage)
+  open () : many (Flag, Target, Reason)
+  flagDetails (Flag) : (Target, Stage)

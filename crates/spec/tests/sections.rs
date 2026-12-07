@@ -47,10 +47,8 @@ fn a_complete_concept_reads_without_diagnostics() {
         concept.principle.text,
         "Ari drafts a post.\n\nLater she publishes it."
     );
-    assert_eq!(
-        concept.actions.text,
-        "publish (item: Item)\n  requires a draft"
-    );
+    assert_eq!(concept.actions[0].name.text, "publish");
+    assert_eq!(concept.actions[0].prose[0].text, "requires a draft");
 
     let reading = spec::read(&COMPLETE.replace("concept Publishing [Item]", "concept Publishing"));
     assert_eq!(located(&reading), Vec::<String>::new());
@@ -117,28 +115,25 @@ actions -- actions follow
 
 queries -- queries follow
   -- before the first query
-  _published () -- a query
+  published () : many (Item) -- a query
   -- after the last query
 ";
     let reading = spec::read(source);
     assert_eq!(located(&reading), Vec::<String>::new());
     let concept = reading.concept.expect("a concept");
     assert_eq!(concept.name.at, Position { line: 2, column: 9 });
+    assert_eq!(concept.actions[0].prose[0].text, "requires a draft");
     assert_eq!(
-        concept.actions.text,
-        "publish (item: Item)\n  requires a draft"
-    );
-    assert_eq!(
-        concept.actions.at,
+        concept.actions[0].name.at,
         Position {
             line: 15,
             column: 3
         }
     );
     let queries = concept.queries.expect("queries");
-    assert_eq!(queries.text, "_published ()");
+    assert_eq!(queries[0].name.text, "published");
     assert_eq!(
-        queries.at,
+        queries[0].name.at,
         Position {
             line: 21,
             column: 3
@@ -249,10 +244,9 @@ fn repeated_sections_keep_their_text_and_report_mistakes_inside() {
     let reading = spec::read(&format!("{source}\nactions\n  withdraw ()\n"));
     let concept = reading.concept.unwrap();
     assert_eq!(concept.state.len(), 3);
-    assert_eq!(
-        concept.actions.text,
-        "publish (item: Item)\n  requires a draft\n\nwithdraw ()"
-    );
+    assert_eq!(concept.actions[0].name.text, "publish");
+    assert_eq!(concept.actions[0].prose[0].text, "requires a draft");
+    assert_eq!(concept.actions[1].name.text, "withdraw");
     assert_eq!(reading.schema.unwrap().sets[1].name, "Notes");
 }
 
@@ -265,44 +259,40 @@ fn no_state_block_crosses_a_heading() {
 }
 
 #[test]
-fn raw_sections_preserve_indentation_relative_to_the_section() {
+fn actions_and_queries_use_the_same_indentation_unit_as_state() {
     for unit in ["  ", "    "] {
         let source = format!(
-            "concept Test\npurpose\nprinciple\nstate\nactions\n{unit}run\n{unit}{unit}nested\nqueries\n{unit}find\n{unit}{unit}filter\n"
+            "concept Test\npurpose\nprinciple\nstate\n{unit}a set of Items\nactions\n{unit}run ()\n{unit}{unit}run ()\nqueries\n{unit}find () : (Item)\n{unit}{unit}filter\n"
         );
         let reading = spec::read(&source);
-        assert!(reading.diagnostics.is_empty());
+        assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);
         let concept = reading.concept.unwrap();
-        assert_eq!(concept.actions.text, format!("run\n{unit}nested"));
-        assert_eq!(concept.queries.unwrap().text, format!("find\n{unit}filter"));
+        assert_eq!(concept.actions[0].prose[0].text, "run ()");
+        let query = &concept.queries.as_ref().unwrap()[0];
+        assert_eq!(query.prose[0].text, "filter");
+        assert_eq!(query.prose[0].at.column, 2 * unit.len() + 1);
     }
 }
 
 #[test]
-fn comments_between_raw_entries_keep_their_physical_line() {
+fn comments_between_signatures_keep_their_physical_line() {
     for indent in ["", "  "] {
         let source = format!(
-            "concept Example\npurpose\nprinciple\nstate\nactions\n  send ()\n{indent}-- action\n  cancel ()\nqueries\n  find ()\n{indent}-- query\n  count ()\n"
+            "concept Example\npurpose\nprinciple\nstate\nactions\n  send ()\n{indent}-- action\n  cancel ()\nqueries\n  find () : (Item)\n{indent}-- query\n  count () : (Number)\n"
         );
         let reading = spec::read(&source);
         assert!(reading.diagnostics.is_empty());
         let concept = reading.concept.unwrap();
         let queries = concept.queries.unwrap();
-        assert_eq!(concept.actions.text, "send ()\n\ncancel ()");
-        assert_eq!(concept.actions.at, Position { line: 6, column: 3 });
-        assert_eq!(queries.text, "find ()\n\ncount ()");
-        assert_eq!(
-            queries.at,
-            Position {
-                line: 10,
-                column: 3
-            }
-        );
+        assert_eq!(concept.actions[0].name.at.line, 6);
+        assert_eq!(concept.actions[1].name.at.line, 8);
+        assert_eq!(queries[0].name.at.line, 10);
+        assert_eq!(queries[1].name.at.line, 12);
     }
 }
 
 #[test]
-fn an_empty_raw_section_uses_its_headings_position() {
+fn present_but_empty_behavior_sections_are_allowed() {
     let source = format!(
         "{}\nactions\n  -- to be written\n\nqueries\n",
         COMPLETE.split("\nactions\n").next().unwrap()
@@ -311,20 +301,6 @@ fn an_empty_raw_section_uses_its_headings_position() {
     assert_eq!(located(&reading), Vec::<String>::new());
     let concept = reading.concept.unwrap();
     let queries = concept.queries.unwrap();
-    assert_eq!(concept.actions.text, "");
-    assert_eq!(queries.text, "");
-    assert_eq!(
-        concept.actions.at,
-        Position {
-            line: 16,
-            column: 1
-        }
-    );
-    assert_eq!(
-        queries.at,
-        Position {
-            line: 19,
-            column: 1
-        }
-    );
+    assert!(concept.actions.is_empty());
+    assert!(queries.is_empty());
 }

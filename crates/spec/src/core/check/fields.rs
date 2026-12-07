@@ -286,14 +286,18 @@ fn collection_problems(
 }
 
 pub(super) fn field_name(field: &written::Field) -> String {
-    if let Some(name) = &field.name {
-        return name.text.clone();
-    }
-    let mut name = String::new();
     let words = match &field.kind {
         FieldKind::Value { words } | FieldKind::Collection { words, .. } => words,
         FieldKind::Classification { type_name, .. } => std::slice::from_ref(type_name),
     };
+    part_name(field.name.as_ref(), words)
+}
+
+pub(super) fn part_name(written: Option<&Name>, words: &[Name]) -> String {
+    if let Some(written) = written {
+        return written.text.clone();
+    }
+    let mut name = String::new();
     if let Some((first, rest)) = words.split_first() {
         let mut chars = first.text.chars();
         name.extend(chars.by_ref().take(1).flat_map(char::to_lowercase));

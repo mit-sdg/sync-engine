@@ -1,0 +1,27 @@
+concept Example [Item]
+
+purpose
+  Show action diagnostics.
+
+principle
+  Nothing happens.
+
+state
+  a Settings
+  a set of Published Items
+
+actions
+  create (Title) !
+    refuses NotReady
+    refuses NotReady when the item is not ready
+    refuses tooEarly
+    refuses Incomplete whne the item is not ready
+    where the item exists
+  Publish (Item)
+  move (Item, Item)
+  prepare (Published Item)
+  configure (Settings)
+  choose (set of Item)
+  classify (Very Old Item)
+  pick () : optional (Item)
+  reset () : ()

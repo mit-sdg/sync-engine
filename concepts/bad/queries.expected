@@ -1,0 +1,6 @@
+QueryNeedsOutputs 15:3: error: A query must have at least one output.
+  Write the outputs after `:`, as in `status (Item) : optional (Status)`.
+DuplicateSignature 16:3: error: The name `publish` is already used by an action or query.
+  Give this action or query a different name.
+RefusalInQuery 18:5: error: A query cannot refuse.
+  Use `optional` on the query's outputs if the row can be absent.

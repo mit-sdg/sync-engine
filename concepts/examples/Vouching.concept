@@ -28,14 +28,16 @@ state
 
 actions
   vouch (sponsor: User, candidate: User)
-    requires the sponsor to be verified; raises the candidate's reputation
-  verify (user: User)
-  trust (user: User)
-    requires a verified user
-  untrust (user: User)
-  revoke (user: User)
-    requires a user who is not trusted; the user stops being verified
+    raises the candidate's reputation
+    refuses SponsorNotVerified when the sponsor is not verified
+  verify (User)
+  trust (User)
+    refuses NotVerified when the user is not verified
+  untrust (User)
+  revoke (User)
+    the user stops being verified
+    refuses StillTrusted when the user is still trusted
 
 queries
-  _reputation (user: User) : (reputation: Reputation)
-  _verified () : many (user: User, verifiedOn: Time)
+  reputation (User) : optional (Reputation)
+  verified () : many (User, verifiedOn: Time)

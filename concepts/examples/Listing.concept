@@ -18,11 +18,11 @@ state
   Rule: a list holds at most 100 items
 
 actions
-  create (owner: Owner, name: Name) : (list: List)
-  append (list: List, item: Item)
-  move (list: List, from: Position, to: Position)
-  removeAt (list: List, position: Position)
+  create (Owner, Name) : (List)
+  append (List, Item)
+  move (List, from: Position, to: Position)
+  removeAt (List, Position)
 
 queries
-  _items (list: List) : many (item: Item)
+  items (List) : many (Item)
     in list order
