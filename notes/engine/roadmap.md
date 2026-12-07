@@ -123,10 +123,11 @@ and has no known bugs before anything is optimized or extended.
   rows keep their names on the wire; the generator change is running), and
   one is a bug in commons' own fixture (`user` sent where the query reads
   `reactor`).
-- Running: the generated app's second review fixes (with the named rows);
-  the before/after comparison (drafting).
-- Next: a third review round of the generated app; the comparison into the
-  notes.
+- Done: the before/after comparison
+  ([forum-before-after.md](forum-before-after.md)).
+- Running: the generated app's second review fixes (with the named rows).
+- Next: a third review round of the generated app; update the comparison's
+  fixture count when the named rows land.
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 

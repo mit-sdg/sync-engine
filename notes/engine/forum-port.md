@@ -51,3 +51,5 @@ post, a self-answered question, an inbox notification whose post is gone).
 Commons' forum backend next to the new one: lines of composition code,
 concept specifications, Rust implementations, and how a few representative
 requests and reactions read before and after.
+
+Done: [forum-before-after.md](forum-before-after.md) (2026-12-07).
