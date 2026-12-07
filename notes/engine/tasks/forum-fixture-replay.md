@@ -26,6 +26,23 @@ placeholders).
    the failing step). A step that depends on something out of scope is
    listed and explained, not silently skipped.
 
+## What exists to build on
+
+- `codegen::build_app(concepts, app file, compositions dir, out, …)`
+  generates `app.rs`; `crates/examples/build.rs` shows the call, and
+  `crates/examples/src/blog/` shows the app module, the `Concepts`, and the
+  computations (`crate::Computing`). The forum's `build.rs` today generates
+  only the concepts: switch it to `build_app` over `app/`.
+- The forum declares computations (`formattingSource`, `mentionHandle`,
+  `mentionedUsername`, `mailRecipient`, `notificationMailText`,
+  `notificationMailHtml`, `setupSecretMatches`): implement them in the forum
+  crate, ported from what commons does at those points.
+- The generated registry is `REQUESTS` (name, address, a dispatch function
+  from a wire `Value` to `Reply<Value, Code>`). `crates/examples/src/blog/tests.rs`
+  (`replays_commons_account_resolution_through_the_registry`) is a small
+  replay of one commons fixture through it: start the harness from that
+  pattern, as its own module in the forum's tests.
+
 ## What the fixtures hold (counted 2026-12-07)
 
 - **411 steps:** 370 `send` (to request addresses), 23 `setup`
