@@ -11,7 +11,7 @@
 - **More checked for you.** Membership and kind checks, missing values,
   atomic flows, and the flow tree come from the language and the build; the
   order analysis caught a real ordering bug in commons' purge.
-- **The costs.** About 31,000 lines of generated Rust (no one writes or
+- **The costs.** About 24,000 lines of generated Rust (no one writes or
   reads it day to day, but it is compiled); a few explicit conversions
   between concepts' value types; some commons conveniences (aliases, string
   contexts) left out or moved to the edge.
@@ -34,7 +34,7 @@ These are physical lines, including blank lines and comments. Counts use the pin
 | Concept specifications | 1,906 lines, 22 files | 1,040 lines, 23 files | The full `design/concepts/<Name>.md` files in Commons and `app/concepts/*.concept` files in the port. The port adds Hosting. Composition design notes and generated read-back are outside this row. |
 | Handwritten concept code | 2,534 lines, 65 files | 2,649 lines, 45 files | All `.ts` files in the 22 Commons concept directories, including registries, errors, and helpers. All `.rs` files in the port’s 23 concept directories under `src/`, including value types and rendering helpers. Shared assembly, app computations, and engine code are outside this row. |
 | Concept tests | 2,220 lines, 22 files | 3,944 lines, 24 files | Commons’ corresponding `tests/concepts/*.test.ts` files. The port’s `tests/concepts/*.rs` files and their `tests/concepts.rs` driver. Both counts leave out fixture replay, app integration tests, and shared test infrastructure outside those files. |
-| Generated code and types | 2,256 lines in one file | 31,056 lines, 24 files | Commons’ `generated/wire.ts` blocks for the 96 in-scope endpoints in `CommonsWire` and `CommonsWireHttp`. Those blocks account for 1,165 and 1,091 lines respectively. Shared type helpers, other routes, and generated documentation are outside the count. The port includes `app.rs` (21,509 lines) and 23 generated concept interfaces (9,547 lines). It leaves out the flow tree, shared engine, and build tooling. |
+| Generated code and types | 2,256 lines in one file | 24,200 lines, 24 files | Commons’ `generated/wire.ts` blocks for the 96 in-scope endpoints in `CommonsWire` and `CommonsWireHttp`. Those blocks account for 1,165 and 1,091 lines respectively. Shared type helpers, other routes, and generated documentation are outside the count. The port includes `app.rs` (16,266 lines) and 23 generated concept interfaces (7,934 lines). It leaves out the flow tree, shared engine, and build tooling. |
 
 The Commons access count includes `roles.ts` and `session.ts` in full. In `auth.ts` it leaves out `AcceptInvitation`. In `capabilities.ts` it counts the forum and bootstrap constants through `INITIAL_ROSTER_BOOTSTRAP_CAPABILITIES`. In `policy.ts` it counts the preamble and thirteen definitions. These are the positive and negative moderation, administration, roster-management, pinning, and edit rules, plus `isActiveCourseMember`, `authored`, and `didNotAuthor`. The roster checks count because profile endpoints use them.
 

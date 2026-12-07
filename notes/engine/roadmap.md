@@ -131,9 +131,13 @@ and has no known bugs before anything is optimized or extended.
 - Done: a third review round of the generated app (size and build time).
   Measured: the forum library compiles in about 19 s from scratch and
   7.6 s after a one-request edit; wire codecs cost the most compile time.
-- Running: a smaller generated app (three bugs, then wire shapes declared
-  once, shared flow logic in the engine, a compact request façade); target
-  3,000–5,000 fewer forum lines and 1–3 s off its build.
+- Done: a smaller generated app: the forum's `app.rs` from 21,509 to 16,266
+  lines, its concept modules from 9,547 to 7,934; the forum library builds
+  in about 18.8 s from scratch and 4.8 s after a one-request edit (about
+  6.4 s for the whole cargo command). Replay still 410/411; 440 tests.
+- Next: a verification review of the refactor; a polish pass on what
+  generated code still repeats (`#[allow(unused_variables)]` on
+  parameters, blocks around single calls, a few clones).
 
 ## Ideas for later (recorded 2026-12-07, not in this milestone)
 
