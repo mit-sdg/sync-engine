@@ -26,9 +26,10 @@ concepts
 
 ## What the author writes
 
-- **One application file,** `app.sync`, with the `concepts` list. Reactions,
-  requests, and reads for clients go in other `.sync` files, grouped by
-  topic; they refer to concepts by the names this file gives
+- **One application file,** `Blog.app` (decided 2026-12-07: `.app`, read by
+  its own `app` crate, so an app can be read without its compositions), with
+  the `concepts` list. Reactions, requests, and views go in `.composition`
+  files, grouped by topic; they refer to concepts by the names this file gives
   (`Publishing.archive`, `Topics.add`).
 - **Each line uses one concept,** in the bracket form of the concept's own
   header with the parameters filled in: `concept Publishing [Item]` becomes
@@ -55,7 +56,7 @@ concepts
 
 ## What the engine does
 
-- **The `compose` crate** reads and checks `.sync` files, as `spec` does for
+- **The `app` crate** reads and checks the `.app` file, as `concept` does for
   `.concept` files: every concept exists, every parameter is filled exactly
   once, every binding names a type that a concept in the app owns.
 - **Compiled, not interpreted.** Code generation turns the application into
