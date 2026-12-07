@@ -69,8 +69,39 @@ drops `publishedAt`, and so on.
 - **Decided (2026-12-07):** compositions piece 1, the application file
   ([../compositions/01-application-file.md](../compositions/01-application-file.md)),
   and an SSF rule: a value type cannot take a name the concept already uses.
-- **Next:** implementations and principle tests for the other eight example
-  concepts, which finishes the first milestone; then compositions.
+- **Next:** the second milestone below (the composition language, the
+  engine, and commons' forum). Implementations for the other eight example
+  concepts come along the way.
+
+## Second milestone: the composition language, and commons' forum on it
+
+Set by the lead designer on 2026-12-07. Correctness first: everything works
+and has no known bugs before anything is optimized or extended.
+
+1. **The readers:** `source` (shared), `concept`, `app`, `composition`
+   (grammar, then names and types, then the semantic rules, then the flow
+   analysis), as decided in [../compositions/](../compositions/).
+2. **Code generation and the engine:** Rust for the app (requests,
+   reactions, views, computations); the engine registers and runs
+   compositions, with built-in Requesting, `after` runs, and startup; dense
+   rows and identity-field lookups ([05-store.md](05-store.md)).
+3. **A way to call requests in tests** (in process). HTTP comes later.
+4. **Commons' forum, and only the forum** (no course features, no in-class
+   activities): its concepts as `.concept` files with Rust implementations,
+   its compositions as `.composition` files, and tests that show it behaves
+   as commons does.
+5. **A before/after comparison** of the forum's backend: commons' TypeScript
+   against the new version.
+
+## Ideas for later (recorded 2026-12-07, not in this milestone)
+
+- **Replaying a commons feature.** Check out commons from before a feature
+  was added, take the pull request that added it, and implement the same
+  change in both commons and the new version; compare the backend changes.
+  The frontend stays the same for both; later, the engine generates the
+  frontend's client (an HTTP transport with TypeScript types).
+- **Performance against commons.** Benchmark the current commons against the
+  new version, for example loading a forum with 500 students and many posts.
 
 ## After the first milestone
 
