@@ -90,14 +90,14 @@ request isLocked(target) at "/locks/isLocked"
 
 request flagRaise(session, target, reason) at "/flags/raise"
   user = activeUser(session) otherwise Unauthorized
-  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  check readable(target) otherwise NotFound
   flag = Flagging.flag(reporter: user, target, reason, at: now)
   answer (flag)
 
 request flagResolve(session, target, outcome) at "/flags/resolve"
   user = activeUser(session) otherwise Unauthorized
   check mayModerate(user) otherwise Forbidden
-  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  check readable(target) otherwise NotFound
   Flagging.resolve(target, outcome)
   answer (target)
 

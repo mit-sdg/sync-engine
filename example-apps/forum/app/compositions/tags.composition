@@ -26,13 +26,13 @@ request createTag(session, name) at "/tags/create"
 
 request addTag(session, target, tag) at "/tags/add"
   check exists activeUser(session) otherwise Unauthorized
-  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  check readable(target) otherwise NotFound
   Tagging.addTag(target, tag)
   answer (target)
 
 request removeTag(session, target, tag) at "/tags/remove"
   check exists activeUser(session) otherwise Unauthorized
-  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  check readable(target) otherwise NotFound
   Tagging.removeTag(target, tag)
     on TagNotFound: fail TagNotApplied
   answer (target)

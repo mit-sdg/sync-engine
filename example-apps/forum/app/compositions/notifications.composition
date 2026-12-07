@@ -19,8 +19,7 @@ reaction NotificationQueuesEmail
 
 view isNotMentionedIn(user, post)
   username = Authenticating.getById(user).username
-  post in Posting.Posts
-  not Posting.isMentioned(post, handle: mentionHandle(username))
+  not (mentionHandle(username) in Posting.getMentions(post))
 
 view otherUsersMentionedIn(post) : many (user)
   author = Posting.getPost(post).author

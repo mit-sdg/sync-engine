@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use composition::{Diagnostic, Kind, Severity};
+use composition::Diagnostic;
 
 fn files(directory: &Path, extension: &str) -> Vec<PathBuf> {
     let mut paths: Vec<_> = fs::read_dir(directory)
@@ -58,15 +58,10 @@ fn forum_compositions_check_and_match_the_flow_tree() {
     assert_no_diagnostics(&diagnostics);
 
     let checked = composition::check(&compositions, &app, &concepts);
-    // The flow tree snapshots every unchecked client identity.
     diagnostics.extend(
         checked
             .diagnostics
             .into_iter()
-            .filter(|entry| {
-                entry.diagnostic.kind != Kind::UncheckedClientIdentity
-                    || entry.diagnostic.severity != Severity::Warning
-            })
             .map(|entry| (&paths[entry.file], entry.diagnostic)),
     );
     assert_no_diagnostics(&diagnostics);

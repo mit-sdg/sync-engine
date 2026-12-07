@@ -24,13 +24,13 @@ reaction PurgeClearsConversationSubscriptions
 
 request subscribe(session, target) at "/subscriptions/subscribe"
   user = activeUser(session) otherwise Unauthorized
-  check target in Conversing.Conversations and readableConversation(target) otherwise NotFound
+  check readableConversation(target) otherwise NotFound
   subscription = Subscribing.subscribe(user, target, at: now)
   answer (subscription)
 
 request unsubscribe(session, target) at "/subscriptions/unsubscribe"
   user = activeUser(session) otherwise Unauthorized
-  check target in Conversing.Conversations and readableConversation(target) otherwise NotFound
+  check readableConversation(target) otherwise NotFound
   subscription = Subscribing.unsubscribe(user, target)
   answer (subscription)
 

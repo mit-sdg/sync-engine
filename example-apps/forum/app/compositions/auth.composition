@@ -52,7 +52,7 @@ request me(session) at "/auth/me"
   user = activeUser(session) otherwise Unauthorized
   account = Authenticating.getById(user) otherwise UserNotFound
   profile = Profiling.getProfile(user) otherwise ProfileNotFound
-  answer (user, username: account.username, email: account.email, profile)
+  answer (user, account.username, account.email, profile)
 
 request resolve(username) at "/auth/resolve"
   user = theUserNamed(username) otherwise none

@@ -10,21 +10,21 @@ reaction PurgeClearsPins
 request pinItem(session, item, scope, priority) at "/pins/pin"
   user = activeUser(session) otherwise Unauthorized
   check mayPinInScope(user, scope) otherwise Forbidden
-  check exists Posting.getPost(item) and intact(item) otherwise NotFound
+  check readable(item) otherwise NotFound
   pin = Pinning.pin(item, scope, priority, at: now)
   answer (pin)
 
 request unpinItem(session, item, scope) at "/pins/unpin"
   user = activeUser(session) otherwise Unauthorized
   check mayPinInScope(user, scope) otherwise Forbidden
-  check exists Posting.getPost(item) and intact(item) otherwise NotFound
+  check readable(item) otherwise NotFound
   pin = Pinning.unpin(item, scope)
   answer (pin)
 
 request setPinPriority(session, item, scope, priority) at "/pins/setPriority"
   user = activeUser(session) otherwise Unauthorized
   check mayPinInScope(user, scope) otherwise Forbidden
-  check exists Posting.getPost(item) and intact(item) otherwise NotFound
+  check readable(item) otherwise NotFound
   pin = Pinning.setPriority(item, scope, priority)
   answer (pin)
 

@@ -32,7 +32,7 @@ request roleCan(user, context, capability) at "/roles/can"
 
 request roleGet(role) at "/roles/get"
   detail = Roling.getRoleDetail(role) otherwise RoleNotFound
-  answer (name: detail.name, capabilities: detail.capabilities)
+  answer (detail.name, detail.capabilities)
 
 request roleList() at "/roles/list"
   answer (roles: theDefinedRoles())

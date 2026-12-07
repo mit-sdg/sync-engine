@@ -30,14 +30,14 @@ request deleteCategory(session, category) at "/categories/delete"
 request assignCategory(session, item, category) at "/categories/assign"
   user = activeUser(session) otherwise Unauthorized
   check mayModerate(user) otherwise Forbidden
-  check exists Posting.getPost(item) and intact(item) otherwise NotFound
+  check readable(item) otherwise NotFound
   Categorizing.assign(item, category)
   answer (item)
 
 request unassignCategory(session, item) at "/categories/unassign"
   user = activeUser(session) otherwise Unauthorized
   check mayModerate(user) otherwise Forbidden
-  check exists Posting.getPost(item) and intact(item) otherwise NotFound
+  check readable(item) otherwise NotFound
   Categorizing.unassign(item)
   answer (item)
 

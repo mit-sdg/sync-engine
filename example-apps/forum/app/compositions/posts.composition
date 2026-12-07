@@ -39,7 +39,7 @@ reaction DeletedPostClearsSatellites
     Tracking.unregister(post)
     Linking.clearLinks(post)
     Linking.clearBacklinks(post)
-    if node = Conversing.getNodeByItem(post) where node in Conversing.Nodes and not Conversing.hasChildren(node)
+    if node = Conversing.getNodeByItem(post) where not Conversing.hasChildren(node)
       Conversing.remove(node)
 
 request getPost(post) at "/posts/get"
@@ -66,6 +66,6 @@ request deletePost(session, post) at "/posts/delete"
   check intact(post) otherwise NotFound
   check existing.author is user otherwise Forbidden
   node = Conversing.getNodeByItem(post) otherwise NotFound
-  check node in Conversing.Nodes and not Conversing.hasChildren(node) otherwise PostHasReplies
+  check not Conversing.hasChildren(node) otherwise PostHasReplies
   Posting.delete(post)
   answer (post)

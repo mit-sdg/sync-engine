@@ -13,13 +13,13 @@ reaction PurgeClearsReactions
 
 request addReaction(session, target, kind) at "/reactions/add"
   user = activeUser(session) otherwise Unauthorized
-  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  check readable(target) otherwise NotFound
   reaction = Reacting.react(reactor: user, target, kind, at: now)
   answer (reaction)
 
 request removeReaction(session, target, kind) at "/reactions/remove"
   user = activeUser(session) otherwise Unauthorized
-  check exists Posting.getPost(target) and intact(target) otherwise NotFound
+  check readable(target) otherwise NotFound
   Reacting.unreact(reactor: user, target, kind)
   answer (ok: true)
 

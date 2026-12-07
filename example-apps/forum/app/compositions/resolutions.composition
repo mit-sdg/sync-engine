@@ -13,15 +13,15 @@ reaction PurgedPostClearsResolutions
 
 request acceptAnswer(session, question, answer) at "/resolutions/accept"
   user = activeUser(session) otherwise Unauthorized
-  check exists Posting.getPost(question) and intact(question) otherwise NotFound
-  check exists Posting.getPost(answer) and intact(answer) otherwise NotFound
+  check readable(question) otherwise NotFound
+  check readable(answer) otherwise NotFound
   check authored(user, post: question) otherwise Forbidden
   resolution = Resolving.accept(question, answer, by: user, at: now)
   answer (resolution)
 
 request clearResolution(session, question) at "/resolutions/clear"
   user = activeUser(session) otherwise Unauthorized
-  check exists Posting.getPost(question) and intact(question) otherwise NotFound
+  check readable(question) otherwise NotFound
   check authored(user, post: question) otherwise Forbidden
   Resolving.clear(question)
   answer (question)

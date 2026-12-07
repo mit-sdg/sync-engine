@@ -17,5 +17,5 @@ reaction PurgeClearsCoreForumState
     Tracking.unregister(item)
     if exists Posting.getPost(item)
       Posting.delete(item)
-    else if node = Conversing.getNodeByItem(item) where node in Conversing.Nodes and not Conversing.hasChildren(node)
+    else if node = Conversing.getNodeByItem(item) where not Conversing.hasChildren(node)
       Conversing.remove(node)

@@ -47,4 +47,4 @@ request searchUsers(session, query: Authenticating.Username) at "/users/search"
 
 request resolvePublicUser(ref) at "/users/resolve"
   account = Authenticating.resolveIdentity(ref) otherwise none
-  answer (user: account.user, username: account.username)
+  answer (account.user, account.username)
