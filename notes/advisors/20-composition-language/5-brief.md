@@ -37,6 +37,23 @@ as `intact(c.item)` stands among naming lines without a `where` in front, and
 can look like a call made for its effect until a reader learns that views
 never act. Keep it bare, or mark conditions in view bodies?
 
+**A second open point, asked by the lead designer: `each` and `for each`.**
+v10 has two spellings of "one per row": `each x in <list>` in a `where`
+section or a view body (a fact that describes cases, no block; 12 of the 13
+per-row uses in the examples), and `for each x in <list>` in steps (a loop
+that opens a block; requests need it, for example a bulk import) and in
+inline lists (`count(for each p in posts where … select …)`). Options:
+
+- (a) keep both, as in v10;
+- (b) one word, `each`, everywhere: in `where` and views it describes cases;
+  in steps it opens a block; in an expression it builds a list
+  (`count(each p in posts where …)`);
+- (c) one word, `for each`, everywhere (a `for each` line in `where` with no
+  block, as in v9, which the lead designer found confusing);
+- (d) something else.
+
+Which reads most clearly to a student, and why?
+
 **Send back:** anything that must change (with a snippet), should-change
-items, your view on the open point, and **Verdict: HAPPY** or **NOT HAPPY**.
-Under about 700 words.
+items, your view on both open points, and **Verdict: HAPPY** or **NOT
+HAPPY**. Under about 800 words.
