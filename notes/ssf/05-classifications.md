@@ -76,8 +76,8 @@ a set of Resolved Notes with          ← fields only resolved notes have
 a set of Followups with
   a Resolved Note                     ← a field that must hold a resolved note
 
-resolve (note: Note)
-  where note is in Open Notes         ← a condition on the stage
+resolve (Note)
+  refuses NotOpen when the note is not open   ← a refusal on the stage
 ```
 
 ### Declaring a value's subset adds fields to that stage
