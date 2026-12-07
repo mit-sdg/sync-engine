@@ -179,7 +179,11 @@ missing:
   (the membership test keeps the second call from answering
   `SeatNotFound`). `not (x in list)` is rejected when `x` may be missing, like
   `is not`. A build hint marks each condition line that can raise a generated
-  `NotFound`, naming the call.
+  `NotFound`, naming the call. An identity a concept answers from one of its
+  own sets (`node = Conversing.nodeOf(item: post)`) counts as a member of
+  that set until the flow writes to the concept; a concept that answers a
+  non-member of its own set has a bug, and the run-time check faults
+  **(decided 2026-12-07)**.
 
 **Other expressions:** literals (`"text"`, `3`, `true`, `none`), lists
 (`[Grade, Roster]`), classification values (`Draft`, resolved by the expected
@@ -345,7 +349,8 @@ request recentPosts(session, size: Count = 20)
   request's name. Error codes are transport-neutral; each transport maps
   them (to HTTP statuses, exit codes, and so on).
 - **The body is steps** (section 6). Every path ends in exactly one of:
-  - `answer (fields)` (bare names or `name: expression`) or
+  - `answer (fields)` (bare names, fields answered under their own name as
+    `account.username` answers `username`, or `name: expression`) or
     `answer <view or query call>` (its shape, field names kept; a call that
     may find nothing is named first, with `otherwise`): commit, answer. All
     answers of one request have one type; where one answer has a field the
