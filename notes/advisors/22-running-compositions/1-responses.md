@@ -21,3 +21,53 @@ Put savepoints inside an engine operation, not a public undo-log index. Undo the
 **First acceptance slice:** compile a generated app with two aliased instances. Replay a Commons request through the registry against its actual wire fixture; add cases for handled refusal after writes, commit-time fault overriding `commit error`, and parent/child `after` ordering. These test boundaries that a generated-source snapshot cannot.
 
 **Verdict: NOT HAPPY** until the execution exits, engine savepoint API, and ordered outbox contract are specified.
+
+## Gemini 4 Neon
+
+The overall architecture—static dispatch, undo-log savepoints, zero-dependency `engine::wire::Value`, and checked-in flow trees—is solid and right-sized for getting Commons' forum running. Four concrete Rust/soundness gaps need fixing before building.
+
+---
+
+### Answers to Questions 1–5
+
+**1. Static dispatch (`posting::Posting` vs. generated trait):**
+Keep concrete fields (`pub posting: posting::Posting`) for concepts—it matches `codegen`'s existing `values` module convention and keeps `App` free of heavy generics. **Fix one compile bug:** `pub trait Computations` collides with a field `pub computations: Computations` (a trait is unsized). Parameterize `App<C: Computations>` (and `V: CodedViews` when present) so it compiles, stays statically dispatched, and lets tests inject fake config/secrets.
+
+**2. Calling an action & sibling reactions:**
+The two-phase model (`where` sections collect owned `Vec<Case>` under immutable `&Flow`, then drop the borrow and run `then` sections depth-first under `&mut Flow`) compiles cleanly to plain safe Rust. **One soundness bug:** the action wrapper must separate the call's own refusal from a descendant reaction's `fail Code`, or an `on Code:` handler could catch a reaction's error (violating v12 §6):
+```rust
+enum ActionOutcome<T, R> {
+    Ok(T),
+    Refused(R),         // this call's own refusal (catchable by `on Code:`)
+    Aborted(FlowError), // a `when` reaction called `fail` (not catchable here)
+    Faulted(Fault),     // engine fault or unhandled reaction refusal
+}
+```
+Also missing from step 4: **v12's debug/test sibling conflict check.** Record the undo-log cursor before/after each sibling's `then` subtree; in `cfg(debug_assertions)`, diff sibling slices for conflicting field writes on the same `(table, id, field)` or add+remove of the same `(table, id)`.
+
+**3. Built-in concepts (`AfterRunning`, `Requesting`):**
+- **Drop `Requesting`:** a stateless concept adds ceremony for nothing when `app.rs` already generates typed methods and the transport registry.
+- **`AfterRunning`:** keeping pending `after` runs in the same store transaction is right (gives atomic commit + future crash recovery), **but** avoid a `concept → codegen → engine` dependency cycle and avoid serializing payloads to bytes in memory. Either keep it as a small typed engine queue `AfterQueue<P>` parameterized by the app's generated `enum AfterCall { … }`, or generate it in `app.rs` against an `engine`-provided runner loop.
+
+**4. Wire design & Decision 7:**
+`engine::wire::Value` + `Wire` trait + `serde_json` only in transport/tests is the right boundary. **Two fixes:**
+- **Identity decoding needs origin context.** Because `as` instances (`Topics` vs. `TaskLists`) have distinct runtime `Origin`s and union parameters (`Post or Comment`) must reject wrong kinds (`BadInput`), `Identity::decode(&Value)` cannot be stateless. Keep `Wire` for plain value types; generate identity/union encode/decode helpers in `app.rs` taking `&Origins`.
+- **Golden-fixture traps:** use `Vec<(String, Value)>` (or `BTreeMap`) for `Value::Object`, never `HashMap` (deterministic output); let float/decimal decoders accept `Value::Int` (JS/JSON makes `10` and `10.0` identical); distinguish missing object keys from `Value::Null` on request inputs.
+
+**5. Flow tree as a build artifact:**
+Do **not** have `build.rs` write into the source tree (breaks read-only builds and `cargo check`). Instead, emit `pub const FLOW_TREE: &str` in `OUT_DIR` and verify it against a checked-in `flow_tree.expected` via your existing `UPDATE_EXPECTED=1 cargo test` snapshot pattern so diffs appear in code review cleanly.
+
+---
+
+### Other missing pieces
+
+- **`: (…)` query boundary check:** the proposal covers action membership checks (`<Part>NotFound`), but generated wrappers for `: (…)` queries need the same owned-set check (returning `<Part>NotFound` in requests and `Fault` in reactions).
+- **Secure random source:** v12 §5 requires session tokens to come from a CSPRNG separate from replayable `seed`. Add a token-random parameter/source to `Flow` (OS-backed in production, injectable in tests), not `tx.random()`.
+- **Unstarted `App`:** combine `App::new` and `App::start` into `App::start(initial, concepts, now, seed) -> Result<App, Fault>` (or use a typestate) so requests cannot be called before startup commits.
+- **`commit error` + `after`:** confirm explicitly that `commit error` runs any `after` reactions triggered by its committed writes.
+
+---
+
+### Verdict: **NOT HAPPY**
+
+Close—fix the `Computations` trait/field collision, the 4-variant `ActionOutcome`, context-aware identity wire decoding, and the missing query-boundary / sibling-conflict / `secure_random` hooks, then build.
