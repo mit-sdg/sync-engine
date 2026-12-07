@@ -76,7 +76,7 @@ impl<T: 'static> Table<T> {
             kind,
             order: match order {
                 TableOrder::Set => None,
-                TableOrder::Seq => Some(Order::new(store)),
+                TableOrder::Seq => Some(Order::new(store, relations)),
             },
             members,
             key,
@@ -99,6 +99,14 @@ impl<T: 'static> Table<T> {
             matches!(kind, Kind::Subset).then(|| Rc::new(remove) as _),
         );
         Ok(table)
+    }
+
+    /// This table's allocating origin, if it owns identities.
+    pub fn origin(self) -> Option<Origin> {
+        match self.kind {
+            Kind::Owned(origin) => Some(origin),
+            _ => None,
+        }
     }
 
     pub fn members(self) -> Members {
@@ -125,7 +133,12 @@ impl<T: 'static> Table<T> {
     }
 
     fn put(self, flow: &mut Flow, id: Ref, entry: Option<Entry<T>>) {
-        flow.replace(self.rows, entry, move |rows, entry| rows.replace(id, entry));
+        flow.replace(
+            self.rows,
+            self.members.relations,
+            entry,
+            move |rows, entry| rows.replace(id, entry),
+        );
     }
 
     fn erase(self, flow: &mut Flow, id: Ref) {

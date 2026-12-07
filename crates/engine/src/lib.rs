@@ -6,6 +6,7 @@
 )]
 
 mod collection;
+mod dispatch;
 mod errors;
 mod flow;
 mod identity;
@@ -14,20 +15,24 @@ mod members;
 mod relations;
 mod required;
 mod row_ref;
+mod savepoint;
 mod sequence;
 mod set;
 mod single;
 mod table;
+pub mod wire;
 
 pub use collection::{FieldRead, FieldTx, PairRow, RowSource};
+pub use dispatch::{Call, Code, DispatchTrace, Reply, RequestEnd, TraceId};
 pub use errors::{Fault, FaultKind, Promise};
-pub use flow::{Failure, Flow, Store, Time};
+pub use flow::{EntropyUnavailable, Failure, Flow, Store, Time};
 pub use identity::{Origin, Ref};
 pub use keys::{Key, KeyPart};
 pub use members::Members;
 pub use relations::{Facts, Relations};
 pub use required::{Required, RequiredRead, RequiredTx};
 pub use row_ref::RowRef;
+pub use savepoint::Mark;
 pub use sequence::Sequence;
 pub use set::{Pairs, Set};
 pub use single::{

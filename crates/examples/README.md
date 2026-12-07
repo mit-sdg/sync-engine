@@ -4,7 +4,7 @@
 
 ## Status
 
-Early test fixture in an unpublished workspace; it changes with the other crates. Publishing, Flagging, and Sessioning implement both generated traits. Reviewing implements `Queries`; the remaining seven concepts compile their interfaces without implementing them. Sessioning's tokens come from flow randomness and are not production credentials. The principle test supplies distinct seeds to flows that issue tokens.
+Early test fixture in an unpublished workspace; it changes with the other crates. Publishing, Flagging, and Sessioning implement both generated traits. Reviewing implements `Queries`; the remaining seven concepts compile their interfaces without implementing them. Sessioning draws token bytes from the store's entropy source. The principle test injects fixed byte blocks instead of OS randomness.
 
 ## Example
 

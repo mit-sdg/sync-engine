@@ -18,6 +18,7 @@ mod names;
 mod render;
 mod signatures;
 mod state;
+mod wire;
 
 use std::fmt::Write;
 
@@ -27,7 +28,7 @@ pub use build::build;
 pub use input::file;
 
 /// Generates includable Rust from a checked schema.
-/// Handwritten value types must be plain data that cannot change through shared references.
+/// Handwritten value types implement `engine::wire::Wire` and cannot change through shared references.
 pub fn generate(schema: &Schema) -> String {
     let mut source = String::new();
     for rule in &schema.rules {

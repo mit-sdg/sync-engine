@@ -225,6 +225,16 @@ impl Relations {
         }))
     }
 
+    pub(crate) fn index(self) -> usize {
+        self.0.index
+    }
+
+    /// Whether this instance has a surviving write in the marked range.
+    #[cfg(debug_assertions)]
+    pub fn wrote_between(self, flow: &Flow, start: crate::Mark, end: crate::Mark) -> bool {
+        flow.wrote_between(start, end, self.0)
+    }
+
     pub fn check_store(self, flow: &mut Flow, concept: &'static str) -> Result<(), Fault> {
         self.check_read(flow, concept)
             .inspect_err(|fault| flow.fault(fault.clone()))
@@ -276,7 +286,7 @@ impl Relations {
         let touched = flow.touched(self.0.index, self);
         touched.memberships.extend(previous.into_iter().flatten());
         touched.rows.insert(root);
-        flow.replace(self.0, facts, Graph::replace);
+        flow.replace(self.0, self, facts, Graph::replace);
     }
 
     pub(crate) fn find(

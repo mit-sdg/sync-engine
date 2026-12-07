@@ -11,7 +11,7 @@ impl Actions for Sessioning {
         let lifetime = tx.limits().get().session_lifetime().0;
         let started_at = tx.now();
         let expires_at = values::Time(started_at.0.saturating_add(lifetime));
-        let token = Token(tx.random());
+        let token = Token(tx.entropy());
         tx.sessions().add(Session {
             subject,
             token,
@@ -31,7 +31,7 @@ impl Actions for Sessioning {
         if now >= *row.expires_at() {
             return Err(RefreshRefusal::Expired);
         }
-        let token = Token(tx.random());
+        let token = Token(tx.entropy());
         tx.sessions().set_token(id, token);
         Ok(token)
     }

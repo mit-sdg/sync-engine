@@ -62,7 +62,7 @@ mod state_access {
             Ok(Self { relations, wholes })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Composing")?;
             Ok(Tx { state: self, flow })
         }
@@ -71,8 +71,21 @@ mod state_access {
             self.relations.check_read(flow, "Composing")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            ::std::iter::empty()
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -84,6 +97,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn wholes(&mut self) -> WholesTx<'_> {
             WholesTx(self.state.wholes.tx(self.flow))
@@ -220,6 +236,83 @@ mod state_access {
     pub trait Queries {
         fn parts(&self, tx: &ReadTx<'_>, whole: Whole) -> ::std::vec::Vec<PartsRow>;
         fn wholes_using(&self, tx: &ReadTx<'_>, part: Part) -> ::std::vec::Vec<WholesUsingRow>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::Whole {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Whole> for ::engine::Ref {
+            fn from(id: super::Whole) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Part {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Part> for ::engine::Ref {
+            fn from(id: super::Part) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::WholeFields {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![("parts".into(), Wire::encode(&self.parts, cx))])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    parts: Wire::decode(value.required_field("parts")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::WholePart {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![("amount".into(), Wire::encode(&self.amount, cx))])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    amount: Wire::decode(value.required_field("amount")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::PartsRow {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("part".into(), Wire::encode(&self.part, cx)),
+                    ("amount".into(), Wire::encode(&self.amount, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    part: Wire::decode(value.required_field("part")?, cx)?,
+                    amount: Wire::decode(value.required_field("amount")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::WholesUsingRow {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("whole".into(), Wire::encode(&self.whole, cx)),
+                    ("amount".into(), Wire::encode(&self.amount, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    whole: Wire::decode(value.required_field("whole")?, cx)?,
+                    amount: Wire::decode(value.required_field("amount")?, cx)?,
+                })
+            }
+        }
     }
 }
 

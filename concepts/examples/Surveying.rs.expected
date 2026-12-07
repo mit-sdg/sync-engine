@@ -83,7 +83,7 @@ mod state_access {
             })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Surveying")?;
             Ok(Tx { state: self, flow })
         }
@@ -92,8 +92,23 @@ mod state_access {
             self.relations.check_read(flow, "Surveying")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            [("Responses", self.responses.origin())]
+                .into_iter()
+                .filter_map(|(name, origin)| origin.map(|origin| (name, origin)))
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -105,6 +120,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn responses(&mut self) -> ResponsesTx<'_> {
             ResponsesTx(self.state.responses.tx(self.flow))
@@ -292,6 +310,77 @@ mod state_access {
             respondent: Respondent,
             question: Question,
         ) -> ::std::option::Option<::std::vec::Vec<Option>>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::Respondent {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Respondent> for ::engine::Ref {
+            fn from(id: super::Respondent) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Question {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Question> for ::engine::Ref {
+            fn from(id: super::Question) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Option {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Option> for ::engine::Ref {
+            fn from(id: super::Option) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::ResponseId {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::ResponseId> for ::engine::Ref {
+            fn from(id: super::ResponseId) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Response {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("respondent".into(), Wire::encode(&self.respondent, cx)),
+                    ("question".into(), Wire::encode(&self.question, cx)),
+                    ("chosen".into(), Wire::encode(&self.chosen, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    respondent: Wire::decode(value.required_field("respondent")?, cx)?,
+                    question: Wire::decode(value.required_field("question")?, cx)?,
+                    chosen: Wire::decode(value.required_field("chosen")?, cx)?,
+                })
+            }
+        }
     }
 }
 

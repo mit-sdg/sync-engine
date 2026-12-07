@@ -55,7 +55,7 @@ mod state_access {
             })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Categorizing")?;
             Ok(Tx { state: self, flow })
         }
@@ -64,8 +64,23 @@ mod state_access {
             self.relations.check_read(flow, "Categorizing")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            [("Categories", self.categories.origin())]
+                .into_iter()
+                .filter_map(|(name, origin)| origin.map(|origin| (name, origin)))
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -77,6 +92,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn categories(&mut self) -> CategoriesTx<'_> {
             CategoriesTx(self.state.categories.tx(self.flow))
@@ -221,6 +239,63 @@ mod state_access {
     pub trait Queries {
         fn categories(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<CategoriesRow>;
         fn items(&self, tx: &ReadTx<'_>, category: CategoryId) -> ::std::vec::Vec<Item>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::Item {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Item> for ::engine::Ref {
+            fn from(id: super::Item) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::CategoryId {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::CategoryId> for ::engine::Ref {
+            fn from(id: super::CategoryId) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Category {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("name".into(), Wire::encode(&self.name, cx)),
+                    ("items".into(), Wire::encode(&self.items, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    name: Wire::decode(value.required_field("name")?, cx)?,
+                    items: Wire::decode(value.required_field("items")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::CategoriesRow {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("category".into(), Wire::encode(&self.category, cx)),
+                    ("name".into(), Wire::encode(&self.name, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    category: Wire::decode(value.required_field("category")?, cx)?,
+                    name: Wire::decode(value.required_field("name")?, cx)?,
+                })
+            }
+        }
     }
 }
 

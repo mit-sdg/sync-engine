@@ -11,16 +11,22 @@ use crate::{
     classifications::Kind,
     model::{Model, OPTION},
     names::{Names, snake, title},
+    wire,
 };
 
 const VEC: &str = "::std::vec::Vec";
 
-pub(crate) fn render(model: &mut Model<'_>, kinds: &[Kind<'_>], out: &mut String) {
+pub(crate) fn render(
+    model: &mut Model<'_>,
+    kinds: &[Kind<'_>],
+    out: &mut String,
+    codecs: &mut String,
+) {
     let mut names = Names::default();
     let mut actions = String::from("pub trait Actions {\n");
     for action in &model.schema.actions {
         let stem = type_stem(&action.name);
-        let output = output(model, kinds, &action.outputs, &stem, "Output", out);
+        let output = output(model, kinds, &action.outputs, &stem, "Output", out, codecs);
         let returns = if action.refusals.is_empty() {
             output
         } else {
@@ -49,7 +55,7 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[Kind<'_>], out: &mut String
     let mut queries = String::from("pub trait Queries {\n");
     for query in &model.schema.queries {
         let stem = type_stem(&query.name);
-        let row = output(model, kinds, &query.outputs, &stem, "Row", out);
+        let row = output(model, kinds, &query.outputs, &stem, "Row", out, codecs);
         let returns = match query.shape {
             QueryShape::One => row,
             QueryShape::Optional => format!("{OPTION}<{row}>"),
@@ -79,8 +85,8 @@ fn parameters(model: &Model<'_>, kinds: &[Kind<'_>], parts: &[Part], tx: &str) -
     let parts = fields(model, kinds, parts, &mut names);
     let tx_name = names.claim("tx");
     let mut params = format!("{tx_name}: {tx}");
-    for part in parts {
-        let _ = write!(params, ", {part}");
+    for (name, ty) in parts {
+        let _ = write!(params, ", {name}: {ty}");
     }
     params
 }
@@ -92,6 +98,7 @@ fn output(
     stem: &str,
     suffix: &str,
     out: &mut String,
+    codecs: &mut String,
 ) -> String {
     match parts {
         [] => "()".into(),
@@ -99,21 +106,41 @@ fn output(
         _ => {
             let name = model.names.claim(&format!("{stem}{suffix}"));
             let _ = writeln!(out, "pub struct {name} {{");
-            for field in fields(model, kinds, parts, &mut Names::default()) {
-                let _ = writeln!(out, "pub {field},");
+            let fields = fields(model, kinds, parts, &mut Names::default());
+            for (field, ty) in &fields {
+                let _ = writeln!(out, "pub {field}: {ty},");
             }
             out.push_str("}\n\n");
+            let wire_fields: Vec<_> = parts
+                .iter()
+                .zip(&fields)
+                .map(|(part, (field, _))| {
+                    (
+                        part.name.as_str(),
+                        field.as_str(),
+                        part.count == Count::Optional,
+                    )
+                })
+                .collect();
+            wire::row_codec(codecs, &name, &wire_fields);
             name
         }
     }
 }
 
-fn fields(model: &Model<'_>, kinds: &[Kind<'_>], parts: &[Part], names: &mut Names) -> Vec<String> {
+fn fields(
+    model: &Model<'_>,
+    kinds: &[Kind<'_>],
+    parts: &[Part],
+    names: &mut Names,
+) -> Vec<(String, String)> {
     parts
         .iter()
         .map(|part| {
-            let name = names.claim(&snake(&part.name));
-            format!("{name}: {}", part_type(model, kinds, part))
+            (
+                names.claim(&snake(&part.name)),
+                part_type(model, kinds, part),
+            )
         })
         .collect()
 }

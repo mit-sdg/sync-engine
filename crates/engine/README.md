@@ -34,8 +34,8 @@ When a flow commits, the store checks the five promises of the state:
 
 Early, unpublished, and still changing.
 
-- **Today:** in-memory store, opaque identities, single-writer transactional flows with an undo log, deterministic time and randomness supplied by each flow, and commit-time checks for all five promises.
-- **Planned:** flows running in parallel (actions are already deterministic and replayable because time and randomness come from the flow), persistence, and a wire encoding for identities.
+- **Today:** in-memory store, single-writer flows with savepoints and commit-time promise checks, and stable wire names for identities.
+- **Planned:** parallel flows and persistence.
 
 ## Example
 
@@ -66,12 +66,22 @@ must be set by commit. A unique lookup with more than one match returns
 lookups such as `read.reviews().by_item(item)` share the promise checks'
 reverse index. They reflect uncommitted edits and roll back with the rows.
 
-Concept code cannot construct or record a `Fault`. The store reports
-engine faults separately from declared refusals.
+The store reports faults separately from declared refusals. A dispatcher
+can use `Flow::savepoint` and `undo_to` to discard a refused call's writes
+without clearing a fault or reusing identities. `Reply::from_flow` turns a
+request's result into a reply after commit checks; the app supplies the
+trace recorder. See the [composition tests](tests/compositions.rs).
 
-When an action flow returns `Ok`, the store checks the state's promises.
-A refusal, fault, or broken promise restores the previous state. See
-[the principle tests](../examples/src/principles.rs) for setup and examples.
+Supply secure bytes with `Store::with_entropy` when an action needs to
+mint a token. The engine does not obtain OS randomness itself.
+`Tx::entropy` is separate from the seeded `Tx::random`; a failed draw
+faults the flow. See [the principle tests](../examples/src/principles.rs)
+for a fixed test source.
+
+For wire decoding, register allocating origins in `WireCx` and bind the
+allowed origins for each generated identity type with `set_kind`. Register
+the original name first; later names are aliases. Decoding checks kind,
+not membership. See the [generated wire tests](../examples/src/wire_tests.rs).
 
 ## How it fits
 

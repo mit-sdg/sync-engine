@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use crate::RowRef;
+use crate::{DispatchTrace, RowRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Promise {
@@ -19,13 +19,15 @@ pub enum FaultKind {
     NoReservation,
     MissingMember,
     IdentityExhausted,
+    EntropyUnavailable,
+    UnhandledRefusal,
 }
 
-/// An engine-detected failure.
+/// A fault that prevents a flow from committing.
 ///
 /// ```compile_fail,E0639
 /// use engine::{Fault, FaultKind};
-/// let _ = Fault { kind: FaultKind::MissingMember, declaration: "Items", members: vec![] };
+/// let _ = Fault { kind: FaultKind::MissingMember, declaration: "Items", members: vec![], dispatch: None };
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +35,7 @@ pub struct Fault {
     pub kind: FaultKind,
     pub declaration: &'static str,
     pub members: Vec<RowRef>,
+    pub dispatch: Option<DispatchTrace>,
 }
 
 impl Fault {
@@ -51,7 +54,14 @@ impl Fault {
             kind,
             declaration,
             members: named,
+            dispatch: None,
         }
+    }
+
+    pub(crate) fn unhandled(trace: DispatchTrace) -> Self {
+        let mut fault = Self::at(FaultKind::UnhandledRefusal, trace.action);
+        fault.dispatch = Some(trace);
+        fault
     }
 }
 
@@ -68,8 +78,16 @@ impl fmt::Display for Fault {
             FaultKind::NoReservation => "No unfilled reservation for this identity",
             FaultKind::MissingMember => "No such member to change",
             FaultKind::IdentityExhausted => "Identity numbers exhausted",
+            FaultKind::EntropyUnavailable => "Secure entropy unavailable",
+            FaultKind::UnhandledRefusal => "Unhandled action refusal",
         };
         write!(f, "{reason} ({})", self.declaration)?;
+        if let Some(trace) = &self.dispatch {
+            write!(f, ": {}", trace.code)?;
+            for reaction in &trace.reaction_path {
+                write!(f, " / {reaction}")?;
+            }
+        }
         for member in &self.members {
             f.write_str(": ")?;
             member.write(

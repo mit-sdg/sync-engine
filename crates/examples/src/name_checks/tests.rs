@@ -49,7 +49,7 @@ fn initialize(tx: &mut Tx<'_>) -> EntryId {
 #[test]
 fn a_nested_stage_key_uses_both_enclosing_and_inner_fields() {
     let mut store = EngineStore::new().unwrap();
-    let mut state = new_state(&mut store);
+    let state = new_state(&mut store);
     let first = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
@@ -108,7 +108,7 @@ fn a_nested_stage_key_uses_both_enclosing_and_inner_fields() {
 #[test]
 fn generated_names_do_not_capture_fields_or_types() {
     let mut store = EngineStore::new().unwrap();
-    let mut state = new_state(&mut store);
+    let state = new_state(&mut store);
     let outputs = Origin::new(&mut store).unwrap();
     store
         .startup(0, 0, |flow| {
@@ -188,7 +188,7 @@ fn generated_names_do_not_capture_fields_or_types() {
 #[test]
 fn reading_an_unset_singleton_subset_before_setting_it_does_not_fault() {
     let mut store = EngineStore::new().unwrap();
-    let mut state = new_state(&mut store);
+    let state = new_state(&mut store);
     store
         .flow(0, 0, |flow| {
             let mut tx = state.tx(flow)?;
@@ -203,7 +203,7 @@ fn reading_an_unset_singleton_subset_before_setting_it_does_not_fault() {
 #[test]
 fn classifications_on_plain_and_singleton_subsets_follow_their_own_rows() {
     let mut store = EngineStore::new().unwrap();
-    let mut state = new_state(&mut store);
+    let state = new_state(&mut store);
     let (large, featured) = store
         .startup(0, 0, |flow| {
             let mut tx = state.tx(flow)?;

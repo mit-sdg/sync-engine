@@ -74,7 +74,7 @@ mod state_access {
             })
         }
 
-        pub fn tx<'a>(&'a mut self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Sessioning")?;
             Ok(Tx { state: self, flow })
         }
@@ -83,8 +83,23 @@ mod state_access {
             self.relations.check_read(flow, "Sessioning")?;
             Ok(ReadTx { state: self, flow })
         }
-    }
 
+        #[cfg(debug_assertions)]
+        pub fn wrote_between(
+            &self,
+            flow: &engine::Flow,
+            start: engine::Mark,
+            end: engine::Mark,
+        ) -> bool {
+            self.relations.wrote_between(flow, start, end)
+        }
+        /// The owned sets and seqs and their allocating origins, in declaration order.
+        pub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {
+            [("Sessions", self.sessions.origin())]
+                .into_iter()
+                .filter_map(|(name, origin)| origin.map(|origin| (name, origin)))
+        }
+    }
     pub struct Tx<'a> {
         state: &'a State,
         flow: &'a mut engine::Flow,
@@ -96,6 +111,9 @@ mod state_access {
         }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
+        }
+        pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+            self.flow.entropy()
         }
         pub fn sessions(&mut self) -> SessionsTx<'_> {
             SessionsTx(self.state.sessions.tx(self.flow))
@@ -262,6 +280,66 @@ mod state_access {
 
     pub trait Queries {
         fn current(&self, tx: &ReadTx<'_>, token: values::Token) -> ::std::option::Option<Subject>;
+    }
+    mod wire_impls {
+        use ::engine::wire::{BadInput, Value, Wire, WireCx};
+        impl Wire for super::Subject {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::Subject> for ::engine::Ref {
+            fn from(id: super::Subject) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::SessionId {
+            fn encode(&self, cx: &WireCx) -> Value {
+                cx.encode_identity(self.0)
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                cx.decode_kind::<Self>(value).map(Self)
+            }
+        }
+        impl From<super::SessionId> for ::engine::Ref {
+            fn from(id: super::SessionId) -> Self {
+                id.0
+            }
+        }
+        impl Wire for super::Session {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![
+                    ("subject".into(), Wire::encode(&self.subject, cx)),
+                    ("token".into(), Wire::encode(&self.token, cx)),
+                    ("startedAt".into(), Wire::encode(&self.started_at, cx)),
+                    ("expiresAt".into(), Wire::encode(&self.expires_at, cx)),
+                ])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    subject: Wire::decode(value.required_field("subject")?, cx)?,
+                    token: Wire::decode(value.required_field("token")?, cx)?,
+                    started_at: Wire::decode(value.required_field("startedAt")?, cx)?,
+                    expires_at: Wire::decode(value.required_field("expiresAt")?, cx)?,
+                })
+            }
+        }
+        impl Wire for super::Limits {
+            fn encode(&self, cx: &WireCx) -> Value {
+                Value::Object(vec![(
+                    "sessionLifetime".into(),
+                    Wire::encode(&self.session_lifetime, cx),
+                )])
+            }
+            fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+                Ok(Self {
+                    session_lifetime: Wire::decode(value.required_field("sessionLifetime")?, cx)?,
+                })
+            }
+        }
     }
 }
 
