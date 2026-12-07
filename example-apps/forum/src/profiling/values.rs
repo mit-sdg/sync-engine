@@ -1,6 +1,8 @@
 use engine::wire::{BadInput, Value, Wire, WireCx};
 
-text_values!(DisplayName, Bio, Avatar, Email);
+pub use crate::authenticating::values::Email;
+
+text_values!(DisplayName, Bio, Avatar);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Profile {

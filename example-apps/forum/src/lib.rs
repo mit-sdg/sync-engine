@@ -48,3 +48,10 @@ pub mod subscribing;
 pub mod tagging;
 pub mod tracking;
 pub mod trashing;
+
+mod computing;
+pub use computing::Computing;
+
+pub mod generated {
+    include!(concat!(env!("OUT_DIR"), "/app.rs"));
+}

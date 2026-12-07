@@ -2,7 +2,7 @@ use engine::{Failure, FaultKind, Store, Time};
 use forum::mailing::{
     Actions, EnqueueRefusal, Key, Mailing, MessageId, NormalizeRecipientRefusal, Queries, State,
     Tx,
-    values::{Html, Recipient, Subject, Text},
+    values::{Html, Recipient, Subject},
 };
 
 use super::{outside, run};
@@ -19,7 +19,7 @@ fn enqueue(
         key,
         Recipient(to.into()),
         Subject(format!("Subject: {content}")),
-        Text(content.into()),
+        content.into(),
         Html(format!("<p>{content}</p>")),
         Time(at),
     )
@@ -111,7 +111,7 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
         );
         assert_eq!(row.recipient, Recipient("new@example.edu".into()));
         assert_eq!(row.subject, Subject("Subject: latest".into()));
-        assert_eq!(row.text, Text("latest".into()));
+        assert_eq!(row.text, "latest");
         assert_eq!(row.html, Html("<p>latest</p>".into()));
         assert_eq!(Mailing.get_status(&read, first), Some(None));
     });
@@ -135,7 +135,7 @@ fn pending_is_sorted_by_the_latest_enqueue_time() {
         let pending: Vec<_> = Mailing
             .get_pending(&read)
             .into_iter()
-            .map(|row| (row.message, row.created_at, row.text.0))
+            .map(|row| (row.message, row.created_at, row.text))
             .collect();
         assert_eq!(
             pending,

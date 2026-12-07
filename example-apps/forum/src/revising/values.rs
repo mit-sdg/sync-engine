@@ -1,4 +1,4 @@
-text_values!(Content);
+pub use crate::posting::values::Content;
 
 pub type Number = u64;
 pub use engine::Time;

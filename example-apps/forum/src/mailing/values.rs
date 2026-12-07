@@ -1,3 +1,5 @@
-text_values!(Recipient, Subject, Text, Html);
+text_values!(Recipient, Subject, Html);
+
+pub type Text = String;
 
 pub use engine::Time;

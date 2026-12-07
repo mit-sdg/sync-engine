@@ -1,1 +1,1 @@
-text_values!(Content);
+pub use crate::posting::values::Content;

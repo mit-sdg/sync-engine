@@ -1,1 +1,1 @@
-text_values!(Name);
+pub use crate::categorizing::values::Name;
