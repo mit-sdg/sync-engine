@@ -3,8 +3,8 @@
 mod common;
 
 use common::{check, with_state};
-use spec::read;
-use spec::schema::ContainmentRule;
+use concept::read;
+use concept::schema::ContainmentRule;
 
 fn containment(set: &str, subject: Option<&str>, target: &str) -> ContainmentRule {
     ContainmentRule {

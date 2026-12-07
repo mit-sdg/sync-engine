@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use spec::schema::{Owner, Schema};
+use concept::schema::{Owner, Schema};
 
 use crate::{
     access, classifications,

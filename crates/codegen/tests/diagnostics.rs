@@ -5,9 +5,9 @@ fn an_error_fails_the_build_with_the_readers_message() {
     let bad = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../concepts/bad");
     let path = bad.join("sections-missing-header.concept");
     let source = fs::read_to_string(&path).unwrap();
-    let reading = spec::read(&source);
+    let reading = concept::read(&source);
     let diagnostic = &reading.diagnostics[0];
-    assert_eq!(diagnostic.kind, spec::Kind::MissingHeader);
+    assert_eq!(diagnostic.kind, concept::Kind::MissingHeader);
     let expected = format!(
         "{}:{}:{}: {}",
         path.display(),

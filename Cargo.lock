@@ -31,8 +31,17 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "codegen"
 version = "0.1.0"
 dependencies = [
- "spec",
+ "concept",
  "unicode-ident",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "concept"
+version = "0.1.0"
+dependencies = [
+ "pest",
+ "pest_derive",
  "unicode-normalization",
 ]
 
@@ -41,7 +50,7 @@ name = "engine"
 version = "0.1.0"
 
 [[package]]
-name = "examples-app"
+name = "examples"
 version = "0.1.0"
 dependencies = [
  "codegen",
@@ -161,15 +170,6 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-
-[[package]]
-name = "spec"
-version = "0.1.0"
-dependencies = [
- "pest",
- "pest_derive",
- "unicode-normalization",
-]
 
 [[package]]
 name = "stacker"

@@ -51,19 +51,19 @@ state
     a publishedAt Time
 
 actions
-  draft (Item)
+  draft(Item)
     the item becomes a draft
     refuses AlreadyKnown when the item is already in the concept
-  publish (Item) : (publishedAt: Time)
+  publish(Item) : (publishedAt: Time)
     the draft becomes published, and publishedAt is now
     refuses NotADraft when the item is not a draft
-  archive (Item)
+  archive(Item)
     the published item becomes archived
     refuses NotPublished when the item is not published
 
 queries
-  status (Item) : optional (Status)
-  published () : many (Item, publishedAt: Time)
+  status(Item) : optional (Status)
+  published() : many (Item, publishedAt: Time)
 ```
 
 Reading it from the top:
@@ -75,7 +75,7 @@ Reading it from the top:
   status, which is Draft, Published, or Archived; and the items that are
   published also have the time they were published.
 - Each **action** starts with its signature: a name, what it takes in
-  parentheses, and, after a colon, what it gives back. `publish (Item) :
+  parentheses, and, after a colon, what it gives back. `publish(Item) :
   (publishedAt: Time)` takes an item and gives back the time it was
   published.
 - The indented lines under an action say what it does. A line starting with
@@ -83,7 +83,7 @@ Reading it from the top:
   rest of the application sees, and the text after `when` explains it to
   developers.
 - Each **query** gives back rows: exactly one, `optional` (none or one), or
-  `many`. `status (Item) : optional (Status)` has no answer for an item that
+  `many`. `status(Item) : optional (Status)` has no answer for an item that
   was never drafted.
 
 ## What sync-engine does with it
@@ -117,19 +117,16 @@ server.
 
 ## The code
 
-The three steps above are three crates, in this order:
-
-- [`crates/spec`](crates/spec/README.md) does step 1. It reads a `.concept`
-  file, reports mistakes, and produces the **schema**: the checked meaning of
-  the state, actions, and queries.
-- [`crates/codegen`](crates/codegen/README.md) does step 2. It generates the
-  Rust that a concept's code must use: types and accessors for the state,
-  and the actions and queries to implement.
-- [`crates/engine`](crates/engine/README.md) does step 3. It keeps the state
-  in memory, runs flows, and checks the promises.
-- [`crates/examples-app`](crates/examples-app/README.md) is not an
-  application. It is a test: it generates and compiles the Rust for the
-  eleven example concepts, and runs three of them through real flows.
+- [`concept`](crates/concept/README.md) reads `.concept` files, reports
+  mistakes, and produces the **schema**: the checked meaning of the state,
+  actions, and queries.
+- [`codegen`](crates/codegen/README.md) generates Rust from the checked
+  schema: types and accessors for the state, and traits for the actions and
+  queries to implement.
+- [`engine`](crates/engine/README.md) keeps state in memory, runs flows, and
+  checks the promises.
+- [`examples`](crates/examples/README.md) is a test fixture that compiles
+  generated Rust for eleven example concepts and runs flows for three of them.
 
 ## Where to start reading
 
@@ -155,6 +152,6 @@ cargo test                                              # run every test
 cargo clippy --all-targets                              # lint
 cargo fmt                                               # format
 cargo run -p codegen -- concepts/examples/Publishing.concept   # print a generated module
-UPDATE_EXPECTED=1 cargo test --test messages            # refresh spec message snapshots
+UPDATE_EXPECTED=1 cargo test -p concept --test messages  # refresh diagnostic snapshots
 UPDATE_EXPECTED=1 cargo test -p codegen --test snapshots # refresh generated code snapshots
 ```

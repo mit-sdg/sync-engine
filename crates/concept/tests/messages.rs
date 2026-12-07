@@ -16,7 +16,7 @@ fn messages_for_bad_concepts_match_the_expected_files() {
     for path in files {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-        let messages: Vec<String> = spec::read(&source)
+        let messages: Vec<String> = concept::read(&source)
             .diagnostics
             .iter()
             .map(|diagnostic| format!("{:?} {diagnostic}", diagnostic.kind))

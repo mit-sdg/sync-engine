@@ -72,7 +72,7 @@ fn random_files_never_panic() {
             .collect();
         let source = lines.join("\n");
         if seen.insert(source.clone()) {
-            spec::read(&source);
+            concept::read(&source);
         }
     }
 }
@@ -88,6 +88,6 @@ fn random_state_lines_never_panic() {
     for batch in lines.chunks(20) {
         let mut state = vec!["a set of Notes with", "  a Title"];
         state.extend(batch.iter().map(String::as_str));
-        spec::read(&with_state(&state));
+        concept::read(&with_state(&state));
     }
 }

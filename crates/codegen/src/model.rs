@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use spec::{
+use concept::{
     schema::{Declared, Field, Owner, Schema, SingletonCount, SubsetKind, Type, Unique},
     written::Collection,
 };
@@ -119,7 +119,7 @@ pub(crate) struct Model<'a> {
     stage_links: BTreeMap<(BlockId, usize), Stages<'a>>,
 }
 
-pub(crate) fn member(set: &spec::schema::Set) -> &str {
+pub(crate) fn member(set: &concept::schema::Set) -> &str {
     set.member.as_deref().unwrap_or(&set.name)
 }
 

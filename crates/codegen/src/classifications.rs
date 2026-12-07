@@ -1,6 +1,6 @@
 //! Names for classification values and their stage enums.
 
-use spec::schema::Schema;
+use concept::schema::Schema;
 
 use crate::{model::BlockId, names::Names};
 

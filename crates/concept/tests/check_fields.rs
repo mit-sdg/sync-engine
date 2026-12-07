@@ -3,8 +3,8 @@
 mod common;
 
 use common::{check, field_types, stage, subset_member};
-use spec::schema::Type;
-use spec::written::Collection;
+use concept::schema::Type;
+use concept::written::Collection;
 
 fn collection(collection: Collection, element: Type) -> Type {
     Type::Collection {

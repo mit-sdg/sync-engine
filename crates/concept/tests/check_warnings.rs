@@ -3,7 +3,7 @@
 mod common;
 
 use common::{check, with_state};
-use spec::read;
+use concept::read;
 
 #[test]
 fn value_types_can_resemble_member_parameter_and_classification_types() {
@@ -37,7 +37,7 @@ fn pair_fields_can_shadow_fields_of_set_and_subset_members() {
             "  an Amount",
             "a set of Chosen Ingredients",
         ]);
-        let spec::schema::Type::Collection { fields, .. } = &schema.sets[0].fields[0].ty else {
+        let concept::schema::Type::Collection { fields, .. } = &schema.sets[0].fields[0].ty else {
             panic!("expected a set field");
         };
         assert_eq!(fields[0].name, "amount");
@@ -54,7 +54,7 @@ fn pair_fields_survive_shadowing_fields_on_the_element_and_its_ancestors() {
         .iter()
         .find(|set| set.name == "Products")
         .unwrap();
-    let spec::schema::Type::Collection {
+    let concept::schema::Type::Collection {
         fields, element, ..
     } = &products.fields[0].ty
     else {

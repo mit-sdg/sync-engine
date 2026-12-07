@@ -44,7 +44,7 @@ the flow's store.
 For example, a Publishing query can read the public items:
 
 ```rust
-use examples_app::publishing::{Publishing, Queries};
+use examples::publishing::{Publishing, Queries};
 
 let published = store.flow(42, 0, |flow| {
     let read = state.read_tx(flow)?;
@@ -63,17 +63,19 @@ engine faults separately from declared refusals.
 
 When an action flow returns `Ok`, the store checks the state's promises.
 A refusal, fault, or broken promise restores the previous state. See
-[the principle tests](../examples-app/src/principles.rs) for setup and examples.
+[the principle tests](../examples/src/principles.rs) for setup and examples.
 
 ## How it fits
 
-`engine` is the runtime end of the pipeline: [`spec`](../spec/README.md) reads `.concept` files, [`codegen`](../codegen/README.md) generates the Rust interfaces, and those generated modules run on `engine`. [`examples-app`](../examples-app/README.md) runs real flows against generated interfaces.
+The Rust modules from [`codegen`](../codegen/README.md) use `engine` types
+for state access and transactions. [`examples`](../examples/README.md) runs
+flows against those generated interfaces.
 
 ## Developing
 
 ```sh
-cargo test -p engine        # transaction and promise tests
-cargo test -p examples-app  # actions against generated interfaces
+cargo test -p engine    # transaction and promise tests
+cargo test -p examples  # actions against generated interfaces
 cargo clippy --all-targets
 cargo fmt
 ```

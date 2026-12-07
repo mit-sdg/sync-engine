@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use spec::schema::Type;
+use concept::schema::Type;
 
 use crate::{
     model::{BlockId, BlockKind, Model, unique_description},

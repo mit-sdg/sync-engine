@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use spec::Reading;
-use spec::schema::{Schema, Type};
-use spec::written::{Declaration, Field, FieldKind, Member, Name, TopLevel};
+use concept::Reading;
+use concept::schema::{Schema, Type};
+use concept::written::{Declaration, Field, FieldKind, Member, Name, TopLevel};
 
 /// The line number of the first state line in a file made by [`with_state`].
 pub const FIRST_STATE_LINE: usize = 10;
@@ -22,12 +22,12 @@ pub fn with_state(state: &[&str]) -> String {
 }
 
 pub fn check(lines: &[&str]) -> (Schema, Vec<String>) {
-    let reading = spec::read(&with_state(lines));
+    let reading = concept::read(&with_state(lines));
     let diagnostics = located(&reading);
     (reading.schema.unwrap(), diagnostics)
 }
 
-pub fn field_types(fields: &[spec::schema::Field]) -> Vec<(&str, spec::schema::Type)> {
+pub fn field_types(fields: &[concept::schema::Field]) -> Vec<(&str, concept::schema::Type)> {
     fields
         .iter()
         .map(|field| (field.name.as_str(), field.ty.clone()))
@@ -47,7 +47,7 @@ pub fn stage(classification: &str) -> Type {
 
 /// Returns the written state and the locations and kinds of its diagnostics.
 pub fn read_state(state: &[&str]) -> (Vec<TopLevel>, Vec<String>) {
-    let reading = spec::read(&with_state(state));
+    let reading = concept::read(&with_state(state));
     let state = reading
         .concept
         .as_ref()

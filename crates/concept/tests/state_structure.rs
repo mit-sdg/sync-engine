@@ -5,7 +5,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{FIRST_STATE_LINE, with_state};
-use spec::written::{Member, TopLevel};
+use concept::written::{Member, TopLevel};
 
 #[test]
 fn many_deeply_misplaced_lines_read_quickly() {
@@ -33,7 +33,7 @@ fn many_deeply_misplaced_lines_read_quickly() {
         .collect();
     let source = with_state(&lines.iter().map(String::as_str).collect::<Vec<_>>());
     let start = Instant::now();
-    let reading = spec::read(&source);
+    let reading = concept::read(&source);
     let elapsed = start.elapsed();
     println!("2,000 state lines, up to 13 levels: {elapsed:?}");
     assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
@@ -237,7 +237,7 @@ fn the_ranked_reading_chooses_the_block_tree() {
     ] {
         // `with_state` supplies two spaces unless `|` marks the start of the raw line.
         let source = with_state(written).replace("\n  |", "\n");
-        let reading = spec::read(&source);
+        let reading = concept::read(&source);
         let state = &reading.concept.unwrap().state;
         assert_eq!(tree_depths(state, written.len()), chosen, "{name}");
     }

@@ -22,11 +22,11 @@ state
     an expiresAt Time
 
 actions
-  start (Subject) : (Token)
-  refresh (Token) : (Token)
+  start(Subject) : (Token)
+  refresh(Token) : (Token)
     refuses UnknownToken when no session has the token
     refuses Expired when the session has expired
-  end (Token)
+  end(Token)
 
 queries
-  current (Token) : optional (Subject)
+  current(Token) : optional (Subject)

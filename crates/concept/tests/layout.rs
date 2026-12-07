@@ -3,7 +3,7 @@
 mod common;
 
 use common::{read_state, with_state};
-use spec::written::{Member, TopLevel};
+use concept::written::{Member, TopLevel};
 
 #[test]
 fn the_first_indented_line_sets_the_width_for_every_section() {
@@ -13,7 +13,7 @@ fn the_first_indented_line_sets_the_width_for_every_section() {
         "  a Status is Draft",
         "    or Published",
     ]);
-    let schema = spec::read(&canonical).schema;
+    let schema = concept::read(&canonical).schema;
     let wide = canonical
         .lines()
         .map(|line| {
@@ -25,19 +25,19 @@ fn the_first_indented_line_sets_the_width_for_every_section() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let reading = spec::read(&wide);
+    let reading = concept::read(&wide);
     assert!(reading.diagnostics.is_empty());
     assert_eq!(reading.schema, schema);
     let reading =
-        spec::read(&wide.replace("            or Published", "                or Published"));
+        concept::read(&wide.replace("            or Published", "                or Published"));
     assert_eq!(reading.schema, schema);
-    let reading = spec::read(&wide.replace("        a Title", "      a Title"));
+    let reading = concept::read(&wide.replace("        a Title", "      a Title"));
     assert_eq!(reading.schema, schema);
     for (source, indent) in [(&canonical, "  "), (&wide, "    ")] {
         for invalid in [" ", "   ", "     ", "      ", "\t"] {
             let source = source.replace(&format!("{indent}a set"), &format!("{invalid}a set"));
             assert_eq!(
-                spec::read(&source).schema,
+                concept::read(&source).schema,
                 schema,
                 "{indent:?} to {invalid:?}"
             );
@@ -48,7 +48,7 @@ fn the_first_indented_line_sets_the_width_for_every_section() {
 #[test]
 fn text_outside_a_section_does_not_establish_the_indent_width() {
     let source = with_state(&["a set of Notes with", "  a Title"]);
-    let schema = spec::read(&source).schema;
+    let schema = concept::read(&source).schema;
     for (before, after, diagnostic) in [
         (
             "\npurpose\n",
@@ -61,7 +61,7 @@ fn text_outside_a_section_does_not_establish_the_indent_width() {
             "9:1 UnknownSection",
         ),
     ] {
-        let reading = spec::read(&source.replace(before, after));
+        let reading = concept::read(&source.replace(before, after));
         assert_eq!(common::located(&reading), [diagnostic]);
         assert_eq!(reading.schema, schema);
     }
@@ -72,7 +72,7 @@ fn only_the_first_bad_indent_is_reported_as_the_width() {
     let source =
         with_state(&[" a set of Notes", " a set of Logs"]).replace("  act ()", "   act ()");
     assert_eq!(
-        common::located(&spec::read(&source)),
+        common::located(&concept::read(&source)),
         [
             "10:1 IndentationUnit",
             "11:1 OddIndentation",
@@ -83,7 +83,7 @@ fn only_the_first_bad_indent_is_reported_as_the_width() {
 
 #[test]
 fn layout_errors_take_priority_over_line_repairs_and_checker_warnings() {
-    let reading = spec::read(&with_state(&[
+    let reading = concept::read(&with_state(&[
         "a set of Notes with",
         "   a uniqe Name",
         "   a Body !",

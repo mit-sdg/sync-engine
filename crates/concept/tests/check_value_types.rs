@@ -3,7 +3,7 @@
 mod common;
 
 use common::{check, field_types, located, with_state};
-use spec::{Kind::ValueTypeNameInUse, Severity, read, schema::Type, written::Count};
+use concept::{Kind::ValueTypeNameInUse, Severity, read, schema::Type, written::Count};
 
 fn member(set: &str) -> Type {
     Type::Member { set: set.into() }

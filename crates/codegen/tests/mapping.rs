@@ -1,7 +1,7 @@
-use spec::Severity;
+use concept::Severity;
 
 fn generate(source: &str) -> String {
-    let reading = spec::read(source);
+    let reading = concept::read(source);
     assert!(
         reading
             .diagnostics

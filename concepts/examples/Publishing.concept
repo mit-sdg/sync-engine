@@ -19,16 +19,16 @@ state
     a publishedAt Time
 
 actions
-  draft (Item)
+  draft(Item)
     the item becomes a draft
     refuses AlreadyKnown when the item is already in the concept
-  publish (Item) : (publishedAt: Time)
+  publish(Item) : (publishedAt: Time)
     the draft becomes published, and publishedAt is now
     refuses NotADraft when the item is not a draft
-  archive (Item)
+  archive(Item)
     the published item becomes archived
     refuses NotPublished when the item is not published
 
 queries
-  status (Item) : optional (Status)
-  published () : many (Item, publishedAt: Time)
+  status(Item) : optional (Status)
+  published() : many (Item, publishedAt: Time)

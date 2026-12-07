@@ -3,9 +3,9 @@
 mod common;
 
 use common::{check, with_state};
-use spec::read;
-use spec::schema::{SingletonCount, SubsetKind};
-use spec::written::Collection;
+use concept::read;
+use concept::schema::{SingletonCount, SubsetKind};
+use concept::written::Collection;
 
 #[test]
 fn subsets_use_the_set_name_or_member_type_according_to_the_count() {
@@ -64,7 +64,7 @@ fn a_set_with_no_singular_keeps_its_set_name_without_binding_a_member_type() {
     assert_eq!(schema.subsets[0].qualifier, "Verified");
     assert_eq!(
         common::field_types(&schema.sets[1].fields),
-        [("person", spec::schema::Type::Value("Person".into()))]
+        [("person", concept::schema::Type::Value("Person".into()))]
     );
 }
 

@@ -20,7 +20,7 @@ mod state;
 
 use std::fmt::Write;
 
-use spec::schema::Schema;
+use concept::schema::Schema;
 
 pub use build::build;
 pub use input::file;

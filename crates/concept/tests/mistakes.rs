@@ -7,14 +7,14 @@ mod mutations;
 use std::collections::BTreeSet;
 
 use common::{FIRST_STATE_LINE, concept_files, located, with_state};
-use mutations::{
-    Expectation, Mistake, Mutation, four_spaces, indentation_mistakes, mutations,
-    signature_mutations, state_lines, whole_file_width,
-};
-use spec::{
+use concept::{
     Kind, Reading, Severity,
     schema::Schema,
     written::{FieldKind, Member, TopLevel},
+};
+use mutations::{
+    Expectation, Mistake, Mutation, four_spaces, indentation_mistakes, mutations,
+    signature_mutations, state_lines, whole_file_width,
 };
 
 const SUBSET_STAGE: &[&str] = &[
@@ -78,7 +78,7 @@ fn read_with_edits(lines: &[&str], edits: &[(usize, String)]) -> Reading {
         edited[*index] = changed;
     }
     let source = edited.join("\n");
-    let reading = spec::read(&source);
+    let reading = concept::read(&source);
     let widths: Vec<_> = source
         .lines()
         .map(|line| line.chars().count() + 1)
@@ -227,7 +227,7 @@ fn check_concept(
     expected_name: Option<&str>,
     failures: &mut Vec<String>,
 ) {
-    let original = spec::read(source);
+    let original = concept::read(source);
     assert!(
         original.diagnostics.is_empty(),
         "{file}: {:?}",
@@ -249,7 +249,7 @@ fn check_concept(
         )
     {
         wide = four_spaces(source);
-        wide_control = spec::read(&wide);
+        wide_control = concept::read(&wide);
         assert!(
             wide_control.diagnostics.is_empty(),
             "{file}: {:?}",
@@ -357,13 +357,13 @@ fn ordinary_state_and_signature_mistakes() {
 #[test]
 fn an_unknown_heading_does_not_bind_its_name_or_its_body() {
     let source = with_state(&["a set of Notes"]);
-    let clean = spec::read(&source);
+    let clean = concept::read(&source);
     for heading in ["Appendix", "appendix"] {
         let bad = source.replace(
             "\nactions\n",
             &format!("\n{heading}\n  a set of Ghosts\n\t???\n\nactions\n"),
         );
-        let reading = spec::read(&bad);
+        let reading = concept::read(&bad);
         let concept = reading.concept.as_ref().unwrap();
         assert_eq!(concept.state, clean.concept.as_ref().unwrap().state);
         assert_eq!(concept.actions.len(), 1);
@@ -382,7 +382,7 @@ fn conflicting_classification_values_are_reported_on_the_later_definition() {
         "  a Status is Draft or Sent",
     ];
     for _ in 0..2 {
-        let reading = spec::read(&with_state(&state));
+        let reading = concept::read(&with_state(&state));
         assert_eq!(
             located(&reading),
             ["13:7 ClassificationValuesDiffer"],
@@ -425,7 +425,7 @@ fn independent_mistakes_are_reported_on_both_edited_lines() {
             ],
         ),
     ] {
-        let original_lines = written_lines(&spec::read(&source));
+        let original_lines = written_lines(&concept::read(&source));
         check_pair(
             file,
             &source.lines().collect::<Vec<_>>(),

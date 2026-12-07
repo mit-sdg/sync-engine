@@ -9,7 +9,7 @@ use std::{
     sync::OnceLock,
 };
 
-use spec::{Reading, Severity};
+use concept::{Reading, Severity};
 
 use crate::{errors, generate};
 
@@ -20,7 +20,7 @@ pub fn file(path: &Path, mut warn: impl FnMut(&str)) -> Result<String, String> {
         concept,
         schema,
         diagnostics,
-    } = spec::read(&source);
+    } = concept::read(&source);
     let mut problems = Vec::new();
     for diagnostic in diagnostics {
         let message = errors::diagnostic(path, &diagnostic);

@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 # Supplies the checked SSF schema and the reader's diagnostics.
-spec = { path = "../spec" }
+concept = { path = "../concept" }
 # SSF accepts some letters and marks outside Rust's XID identifier profile.
 unicode-ident = "1"
 # Rust compares identifiers in NFC, including names changed by snake casing.

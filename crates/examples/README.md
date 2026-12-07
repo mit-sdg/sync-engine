@@ -1,6 +1,6 @@
-# examples-app
+# examples
 
-A test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
+`examples` is a test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`concepts/examples/`](../../concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
 
 ## Status
 
@@ -27,7 +27,7 @@ After seeding an item and a successful `draft`, a test can publish it at
 the flow's time and read back the resulting row:
 
 ```rust
-use examples_app::publishing::{Publishing, Actions, Queries};
+use examples::publishing::{Publishing, Actions, Queries};
 
 let published_at = store
     .flow(42, 0, |flow| Publishing.publish(&mut state.tx(flow).unwrap(), item))
@@ -49,12 +49,14 @@ See [the principle tests](src/principles.rs) for setup and refusal checks.
 
 ## How it fits
 
-`examples-app` exercises the full workspace pipeline end to end: [`spec`](../spec/README.md) reads the specifications in [`concepts/examples/`](../../concepts/examples/), [`codegen`](../codegen/README.md) generates the Rust modules at build time, and [`engine`](../engine/README.md) runs the flows in tests.
+At build time, [`codegen`](../codegen/README.md) reads the specifications
+through [`concept`](../concept/README.md) and generates the Rust modules.
+The tests run flows with [`engine`](../engine/README.md).
 
 ## Developing
 
 ```sh
-cargo test -p examples-app  # compile all eleven examples and run flow tests
+cargo test -p examples  # compile all eleven examples and run flow tests
 cargo clippy --all-targets
 cargo fmt
 ```

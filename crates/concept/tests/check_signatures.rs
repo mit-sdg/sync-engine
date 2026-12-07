@@ -3,7 +3,7 @@
 mod common;
 
 use common::located;
-use spec::{
+use concept::{
     Position,
     schema::{Part, Refusal, Type},
     written::{Count, QueryShape},
@@ -47,7 +47,7 @@ fn member(set: &str) -> Type {
 
 #[test]
 fn signatures_resolve_types_names_and_counts() {
-    let reading = spec::read(SOURCE);
+    let reading = concept::read(SOURCE);
     assert!(reading.diagnostics.is_empty(), "{:?}", located(&reading));
     let schema = reading.schema.unwrap();
     let record = &schema.actions[0];
@@ -135,7 +135,7 @@ actions
 queries
   bax () : many (Ədəd)
 ";
-    let reading = spec::read(source);
+    let reading = concept::read(source);
     assert!(reading.diagnostics.is_empty(), "{:?}", located(&reading));
     let concept = reading.concept.unwrap();
     let action = &concept.actions[0];
@@ -191,7 +191,7 @@ fn queries_require_nonempty_outputs_in_every_shape() {
         let source = format!(
             "concept Example\npurpose\nprinciple\nstate\nactions\nqueries\n  find (){suffix}\n"
         );
-        let reading = spec::read(&source);
+        let reading = concept::read(&source);
         assert_eq!(located(&reading), ["7:3 QueryNeedsOutputs"]);
         assert!(reading.schema.unwrap().queries.is_empty());
     }
@@ -200,7 +200,7 @@ fn queries_require_nonempty_outputs_in_every_shape() {
 #[test]
 fn an_out_of_order_query_still_owns_its_name_before_a_later_action() {
     let source = "concept Example\npurpose\nprinciple\nstate\nqueries\n  find () : (Item)\nactions\n  find ()\n";
-    let reading = spec::read(source);
+    let reading = concept::read(source);
     assert_eq!(
         located(&reading),
         ["7:1 SectionOutOfOrder", "8:3 DuplicateSignature"]
@@ -224,7 +224,7 @@ actions
     refuses lowercase
   publish ()
 ";
-    let reading = spec::read(source);
+    let reading = concept::read(source);
     assert_eq!(
         located(&reading),
         [
@@ -251,7 +251,7 @@ actions
 queries
   get ()
 ";
-    let reading = spec::read(source);
+    let reading = concept::read(source);
     assert!(reading.concept.is_none());
     assert!(reading.schema.is_none());
     assert_eq!(
@@ -282,7 +282,7 @@ queries
   lookup (Phantom)
   broken (Missed) : (Settings)
 ";
-    let schema = spec::read(source).schema.unwrap();
+    let schema = concept::read(source).schema.unwrap();
     assert_eq!(schema.value_types, ["Receipt"]);
     assert_eq!(
         schema.actions[0].inputs,
@@ -297,7 +297,7 @@ fn refusal_keyword_repairs_keep_the_written_code_and_when_positions() {
         let source = format!(
             "concept Example\npurpose\nprinciple\nstate\nactions\n  draft ()\n    {word} Gone when the item -- now gone -- was removed\n"
         );
-        let reading = spec::read(&source);
+        let reading = concept::read(&source);
         assert_eq!(located(&reading), ["7:5 MalformedRefusal"]);
         let concept = reading.concept.unwrap();
         let refusal = &concept.actions[0].refusals[0];

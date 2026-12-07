@@ -1,7 +1,7 @@
-# spec
+# concept
 
-`spec` reads a concept's specification and checks it. (What a concept is:
-see the [root README](../../README.md).)
+`concept` reads and checks `.concept` text. For an introduction to concepts,
+see the [root README](../../README.md).
 
 A specification is a `.concept` file with plain sections: `purpose`,
 `principle`, `state`, `actions`, and `queries`. The `state` section is
@@ -10,7 +10,7 @@ concept keeps. Actions and queries declare inputs and outputs in signatures;
 indented lines under a signature describe its behavior. Use two or four
 spaces per level throughout the file.
 
-`spec` returns three things:
+`concept::read` returns three things:
 
 - **what was written**, with the position of each name;
 - **the schema**: checked state, action and query signatures with resolved
@@ -21,7 +21,7 @@ It takes text and returns data; it reads no files and prints nothing.
 
 ## Status
 
-Early, unpublished, and still changing. `spec` checks the header, state,
+Early, unpublished, and still changing. The reader checks the header, state,
 actions, and queries. It keeps behavior prose but does not check effects or
 the text after `refuses Code when`.
 
@@ -30,13 +30,13 @@ the text after `refuses Code when`.
 Add the crate from elsewhere in the workspace under `[dependencies]`:
 
 ```toml
-spec = { path = "../spec" }
+concept = { path = "../concept" }
 ```
 
 Read a specification and print its diagnostics:
 
 ```rust
-let reading = spec::read(SOURCE);          // Reading { concept, schema, diagnostics }
+let reading = concept::read(SOURCE);          // Reading { concept, schema, diagnostics }
 for diagnostic in &reading.diagnostics {
     println!("{diagnostic}");             // "12:5: error: The collection field type `People` has no final `s` to remove."
 }                                          //  then the hint on the next line
@@ -51,7 +51,7 @@ state
     a set of People
 ```
 
-`spec::read` reports:
+`concept::read` reports:
 
 ```text
 12:5: error: The collection field type `People` has no final `s` to remove.
@@ -64,11 +64,11 @@ The same member types can appear in signatures:
 
 ```text
 actions
-  create (Name) : (Group)
+  create(Name) : (Group)
     refuses DuplicateName when a group already has that name
 
 queries
-  people (Group) : many (Person)
+  people(Group) : many (Person)
 ```
 
 `create` takes `name` and returns `group`. `people` takes `group` and returns
@@ -79,10 +79,10 @@ zero or one row, which is different from `(optional Person)`: one row whose
 
 ## Reading and diagnostics
 
-`spec::read(&str) → Reading` is the only entry point. `Reading` contains:
+`concept::read(&str) → Reading` is the only entry point. `Reading` contains:
 
-- `concept: Option<Concept>` (`spec::written`): what was written; `None` only when the header cannot be read.
-- `schema: Option<Schema>` (`spec::schema`): the checked concept, resolved as far as possible; consistent only when there are no errors.
+- `concept: Option<written::Concept>`: what was written; `None` only when the header cannot be read.
+- `schema: Option<schema::Schema>`: the checked concept, resolved as far as possible; consistent only when there are no errors.
 - `diagnostics: Vec<Diagnostic>`: all reported errors and warnings, sorted by position.
 
 Each `Diagnostic` has a `kind` (a stable `Kind` that tests match on, so wording can change), a `severity` (`Error` or `Warning`), a position `at` (1-based line and column, counting characters rather than bytes), a `message`, and usually a `hint`. Displaying it prints `line:column: severity: message`, followed by the hint indented on the next line.
@@ -91,7 +91,9 @@ The reader keeps going after a mistake, for example, repairing a one-edit misspe
 
 ## How it fits
 
-`spec` is the first stage of the workspace pipeline: `spec` → [`codegen`](../codegen/README.md) → generated Rust → [`engine`](../engine/README.md). [`codegen`](../codegen/README.md) reads specifications through `spec` to emit Rust interfaces, and [`examples-app`](../examples-app/README.md) exercises the whole chain.
+[`codegen`](../codegen/README.md) uses the checked schema to generate Rust
+interfaces. [`examples`](../examples/README.md) compiles those interfaces and
+runs flows with them.
 
 ## Module map
 
@@ -112,15 +114,15 @@ The reader keeps going after a mistake, for example, repairing a one-edit misspe
 
 Requires Rust 1.100 and a C compiler at build time (the `pest` parser pulls in a small native stack guard).
 
-Tests read real `.concept` text through `spec::read`:
+Tests read real `.concept` text through `concept::read`:
 
 - [`concepts/examples/`](../../concepts/examples/) must read with no diagnostics.
 - [`concepts/bad/`](../../concepts/bad/) files have `.expected` snapshots pinning each message's kind, position, and wording.
 - `tests/mistakes.rs` edits state lines, signatures, and refusals. It checks for diagnostics at the edit or its opener and for the original schema after clear repairs.
 
 ```sh
-cargo test -p spec
-UPDATE_EXPECTED=1 cargo test --test messages   # refresh .expected snapshots; review the diff
+cargo test -p concept
+UPDATE_EXPECTED=1 cargo test -p concept --test messages  # refresh .expected snapshots; review the diff
 cargo clippy --all-targets
 cargo fmt
 ```

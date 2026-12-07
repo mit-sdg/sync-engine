@@ -3,7 +3,7 @@
 mod common;
 
 use common::{FIRST_STATE_LINE, located, with_state};
-use spec::{Kind, Severity};
+use concept::{Kind, Severity};
 
 #[test]
 fn state_errors_keep_the_corrected_schema() {
@@ -142,7 +142,7 @@ fn state_errors_keep_the_corrected_schema() {
                 .into_iter()
                 .flat_map(str::lines)
                 .collect();
-            spec::read(&with_state(&lines))
+            concept::read(&with_state(&lines))
         };
         let clean = read(replacement);
         assert!(clean.schema.is_some());
@@ -182,7 +182,7 @@ fn state_errors_keep_the_corrected_schema() {
 #[test]
 fn a_duplicate_parameter_keeps_the_first_binding() {
     let clean = with_state(&[]);
-    let reading = spec::read(&clean.replace("[Item]", "[Item, Item]"));
+    let reading = concept::read(&clean.replace("[Item]", "[Item, Item]"));
     assert_eq!(located(&reading), ["1:24 DuplicateParameter"]);
-    assert_eq!(reading.schema, spec::read(&clean).schema);
+    assert_eq!(reading.schema, concept::read(&clean).schema);
 }

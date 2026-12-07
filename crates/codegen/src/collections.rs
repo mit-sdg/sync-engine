@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use spec::schema::Type;
+use concept::schema::Type;
 
 use crate::{
     access::{Mode, lookup_key, method},

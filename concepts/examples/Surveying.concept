@@ -20,8 +20,8 @@ state
   -- Bo's response exists and has no options chosen; Cy has no response.
 
 actions
-  respond (Respondent, Question, chosen: set of Option) : (Response)
+  respond(Respondent, Question, chosen: set of Option) : (Response)
     replaces any earlier response to the same question
 
 queries
-  response (Respondent, Question) : optional (chosen: set of Option)
+  response(Respondent, Question) : optional (chosen: set of Option)

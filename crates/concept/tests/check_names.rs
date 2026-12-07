@@ -3,9 +3,9 @@
 mod common;
 
 use common::{check, field_types, located, subset_member, with_state};
-use spec::read;
-use spec::schema::{Declared, Owner, SingletonCount, Type};
-use spec::written::Collection;
+use concept::read;
+use concept::schema::{Declared, Owner, SingletonCount, Type};
+use concept::written::Collection;
 
 #[test]
 fn written_sets_supply_parameters_and_unused_parameters_have_implicit_sets() {

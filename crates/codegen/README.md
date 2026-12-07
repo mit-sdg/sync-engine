@@ -51,11 +51,14 @@ Value types must be plain data: nothing can change through a shared reference (n
 
 For example, a `Tag(Cell<u32>)` with a hash of the inner number could change a stored tag through its read view, bypassing both rollback and the unique index. This representation is outside the value-type contract.
 
-Use a separate output directory per input tree: `codegen::build` tracks its outputs there and removes stale files. See [`examples-app`](../examples-app/README.md) for a working layout.
+Use a separate output directory per input tree: `codegen::build` tracks its outputs there and removes stale files. See [`examples`](../examples/README.md) for a working layout.
 
 ## How it fits
 
-`codegen` sits between [`spec`](../spec/README.md) and [`engine`](../engine/README.md): it parses and checks `.concept` files with `spec`, and emits Rust modules that run on `engine`. [`examples-app`](../examples-app/README.md) runs `codegen::build` on all eleven example concepts and compiles the output.
+`codegen` uses [`concept`](../concept/README.md) to read and check `.concept`
+files and generates Rust modules that run on [`engine`](../engine/README.md).
+[`examples`](../examples/README.md) runs `codegen::build` on all eleven example
+concepts and compiles the output.
 
 ## Developing
 

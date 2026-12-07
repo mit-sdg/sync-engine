@@ -2,7 +2,7 @@
 
 use std::{io, path::Path};
 
-use spec::Diagnostic;
+use concept::Diagnostic;
 
 pub(crate) fn diagnostic(path: &Path, diagnostic: &Diagnostic) -> String {
     format!(

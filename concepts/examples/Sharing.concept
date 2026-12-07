@@ -21,9 +21,9 @@ state
     a Circle
 
 actions
-  shareWith (Item, Person) : (Share)
-  shareWithCircle (Item, Circle) : (Share)
-  unshare (Share)
+  shareWith(Item, Person) : (Share)
+  shareWithCircle(Item, Circle) : (Share)
+  unshare(Share)
 
 queries
-  shares (Item) : many (Share, Kind)
+  shares(Item) : many (Share, Kind)

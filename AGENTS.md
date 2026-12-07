@@ -7,8 +7,9 @@ The Rust sync-engine. Design notes are in `notes/`; start at `notes/README.md`.
 - `cargo test`: run every test.
 - `cargo clippy --all-targets`: lint; keep it clean.
 - `cargo fmt`: format.
-- `UPDATE_EXPECTED=1 cargo test --test messages`: refresh `concepts/bad/*.expected`
-  after a deliberate change to message wording; review the diff.
+- `UPDATE_EXPECTED=1 cargo test -p concept --test messages`: refresh
+  `concepts/bad/*.expected` after a deliberate change to message wording;
+  review the diff.
 
 ## Code guidelines
 
@@ -27,7 +28,7 @@ The full list, with reasons, is in `notes/engine/code-guidelines.md`. In short:
    detail; leave out comments the code already says; a line comment says why,
    only where it is not obvious. Don't point to doc files unless the doc is the
    source of truth (for example `notes/ssf/` for SSF meaning).
-9. Test real `.concept` text through `spec::read`.
+9. Test real `.concept` text through `concept::read`.
 10. Default `rustfmt` and `clippy`; no `unwrap`, `expect`, or `panic` outside tests.
 11. No line-count target; justify growth by the rule or need it serves.
 12. One owner per syntax rule: the layout reader owns indentation, the grammar
@@ -37,4 +38,4 @@ The full list, with reasons, is in `notes/engine/code-guidelines.md`. In short:
 15. Enums over flags.
 16. Deterministic output: declaration order, no hash-map order in output.
 17. Only decided syntax: no code for undesigned features, no `utils` module.
-18. All message wording lives in `report/messages` (in `spec`).
+18. All message wording lives in `report/messages` in `concept`.

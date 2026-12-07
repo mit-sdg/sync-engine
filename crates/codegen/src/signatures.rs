@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use spec::{
+use concept::{
     schema::Part,
     written::{Count, QueryShape},
 };

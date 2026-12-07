@@ -5,8 +5,8 @@ mod common;
 use common::{
     FIRST_STATE_LINE, classification, declarations, fields, read_state, texts, with_state,
 };
-use spec::Position;
-use spec::written::{Collection, Count, FieldKind, Member, TopLevel};
+use concept::Position;
+use concept::written::{Collection, Count, FieldKind, Member, TopLevel};
 
 #[test]
 fn a_declaration_is_a_count_and_a_name() {
@@ -195,7 +195,7 @@ fn a_wrap_does_not_absorb_standalone_fields_or_unique_lines() {
 
 #[test]
 fn wraps_leave_independent_unrecognized_lines_for_the_state_reader() {
-    let reading = spec::read(&with_state(&[
+    let reading = concept::read(&with_state(&[
         "a set of Items with",
         "  a Status is",
         "    Draft,",
@@ -340,7 +340,7 @@ fn a_failed_wrap_keeps_each_physical_line() {
 
 #[test]
 fn names_normalize_to_nfc_but_rule_prose_is_unchanged() {
-    let reading = spec::read(&with_state(&[
+    let reading = concept::read(&with_state(&[
         "a set of Items with",
         "  a cafe\u{301} Label",
         "  unique café and voter",
@@ -362,7 +362,7 @@ fn names_normalize_to_nfc_but_rule_prose_is_unchanged() {
 fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     // Neither opener has a repair. Keep their blocks and syntax
     // errors, but bind no names from the openers or their children.
-    let reading = spec::read(&with_state(&[
+    let reading = concept::read(&with_state(&[
         "a set of Flags ! ? with",
         "  a Title !",
         "a set of Open Flags",
@@ -420,7 +420,7 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
 
 #[test]
 fn punctuation_glued_to_an_opener_does_not_turn_its_fields_into_singletons() {
-    let reading = spec::read(&with_state(&[
+    let reading = concept::read(&with_state(&[
         "a set of Items:",
         "  a Title",
         "  a Bad Unknown Type",
@@ -473,7 +473,7 @@ fn keyword_prefixes_and_decimal_digits_are_allowed_in_names() {
 #[test]
 fn removing_a_word_keeps_the_field_available_to_unique() {
     for line in ["  a Reporter !", "  a ! Reporter"] {
-        let reading = spec::read(&with_state(&[
+        let reading = concept::read(&with_state(&[
             "a set of Flags with",
             line,
             "  unique reporter",
@@ -506,7 +506,7 @@ fn disagreeing_repairs_leave_the_line_unrecognized() {
 
 #[test]
 fn identical_repairs_keep_the_positions_for_the_reported_edit() {
-    let reading = spec::read(&with_state(&["a a set of Flags"]));
+    let reading = concept::read(&with_state(&["a a set of Flags"]));
     let concept = reading.concept.unwrap();
     let flags = declarations(&concept.state)[0];
     assert_eq!(texts(&flags.words), ["Flags"]);

@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use spec::{schema::SingletonCount, written::Collection};
+use concept::{schema::SingletonCount, written::Collection};
 
 use crate::{
     collections, facts,

@@ -3,9 +3,9 @@
 mod common;
 
 use common::{check, field_types, stage, subset_member, with_state};
-use spec::read;
-use spec::schema::{SubsetKind, Type};
-use spec::written::Collection;
+use concept::read;
+use concept::schema::{SubsetKind, Type};
+use concept::written::Collection;
 
 #[test]
 fn a_stage_is_created_for_each_value_of_the_field_with_the_is_line() {
@@ -112,7 +112,7 @@ fn late_grades_inherit_released_fields() {
 
 #[test]
 fn a_declared_stage_must_use_a_set() {
-    use spec::Kind::{DuplicateSubset, StageDeclaration};
+    use concept::Kind::{DuplicateSubset, StageDeclaration};
 
     for (draft_declaration, kind) in [
         ("", StageDeclaration),

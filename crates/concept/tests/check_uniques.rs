@@ -3,8 +3,8 @@
 mod common;
 
 use common::{check, with_state};
-use spec::read;
-use spec::schema::Type;
+use concept::read;
+use concept::schema::Type;
 
 #[test]
 fn unique_modifiers_are_recorded_before_unique_lines() {

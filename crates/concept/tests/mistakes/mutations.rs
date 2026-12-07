@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use spec::{
+use concept::{
     Kind, Position,
     written::{Concept, FieldKind, Member, Name, TopLevel},
 };
@@ -95,7 +95,7 @@ fn mark_fields(members: &[Member], forms: &mut [Form]) {
                 let index = field.at.line - 1;
                 let first_type = match &field.kind {
                     FieldKind::Collection {
-                        collection: spec::written::Collection::Set,
+                        collection: concept::written::Collection::Set,
                         words,
                         ..
                     } => {
@@ -161,7 +161,7 @@ pub fn state_lines<'a>(lines: &[&'a str], state: &[TopLevel]) -> Vec<StateLine<'
                     singleton_subset: declaration.words.len() == 2
                         && matches!(
                             declaration.count,
-                            spec::written::Count::One | spec::written::Count::Optional
+                            concept::written::Count::One | concept::written::Count::Optional
                         ),
                     ..Form::default()
                 };

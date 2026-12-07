@@ -27,17 +27,17 @@ state
     unique sponsor and candidate
 
 actions
-  vouch (sponsor: User, candidate: User)
+  vouch(sponsor: User, candidate: User)
     raises the candidate's reputation
     refuses SponsorNotVerified when the sponsor is not verified
-  verify (User)
-  trust (User)
+  verify(User)
+  trust(User)
     refuses NotVerified when the user is not verified
-  untrust (User)
-  revoke (User)
+  untrust(User)
+  revoke(User)
     the user stops being verified
     refuses StillTrusted when the user is still trusted
 
 queries
-  reputation (User) : optional (Reputation)
-  verified () : many (User, verifiedOn: Time)
+  reputation(User) : optional (Reputation)
+  verified() : many (User, verifiedOn: Time)
