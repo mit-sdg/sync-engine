@@ -260,6 +260,22 @@ Two fresh reviewers read the whole transport; these follow from them:
   are kept like faults (the most recent ones); a 503 carries
   `Retry-After`.
 
+## After the fourth review (decided 2026-12-08)
+
+- **The client trusts the server's `committed` marker.** It does not carry
+  per-route knowledge of which codes are always committed: the server sets
+  the marker and its tests check it. The client does check what any reply
+  must satisfy: HTTP 200 and a JSON content type for an answer, strict
+  UTF-8, no duplicate field names, numbers as plain safe integers, sets
+  without duplicates (decimals compared as the engine compares them).
+- **Proxies keep idle upstream connections shorter than the server's header
+  timeout** (which is also its idle timeout), so a pooled connection is
+  never reused just as the server closes it. The forum README gives the
+  setting for Caddy and nginx.
+- A clearing request (logout) that answers `Unauthorized` also clears the
+  cookie (a stale cookie after a restart); `HEAD` on the health endpoints
+  answers as `GET` does.
+
 ## Dependencies (each with its reason)
 
 | Crate | Where | Why |
