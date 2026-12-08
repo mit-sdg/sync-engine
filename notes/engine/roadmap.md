@@ -267,5 +267,8 @@ synced about two at a time; now 64 writes or 10 ms). 3, a fresh review
 round of both: two reviewers found a time-order race, a torn-batch
 recovery refusal, `after` runs missed by a follow-up read, and three
 smaller faults; fixed (b572862d, journal format v4, 660 tests; decisions in
-09, "After the review"); the re-review is running; 4, the benchmark rerun (one core, and four cores
-against commons on four); 5, the slides updated with the new numbers.
+09, "After the review"); the re-review found three more (what a client
+hears when the server stops with its answer waiting, the clock after a
+restart, a silent default), fixed in b29b36b4 (666 tests); both reviewers
+HAPPY; 4, the benchmark rerun (one core, and four cores
+against commons on four): running; 5, the slides updated with the new numbers.
