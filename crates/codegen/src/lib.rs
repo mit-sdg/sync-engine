@@ -16,6 +16,7 @@ mod identity_lookups;
 mod input;
 mod model;
 mod names;
+mod persistence;
 mod render;
 mod signatures;
 mod state;

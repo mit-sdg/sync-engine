@@ -208,6 +208,69 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.items
+                .persist(_store, &format!("{_instance}.{}", "Items"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Publishing".into()));
+            if !schema.normalizations.iter().any(|(name, _)| name == "Time") {
+                schema.normalizations.push((
+                    "Time".into(),
+                    <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row, Stage};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Items"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![Field {
+                        name: "status".into(),
+                        optional: false,
+                        atom: Atom::Classification {
+                            name: "Status".into(),
+                            values: vec!["Draft".into(), "Published".into(), "Archived".into()],
+                        },
+                        collection: None,
+                        pair: None,
+                        stages: vec![
+                            Stage {
+                                name: "Draft".into(),
+                                row: Row {
+                                    fields: vec![],
+                                    unique: vec![],
+                                },
+                            },
+                            Stage {
+                                name: "Published".into(),
+                                row: Row {
+                                    fields: vec![Field {
+                                        name: "publishedAt".into(),
+                                        optional: false,
+                                        atom: Atom::Value("Time".into()),
+                                        collection: None,
+                                        pair: None,
+                                        stages: vec![],
+                                    }],
+                                    unique: vec![],
+                                },
+                            },
+                            Stage {
+                                name: "Archived".into(),
+                                row: Row {
+                                    fields: vec![],
+                                    unique: vec![],
+                                },
+                            },
+                        ],
+                    }],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum DraftRefusal {
         /// the item is already in the concept

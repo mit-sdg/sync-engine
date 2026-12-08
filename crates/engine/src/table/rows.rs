@@ -40,6 +40,30 @@ impl<T> Rows<T> {
             .or_else(|| self.sparse.get(&id))
     }
 
+    pub(super) fn ids(&self) -> Vec<Ref> {
+        let dense = self
+            .owned
+            .iter()
+            .map(|origin| (origin, &self.local))
+            .chain(&self.outside);
+        let mut ids: Vec<_> = dense
+            .flat_map(|(&(namespace, origin), slots)| {
+                slots.iter().enumerate().filter_map(move |(index, entry)| {
+                    entry.as_ref()?;
+                    let number = u64::try_from(index).ok()?.checked_add(1)?;
+                    Some(Ref {
+                        namespace,
+                        origin,
+                        number,
+                    })
+                })
+            })
+            .chain(self.sparse.keys().copied())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     pub(super) fn replace(&mut self, id: Ref, entry: Option<Entry<T>>) -> Option<Entry<T>> {
         if let Some(old) = self.sparse.remove(&id) {
             if let Some(entry) = entry {

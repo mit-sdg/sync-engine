@@ -4,3 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+
+[dependencies]
+# Read and write the wire format's strict JSON text (shared by transports and persistence).
+serde_json = "1"

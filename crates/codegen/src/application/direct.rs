@@ -17,7 +17,7 @@ impl App<'_> {
         let _ = writeln!(out, "}}\nimpl App {{
             pub fn without_reactions<T>(&mut self, now: u64, seed: u64, run: impl FnOnce(Direct<'_, '_>) -> Result<T, Code>) -> Result<T, Failure<Code>> {{
                 let cx = {context};
-                self.store.flow(now, seed, |flow| {{
+                self.store.named_flow(\"without_reactions\", now, seed, |flow| {{
                     let flow = ::std::cell::RefCell::new(flow);
                     run(Direct {{\n");
         for i in &self.instances {

@@ -171,6 +171,37 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.users
+                .persist(_store, &format!("{_instance}.{}", "Users"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Accounting".into()));
+            if !schema.normalizations.iter().any(|(name, _)| name == "Name") {
+                schema.normalizations.push((
+                    "Name".into(),
+                    <values::Name as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Users"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![Field {
+                        name: "name".into(),
+                        optional: false,
+                        atom: Atom::Value("Name".into()),
+                        collection: None,
+                        pair: None,
+                        stages: vec![],
+                    }],
+                    unique: vec![vec!["name".into()]],
+                },
+            });
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum RegisterRefusal {
         /// the name is already registered

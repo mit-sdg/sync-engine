@@ -20,6 +20,7 @@ pub enum TableSource {
     Subset(Members),
 }
 
+mod persisted;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -162,16 +163,19 @@ impl<T: 'static> Table<T> {
             }
             flow.row_writes(self.members.relations, self.key, Some(id), before, after);
         }
-        flow.replace(
+        flow.replace_at(
             self.rows,
             self.members.relations,
+            Some(id),
             entry,
             move |rows, entry| rows.replace(id, entry),
         );
     }
 
     fn erase(self, flow: &mut Flow, id: Ref) {
-        self.put(flow, id, None, false);
+        if self.entry(flow, id).is_some() {
+            self.put(flow, id, None, false);
+        }
         if let Some(order) = self.order {
             order.remove(flow, id);
         }

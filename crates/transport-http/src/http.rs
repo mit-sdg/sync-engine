@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use engine::{Code, Reply, Served};
+use engine::{Code, Reply, Served, wire::json};
 use http_body_util::BodyExt;
 use hyper::{
     HeaderMap, Method, Request as HttpRequest, Response, StatusCode, Version,
@@ -15,7 +15,6 @@ use tokio::time;
 use crate::{
     RunError, SessionCookie, WriterHandle,
     contract::{Checked, CookieAction, Route},
-    json,
     log::Log,
     response::{Answer, Body, RequestLog, Trace},
     session,

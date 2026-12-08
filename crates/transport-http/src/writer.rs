@@ -282,6 +282,10 @@ fn after<A: Served>(
     sources: &mut Sources,
     mut log: impl FnMut(fmt::Arguments<'_>),
 ) -> Result<(), ServeError> {
+    if let Some(fault) = app.stopped() {
+        log(format_args!("{fault}"));
+        return Err(ServeError::WriterStopped);
+    }
     let mut error = Ok(());
     let outcomes = app.run_after_with(|| match sources.next() {
         Ok(input) => Some(input),
@@ -303,6 +307,10 @@ fn after<A: Served>(
                 trace.0,
             ));
         }
+    }
+    if let Some(fault) = app.stopped() {
+        log(format_args!("{fault}"));
+        return Err(ServeError::WriterStopped);
     }
     error
 }

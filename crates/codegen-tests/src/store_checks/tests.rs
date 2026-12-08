@@ -5,7 +5,7 @@ use super::{
     *,
 };
 
-fn task(priority: u64, next: Option<TaskId>) -> Task {
+pub(super) fn task(priority: u64, next: Option<TaskId>) -> Task {
     Task {
         next,
         priority: Code(priority),

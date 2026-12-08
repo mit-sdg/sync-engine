@@ -80,6 +80,9 @@ impl Origin {
         };
         // A rolled-back flow may leak an identity, so never reuse it.
         *counter = number;
+        if let Some(allocations) = &mut flow.allocations {
+            allocations.insert(self.counter.index);
+        }
         Ok(Ref {
             namespace: self.counter.namespace,
             origin: self.origin,

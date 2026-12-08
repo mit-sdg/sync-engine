@@ -297,6 +297,73 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.responses
+                .persist(_store, &format!("{_instance}.{}", "Responses"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Surveying".into()));
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Responses"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "respondent".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Respondents")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "question".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Questions")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "chosen".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Options")),
+                            collection: Some(Collection::Set),
+                            pair: None,
+                            stages: vec![],
+                        },
+                    ],
+                    unique: vec![vec!["respondent".into(), "question".into()]],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Respondents"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Questions"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Options"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     pub trait Actions {
         /// replaces any earlier response to the same question
         fn respond(

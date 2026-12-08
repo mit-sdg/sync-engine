@@ -186,6 +186,65 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.posts
+                .persist(_store, &format!("{_instance}.{}", "Posts"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Posting".into()));
+            if !schema.normalizations.iter().any(|(name, _)| name == "Body") {
+                schema.normalizations.push((
+                    "Body".into(),
+                    <values::Body as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Count")
+            {
+                schema.normalizations.push((
+                    "Count".into(),
+                    <values::Count as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Posts"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "body".into(),
+                            optional: false,
+                            atom: Atom::Value("Body".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "author".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Authors")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                    ],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Authors"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     ::engine::wire_fields! {
         pub struct CountChoicesOutput {
             size: values::Count => required("size"),

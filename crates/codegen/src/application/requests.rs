@@ -18,6 +18,7 @@ impl App<'_> {
         );
         out.push_str("
             fn requests() -> &'static [::engine::Request<Self>] { &REQUESTS }
+            fn stopped(&self) -> Option<&Fault> { self.stopped() }
             fn trace(&self, id: TraceId) -> Option<&Fault> { self.trace(id) }
         }
         impl App {

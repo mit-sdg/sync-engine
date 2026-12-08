@@ -57,5 +57,9 @@ pub trait Served: Sized + 'static {
     }
     /// Drains pending reactions with fresh flow inputs until the source stops.
     fn run_after_with(&mut self, next: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome>;
+    /// The fatal fault that stopped the application, if any.
+    fn stopped(&self) -> Option<&Fault> {
+        None
+    }
     fn trace(&self, id: TraceId) -> Option<&Fault>;
 }

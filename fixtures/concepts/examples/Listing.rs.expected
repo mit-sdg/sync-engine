@@ -238,6 +238,81 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.lists
+                .persist(_store, &format!("{_instance}.{}", "Lists"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Listing".into()));
+            if !schema.normalizations.iter().any(|(name, _)| name == "Name") {
+                schema.normalizations.push((
+                    "Name".into(),
+                    <values::Name as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Position")
+            {
+                schema.normalizations.push((
+                    "Position".into(),
+                    <values::Position as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Lists"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "owner".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Owners")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "name".into(),
+                            optional: false,
+                            atom: Atom::Value("Name".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "items".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Items")),
+                            collection: Some(Collection::Seq),
+                            pair: None,
+                            stages: vec![],
+                        },
+                    ],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Owners"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Items"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     pub trait Actions {
         fn create(&self, tx: &mut Tx<'_>, owner: Owner, name: values::Name) -> ListId;
         fn append(&self, tx: &mut Tx<'_>, list: ListId, item: Item) -> ();

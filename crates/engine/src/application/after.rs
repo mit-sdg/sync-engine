@@ -2,6 +2,7 @@
 
 use crate::{
     Code, Failure, Fault, Flow, Key, Relations, Store, Table, TableOrder, TableSource, TraceId,
+    wire::{BadInput, Shape, Value, Wire, WireCx},
 };
 
 use super::{Exit, Traces, request_end, traces::RETAINED_FAULTS};
@@ -10,6 +11,26 @@ use super::{Exit, Traces, request_end, traces::RETAINED_FAULTS};
 pub struct FailedAfter<T> {
     pub run: T,
     pub trace: TraceId,
+}
+
+impl<T: Wire> Wire for FailedAfter<T> {
+    fn shape() -> Shape {
+        Shape::Row(vec![("run", T::shape()), ("trace", TraceId::shape())])
+    }
+
+    fn encode(&self, wire: &WireCx) -> Value {
+        crate::wire::object_from([
+            ("run", self.run.encode(wire)),
+            ("trace", self.trace.encode(wire)),
+        ])
+    }
+
+    fn decode(value: &Value, wire: &WireCx) -> Result<Self, BadInput> {
+        Ok(Self {
+            run: T::decode(value.required_field("run")?, wire)?,
+            trace: TraceId::decode(value.required_field("trace")?, wire)?,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +75,36 @@ impl<T: Clone + 'static> AfterQueue<T> {
                 |_, _, _, _| {},
             )?,
         })
+    }
+
+    pub fn persist(&self, store: &mut Store, wire: &mut WireCx) -> Result<(), Fault>
+    where
+        T: Wire,
+    {
+        let origin = self
+            .pending
+            .origin()
+            .ok_or_else(|| Fault::execution("after queue origin"))?;
+        wire.register_origin("$after.pending", origin)
+            .map_err(|_| Fault::execution("after queue origin"))?;
+        self.pending.persist(store, "$after.pending");
+        self.failed.persist(store, "$after.failed");
+        Ok(())
+    }
+
+    pub fn describe(schema: &mut crate::persistence::SchemaDescription) {
+        use crate::persistence::{Block, BlockKind, Collection, Row};
+
+        for (name, kind) in [
+            ("$after.pending", BlockKind::Owned(Collection::Seq)),
+            ("$after.failed", BlockKind::Parameter(Collection::Seq)),
+        ] {
+            schema.blocks.push(Block {
+                name: name.into(),
+                kind,
+                row: Row::default(),
+            });
+        }
     }
 
     pub fn enqueue(&self, flow: &mut Flow, run: T) -> bool {
@@ -106,13 +157,13 @@ impl<T: Clone + 'static> AfterQueue<T> {
             let Some((now, seed)) = next() else {
                 break;
             };
-            let result = store.flow(now, seed, |flow| {
+            let reaction = name(&payload);
+            let result = store.named_flow(reaction, now, seed, |flow| {
                 let result = run(flow, &payload);
                 request_end(flow, result)?;
                 self.pending.tx(flow).remove(id);
                 Ok(())
             });
-            let reaction = name(&payload);
             match result {
                 Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
                 Err(error) => {
@@ -123,7 +174,10 @@ impl<T: Clone + 'static> AfterQueue<T> {
                         now,
                         seed,
                     });
-                    let archived = store.flow(now, seed, |flow| {
+                    if store.stopped().is_some() {
+                        break;
+                    }
+                    let archived = store.named_flow(reaction, now, seed, |flow| {
                         let mut failed = self.failed.tx(flow);
                         let oldest = failed.iter().next();
                         if let Some(oldest) = oldest

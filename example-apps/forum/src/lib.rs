@@ -67,6 +67,17 @@ pub fn start(
     seed: u64,
     entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + 'static,
 ) -> Result<generated::App, engine::Fault> {
+    start_with_journal(computing, now, seed, entropy, None)
+}
+
+/// Starts the forum with an optional durable journal.
+pub fn start_with_journal(
+    computing: Computing,
+    now: u64,
+    seed: u64,
+    entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + 'static,
+    journal: Option<Box<dyn engine::persistence::Journal>>,
+) -> Result<generated::App, engine::Fault> {
     let concepts = generated::Concepts {
         computing,
         authenticating: authenticating::Authenticating,
@@ -93,7 +104,7 @@ pub fn start(
         tracking: tracking::Tracking,
         trashing: trashing::Trashing,
     };
-    generated::App::start(generated::Initial {}, concepts, now, seed, entropy)
+    generated::App::start(generated::Initial {}, concepts, now, seed, entropy, journal)
 }
 
 /// The forum's HTTP contract.

@@ -4,12 +4,17 @@ use crate::{Origin, Ref};
 
 use super::{BadInput, Shape, Value, Wire};
 
+type Kinds = BTreeMap<TypeId, Vec<Ref>>;
+
 /// Stable origin names and the kinds allowed by the current wire shape.
 #[derive(Clone, Default)]
 pub struct WireCx {
     names: BTreeMap<String, Ref>,
     canonical: BTreeMap<Ref, String>,
-    kinds: BTreeMap<TypeId, Vec<Ref>>,
+    kinds: Kinds,
+    stored_kinds: BTreeMap<String, Kinds>,
+    stored_scope: Option<String>,
+    invalid: Option<std::cell::Cell<bool>>,
     #[cfg(debug_assertions)]
     compare: bool,
 }
@@ -61,7 +66,27 @@ impl WireCx {
 
     /// Sets an app identity kind from its registered origin names.
     pub fn set_named_kind<T: 'static>(&mut self, names: &[&str]) -> Result<(), BadInput> {
-        let origins = names
+        let origins = self.named_origins(names)?;
+        self.kinds.insert(TypeId::of::<T>(), origins);
+        Ok(())
+    }
+
+    /// Registers the concept identity kind used to decode stored rows of one instance.
+    pub fn set_stored_kind<T: 'static>(
+        &mut self,
+        instance: &str,
+        names: &[&str],
+    ) -> Result<(), BadInput> {
+        let origins = self.named_origins(names)?;
+        self.stored_kinds
+            .entry(instance.into())
+            .or_default()
+            .insert(TypeId::of::<T>(), origins);
+        Ok(())
+    }
+
+    fn named_origins(&self, names: &[&str]) -> Result<Vec<Ref>, BadInput> {
+        names
             .iter()
             .map(|name| {
                 self.names
@@ -69,23 +94,49 @@ impl WireCx {
                     .copied()
                     .ok_or(BadInput::InvalidIdentity)
             })
-            .collect::<Result<_, _>>()?;
-        self.kinds.insert(TypeId::of::<T>(), origins);
-        Ok(())
+            .collect()
+    }
+
+    fn allowed<T: 'static>(&self) -> Option<&Vec<Ref>> {
+        let kind = TypeId::of::<T>();
+        self.stored_scope
+            .as_ref()
+            .and_then(|scope| self.stored_kinds.get(scope))
+            .and_then(|kinds| kinds.get(&kind))
+            .or_else(|| self.kinds.get(&kind))
+    }
+
+    pub(crate) fn stored_scope(&mut self, declaration: &str) {
+        let scope = declaration.split_once('.').map(|(instance, _)| instance);
+        if self.stored_scope.as_deref() != scope {
+            self.stored_scope = scope.map(str::to_owned);
+        }
     }
 
     /// Decodes with the kind registered for a generated identity type.
     pub fn decode_kind<T: 'static>(&self, value: &Value) -> Result<Ref, BadInput> {
-        let allowed = self
-            .kinds
-            .get(&TypeId::of::<T>())
-            .map_or(&[][..], Vec::as_slice);
-        self.decode_with(value, |origin| allowed.contains(&origin))
+        self.decode_with(value, |origin| {
+            self.allowed::<T>()
+                .is_some_and(|kinds| kinds.contains(&origin))
+        })
+    }
+
+    /// Encodes a generated identity.
+    pub fn encode_kind<T: 'static>(&self, id: Ref) -> Value {
+        if self.invalid.is_some()
+            && self
+                .allowed::<T>()
+                .is_some_and(|kinds| !kinds.contains(&Ref::unissued(id.namespace, id.origin)))
+        {
+            self.note_invalid();
+        }
+        self.encode_identity(id)
     }
 
     /// Encodes a named identity, or returns null if it is unissued or unregistered.
     pub fn encode_identity(&self, id: Ref) -> Value {
         if id.is_unissued() {
+            self.note_invalid();
             return Value::Null;
         }
         #[cfg(debug_assertions)]
@@ -93,9 +144,13 @@ impl WireCx {
             return Value::String(format!("{}.{}~{}", id.namespace, id.origin, id.number));
         }
         let origin = Ref::unissued(id.namespace, id.origin);
-        self.canonical.get(&origin).map_or(Value::Null, |name| {
-            Value::String(format!("{name}~{}", id.number))
-        })
+        self.canonical.get(&origin).map_or_else(
+            || {
+                self.note_invalid();
+                Value::Null
+            },
+            |name| Value::String(format!("{name}~{}", id.number)),
+        )
     }
 
     /// Checks the allowed origins, without checking allocation or membership.
@@ -148,4 +203,36 @@ pub(crate) fn compare_value(value: &impl Wire) -> Value {
         compare: true,
         ..WireCx::default()
     })
+}
+
+impl WireCx {
+    pub(crate) fn for_persistence(&self) -> Self {
+        Self {
+            invalid: Some(std::cell::Cell::new(false)),
+            ..self.clone()
+        }
+    }
+
+    fn note_invalid(&self) {
+        if let Some(invalid) = &self.invalid {
+            invalid.set(true);
+        }
+    }
+
+    pub(crate) fn invalid_encoding(&self) -> bool {
+        self.invalid
+            .as_ref()
+            .is_some_and(|invalid| invalid.replace(false))
+    }
+
+    pub(crate) fn persisted_name(&self, id: Ref) -> Result<String, BadInput> {
+        match self.encode_identity(id) {
+            Value::String(name) => Ok(name),
+            _ => Err(BadInput::InvalidIdentity),
+        }
+    }
+
+    pub(crate) fn persisted_identity(&self, text: &str) -> Result<Ref, BadInput> {
+        self.decode_with(&Value::String(text.into()), |_| true)
+    }
 }

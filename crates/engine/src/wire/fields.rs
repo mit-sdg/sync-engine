@@ -188,7 +188,7 @@ macro_rules! wire_identity {
             }
 
             fn encode(&self, cx: &$crate::wire::WireCx) -> $crate::wire::Value {
-                cx.encode_identity(self.0)
+                cx.encode_kind::<Self>(self.0)
             }
 
             fn decode(value: &$crate::wire::Value, cx: &$crate::wire::WireCx) -> ::core::result::Result<Self, $crate::wire::BadInput> {

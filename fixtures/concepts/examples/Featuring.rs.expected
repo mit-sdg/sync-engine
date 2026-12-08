@@ -143,6 +143,45 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.featured_item
+                .persist_subset(_store, &format!("{_instance}.{}", "Items.Featured"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Featuring".into()));
+            if !schema.normalizations.iter().any(|(name, _)| name == "Time") {
+                schema.normalizations.push((
+                    "Time".into(),
+                    <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Items"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Items.Featured"),
+                kind: BlockKind::SingletonSubset { required: false },
+                row: Row {
+                    fields: vec![Field {
+                        name: "featuredAt".into(),
+                        optional: false,
+                        atom: Atom::Value("Time".into()),
+                        collection: None,
+                        pair: None,
+                        stages: vec![],
+                    }],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     pub trait Actions {
         /// the item becomes the featured one, replacing any other
         fn feature(&self, tx: &mut Tx<'_>, item: Item) -> ();

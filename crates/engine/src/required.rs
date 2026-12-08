@@ -56,6 +56,43 @@ impl<T: 'static> Required<T> {
         self
     }
 
+    pub fn persist(&self, store: &mut Store, name: &str)
+    where
+        T: crate::wire::Wire,
+    {
+        use crate::{
+            persistence::{Change, Storage},
+            wire::BadInput,
+        };
+
+        let block = name.to_owned();
+        let read = self.clone();
+        let write = self.clone();
+        store.register_storage(Storage::new(
+            name,
+            None,
+            move |flow, wire, selection, out| {
+                if selection.selected(read.replacement.index) {
+                    out.push(Change::Singleton {
+                        block: block.clone(),
+                        value: Some(read.get(flow).encode(wire)),
+                    });
+                }
+                Ok(())
+            },
+            move |flow, wire, change| {
+                let Change::Singleton {
+                    value: Some(value), ..
+                } = change
+                else {
+                    return Err(BadInput::Expected("a required singleton row"));
+                };
+                write.tx(flow).set(T::decode(&value, wire)?);
+                Ok(())
+            },
+        ));
+    }
+
     pub fn tx<'a>(&'a self, flow: &'a mut Flow) -> RequiredTx<'a, T> {
         RequiredAccess { single: self, flow }
     }

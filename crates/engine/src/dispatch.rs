@@ -20,7 +20,7 @@ pub struct DispatchTrace {
     pub reaction_path: Vec<&'static str>,
 }
 
-/// An id assigned by the app when it records a fault.
+/// An id assigned to an application fault or journal record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TraceId(pub u64);
 
