@@ -164,8 +164,10 @@ these, now decided:
   server with an error.
 - **Smaller:** a sync inside in-process work brings the release up to
   date; no app thread can wait on the writer; the turnstile stays (the
-  standard `RwLock`'s policy depends on the platform); the kill test now
-  fails if reads are released early. Hand-written concept or computation
+  standard `RwLock`'s policy depends on the platform); the paused-sync kill
+  test fails if reads are released early (a random SIGKILL cannot: written
+  bytes survive it in the page cache, so only a held-back journal or a
+  machine crash loses them). Hand-written concept or computation
   code with its own interior mutability could change state on a read;
   the forum has none.
 
@@ -185,3 +187,5 @@ these, now decided:
   clamped one.
 - **`Served::has_pending_after` has no default:** an app adapter must say how
   to see its pending runs, so none can skip them silently.
+- **A run that can neither finish nor record its failure** stops the server
+  at startup as well; the message names the run and its fault.
