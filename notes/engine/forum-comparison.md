@@ -155,35 +155,55 @@ ms after (more work, now correct); the list 1.8 → 3.3 ms; the inbox about
 comparable with commons' 150 ms (its own fixture, over HTTP, with MongoDB);
 the like-for-like numbers come from the benchmark (section 4).
 
-## 4. Performance, first pass (2026-12-08; see `example-apps/forum/bench/results.md`)
+## 4. Performance (2026-12-08; details in `example-apps/forum/bench/results.md`)
 
 Same machine (16 cores), same fake data (about 500 users, 100 threads, 3,000
 replies, 5,000 reactions), same HTTP workload (sign in, then latest threads,
 open a thread, unread count, inbox, own profile, and about 20% writes:
-reply, reaction, bookmark), the load generator on its own cores. The new
-forum on one core; commons (the version the forum was ported from, Bun and
-`mongod`) on that one core and on four. Both with durable storage. Zero
-errors. One latest-feed request at a time on both sides (commons answered
-HTTP 500 to concurrent feed requests at 50 users and above).
+reply, reaction, bookmark), the load generator on its own cores, all runs on
+the same day. The new forum on one core; commons (Bun and `mongod`) in two
+versions, each on that one core and on four: **current `main`** (7d5b55b)
+and **the version the forum was ported from** (78d7167). Durable storage on
+every side. Zero errors. One latest-feed request at a time on every side
+(commons answered HTTP 500 to concurrent feed requests at 50 users and
+above).
 
-| Virtual users | New forum, 1 core | Commons (ported version), 1 core | Commons, 4 cores |
-| ---: | ---: | ---: | ---: |
-| 1 | 193 req/s | 1.0 req/s | 1.0 req/s |
-| 10 | 231 req/s | 2.9 req/s | 2.9 req/s |
-| 50 | 222 req/s | 8.8 req/s | 9.5 req/s |
-| 100 | 264 req/s | 12.5 req/s | 14.0 req/s |
+**Throughput, requests per second:**
 
-At one user, p50 latencies: latest threads 12.5 ms against 5,870 ms; open a
-thread 1.6 ms against 102 ms; inbox 1.5 ms against 107 ms; a reply 14.6 ms
-against 72 ms. Sign-in costs the same on both (about 72–76 ms: the same
-password hashing). Peak memory 240 MiB against 540–690 MiB (Bun and
-`mongod`); data on disk 127 MiB against 212 MiB; start-up to readiness
-about 3 s on both (the forum replays its log; no snapshot yet).
+| Users | New forum, 1 core | Commons main, 1 core | Commons main, 4 cores | Ported version, 1 core | Ported version, 4 cores |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 164 | 3.5 | 5.7 | 1.0 | 0.9 |
+| 10 | 238 | 5.4 | 8.3 | 2.5 | 3.2 |
+| 50 | 267 | 11.0 | 13.2 | 10.0 | 7.4 |
+| 100 | 256 | 14.5 | 19.9 | 12.1 | 14.5 |
 
-**Caveats, to state with the numbers:** this commons is the version the
-forum was ported from; commons later merged work on exactly these reads
-(#58, #59, #61), so a run against current commons is under way and will be
-added beside it. Commons' latest-threads feed dominates its mix (about 6 s
-per request on this data). The new forum runs flows one at a time and used
-about two thirds of its one core: much of the rest is the writer waiting
-for `fsync` on each write (measured next). One machine, loopback.
+**Latency at one user, p50:**
+
+| Request | New forum, 1 core | Commons main, 1 core | Commons main, 4 cores |
+| --- | ---: | ---: | ---: |
+| Latest threads | 13 ms | 1,394 ms | 717 ms |
+| Open a thread | 1.7 ms | 127 ms | 73 ms |
+| Notification inbox | 1.6 ms | 140 ms | 111 ms |
+| Reply (a durable write) | 17.5 ms | 147 ms | 132 ms |
+
+**Why commons' feed is slow:** MongoDB's profiler counted 9,909 operations
+for one latest-feed request on the ported version (a lookup per node, post,
+and trash check) and 946 on `main` (which reads thread data in groups):
+commons' later work cut the feed from 6.5 s to 1.4 s. The new forum reads
+from memory through the engine's indexes.
+
+**Where the new forum's time goes:** it runs flows one at a time, and at
+100 users its writer spent 29% of the time in `fdatasync` (653 syncs). A
+control run that skipped the syncs (not durable, for measurement only)
+reached 433 req/s, 74% more: group commit (designed, not built) is the next
+lever, before any parallelism.
+
+**Also measured:** sign-in costs the same on both (about 72–76 ms of password
+hashing); peak memory about 240 MiB against 540–690 MiB (Bun and `mongod`);
+data on disk 127 MiB against 212 MiB; start-up about 3 s on both.
+
+**Caveats:** one machine, loopback, the client on the same host; the new
+forum's single writer against commons' Bun event loop plus a multi-threaded
+`mongod`; commons' full app includes its course features; commons' main
+needed setup changes for its seed (active seats, the Everyone audience, the
+current pin API), not for the timed requests.
