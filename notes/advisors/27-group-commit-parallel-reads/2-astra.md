@@ -1,0 +1,21 @@
+---
+
+1. **Choose A. Let the writer batch and sync.** `fdatasync` took 29% of writer time in the measured workload. Batching can amortize that cost while keeping one owner for append, sync, and checkpoint operations. Start the deadline at the first unsynced append. Sync immediately if no more writer work is queued, and check the count and deadline after every flow. Treat 64 writes and 2 ms as starting values. A long flow can overrun the deadline, so measure the age of the oldest unsynced write.
+
+   The release rule is correct for crash durability if **the sequence describes the same state the flow observed**. A writing flow that commits takes its own sequence. A read, a no-op, or a rolled-back flow takes the sequence of the state it observed. Even a `NotFound` answer can reveal an unsynced deletion. Hold each reply until its sequence is durable. A dropped connection can still leave a durable write whose outcome the client never learned.
+
+2. **Use one reader-writer lock over the app.** Hold a read guard for the whole flow so every view sees the same state. Produce an owned reply and capture the observed sequence before dropping the guard. Generated read methods should take `&App`, with per-flow scratch state and a narrow lock for fault traces. This puts the static read-only classification to work without introducing a second copy of the store.
+
+   Rust’s standard `RwLock` provides no portable writer-priority guarantee. Put a small admission gate in front of it using a `Mutex` and `Condvar`. As soon as the writer announces a pending flow, close admission to new readers. Readers already admitted finish, then the writer enters. Count admission under the gate so readers cannot slip through between the writer’s announcement and lock acquisition. Bound the reader pool and reopen admission between writer flows. On one core, the first performance gain to look for is reads completing during sync.
+
+3. **Keep state visibility and durability as two distinct watermarks.** Publish changed state and its appended sequence together under exclusive access, then release the app lock before `fdatasync`. Advance the durable sequence only after sync succeeds. Neither the writer nor a reader should hold the app lock while waiting for a reply to become releasable. In particular, the writer must be free to perform the sync its own replies need.
+
+   - **Deferred runs.** Journal each `after` flow through the same path as a request. Preserve the existing reply handoff and deferred-run ordering. If that ordering requires a handoff before the writer can continue, end the batch and sync. Waiting for the handoff first would deadlock.
+   - **Checkpoints and shutdown.** Start a checkpoint at a synced flow boundary so its state matches its advertised durable sequence. On orderly shutdown, close admission, drain accepted work, sync the final partial batch, and wake waiters.
+   - **Failure.** An append or sync error must set a terminal failure state and wake every waiter. Wait on “sequence is durable **or** writer failed” under the same synchronization used to publish those outcomes. Abandon replies that depended on unconfirmed state and let recovery determine which complete records survived.
+
+4. **Require controlled interleaving tests as well as load tests.** Use a journal whose sync can pause or fail. Pause a sync after a deletion, let a reader observe `NotFound`, and prove that the reader releases its app guard while its HTTP reply remains withheld. Resume the sync and verify delivery, then repeat with a failed sync and verify that all dependent waiters wake without releasing those replies. Also test that a read of an earlier durable sequence can finish during a later sync.
+
+   Exercise idle flush, count and time limits under continuous traffic, a final partial batch at shutdown, and a writer arriving during a flood of readers. Kill the process before sync, after sync but before reply, and around a deferred run and checkpoint. Every released reply must agree with the recovered history. Repeat the forum benchmark at concurrency 1 and 100, reporting read and write p95/p99 latency, throughput, writes per sync, and writer admission delay.
+
+5. **One additional decision:** Put durability waiting in the transport’s reply path so an unsynced batch cannot occupy every reader thread with already-completed reads.

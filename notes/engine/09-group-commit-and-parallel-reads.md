@@ -1,8 +1,10 @@
 # Group commit and parallel reads
 
 **Status: approved to build by the lead designer (2026-12-08): both,
-overnight; parallel writes are for a later discussion.** Details below are
-proposed and go to the advisory board (round 27) before building.
+overnight; parallel writes are for a later discussion.** The details were
+settled after advisor round 27
+([../advisors/27-group-commit-parallel-reads/](../advisors/27-group-commit-parallel-reads/):
+Opus 5.5, GPT-6.2 Astra); see "Decided" at the end.
 
 ## Why
 
@@ -68,3 +70,53 @@ with group commit and parallel reads on; a kill test that checks no read
 answer ever showed a write lost after the restart; a concurrency stress test
 comparing parallel reads against a sequential run of the same requests; the
 benchmark rerun (one core, and four cores against commons on four).
+
+## Decided (2026-12-08, after round 27)
+
+Both advisors agreed on the release rule, the whole-app lock, and the
+failure handling; they differed on who syncs, decided below.
+
+- **The writer syncs** (Astra's pick, option A): after a flow, sync at once
+  if no write is waiting; otherwise keep running queued writes and sync when
+  the batch reaches 64 writes or its oldest unsynced write is 2 ms old
+  (settings). With parallel reads, reads keep running during the writer's
+  sync (the writer releases the app before syncing), so only writes wait.
+  One owner for the file, snapshots, and checkpoints. A separate journal
+  thread that overlaps flows with syncing (Opus's pick) is the next step if
+  measurements call for it.
+- **What each answer waits for** (its watermark): a write, its own
+  sequence; a read, the highest committed sequence while it ran (read under
+  shared access); a refused, failed, or faulted flow, the highest committed
+  sequence when it started (`ItemAlreadyPinned` or a `NotFound` can reveal
+  an unsynced write). Sequences are assigned at commit under exclusive
+  access, so the log's order is commit order.
+- **Release in one place:** a `Mutex` over (durable sequence or `Failed`,
+  pending answers by sequence); a finished flow checks and enqueues under
+  that lock (no answer slips past a sync that just finished). Answers wait
+  in the transport's reply path (async), never holding the app or a reader
+  thread.
+- **A failed sync is permanent:** the state becomes `Failed` and never
+  advances, even if a later sync succeeds; every pending and later waiter
+  gets an error and never its answer; the process exits.
+- **Reads are a type fact:** read-only requests and views are generated as
+  methods on `&App`; if the build's "can write" analysis were wrong, the code
+  would not compile. Everything a read reaches that changes (fault records,
+  the trace counter) is behind a `Mutex` or atomic, so `App: Sync`.
+- **The lock:** `std::sync::RwLock` with a turnstile (a `Mutex<()>` the
+  writer holds while waiting for the write lock, which every reader takes
+  and releases before reading), so a stream of reads cannot starve writes.
+  The writer holds the write lock only while running a flow in memory.
+- **A read's `now`** is at least the last committed `now`, so time never
+  goes backwards for a reader.
+- **Snapshots** at a barrier: no write running and durable equal to
+  committed; reads may continue. **Shutdown:** stop accepting, drain both
+  queues and `after` runs, final sync, release, exit.
+- **Tests:** a journal whose sync can be paused or made to fail, for
+  controlled interleavings (a read that saw an unsynced deletion is withheld
+  until the sync, and never released if it fails); sequential equivalence
+  (reads under concurrent load re-run sequentially at their watermark give
+  the same answers); bounded write latency under a flood of reads; the
+  fixture replay through the concurrent server; kill tests where no released
+  answer shows state missing after restart; the benchmark at one and four
+  cores with syncs per second, mean batch size, and the latency
+  distribution.
