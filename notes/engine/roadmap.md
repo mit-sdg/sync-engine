@@ -222,5 +222,7 @@ codec): done (540 tests; the forum's journal rebuilds equal the live state
 at all 411 fixture steps; restarts at 49 points answer as an uninterrupted
 run; the engine's one dependency, `serde_json`, for the shared JSON codec).
 2, the `persistence` crate (files, frames, lock, recovery, snapshots,
-inspection, crash-point tests, typed journal errors): running. 3, the forum with a data
+inspection, crash-point tests, typed journal errors): done (558 tests). 3,
+the forum on a data directory (kill tests under load, the replay with
+restarts, scale): running. 3, the forum with a data
 directory (kill tests under load, scale). Then fresh reviews until happy.
