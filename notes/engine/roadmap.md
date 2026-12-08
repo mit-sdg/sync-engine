@@ -244,5 +244,9 @@ confirmations found narrower edge cases, all fixed: a snapshot during an
 upgrade's first-commit window, aliases rebinding surviving declarations,
 identity origins in parameter rows and subsets, and values that would reload
 changed (the round trip now compares stored forms before acknowledgement).
-624 tests. Running: a final Astra confirmation. 3, the forum with a data
+The last confirmation found that the round trip must check both typed
+equality and the stored form (each alone let a value type through): fixed
+(626 tests). The milestone's persistence work is done; unusual upgrades
+(combined renames, swapped parameter sources) are covered by refusals and
+declared migrations later. 3, the forum with a data
 directory (kill tests under load, scale). Then fresh reviews until happy.
