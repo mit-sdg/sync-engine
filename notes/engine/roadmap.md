@@ -188,13 +188,15 @@ tests. The second, whole-transport review's fixes: done (cookie clearing,
 a dead writer stops the server, response write deadline, decoded-input
 budget, browser-stable paths, the client checks answers, capped faults;
 42 transport tests; 517 in all; the transport about 2,500 lines with the
-client generator). The third review round's fixes: done (Astra and Opus,
-Sol being blocked by its provider's safety filter): plain integers checked
-on raw text, cookies read as bytes and cleared only on logout or a password
-change, canonical origins, the client ignoring added fields, exits that
-never wait on stderr, bounded failed `after` runs; 49 transport tests, 527
-in all; the forum replay strict on all 370 HTTP answers. Running: a fourth,
-verification round (Astra, Opus). Then fresh GPT reviews until happy. Also done: `crates/examples`
+client generator). Third and fourth review rounds fixed (Astra and Opus;
+Sol was blocked by its provider's safety filter): plain integers checked on
+raw text, cookies read as bytes and cleared only by clearing requests,
+canonical origins, the client strict on replies (status, media type, UTF-8,
+duplicate fields, sets) but tolerant of added fields, exits that never wait
+on stderr, bounded failed `after` runs, the proxy's idle timeout below the
+server's. **Both reviewers HAPPY (2026-12-08): the transport milestone is
+done.** 527 tests; the forum replay 410/411 over HTTP, strict on all 370
+answers; the generated forum client passes `tsc --strict`. Then fresh GPT reviews until happy. Also done: `crates/examples`
 renamed to `crates/codegen-tests`.
 
 After it, for a forum a class can use: persistence; then accounts by
