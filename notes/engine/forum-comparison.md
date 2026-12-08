@@ -112,3 +112,45 @@ formatting itself is longer in Rust than in TypeScript (escaping HTML and
 keeping paragraphs by hand). A PR that changes flows rather than text
 should show the composition difference more; #59 (unread counts and
 indexes) is next.
+
+## 3. Replaying a commons pull request: #59 (2026-12-08)
+
+**Commons PR #59, "Cheaper unread counts and concept indexes":** commons'
+unread badge count checked each notification's visibility by matching it
+against the recipient's whole inbox; the PR checks the subject and link from
+the row it already has, fetches mark-read and dismiss targets directly,
+batches Tracking's seen marks into one query, and adds MongoDB indexes to
+Notifying, Tracking, Conversing, and Posting (and to three course concepts,
+excluded here). Commons reported the badge count going from about 200 ms to
+150 ms on its 450-unread fixture.
+
+**On the new forum, the PR's own work needed no code:** identity fields are
+indexed by the engine (`by_recipient`, `by_subject`, `by_scope`,
+`by_author`, …), lookups by identity are direct, and Tracking's seen marks
+are already in memory. **What the replay did find is a parity gap:** the
+forum counted every unread notification, including ones whose post had been
+trashed, while commons filtered by visibility before this PR (commons'
+wire fixtures never exercised it). The forum now checks visibility in the
+list, inbox, count, mark-read, mark-all-read, and dismiss.
+
+| What changed (in scope) | Commons +/− (files) | New forum +/− (files) |
+|---|---:|---:|
+| Design notes and specifications | 5 / 1 (2) | 6 / 0 (1) |
+| Concept code (commons: indexes and queries; forum: one unread query) | 101 / 6 (5) | 31 / 0 (1) |
+| Compositions | 22 / 12 (1) | 18 / 4 (2) |
+| **Design and implementation** | **128 / 19 (8)** | **55 / 4 (4)** |
+| Generated files | 30 / 18 (2) | 23 / 14 (1) |
+| Tests | 154 / 2 (5) | 180 / 0 (2) |
+
+Excluded from commons' side: the course concepts' indexes (Assigning +15,
+Rostering +19, Tasking +11) and the browser's polling change (+18/−12,
+frontend) ([scope audit](forum-comparison-pr59-scope.md)). The forum's lines
+are the visibility check (a parity fix), not the PR's optimization.
+
+**Cost on the new forum** (in process, release build, one core; 64 users,
+68,608 notifications; the measured user has 4,096 notifications, 1,024
+unread): the unread count is 0.11 ms before the visibility check and 0.27
+ms after (more work, now correct); the list 1.8 → 3.3 ms; the inbox about
+9.6 → 9.8 ms; marking one read under a microsecond. These are not
+comparable with commons' 150 ms (its own fixture, over HTTP, with MongoDB);
+the like-for-like numbers come from the benchmark (section 4).
