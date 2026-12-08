@@ -265,6 +265,103 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.shares
+                .persist(_store, &format!("{_instance}.{}", "Shares"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Sharing".into()));
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row, Stage};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Shares"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "item".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Items")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "kind".into(),
+                            optional: false,
+                            atom: Atom::Classification {
+                                name: "Kind".into(),
+                                values: vec!["Direct".into(), "Group".into()],
+                            },
+                            collection: None,
+                            pair: None,
+                            stages: vec![
+                                Stage {
+                                    name: "Direct".into(),
+                                    row: Row {
+                                        fields: vec![Field {
+                                            name: "person".into(),
+                                            optional: false,
+                                            atom: Atom::Identity(format!(
+                                                "{instance}.{}",
+                                                "Persons"
+                                            )),
+                                            collection: None,
+                                            pair: None,
+                                            stages: vec![],
+                                        }],
+                                        unique: vec![],
+                                    },
+                                },
+                                Stage {
+                                    name: "Group".into(),
+                                    row: Row {
+                                        fields: vec![Field {
+                                            name: "circle".into(),
+                                            optional: false,
+                                            atom: Atom::Identity(format!(
+                                                "{instance}.{}",
+                                                "Circles"
+                                            )),
+                                            collection: None,
+                                            pair: None,
+                                            stages: vec![],
+                                        }],
+                                        unique: vec![],
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Items"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Persons"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Circles"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     pub trait Actions {
         fn share_with(&self, tx: &mut Tx<'_>, item: Item, person: Person) -> ShareId;
         fn share_with_circle(&self, tx: &mut Tx<'_>, item: Item, circle: Circle) -> ShareId;

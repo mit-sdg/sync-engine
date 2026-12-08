@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
-use engine::wire::{MAX_SAFE_INTEGER, Value};
+use super::{MAX_SAFE_INTEGER, Value};
 
 const MAX_DEPTH: usize = 64;
 
-pub(crate) fn decode(bytes: &[u8], mut remaining: usize) -> Option<Value> {
+pub fn decode(bytes: &[u8], mut remaining: usize) -> Option<Value> {
     let mut input = std::str::from_utf8(bytes).ok()?;
     let value = read_value(&mut input, 0, &mut remaining)?;
     (whitespace(input).is_empty()).then_some(value)
@@ -95,7 +95,7 @@ fn read_integer(input: &mut &str) -> Option<i128> {
         .then_some(integer)
 }
 
-pub(crate) fn encode(value: &Value) -> Option<Vec<u8>> {
+pub fn encode(value: &Value) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     write_value(&mut bytes, value)?;
     Some(bytes)
@@ -135,4 +135,40 @@ fn write_value(bytes: &mut Vec<u8>, value: &Value) -> Option<()> {
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_wire_strings_and_enforces_input_limits() {
+        let value = Value::Object(vec![
+            ("quote".into(), Value::String("\"\\\n한".into())),
+            ("decimal".into(), Value::Decimal("1.25".into())),
+        ]);
+        let bytes = encode(&value).unwrap();
+        assert_eq!(
+            decode(&bytes, 3),
+            Some(Value::Object(vec![
+                ("quote".into(), Value::String("\"\\\n한".into())),
+                ("decimal".into(), Value::String("1.25".into())),
+            ]))
+        );
+        assert!(decode(&bytes, 2).is_none());
+        assert_eq!(
+            decode(br#""\uD83D\uDC4B""#, 1),
+            Some(Value::String("👋".into()))
+        );
+        for input in [
+            r#"{"name":1,"\u006eame":2}"#,
+            r#""\uD83D""#,
+            "1.25",
+            "01",
+            "9007199254740992",
+        ] {
+            assert!(decode(input.as_bytes(), 3).is_none(), "{input}");
+        }
+        assert!(encode(&Value::Integer(MAX_SAFE_INTEGER + 1)).is_none());
+    }
 }

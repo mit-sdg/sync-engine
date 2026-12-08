@@ -1,5 +1,6 @@
 // Generated application.
 mod generated_app {
+    use ::engine::persistence::{Journal, LoadError, SchemaDescription, Snapshot};
     #[allow(unused_imports)]
     use ::engine::{
         Call, Code, EntropyUnavailable, Failure, Fault, Flow, Ref, Reply, RequestEnd, Store,
@@ -8,7 +9,7 @@ mod generated_app {
     };
     #[allow(unused_imports)]
     use runtime::Exit;
-    pub use runtime::{NotFound, OriginAlias};
+    pub use runtime::{Aliases, NotFound, OriginAlias};
     ::engine::wire_identity!(pub TopicsCategoryId, "Topics.Categories");
     impl TopicsCategoryId {
         #[allow(dead_code)]
@@ -468,8 +469,17 @@ mod generated_app {
             now: u64,
             seed: u64,
             entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
+            journal: Option<Box<dyn Journal>>,
         ) -> Result<Self, Fault> {
-            Self::start_with_origin_aliases(initial, concepts, now, seed, entropy, &[])
+            Self::start_with_aliases(
+                initial,
+                concepts,
+                now,
+                seed,
+                entropy,
+                journal,
+                Aliases::default(),
+            )
         }
         pub fn start_with_origin_aliases(
             initial: Initial,
@@ -477,7 +487,29 @@ mod generated_app {
             now: u64,
             seed: u64,
             entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
-            aliases: &[OriginAlias<'_>],
+            origins: &[OriginAlias<'_>],
+        ) -> Result<Self, Fault> {
+            Self::start_with_aliases(
+                initial,
+                concepts,
+                now,
+                seed,
+                entropy,
+                None,
+                Aliases {
+                    origins,
+                    stored: &[],
+                },
+            )
+        }
+        pub fn start_with_aliases(
+            initial: Initial,
+            concepts: Concepts,
+            now: u64,
+            seed: u64,
+            entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
+            journal: Option<Box<dyn Journal>>,
+            aliases: Aliases<'_>,
         ) -> Result<Self, Fault> {
             let mut store = Store::with_entropy(entropy)?;
             let states = States {
@@ -489,64 +521,72 @@ mod generated_app {
                 topics: crate::categorizing::State::new(&mut store)?,
                 announcements: crate::posting::State::new(&mut store)?,
             };
-            let after = AfterQueue::new(&mut store)?;
+            let after = runtime::AfterQueue::<AfterRun>::new(&mut store)?;
             let mut wire = WireCx::default();
+            states.accounting.persist(&mut store, "Accounting");
             for (set, origin) in states.accounting.wire_origins() {
                 runtime::register_origin(
                     &mut wire,
                     &format!("{}.{set}", "Accounting"),
                     origin,
-                    aliases,
+                    &aliases,
                 )?;
             }
+            states.posting.persist(&mut store, "Posting");
             for (set, origin) in states.posting.wire_origins() {
                 runtime::register_origin(
                     &mut wire,
                     &format!("{}.{set}", "Posting"),
                     origin,
-                    aliases,
+                    &aliases,
                 )?;
             }
+            states.publishing.persist(&mut store, "Publishing");
             for (set, origin) in states.publishing.wire_origins() {
                 runtime::register_origin(
                     &mut wire,
                     &format!("{}.{set}", "Publishing"),
                     origin,
-                    aliases,
+                    &aliases,
                 )?;
             }
+            states.flagging.persist(&mut store, "Flagging");
             for (set, origin) in states.flagging.wire_origins() {
                 runtime::register_origin(
                     &mut wire,
                     &format!("{}.{set}", "Flagging"),
                     origin,
-                    aliases,
+                    &aliases,
                 )?;
             }
+            states.sessioning.persist(&mut store, "Sessioning");
             for (set, origin) in states.sessioning.wire_origins() {
                 runtime::register_origin(
                     &mut wire,
                     &format!("{}.{set}", "Sessioning"),
                     origin,
-                    aliases,
+                    &aliases,
                 )?;
             }
+            states.topics.persist(&mut store, "Topics");
             for (set, origin) in states.topics.wire_origins() {
                 runtime::register_origin(
                     &mut wire,
                     &format!("{}.{set}", "Topics"),
                     origin,
-                    aliases,
+                    &aliases,
                 )?;
             }
+            states.announcements.persist(&mut store, "Announcements");
             for (set, origin) in states.announcements.wire_origins() {
                 runtime::register_origin(
                     &mut wire,
                     &format!("{}.{set}", "Announcements"),
                     origin,
-                    aliases,
+                    &aliases,
                 )?;
             }
+            after.persist(&mut store, &mut wire)?;
             wire.set_named_kind::<TopicsCategoryId>(&["Topics.Categories"])
                 .map_err(|_| Fault::execution("wire kind"))?;
             wire.set_named_kind::<PostingPostId>(&["Posting.Posts"])
@@ -564,6 +604,64 @@ mod generated_app {
                 .map_err(|_| Fault::execution("wire kind"))?;
             wire.set_named_kind::<SessioningSessionId>(&["Sessioning.Sessions"])
                 .map_err(|_| Fault::execution("wire kind"))?;
+            if let Some(journal) = journal {
+                wire.set_stored_kind::<crate::accounting::UserId>(
+                    "Accounting",
+                    &["Accounting.Users"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::posting::PostId>("Posting", &["Posting.Posts"])
+                    .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::posting::Author>("Posting", &["Accounting.Users"])
+                    .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::publishing::Item>("Publishing", &["Posting.Posts"])
+                    .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::flagging::FlagId>("Flagging", &["Flagging.Flags"])
+                    .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::flagging::Reporter>(
+                    "Flagging",
+                    &["Accounting.Users"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::flagging::Target>(
+                    "Flagging",
+                    &["Posting.Posts", "Announcements.Posts"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::sessioning::SessionId>(
+                    "Sessioning",
+                    &["Sessioning.Sessions"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::sessioning::Subject>(
+                    "Sessioning",
+                    &["Accounting.Users"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::categorizing::CategoryId>(
+                    "Topics",
+                    &["Topics.Categories"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::categorizing::Item>("Topics", &["Posting.Posts"])
+                    .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::posting::PostId>(
+                    "Announcements",
+                    &["Announcements.Posts"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                wire.set_stored_kind::<crate::posting::Author>(
+                    "Announcements",
+                    &["Accounting.Users"],
+                )
+                .map_err(|_| Fault::execution("stored identity kind"))?;
+                store = store.open_journal(
+                    journal,
+                    &wire,
+                    Self::schema_description(),
+                    &aliases.stored_names(),
+                )?;
+            }
             let cx = &Cx {
                 states: &states,
                 concepts: &concepts,
@@ -630,6 +728,47 @@ mod generated_app {
         pub fn trace(&self, id: TraceId) -> Option<&Fault> {
             self.traces.get(id)
         }
+        pub fn snapshot(&self) -> Result<Snapshot, LoadError> {
+            self.store.snapshot(&self.wire)
+        }
+        pub fn stopped(&self) -> Option<&Fault> {
+            self.store.stopped()
+        }
+        pub fn schema_description() -> SchemaDescription {
+            let mut schema = SchemaDescription::default();
+            crate::accounting::State::describe(&mut schema, "Accounting");
+            crate::posting::State::describe(&mut schema, "Posting");
+            crate::publishing::State::describe(&mut schema, "Publishing");
+            crate::flagging::State::describe(&mut schema, "Flagging");
+            crate::sessioning::State::describe(&mut schema, "Sessioning");
+            crate::categorizing::State::describe(&mut schema, "Topics");
+            crate::posting::State::describe(&mut schema, "Announcements");
+            schema
+                .parameters
+                .push(("Posting.Author".into(), vec!["Accounting.Users".into()]));
+            schema
+                .parameters
+                .push(("Publishing.Item".into(), vec!["Posting.Posts".into()]));
+            schema
+                .parameters
+                .push(("Flagging.Reporter".into(), vec!["Accounting.Users".into()]));
+            schema.parameters.push((
+                "Flagging.Target".into(),
+                vec!["Posting.Posts".into(), "Announcements.Posts".into()],
+            ));
+            schema
+                .parameters
+                .push(("Sessioning.Subject".into(), vec!["Accounting.Users".into()]));
+            schema
+                .parameters
+                .push(("Topics.Item".into(), vec!["Posting.Posts".into()]));
+            schema.parameters.push((
+                "Announcements.Author".into(),
+                vec!["Accounting.Users".into()],
+            ));
+            runtime::AfterQueue::<AfterRun>::describe(&mut schema);
+            schema
+        }
     }
     pub struct Direct<'a, 'flow> {
         pub accounting: DirectAccounting<'a, 'flow>,
@@ -653,39 +792,40 @@ mod generated_app {
                 wire: &self.wire,
                 after: &self.after,
             };
-            self.store.flow(now, seed, |flow| {
-                let flow = ::std::cell::RefCell::new(flow);
-                run(Direct {
-                    accounting: DirectAccounting {
-                        cx: &cx,
-                        flow: &flow,
-                    },
-                    posting: DirectPosting {
-                        cx: &cx,
-                        flow: &flow,
-                    },
-                    publishing: DirectPublishing {
-                        cx: &cx,
-                        flow: &flow,
-                    },
-                    flagging: DirectFlagging {
-                        cx: &cx,
-                        flow: &flow,
-                    },
-                    sessioning: DirectSessioning {
-                        cx: &cx,
-                        flow: &flow,
-                    },
-                    topics: DirectTopics {
-                        cx: &cx,
-                        flow: &flow,
-                    },
-                    announcements: DirectAnnouncements {
-                        cx: &cx,
-                        flow: &flow,
-                    },
+            self.store
+                .named_flow("without_reactions", now, seed, |flow| {
+                    let flow = ::std::cell::RefCell::new(flow);
+                    run(Direct {
+                        accounting: DirectAccounting {
+                            cx: &cx,
+                            flow: &flow,
+                        },
+                        posting: DirectPosting {
+                            cx: &cx,
+                            flow: &flow,
+                        },
+                        publishing: DirectPublishing {
+                            cx: &cx,
+                            flow: &flow,
+                        },
+                        flagging: DirectFlagging {
+                            cx: &cx,
+                            flow: &flow,
+                        },
+                        sessioning: DirectSessioning {
+                            cx: &cx,
+                            flow: &flow,
+                        },
+                        topics: DirectTopics {
+                            cx: &cx,
+                            flow: &flow,
+                        },
+                        announcements: DirectAnnouncements {
+                            cx: &cx,
+                            flow: &flow,
+                        },
+                    })
                 })
-            })
         }
     }
     pub struct DirectAccounting<'a, 'flow> {
@@ -2645,16 +2785,22 @@ mod generated_app {
         flow: &mut Flow,
         SetUpAcceptanceCase {}: SetUpAcceptanceCase,
     ) -> Result<(), Exit> {
-        {
-            let outcome_1 = topics_call_create(
+        'step: {
+            match runtime::call_result(topics_call_create(
                 cx,
                 flow,
                 runtime::literal::<crate::accounting::values::Name>(
                     Value::String("Other".into()),
                     cx.wire,
                 )?,
-            );
-            let _ = runtime::reaction_action(flow, "Topics.create", outcome_1)?;
+            ))? {
+                Ok(_) => (),
+                Err("DuplicateName") => break 'step,
+                Err(code) => {
+                    flow.record_refusal("Topics.create", code);
+                    return Err(Exit::Faulted);
+                }
+            };
         }
         Ok(())
     }
@@ -3885,6 +4031,9 @@ mod generated_app {
 
         fn requests() -> &'static [::engine::Request<Self>] {
             &REQUESTS
+        }
+        fn stopped(&self) -> Option<&Fault> {
+            self.stopped()
         }
         fn trace(&self, id: TraceId) -> Option<&Fault> {
             self.trace(id)
@@ -5346,6 +5495,7 @@ mod generated_app {
     impl App {
         fn run_request<I, A, B>(
             &mut self,
+            name: &str,
             now: u64,
             seed: u64,
             input: I,
@@ -5358,7 +5508,7 @@ mod generated_app {
                 wire: &self.wire,
                 after: &self.after,
             };
-            let result = self.store.flow(now, seed, |flow| {
+            let result = self.store.named_flow(name, now, seed, |flow| {
                 let result = run(&cx, flow, input);
                 match runtime::request_end(flow, result)? {
                     RequestEnd::Answer(value) => {
@@ -5374,15 +5524,19 @@ mod generated_app {
         use super::*;
         pub(super) fn dispatch<I: Wire, A: Wire>(
             app: &mut App,
+            name: &str,
             now: u64,
             seed: u64,
             input: &Value,
             run: RunRequest<I, A>,
         ) -> Reply<Value, Code> {
+            if let Some(fault) = app.stopped().cloned() {
+                return Reply::Faulted(app.traces.record(fault, now, seed));
+            }
             let Ok(input) = I::decode(input, app.wire()) else {
                 return Reply::Failed("BadInput");
             };
-            app.run_request(now, seed, input, run, runtime::encode_answer)
+            app.run_request(name, now, seed, input, run, runtime::encode_answer)
         }
         macro_rules! declare {
     ($(
@@ -5399,7 +5553,7 @@ mod generated_app {
         impl App {
             $(
                 pub fn $method(&mut self, now: u64, seed: u64, input: $input) -> Reply<$answer, $error> {
-                    self.run_request(now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body, |answer, _, _| answer)
+                    self.run_request($name, now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body, |answer, _, _| answer)
                 }
             )*
         }
@@ -5409,7 +5563,7 @@ mod generated_app {
                 $(
                     ::engine::Request::new(
                         $name, $address, &[$($code),*], <$input as Wire>::shape(), $answer_shape, $writes,
-                        |app, now, seed, input| request_runtime::dispatch(app, now, seed, input, $body),
+                        |app, now, seed, input| request_runtime::dispatch(app, $name, now, seed, input, $body),
                     ).with_committed_errors(&[$($committed),*])
                 ),*
             ]));

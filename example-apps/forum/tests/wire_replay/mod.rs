@@ -1,10 +1,14 @@
 //! Replays Commons fixtures through a live forum server.
 //! The JSON copies are from Commons 78d716747dfba439d5ad15270bed5709306c0f4d.
 
-use std::collections::BTreeMap;
+use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
 use crate::generated::{App, REQUESTS};
-use engine::{EntropyUnavailable, Fault, Request, wire::Value};
+use engine::{
+    EntropyUnavailable, Fault, Request,
+    persistence::{Journal, MemoryJournal},
+    wire::Value,
+};
 use serde_json::Value as Json;
 
 #[path = "direct.rs"]
@@ -102,15 +106,30 @@ fn replay(
 
 /// Starts a replay with deterministic entropy, clock, and random seed.
 fn start_replay_app(now: u64, seed: u64) -> Result<App, Fault> {
+    start_journal_app(now, seed, Rc::default(), None)
+}
+
+fn start_journal_app(
+    now: u64,
+    seed: u64,
+    draw: Rc<Cell<u64>>,
+    journal: Option<Box<dyn Journal>>,
+) -> Result<App, Fault> {
     let computing = crate::Computing::new("https://commons.example".into(), None);
-    let mut draw = 0_u64;
-    crate::start(computing, now, seed, move |bytes| {
-        for chunk in bytes.chunks_mut(8) {
-            draw = draw.checked_add(1).ok_or(EntropyUnavailable)?;
-            chunk.copy_from_slice(&draw.to_le_bytes()[..chunk.len()]);
-        }
-        Ok(())
-    })
+    crate::start_with_journal(
+        computing,
+        now,
+        seed,
+        move |bytes| {
+            for chunk in bytes.chunks_mut(8) {
+                let next = draw.get().checked_add(1).ok_or(EntropyUnavailable)?;
+                draw.set(next);
+                chunk.copy_from_slice(&next.to_le_bytes()[..chunk.len()]);
+            }
+            Ok(())
+        },
+        journal,
+    )
 }
 
 fn steps(fixture: &Json) -> Result<Vec<Step<'_>>, String> {
@@ -270,10 +289,86 @@ fn threads_ghost_parent_decodes_as_a_node_without_allocating_it() {
     );
 }
 
+fn execute(
+    app: &mut App,
+    step: &Step<'_>,
+    now: u64,
+    seed: u64,
+    input: &Value,
+) -> Result<Value, String> {
+    match step.operation {
+        Operation::Request(request) => support::reply(request.run(app, now, seed, input)),
+        _ => direct::execute(app, step.target(), now, seed, input),
+    }
+}
+
+fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
+    let draw = Rc::default();
+    let mut journal = MemoryJournal::default();
+    let mut live = start_journal_app(
+        START,
+        SEED,
+        Rc::clone(&draw),
+        Some(Box::new(journal.clone())),
+    )
+    .unwrap();
+    let mut uninterrupted = start_replay_app(START, SEED).unwrap();
+    let creation = journal.load().unwrap().unwrap();
+    assert_eq!(creation.changes.len(), 1);
+    assert_eq!(creation.changes[0].request, "startup");
+    assert_eq!(creation.changes[0].changes, live.snapshot().unwrap().state);
+    let mut random = 17_u64;
+    let mut restarts = 0;
+    let differences = replay(steps, "Hosting.Forums~1", &[], |step, now, seed, input| {
+        let answer = execute(&mut live, step, now, seed, input);
+        assert_eq!(
+            answer,
+            execute(&mut uninterrupted, step, now, seed, input),
+            "{}",
+            step.id
+        );
+
+        let mut rebuilt =
+            start_journal_app(now, seed, Rc::clone(&draw), Some(Box::new(journal.clone())))
+                .unwrap();
+        assert_eq!(
+            rebuilt.snapshot().unwrap(),
+            live.snapshot().unwrap(),
+            "{}",
+            step.id
+        );
+
+        random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+        if random.is_multiple_of(7) {
+            std::mem::swap(&mut rebuilt, &mut live);
+            restarts += 1;
+        }
+        assert_eq!(
+            live.run_after(now, seed),
+            uninterrupted.run_after(now, seed),
+            "{}",
+            step.id
+        );
+        let drained =
+            start_journal_app(now, seed, Rc::clone(&draw), Some(Box::new(journal.clone())))
+                .unwrap();
+        assert_eq!(
+            drained.snapshot().unwrap(),
+            live.snapshot().unwrap(),
+            "{} after drain",
+            step.id
+        );
+        answer
+    });
+    assert!(restarts > 0);
+    assert_eq!(differences, known, "\n{}", differences.join("\n"));
+}
+
 fn check_replay(fixture: &str, count: usize, known: &[&str]) {
     let fixture = serde_json::from_str(fixture).unwrap();
     let steps = steps(&fixture).unwrap();
     check_fixture(&steps, count);
+    check_persistence(&steps, known);
     let differences = http::replay(&steps).unwrap();
     assert_eq!(differences, known, "\n{}", differences.join("\n"));
 }

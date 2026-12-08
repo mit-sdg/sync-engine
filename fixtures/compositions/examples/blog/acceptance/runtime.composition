@@ -15,7 +15,9 @@ request announcements()
 
 reaction SetUpAcceptance
   when started
-  then Topics.create("Other")
+  then
+    Topics.create("Other")
+      on DuplicateName: ignore
 
 reaction RejectBlockedRegistration
   when Accounting.register(name)

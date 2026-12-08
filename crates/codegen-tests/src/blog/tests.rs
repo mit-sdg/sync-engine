@@ -10,9 +10,23 @@ fn app() -> App {
     app_with_aliases(&[])
 }
 
-fn app_with_aliases(aliases: &[OriginAlias<'_>]) -> App {
+fn app_with_aliases(origins: &[OriginAlias<'_>]) -> App {
+    start(
+        Aliases {
+            origins,
+            stored: &[],
+        },
+        None,
+    )
+    .unwrap()
+}
+
+fn start(
+    aliases: Aliases<'_>,
+    journal: Option<Box<dyn engine::persistence::Journal>>,
+) -> Result<App, engine::Fault> {
     let mut counter = 0_u8;
-    App::start_with_origin_aliases(
+    App::start_with_aliases(
         Initial {
             sessioning: sessioning::Initial {
                 limits: sessioning::Limits {
@@ -37,9 +51,9 @@ fn app_with_aliases(aliases: &[OriginAlias<'_>]) -> App {
             bytes.fill(counter);
             Ok(())
         },
+        journal,
         aliases,
     )
-    .unwrap_or_else(|fault| panic!("startup: {fault}"))
 }
 
 fn answered<T>(reply: Reply<T, &'static str>) -> T {
@@ -1008,4 +1022,173 @@ fn the_engine_serves_an_app_through_the_registry() {
         Ok(&Value::Integer(1))
     );
     assert!(matches!(outcomes.as_slice(), [AfterOutcome::Failed { .. }]));
+}
+
+#[test]
+fn a_journal_failure_stops_typed_wire_and_direct_calls() {
+    use engine::{
+        Served,
+        persistence::{ChangeSet, Journal, MemoryJournal, Replay, SchemaDescription, Snapshot},
+    };
+
+    struct FailAfterStartup(MemoryJournal);
+    impl Journal for FailAfterStartup {
+        fn load(&mut self) -> Result<Option<Replay>, String> {
+            self.0.load()
+        }
+
+        fn append(
+            &mut self,
+            schema: &SchemaDescription,
+            commit: &ChangeSet,
+            checkpoint: Option<&Snapshot>,
+        ) -> Result<(), String> {
+            if commit.request == "startup" {
+                self.0.append(schema, commit, checkpoint)
+            } else {
+                Err("sync failed".into())
+            }
+        }
+    }
+
+    let mut durable = MemoryJournal::default();
+    let mut app = start(
+        Aliases::default(),
+        Some(Box::new(FailAfterStartup(durable.clone()))),
+    )
+    .unwrap();
+    let Reply::Faulted(trace) = app.register(
+        11,
+        3,
+        RegisterInput {
+            name: accounting::values::Name("ari".into()),
+        },
+    ) else {
+        panic!("write must fault")
+    };
+    let stopped = Served::stopped(&app).unwrap().clone();
+    assert_eq!(stopped.kind, FaultKind::Journal);
+    assert_eq!(
+        stopped.to_string(),
+        "Application journal failed (persistence): sync failed"
+    );
+    assert_eq!(app.trace(trace).unwrap().kind, FaultKind::Journal);
+    assert!(matches!(app.topic_names(12), Err(NotFound::Fault(fault)) if fault == stopped));
+    assert!(
+        matches!(app.without_reactions(12, 3, |_| -> Result<(), _> { panic!("ran after stop") }),
+        Err(engine::Failure::Fault(fault)) if fault == stopped)
+    );
+    let register = App::requests()
+        .iter()
+        .find(|request| request.name == "register")
+        .unwrap();
+    assert!(matches!(
+        register.run(&mut app, 12, 3, &Value::Null),
+        Reply::Faulted(_)
+    ));
+    assert_eq!(app.pending_after(), Err(stopped));
+    assert!(app.snapshot().is_err());
+    assert_eq!(durable.load().unwrap().unwrap().changes.len(), 1);
+}
+
+#[test]
+fn queued_failed_and_finished_after_runs_survive_restart() {
+    use engine::persistence::{Change, Journal, MemoryJournal};
+
+    let mut journal = MemoryJournal::default();
+    let restart = || start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
+    let mut app = restart();
+    let author = register(&mut app, "ari");
+    create(&mut app, author, "fail after");
+    let pending = app.snapshot().unwrap();
+    let mut restored = restart();
+    assert_eq!(restored.snapshot().unwrap(), pending);
+    assert_eq!(restored.pending_after().unwrap().len(), 4);
+
+    let outcomes = restored.run_after(22, 3);
+    assert_eq!(outcomes.len(), 4);
+    assert!(matches!(outcomes[0], AfterOutcome::Failed { .. }));
+    assert!(restored.pending_after().unwrap().is_empty());
+    let mut restarted = restart();
+    assert_eq!(restarted.snapshot().unwrap(), restored.snapshot().unwrap());
+    assert_eq!(restarted.failed_after().unwrap().len(), 1);
+    assert!(restarted.run_after(23, 3).is_empty());
+
+    let records = journal.load().unwrap().unwrap().changes;
+    let enqueue = records
+        .iter()
+        .find(|record| record.request == "createPost")
+        .unwrap();
+    assert_eq!(
+        enqueue
+            .changes
+            .iter()
+            .filter(|change| matches!(change,
+                Change::Row { block, value: Some(_), .. } if block == "$after.pending"
+            ))
+            .count(),
+        4
+    );
+    let archived = records
+        .iter()
+        .find(|record| record.request == "AfterZFails")
+        .unwrap();
+    assert!(archived.changes.iter().any(|change| matches!(change,
+        Change::Row { block, value: None, .. } if block == "$after.pending"
+    )));
+    assert!(archived.changes.iter().any(|change| matches!(change,
+        Change::Row { block, value: Some(_), .. } if block == "$after.failed"
+    )));
+    let completed = records
+        .iter()
+        .find(|record| record.request == "AfterZZContinues")
+        .unwrap();
+    assert!(completed.changes.iter().any(|change| matches!(change,
+        Change::Row { block, value: None, .. } if block == "$after.pending"
+    )));
+    assert!(completed.changes.iter().any(|change| matches!(change,
+        Change::Row { block, value: Some(_), .. } if block == "Topics.Categories"
+    )));
+}
+
+#[test]
+fn an_unknown_pending_payload_refuses_startup() {
+    use engine::persistence::{Change, ChangeSet, Journal, MemoryJournal};
+
+    let mut journal = MemoryJournal::default();
+    let mut app = start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
+    let author = register(&mut app, "ari");
+    create(&mut app, author, "first");
+    let replay = journal.load().unwrap().unwrap();
+    let pending = replay.changes.iter().flat_map(|commit| &commit.changes).find(|change| {
+        matches!(change, Change::Row { block, value: Some(_), .. } if block == "$after.pending")
+    }).unwrap();
+    let mut unknown = pending.clone();
+    if let Change::Row {
+        value: Some(Value::Object(fields)),
+        ..
+    } = &mut unknown
+    {
+        fields[0].1 = Value::String("FormerReaction".into());
+    }
+    journal
+        .append(
+            &replay.schema,
+            &ChangeSet {
+                request: "old change".into(),
+                trace: engine::TraceId(20),
+                now: 20,
+                changes: vec![unknown],
+            },
+            None,
+        )
+        .unwrap();
+    let Err(fault) = start(Aliases::default(), Some(Box::new(journal))) else {
+        panic!("unknown payload loaded")
+    };
+    assert!(
+        fault
+            .to_string()
+            .contains("Cannot load $after.pending: Expected known after reaction")
+    );
 }

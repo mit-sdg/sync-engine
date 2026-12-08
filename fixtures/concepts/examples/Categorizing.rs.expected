@@ -225,6 +225,57 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.categories
+                .persist(_store, &format!("{_instance}.{}", "Categories"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema
+                .concepts
+                .push((instance.into(), "Categorizing".into()));
+            if !schema.normalizations.iter().any(|(name, _)| name == "Name") {
+                schema.normalizations.push((
+                    "Name".into(),
+                    <values::Name as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Categories"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "name".into(),
+                            optional: false,
+                            atom: Atom::Value("Name".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "items".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Items")),
+                            collection: Some(Collection::Set),
+                            pair: None,
+                            stages: vec![],
+                        },
+                    ],
+                    unique: vec![vec!["name".into()]],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Items"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum CreateRefusal {
         /// a category already has that name

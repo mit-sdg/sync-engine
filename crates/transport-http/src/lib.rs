@@ -8,7 +8,6 @@
 mod client;
 mod contract;
 mod http;
-mod json;
 mod log;
 mod response;
 mod server;

@@ -1,10 +1,20 @@
-use std::{any::Any, cell::RefCell, collections::BTreeMap, marker::PhantomData};
+use std::{
+    any::Any,
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    marker::PhantomData,
+};
 
 use crate::{
     DispatchTrace, Fault, FaultKind, Key, Mark, Ref, RowRef,
     identity::{exhausted, namespace},
+    persistence::{
+        self, Alias, Journal, LoadError, Persistence, SchemaDescription, Selection, Snapshot,
+        Storage,
+    },
     relations::{Relations, Touched},
-    savepoint::Journal,
+    savepoint::UndoLog,
+    wire::WireCx,
 };
 
 type Entropy = Box<dyn FnMut(&mut [u8]) -> Result<(), EntropyUnavailable>>;
@@ -27,6 +37,10 @@ pub struct Store {
     transaction: Transaction<[(); 0]>,
     installed: BTreeMap<usize, (Relations, Touched)>,
     origins: u32,
+    storage: Vec<Storage>,
+    relations: Vec<Relations>,
+    persistence: Option<Persistence>,
+    stopped: Option<Fault>,
 }
 
 impl Store {
@@ -46,7 +60,8 @@ impl Store {
                     namespace: namespace()?,
                     values: vec![],
                 },
-                journal: Journal::default(),
+                journal: UndoLog::default(),
+                allocations: None,
                 touched: BTreeMap::new(),
                 fault: RefCell::new(None),
                 reaction_path: Vec::new(),
@@ -59,6 +74,10 @@ impl Store {
             },
             installed: BTreeMap::new(),
             origins: 0,
+            storage: Vec::new(),
+            relations: Vec::new(),
+            persistence: None,
+            stopped: None,
         })
     }
 
@@ -69,7 +88,7 @@ impl Store {
         seed: u64,
         action: impl FnOnce(&mut Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        self.flow(now, seed, action)
+        self.named_flow("startup", now, seed, action)
     }
 
     /// Reads at the supplied time without starting a write flow.
@@ -78,6 +97,9 @@ impl Store {
         now: u64,
         read: impl FnOnce(&Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
+        if let Some(fault) = &self.stopped {
+            return Err(Failure::Fault(fault.clone()));
+        }
         let reading = Reading(&mut self.transaction);
         reading.0.now = Time(now);
         let result = read(reading.0);
@@ -93,6 +115,20 @@ impl Store {
         seed: u64,
         action: impl FnOnce(&mut Flow) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
+        self.named_flow("flow", now, seed, action)
+    }
+
+    /// Runs a flow with a name for its journal record.
+    pub fn named_flow<T, E>(
+        &mut self,
+        name: &str,
+        now: u64,
+        seed: u64,
+        action: impl FnOnce(&mut Flow) -> Result<T, E>,
+    ) -> Result<T, Failure<E>> {
+        if let Some(fault) = &self.stopped {
+            return Err(Failure::Fault(fault.clone()));
+        }
         self.transaction.touched.clone_from(&self.installed);
         let running = Running(&mut self.transaction);
         let flow = &mut *running.0;
@@ -107,9 +143,112 @@ impl Store {
         for (relations, touched) in flow.touched.values() {
             relations.check(flow, touched).map_err(Failure::Fault)?;
         }
+        let durable = self.persistence.as_mut().map_or(Ok(()), |persistence| {
+            persistence.commit(&self.storage, flow, name)
+        });
         flow.journal.clear();
         self.installed.clear();
+        if let Err(fault) = durable {
+            self.stopped = Some(fault.clone());
+            return Err(Failure::Fault(fault));
+        }
         Ok(value)
+    }
+
+    /// Loads the journal into newly installed state and enables durable commits.
+    pub fn open_journal(
+        mut self,
+        mut journal: Box<dyn Journal>,
+        wire: &WireCx,
+        schema: SchemaDescription,
+        aliases: &[Alias<'_>],
+    ) -> Result<Self, LoadError> {
+        let mut previous = None;
+        if let Some(replay) = journal.load().map_err(LoadError::Journal)? {
+            previous = Some((replay.last_trace, replay.schema != schema));
+            let mut deferred = BTreeSet::new();
+            for entry in &self.storage {
+                if let Some((relations, key)) = entry.new_requirement
+                    && !replay.schema.contains_renamed(entry.name(), aliases)
+                {
+                    deferred.insert((relations.index(), key));
+                }
+            }
+            self.restore_state(wire, &schema, replay, aliases, &deferred)?;
+        }
+        self.transaction.allocations = Some(BTreeSet::new());
+        self.persistence = Some(Persistence::open(
+            journal,
+            wire.clone(),
+            schema,
+            previous,
+            &self.storage,
+            &self.transaction,
+        ));
+        Ok(self)
+    }
+
+    /// Rebuilds a store whose declarations have just been installed.
+    pub fn restore(
+        mut self,
+        wire: &WireCx,
+        schema: &SchemaDescription,
+        replay: crate::persistence::Replay,
+        aliases: &[Alias<'_>],
+    ) -> Result<Self, LoadError> {
+        self.restore_state(wire, schema, replay, aliases, &BTreeSet::new())?;
+        Ok(self)
+    }
+
+    fn restore_state(
+        &mut self,
+        wire: &WireCx,
+        schema: &SchemaDescription,
+        replay: crate::persistence::Replay,
+        aliases: &[Alias<'_>],
+        deferred: &BTreeSet<(usize, Key)>,
+    ) -> Result<(), LoadError> {
+        let flow = &mut self.transaction;
+        persistence::restore(&self.storage, flow, wire, schema, replay, aliases)?;
+        let faults: Vec<_> = self
+            .relations
+            .iter()
+            .flat_map(|relations| relations.check_all(flow, deferred))
+            .collect();
+        if !faults.is_empty() {
+            return Err(LoadError::Promises(faults));
+        }
+        flow.touched.clear();
+        Ok(())
+    }
+
+    /// Exports the committed store state.
+    pub fn snapshot(&self, wire: &WireCx) -> Result<Snapshot, LoadError> {
+        if let Some(fault) = &self.stopped {
+            return Err(LoadError::Journal(fault.to_string()));
+        }
+        match &self.persistence {
+            Some(persistence) => persistence.snapshot(&self.storage, &self.transaction),
+            None => persistence::collect(
+                &self.storage,
+                &self.transaction,
+                &mut wire.for_persistence(),
+                &Selection::All,
+                None,
+            ),
+        }
+    }
+
+    pub fn stopped(&self) -> Option<&Fault> {
+        self.stopped.as_ref()
+    }
+
+    pub(crate) fn register_storage(&mut self, storage: Storage) {
+        self.storage.push(storage);
+    }
+
+    pub(crate) fn register_relations(&mut self, relations: Relations) {
+        self.relations.push(relations);
     }
 
     pub(crate) fn slot<T: 'static>(&mut self, value: T) -> Slot<T> {
@@ -187,7 +326,8 @@ pub type Flow = Transaction<[()]>;
 
 pub struct Transaction<Tail: ?Sized> {
     pub(crate) slots: Slots,
-    pub(crate) journal: Journal,
+    pub(crate) journal: UndoLog,
+    pub(crate) allocations: Option<BTreeSet<usize>>,
     touched: BTreeMap<usize, (Relations, Touched)>,
     fault: RefCell<Option<Fault>>,
     reaction_path: Vec<&'static str>,
@@ -308,6 +448,17 @@ impl Flow {
         value: V,
         replace: impl Fn(&mut T, V) -> V + 'static,
     ) {
+        self.replace_at(slot, relations, None, value, replace);
+    }
+
+    pub(crate) fn replace_at<T: 'static, V: 'static>(
+        &mut self,
+        slot: Slot<T>,
+        relations: Relations,
+        id: Option<Ref>,
+        value: V,
+        replace: impl Fn(&mut T, V) -> V + 'static,
+    ) {
         let Some(current) = self.slots.get_mut(slot) else {
             return;
         };
@@ -319,6 +470,7 @@ impl Flow {
                 }
             }),
             relations.index(),
+            (slot.index, id),
         );
     }
 
@@ -351,6 +503,9 @@ struct Running<'a>(&'a mut Flow);
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.0.journal.rollback(&mut self.0.slots, 0);
+        if let Some(allocations) = &mut self.0.allocations {
+            allocations.clear();
+        }
         self.0.touched.clear();
         *self.0.fault.get_mut() = None;
         self.0.reaction_path.clear();

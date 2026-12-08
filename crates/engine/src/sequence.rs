@@ -47,13 +47,22 @@ impl<T> Sequence<T> {
     }
 }
 
-// Spaced tags return with persistence.
 #[derive(Clone, Copy)]
 pub(crate) struct Order(Slot<VecDeque<Ref>>, Relations);
 
 impl Order {
     pub fn new(store: &mut Store, relations: Relations) -> Self {
         Self(store.slot(VecDeque::new()), relations)
+    }
+
+    pub(crate) fn index(self) -> usize {
+        self.0.index
+    }
+
+    pub(crate) fn restore(self, flow: &mut Flow, members: Vec<Ref>) {
+        if let Some(order) = flow.slot_mut(self.0) {
+            *order = members.into();
+        }
     }
 
     pub fn iter(self, flow: &Flow) -> impl Iterator<Item = Ref> {

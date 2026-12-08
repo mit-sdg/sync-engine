@@ -15,7 +15,7 @@ impl Traces {
     pub fn record(&mut self, mut fault: Fault, now: u64, seed: u64) -> TraceId {
         let id = TraceId(self.next);
         self.next = self.next.wrapping_add(1);
-        fault.replay = Some(Box::new(FaultReplay { id, now, seed }));
+        fault.record_replay(FaultReplay { id, now, seed });
         if self.faults.len() == RETAINED_FAULTS {
             self.faults.pop_front();
         }

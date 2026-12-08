@@ -13,6 +13,7 @@ mod flow;
 mod identity;
 mod keys;
 mod members;
+pub mod persistence;
 mod relations;
 mod required;
 mod row_ref;

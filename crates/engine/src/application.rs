@@ -95,11 +95,19 @@ pub fn register_origin(
     wire: &mut WireCx,
     name: &str,
     origin: crate::Origin,
-    aliases: &[OriginAlias<'_>],
+    aliases: &Aliases<'_>,
 ) -> Result<(), Fault> {
-    for alias in aliases.iter().filter(|alias| alias.current == name) {
+    for alias in aliases.origins.iter().filter(|alias| alias.current == name) {
         wire.register_origin(alias.original, origin)
             .map_err(|_| Fault::execution("wire origin alias"))?;
+    }
+    for alias in aliases.stored {
+        if let Some(suffix) = name.strip_prefix(alias.current)
+            && (suffix.is_empty() || suffix.starts_with('.'))
+        {
+            wire.register_origin(&format!("{}{suffix}", alias.original), origin)
+                .map_err(|_| Fault::execution("wire origin alias"))?;
+        }
     }
     wire.register_origin(name, origin)
         .map_err(|_| Fault::execution("wire origin"))
@@ -294,5 +302,30 @@ impl Siblings {
             return Err(Exit::Faulted);
         }
         Ok(())
+    }
+}
+
+/// Former names supplied when opening an application.
+#[derive(Default)]
+pub struct Aliases<'a> {
+    pub origins: &'a [OriginAlias<'a>],
+    pub stored: &'a [crate::persistence::Alias<'a>],
+}
+
+impl<'a> Aliases<'a> {
+    pub fn stored_names(&self) -> Vec<crate::persistence::Alias<'a>> {
+        let mut names = self.stored.to_vec();
+        for alias in self.origins {
+            if !names
+                .iter()
+                .any(|stored| stored.original == alias.original && stored.current == alias.current)
+            {
+                names.push(crate::persistence::Alias {
+                    original: alias.original,
+                    current: alias.current,
+                });
+            }
+        }
+        names
     }
 }

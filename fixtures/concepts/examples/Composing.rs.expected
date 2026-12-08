@@ -217,6 +217,59 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.wholes
+                .persist(_store, &format!("{_instance}.{}", "Wholes"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Composing".into()));
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Amount")
+            {
+                schema.normalizations.push((
+                    "Amount".into(),
+                    <values::Amount as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Wholes"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![Field {
+                        name: "parts".into(),
+                        optional: false,
+                        atom: Atom::Identity(format!("{instance}.{}", "Parts")),
+                        collection: Some(Collection::Set),
+                        pair: Some(Row {
+                            fields: vec![Field {
+                                name: "amount".into(),
+                                optional: false,
+                                atom: Atom::Value("Amount".into()),
+                                collection: None,
+                                pair: None,
+                                stages: vec![],
+                            }],
+                            unique: vec![],
+                        }),
+                        stages: vec![],
+                    }],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Parts"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     pub trait Actions {
         fn set(&self, tx: &mut Tx<'_>, whole: Whole, part: Part, amount: values::Amount) -> ();
         fn remove(&self, tx: &mut Tx<'_>, whole: Whole, part: Part) -> ();

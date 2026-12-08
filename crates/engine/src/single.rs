@@ -54,6 +54,30 @@ impl<T: 'static> SingleSubset<T> {
         self
     }
 
+    pub fn persist_subset(self, store: &mut Store, name: &str)
+    where
+        T: crate::wire::Wire,
+    {
+        use crate::wire::{BadInput, Value};
+
+        self.persist_with(
+            store,
+            name,
+            |(id, row), wire| {
+                Ok(Value::List(vec![
+                    Value::String(wire.persisted_name(*id)?),
+                    row.encode(wire),
+                ]))
+            },
+            |value, wire| {
+                let [Value::String(id), row] = value.as_list()? else {
+                    return Err(BadInput::Expected("singleton subset identity and row"));
+                };
+                Ok((wire.persisted_identity(id)?, T::decode(row, wire)?))
+            },
+        );
+    }
+
     pub fn subset(
         store: &mut Store,
         members: Members,
@@ -121,6 +145,61 @@ impl<T: 'static> Single<T> {
             sets,
         ));
         self
+    }
+
+    pub fn persist(self, store: &mut Store, name: &str)
+    where
+        T: crate::wire::Wire,
+    {
+        self.persist_with(store, name, |row, wire| Ok(row.encode(wire)), T::decode);
+    }
+
+    fn persist_with(
+        self,
+        store: &mut Store,
+        name: &str,
+        encode: impl Fn(&T, &crate::wire::WireCx) -> Result<crate::wire::Value, crate::wire::BadInput>
+        + 'static,
+        decode: impl Fn(&crate::wire::Value, &crate::wire::WireCx) -> Result<T, crate::wire::BadInput>
+        + 'static,
+    ) {
+        use crate::{
+            persistence::{Change, Storage},
+            wire::BadInput,
+        };
+
+        let block = name.to_owned();
+        let mut storage = Storage::new(
+            name,
+            None,
+            move |flow, wire, selection, out| {
+                if selection.selected(self.cell.index) {
+                    out.push(Change::Singleton {
+                        block: block.clone(),
+                        value: self.get(flow).map(|row| encode(row, wire)).transpose()?,
+                    });
+                }
+                Ok(())
+            },
+            move |flow, wire, change| {
+                let Change::Singleton { value, .. } = change else {
+                    return Err(BadInput::Expected("a singleton change"));
+                };
+                self.put(
+                    flow,
+                    value
+                        .as_ref()
+                        .map(|value| decode(value, wire))
+                        .transpose()?,
+                    false,
+                );
+                Ok(())
+            },
+        );
+        if let Kind::Subset(_, _, Count::Required) = self.kind {
+            storage.new_requirement = Some((self.relations, self.key));
+        }
+        store.register_storage(storage);
     }
 
     pub fn tx(self, flow: &mut Flow) -> SingleTx<'_, T> {

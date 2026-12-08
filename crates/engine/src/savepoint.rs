@@ -1,4 +1,6 @@
-use crate::flow::Slots;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::{Ref, flow::Slots};
 
 /// A position in the current flow's undo log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +15,7 @@ type Restore = Box<dyn FnOnce(&mut Slots)>;
 
 struct Undo {
     restore: Option<Restore>,
+    address: Option<(usize, Option<Ref>)>,
     #[cfg(debug_assertions)]
     write: Option<crate::siblings::Write>,
     revision: usize,
@@ -21,13 +24,13 @@ struct Undo {
 }
 
 #[derive(Default)]
-pub(crate) struct Journal {
+pub(crate) struct UndoLog {
     changes: Vec<Undo>,
     flow: u64,
     revision: usize,
 }
 
-impl Journal {
+impl UndoLog {
     pub(crate) fn begin(&mut self) {
         self.flow = self.flow.wrapping_add(1);
         self.revision = 0;
@@ -55,10 +58,16 @@ impl Journal {
             && mark.prefix == self.prefix(mark.len)
     }
 
-    pub(crate) fn push(&mut self, restore: Restore, _relation: usize) {
+    pub(crate) fn push(
+        &mut self,
+        restore: Restore,
+        _relation: usize,
+        address: (usize, Option<Ref>),
+    ) {
         self.revision = self.revision.wrapping_add(1);
         self.changes.push(Undo {
             restore: Some(restore),
+            address: Some(address),
             #[cfg(debug_assertions)]
             write: None,
             revision: self.revision,
@@ -94,6 +103,7 @@ impl Journal {
         self.revision = self.revision.wrapping_add(1);
         self.changes.push(Undo {
             restore: None,
+            address: None,
             write: Some(write),
             revision: self.revision,
             relation: usize::MAX,
@@ -119,6 +129,14 @@ impl Journal {
                 restore(slots);
             }
         }
+    }
+
+    pub(crate) fn written(&self) -> BTreeMap<usize, BTreeSet<Option<Ref>>> {
+        let mut written = BTreeMap::<_, BTreeSet<_>>::new();
+        for (slot, id) in self.changes.iter().filter_map(|entry| entry.address) {
+            written.entry(slot).or_default().insert(id);
+        }
+        written
     }
 
     pub(crate) fn clear(&mut self) {

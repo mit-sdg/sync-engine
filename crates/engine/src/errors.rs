@@ -26,6 +26,8 @@ pub enum FaultKind {
     UnsetAtStartup,
     InvalidOutput,
     InvalidWireAnswer,
+    PersistenceLoad,
+    Journal,
 }
 
 /// The id and flow inputs recorded for a fault.
@@ -40,7 +42,7 @@ pub struct FaultReplay {
 ///
 /// ```compile_fail,E0639
 /// use engine::{Fault, FaultKind};
-/// let _ = Fault { kind: FaultKind::MissingMember, declaration: "Items", members: vec![], dispatch: None, replay: None };
+/// let _ = Fault { kind: FaultKind::MissingMember, ..Fault::execution("Items") };
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,13 +51,23 @@ pub struct Fault {
     pub declaration: &'static str,
     pub members: Vec<RowRef>,
     pub dispatch: Option<DispatchTrace>,
-    pub(crate) replay: Option<Box<FaultReplay>>,
+    details: Option<Box<FaultDetails>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct FaultDetails {
+    persistence: Option<String>,
+    replay: Option<FaultReplay>,
 }
 
 impl Fault {
     /// The inputs saved with this fault's trace.
     pub fn replay(&self) -> Option<FaultReplay> {
-        self.replay.as_deref().copied()
+        self.details.as_ref()?.replay
+    }
+
+    pub(crate) fn record_replay(&mut self, replay: FaultReplay) {
+        self.details.get_or_insert_with(Box::default).replay = Some(replay);
     }
 
     /// An execution failure in an application composition.
@@ -83,8 +95,14 @@ impl Fault {
             declaration,
             members: named,
             dispatch: None,
-            replay: None,
+            details: None,
         }
+    }
+
+    pub(crate) fn persistence(kind: FaultKind, detail: String) -> Self {
+        let mut fault = Self::at(kind, "persistence");
+        fault.details.get_or_insert_with(Box::default).persistence = Some(detail);
+        fault
     }
 
     pub(crate) fn unhandled(trace: DispatchTrace) -> Self {
@@ -113,9 +131,18 @@ impl fmt::Display for Fault {
             FaultKind::InvalidWireAnswer => "Answer contains an integer outside the wire range",
             FaultKind::InvalidOutput => "Concept returned a non-member",
             FaultKind::UnsetAtStartup => "Identity singleton not yet set by startup",
+            FaultKind::PersistenceLoad => "Stored state could not be loaded",
+            FaultKind::Journal => "Application journal failed",
             FaultKind::SiblingWrite => "Sibling reactions wrote different values",
         };
         write!(f, "{reason} ({})", self.declaration)?;
+        if let Some(detail) = self
+            .details
+            .as_ref()
+            .and_then(|details| details.persistence.as_ref())
+        {
+            write!(f, ": {detail}")?;
+        }
         if let Some(trace) = &self.dispatch {
             write!(f, ": {}", trace.code)?;
             for reaction in &trace.reaction_path {
@@ -136,3 +163,9 @@ impl fmt::Display for Fault {
 }
 
 impl Error for Fault {}
+
+impl From<crate::persistence::LoadError> for Fault {
+    fn from(error: crate::persistence::LoadError) -> Self {
+        Self::persistence(FaultKind::PersistenceLoad, error.to_string())
+    }
+}

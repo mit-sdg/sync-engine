@@ -5,6 +5,7 @@ use std::{error::Error, fmt};
 mod decimal;
 mod fields;
 mod identities;
+pub mod json;
 mod types;
 
 pub use decimal::Decimal;
@@ -122,6 +123,9 @@ pub enum Shape {
 }
 
 pub trait Wire: Sized {
+    /// The version of this value type's normalization.
+    const NORMALIZATION_VERSION: u64 = 1;
+
     fn shape() -> Shape;
     fn encode(&self, cx: &WireCx) -> Value;
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput>;

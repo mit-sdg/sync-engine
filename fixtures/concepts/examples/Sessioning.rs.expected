@@ -275,6 +275,108 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.sessions
+                .persist(_store, &format!("{_instance}.{}", "Sessions"));
+            self.limits
+                .persist(_store, &format!("{_instance}.{}", "Limits"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Sessioning".into()));
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Token")
+            {
+                schema.normalizations.push((
+                    "Token".into(),
+                    <values::Token as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            if !schema.normalizations.iter().any(|(name, _)| name == "Time") {
+                schema.normalizations.push((
+                    "Time".into(),
+                    <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Duration")
+            {
+                schema.normalizations.push((
+                    "Duration".into(),
+                    <values::Duration as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Sessions"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "subject".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Subjects")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "token".into(),
+                            optional: false,
+                            atom: Atom::Value("Token".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "startedAt".into(),
+                            optional: false,
+                            atom: Atom::Value("Time".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "expiresAt".into(),
+                            optional: false,
+                            atom: Atom::Value("Time".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                    ],
+                    unique: vec![vec!["token".into()]],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Subjects"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Limits"),
+                kind: BlockKind::Singleton { required: true },
+                row: Row {
+                    fields: vec![Field {
+                        name: "sessionLifetime".into(),
+                        optional: false,
+                        atom: Atom::Value("Duration".into()),
+                        collection: None,
+                        pair: None,
+                        stages: vec![],
+                    }],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum RefreshRefusal {
         /// no session has the token

@@ -159,6 +159,7 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
         source.push_str("        }\n    }\n}\n\n");
     }
     source.push_str(&access::render(&mut model, &kinds));
+    crate::persistence::render(&model, &mut source);
     let (actions, queries) = signatures::render(&mut model, &kinds, &mut source);
     let wire_module = model.names.claim("wire_impls");
     wire::render(&mut source, &model, &kinds, &wire_module);

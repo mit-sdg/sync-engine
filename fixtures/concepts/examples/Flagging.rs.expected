@@ -311,6 +311,125 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.flags
+                .persist(_store, &format!("{_instance}.{}", "Flags"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Flagging".into()));
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Reason")
+            {
+                schema.normalizations.push((
+                    "Reason".into(),
+                    <values::Reason as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Explanation")
+            {
+                schema.normalizations.push((
+                    "Explanation".into(),
+                    <values::Explanation as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row, Stage};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Flags"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "reporter".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Reporters")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "target".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Targets")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "reason".into(),
+                            optional: false,
+                            atom: Atom::Value("Reason".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "stage".into(),
+                            optional: false,
+                            atom: Atom::Classification {
+                                name: "Stage".into(),
+                                values: vec!["Open".into(), "Upheld".into(), "Dismissed".into()],
+                            },
+                            collection: None,
+                            pair: None,
+                            stages: vec![
+                                Stage {
+                                    name: "Open".into(),
+                                    row: Row {
+                                        fields: vec![],
+                                        unique: vec![vec!["reporter".into(), "target".into()]],
+                                    },
+                                },
+                                Stage {
+                                    name: "Upheld".into(),
+                                    row: Row {
+                                        fields: vec![],
+                                        unique: vec![],
+                                    },
+                                },
+                                Stage {
+                                    name: "Dismissed".into(),
+                                    row: Row {
+                                        fields: vec![Field {
+                                            name: "explanation".into(),
+                                            optional: false,
+                                            atom: Atom::Value("Explanation".into()),
+                                            collection: None,
+                                            pair: None,
+                                            stages: vec![],
+                                        }],
+                                        unique: vec![],
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Reporters"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Targets"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum FlagRefusal {
         /// the reporter already has an open flag for the target

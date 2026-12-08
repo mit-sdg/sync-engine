@@ -452,6 +452,101 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.users
+                .persist(_store, &format!("{_instance}.{}", "Users"));
+            self.vouches
+                .persist(_store, &format!("{_instance}.{}", "Vouches"));
+            self.verified_users
+                .persist(_store, &format!("{_instance}.{}", "Users.Verified"));
+            self.trusted_users
+                .persist(_store, &format!("{_instance}.{}", "Users.Trusted"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Vouching".into()));
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Reputation")
+            {
+                schema.normalizations.push((
+                    "Reputation".into(),
+                    <values::Reputation as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            if !schema.normalizations.iter().any(|(name, _)| name == "Time") {
+                schema.normalizations.push((
+                    "Time".into(),
+                    <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Users"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![Field {
+                        name: "reputation".into(),
+                        optional: false,
+                        atom: Atom::Value("Reputation".into()),
+                        collection: None,
+                        pair: None,
+                        stages: vec![],
+                    }],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Vouches"),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "sponsor".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Users")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "candidate".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Users")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                    ],
+                    unique: vec![vec!["sponsor".into(), "candidate".into()]],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Users.Verified"),
+                kind: BlockKind::Subset(Collection::Set),
+                row: Row {
+                    fields: vec![Field {
+                        name: "verifiedOn".into(),
+                        optional: false,
+                        atom: Atom::Value("Time".into()),
+                        collection: None,
+                        pair: None,
+                        stages: vec![],
+                    }],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Users.Trusted"),
+                kind: BlockKind::Subset(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum VouchRefusal {
         /// the sponsor is not verified

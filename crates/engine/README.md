@@ -35,7 +35,7 @@ When a flow commits, the store checks the five promises of the state:
 Early, unpublished, and still changing.
 
 - **Today:** in-memory store, single-writer flows with savepoints and commit-time promise checks, and stable wire names for identities.
-- **Planned:** parallel flows and persistence.
+- **Planned:** parallel flows and a file-backed journal.
 
 ## Example
 
@@ -83,6 +83,20 @@ allowed origins for each generated identity type with `set_kind`. Register
 the original name first; later names are aliases. A wire identity looks like
 `Posting.Posts~17`. Decoding checks the kind. Membership checks happen
 during flows. See the [generated wire tests](../codegen-tests/src/wire_tests.rs).
+
+## Journals
+
+Pass an optional `Box<dyn engine::persistence::Journal>` as the last
+argument to the generated `App::start`. The app restores the journal's
+snapshot and changes, checks the promises over the whole store, and runs
+startup. A writing flow answers after the journal confirms its commit.
+A journal failure faults the flow and stops the app. Hosts can read the
+fatal fault through `Served::stopped`.
+
+Use `App::snapshot` to export committed state and
+`App::schema_description` to describe its stored shape. Supply former
+names through `App::start_with_aliases`. A value type that changes its
+normalization must bump `Wire::NORMALIZATION_VERSION`.
 
 ## How it fits
 

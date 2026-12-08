@@ -175,3 +175,33 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
         .collect();
     assert_eq!(lines, expected);
 }
+
+#[test]
+fn the_writer_stops_without_draining_an_app_with_a_fatal_fault() {
+    struct Stopped(Fault);
+
+    impl Served for Stopped {
+        fn requests() -> &'static [Request<Self>] {
+            &[]
+        }
+
+        fn run_after_with(&mut self, _: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome> {
+            panic!("the stopped app must not drain")
+        }
+
+        fn trace(&self, _: engine::TraceId) -> Option<&Fault> {
+            None
+        }
+
+        fn stopped(&self) -> Option<&Fault> {
+            Some(&self.0)
+        }
+    }
+
+    let mut app = Stopped(Fault::execution("fatal fault"));
+    let mut sources = Sources::new(Box::new(|| 0), Box::new(|| Ok(0)));
+    let mut lines = Vec::new();
+    let result = after(&mut app, &mut sources, |line| lines.push(line.to_string()));
+    assert!(matches!(result, Err(ServeError::WriterStopped)));
+    assert_eq!(lines, ["Composition execution failed (fatal fault)"]);
+}

@@ -1,6 +1,6 @@
 //! Membership, reverse-reference and unique indexes derived from generated rows.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::{
     Fault, FaultKind, Flow, Key, KeyPart, Promise, Ref, RowRef, Store, flow::Slot, row_ref::Root,
@@ -134,6 +134,16 @@ struct Graph {
 }
 
 impl Graph {
+    fn rank(&self, key: Key) -> Option<usize> {
+        self.declarations
+            .iter()
+            .position(|&declared| declared == key)
+    }
+
+    fn order(&self, root: &Root) -> (bool, Option<usize>, Option<Ref>) {
+        (root.id.is_none(), self.rank(root.key), root.id)
+    }
+
     fn replace(&mut self, next: Facts) -> Facts {
         let root = next.source.root;
         let previous = self
@@ -219,10 +229,12 @@ pub struct Relations(Slot<Graph>);
 
 impl Relations {
     pub fn new(store: &mut Store, declarations: &'static [Key]) -> Self {
-        Self(store.slot(Graph {
+        let relations = Self(store.slot(Graph {
             declarations,
             ..Graph::default()
-        }))
+        }));
+        store.register_relations(relations);
+        relations
     }
 
     pub(crate) fn index(self) -> usize {
@@ -335,18 +347,55 @@ impl Relations {
         Some((first, second))
     }
 
+    pub(crate) fn check_all(self, flow: &Flow, deferred: &BTreeSet<(usize, Key)>) -> Vec<Fault> {
+        let Some(graph) = flow.slot(self.0) else {
+            return Vec::new();
+        };
+        let mut roots: Vec<_> = graph.rows.keys().collect();
+        roots.sort_by_key(|root| graph.order(root));
+        let mut faults = Vec::new();
+        let mut unique_checked = HashSet::new();
+        for root in roots {
+            let first = faults.len();
+            if let Some(facts) = graph.rows.get(root) {
+                if !deferred.contains(&(self.index(), root.key)) {
+                    faults.extend(facts.missing.iter().cloned());
+                }
+                for ((scope, id), edge) in &facts.references {
+                    if let Some(scope) = scope
+                        && let Err(fault) = graph.check_reference((*scope, *id), edge)
+                        && !faults[first..].contains(&fault)
+                    {
+                        faults.push(fault);
+                    }
+                }
+                for (key, _) in &facts.unique {
+                    if !unique_checked.insert(key) {
+                        continue;
+                    }
+                    let mut members: Vec<_> = graph.unique.get(key).into_iter().flatten().collect();
+                    members.sort_by_key(|row| graph.order(&row.root));
+                    members.dedup();
+                    if members.len() > 1 {
+                        let fault = broken(
+                            Promise::Unique,
+                            key.0.declaration(),
+                            members.into_iter().cloned().collect(),
+                        );
+                        faults.push(fault);
+                    }
+                }
+            }
+        }
+        faults
+    }
+
     pub(crate) fn check(self, flow: &Flow, touched: &Touched) -> Result<(), Fault> {
         let Some(graph) = flow.slot(self.0) else {
             return Ok(());
         };
-        let rank = |key| {
-            graph
-                .declarations
-                .iter()
-                .position(|&declared| declared == key)
-        };
         let mut roots: Vec<_> = touched.rows.iter().collect();
-        roots.sort_by_key(|root| (root.id.is_none(), rank(root.key), root.id));
+        roots.sort_by_key(|root| graph.order(root));
         for root in roots {
             let Some(facts) = graph.rows.get(root) else {
                 continue;
@@ -377,7 +426,7 @@ impl Relations {
             }
         }
         let mut memberships: Vec<_> = touched.memberships.iter().collect();
-        memberships.sort_by_key(|(key, id)| (rank(*key), *id));
+        memberships.sort_by_key(|(key, id)| (graph.rank(*key), *id));
         for target in memberships {
             if !graph
                 .members

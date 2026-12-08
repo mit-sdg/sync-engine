@@ -311,6 +311,99 @@ mod state_access {
         }
     }
 
+    impl State {
+        pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {
+            self.reviews
+                .persist(_store, &format!("{_instance}.{}", "Reviews"));
+            self.pinned_reviews
+                .persist(_store, &format!("{_instance}.{}", "Reviews.Pinned"));
+        }
+        pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
+            schema.concepts.push((instance.into(), "Reviewing".into()));
+            if !schema
+                .normalizations
+                .iter()
+                .any(|(name, _)| name == "Rating")
+            {
+                schema.normalizations.push((
+                    "Rating".into(),
+                    <values::Rating as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            if !schema.normalizations.iter().any(|(name, _)| name == "Note") {
+                schema.normalizations.push((
+                    "Note".into(),
+                    <values::Note as engine::wire::Wire>::NORMALIZATION_VERSION,
+                ));
+            }
+            use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Reviews"),
+                kind: BlockKind::Owned(Collection::Seq),
+                row: Row {
+                    fields: vec![
+                        Field {
+                            name: "item".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Items")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "reviewer".into(),
+                            optional: false,
+                            atom: Atom::Identity(format!("{instance}.{}", "Reviewers")),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "rating".into(),
+                            optional: false,
+                            atom: Atom::Value("Rating".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                        Field {
+                            name: "note".into(),
+                            optional: true,
+                            atom: Atom::Value("Note".into()),
+                            collection: None,
+                            pair: None,
+                            stages: vec![],
+                        },
+                    ],
+                    unique: vec![vec!["item".into(), "reviewer".into()]],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Reviewers"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Items"),
+                kind: BlockKind::Parameter(Collection::Set),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+            schema.blocks.push(Block {
+                name: format!("{instance}.{}", "Reviews.Pinned"),
+                kind: BlockKind::Subset(Collection::Seq),
+                row: Row {
+                    fields: vec![],
+                    unique: vec![],
+                },
+            });
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum ReviewRefusal {
         /// the reviewer has already reviewed the item
