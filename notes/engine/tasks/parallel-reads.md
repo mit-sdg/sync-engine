@@ -34,7 +34,13 @@ writes; nothing changes for concept code or the language.
    503, as for writes). Writes, `after` runs, the writer handle's work,
    snapshots, and shutdown stay on the writer. The forum's `serve.rs`
    exposes the reader count.
-5. **Shutdown:** stop accepting, drain both queues, then as before.
+5. **The writer's batching rule, now that reads leave its queue:** sync at
+   once when no write is waiting, otherwise after 64 writes or 2 ms (as
+   group commit built it). With reads on their own threads, the writer's
+   queue holds only writes, so batches can grow; measured before this step
+   (reads still serial on the writer): 1.44 writes per sync and only 5.5%
+   more throughput, because a read sat between most writes.
+6. **Shutdown:** stop accepting, drain both queues, then as before.
 
 ## Tests
 
