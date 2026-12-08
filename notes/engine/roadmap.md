@@ -188,9 +188,19 @@ tests. The second, whole-transport review's fixes: done (cookie clearing,
 a dead writer stops the server, response write deadline, decoded-input
 budget, browser-stable paths, the client checks answers, capped faults;
 42 transport tests; 517 in all; the transport about 2,500 lines with the
-client generator). Running: a third review round (Astra, Sol). Then fresh GPT reviews until happy. Also done: `crates/examples`
+client generator). The third review round: Astra's findings being fixed
+(client number checks on raw text, failed `after` runs bounded, exits that
+never wait on stderr, stricter error forms, `committed` only for writing
+requests); Sol was blocked by its provider's safety filter, so Opus reviews
+in its place. Then fresh GPT reviews until happy. Also done: `crates/examples`
 renamed to `crates/codegen-tests`.
 
 After it, for a forum a class can use: persistence; then accounts by
 invitation (commons' Inviting, outside the forum port), mail delivery and
-timers (the outside world); then adapting commons' frontend (`api.ts`).
+timers (the outside world: also reclaiming expired sessions); then adapting
+commons' frontend (`api.ts`). Found by the third transport review, for the
+forum itself: its reads answer without a session (commons' HTTP edge
+required sign-in for all but login, setup, and accepting an invitation;
+the language has no app-wide guard, so each request would check it: a
+decision for the lead designer); feed and thread reads need paging and a
+post size bound; disabled setup should not run password hashing.
