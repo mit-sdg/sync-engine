@@ -270,5 +270,9 @@ smaller faults; fixed (b572862d, journal format v4, 660 tests; decisions in
 09, "After the review"); the re-review found three more (what a client
 hears when the server stops with its answer waiting, the clock after a
 restart, a silent default), fixed in b29b36b4 (666 tests); both reviewers
-HAPPY; 4, the benchmark rerun (one core, and four cores
-against commons on four): running; 5, the slides updated with the new numbers.
+HAPPY; 4, the benchmark rerun: done (344 req/s on one core, 380 on four,
+against commons main's 17 and 24; [forum-comparison.md](forum-comparison.md)
+4b), which showed that each reply journals the whole order of the forum's
+posts (67 KB), so the single writer is now the limit; 5, the slides
+updated (2, 13, 14, 16, 17, 18, 20). Next: journal order edits, not whole
+orders (advisor round 28; [task](tasks/order-edits.md)): running.

@@ -207,3 +207,30 @@ forum's single writer against commons' Bun event loop plus a multi-threaded
 `mongod`; commons' full app includes its course features; commons' main
 needed setup changes for its seed (active seats, the Everyone audience, the
 current pin API), not for the timed requests.
+
+### 4b. After group commit and parallel reads (2026-12-08, later)
+
+The same harness and data, two runs per configuration at 100 users on a
+quiet machine; the new forum and commons `main` rerun the same day, the
+ported version's numbers reused from above.
+
+| Users | New forum, 1 core | New forum, 4 cores | Commons main, 1 core | Commons main, 4 cores |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 212 | 194 | 5.2 | 6.0 |
+| 10 | 325 | 371 | 6.8 | 10.1 |
+| 50 | 344 | 408 | 11.9 | 14.2 |
+| 100 | 344 | 380 | 17.0 | 23.7 |
+
+At one user, p50: latest threads 10 ms against 836 ms (commons `main`, one
+core), open a thread 1.3 against 60, inbox 1.4 against 96, reply 15.6
+against 84 (commons answers only 8 to 16 requests of each kind at one user
+in the window, so its medians are rough). At 100 users the new forum's
+read p99 was 44 ms on one core after the window's first 2 s.
+
+Four cores add only 10% for the new forum, for two reasons. The one-feed
+limit queues each user 1.6 to 1.8 s for the feed: without it (the new forum
+only, not comparable to commons) the rate is 545 on one core and 598 on
+four. And the single writer is now the limit: each reply journals the
+whole order of the forum's posts (67 KB a record; the log fills a 64 MB
+segment every ~20 s, and each checkpoint pauses writes about 1 s). Recording
+only the edit is the next step ([08](08-persistence.md), "Order edits").
