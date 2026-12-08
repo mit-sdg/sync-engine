@@ -262,7 +262,10 @@ on the writer between writes). 2, parallel reads: done (641 tests; a
 300-kill soak verified 14,681 acknowledged writes and 16,305 released reads;
 at 100 users, 245 to 351 req/s on one core and 247 to 382 on four, read p99
 214 to 49 ms and 203 to 40 ms; write p99 rose, 230 to 533 ms and 219 to 783
-ms, all from one burst at the start of the window while writes are synced
-about two at a time; the batching rule is being measured). 3, a fresh
-review round of both: running; 4, the benchmark rerun (one core, and four cores
+ms, mostly from one burst at the start of the window while writes were
+synced about two at a time; now 64 writes or 10 ms). 3, a fresh review
+round of both: two reviewers found a time-order race, a torn-batch
+recovery refusal, `after` runs missed by a follow-up read, and three
+smaller faults; fixed (b572862d, journal format v4, 660 tests; decisions in
+09, "After the review"); the re-review is running; 4, the benchmark rerun (one core, and four cores
 against commons on four); 5, the slides updated with the new numbers.
