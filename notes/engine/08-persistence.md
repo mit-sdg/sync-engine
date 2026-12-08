@@ -260,6 +260,19 @@ now say exactly:
 - `verify --expect <seq>` checks a backup against an independently recorded
   sequence.
 
+## The fault model (decided 2026-12-08, after the second review)
+
+Persistence is built for a **local file system that honors `fsync`**. A
+crash (process kill, power loss) can leave the end of the last segment
+torn in any way: a frame cut short, a length written without its payload,
+a zero-filled or garbage extent. Recovery treats everything from the first
+bad frame to the end of the last segment as a torn tail, and truncates it,
+**only if no valid frame with a later sequence exists anywhere after it**;
+otherwise it refuses, naming the file and offset. Damage to data that was
+already synced (media corruption) is outside the model; in the very last
+record it cannot be told apart from a torn append, so it is truncated with
+a loud warning, and anywhere else it refuses to start.
+
 ## Measured (2026-12-08, release build, ext4)
 
 One million change sets (a 250 MB log) start to HTTP readiness in 2.87 s;
