@@ -275,10 +275,11 @@ against commons main's 17 and 24; [forum-comparison.md](forum-comparison.md)
 4b), which showed that each reply journals the whole order of the forum's
 posts (67 KB), so the single writer is now the limit; 5, the slides
 updated (2, 13, 14, 16, 17, 18, 20). Next: journal order edits, not whole
-orders (advisor round 28; [task](tasks/order-edits.md)): built (11c36eda,
-format v5, 672 tests; a reply's change set 90 KB to 4.6 KB; 515 req/s on
-one core and 498 on four, write p99 387 to 53 ms; checkpoints at this rate
-from ~180 to ~14 an hour); review running. Still growing with the data,
+orders (advisor round 28; [task](tasks/order-edits.md)): done (11c36eda,
+cd3cc544, and the review's simplification; format v5, 678 tests; both
+reviewers HAPPY; a reply's change set 90 KB to 4.6 KB; 501 req/s on one
+core, write p99 54 ms; checkpoints at this rate from ~180 to ~14 an hour;
+forum-comparison 4c); slides updated. Still growing with the data,
 to decide later: rows with collection fields are rewritten whole, and mail
 and notification history is kept without limit (9.5 MB and 2.3 MB of the
 benchmark store).

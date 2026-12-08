@@ -234,3 +234,19 @@ four. And the single writer is now the limit: each reply journals the
 whole order of the forum's posts (67 KB a record; the log fills a 64 MB
 segment every ~20 s, and each checkpoint pauses writes about 1 s). Recording
 only the edit is the next step ([08](08-persistence.md), "Order edits").
+
+### 4c. After order edits in the journal (2026-12-08, evening)
+
+Journal format v5 records only the edit to an ordered set, so a reply's
+change set fell from 90 KB to 4.6 KB and the log grows 12 times slower.
+Same harness, two runs each at 100 users on a quiet machine; commons
+`main`'s numbers reused from 4b.
+
+| At 100 users | New forum, 1 core | New forum, 4 cores | Commons main, 1 core | Commons main, 4 cores |
+| --- | ---: | ---: | ---: | ---: |
+| Requests/s | 501 | 491 | 17.0 | 23.7 |
+| Read p99 after 2 s | 27 ms | 24 ms | 9,257 ms | 6,578 ms |
+| Write p99 after 2 s | 35 ms | 35 ms | 4,909 ms | 3,068 ms |
+
+Four cores add nothing here because the one-feed limit caps the rate
+(each user waits over a second for the feed slot).
