@@ -184,7 +184,11 @@ after commit, startup checks): done (about 1,830 lines; 35 HTTP tests). 3,
 the generated `client.ts`: done (forum and Blog snapshots, `tsc --strict`,
 a live Bun test). 4, the forum served: done; commons' 411 fixture steps
 replay over real HTTP, 410 match (the commons fixture bug asserted). 508
-tests. Running: a second, whole-transport review (Astra, Sol). Then fresh GPT reviews until happy. Also done: `crates/examples`
+tests. The second, whole-transport review's fixes: done (cookie clearing,
+a dead writer stops the server, response write deadline, decoded-input
+budget, browser-stable paths, the client checks answers, capped faults;
+42 transport tests; 517 in all; the transport about 2,500 lines with the
+client generator). Running: a third review round (Astra, Sol). Then fresh GPT reviews until happy. Also done: `crates/examples`
 renamed to `crates/codegen-tests`.
 
 After it, for a forum a class can use: persistence; then accounts by
