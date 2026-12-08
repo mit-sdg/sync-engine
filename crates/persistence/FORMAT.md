@@ -1,84 +1,184 @@
-# Journal format version 1
+# Journal format version 2
 
-The writer takes the exclusive operating-system lock on `LOCK` before
-reading the journal. It holds the lock until the journal is dropped.
-New journal files use mode 0600, subject to the process umask.
+A store is a directory of log segments and checkpoints. Each numbered file
+starts with a header frame. All binary integers are unsigned and
+little-endian. The unpublished version 1 format used a different frame
+prefix and schema description.
 
 ## Files and frames
 
 | Name | Contents |
 | --- | --- |
-| `log-N` | Header followed by commit frames starting at sequence N. The active segment can be empty after its header. |
-| `snap-N` | Header and one snapshot frame at sequence N, the latest commit included in the snapshot. |
-| `LOCK` | Lock file. |
-| `.pending` | Unpublished staging file. Readers ignore it. |
+| `log-N` | Log header and consecutive commit frames starting at sequence N. The active segment may contain only its header. |
+| `snap-N` | Snapshot header and one snapshot frame, both at sequence N. |
+| `LOCK` | Operating-system lock file. The writer locks it before reading and explicitly unlocks it when dropped. |
+| `.pending` | Staging file. Readers ignore it. |
 
-Sequence numbers start at 1 and use unpadded decimal in file names.
-Every header, commit, and snapshot is a frame.
+Sequence numbers start at 1. File names use unpadded decimal.
 
 | Bytes | Field |
 | --- | --- |
-| 0–3 | Payload size in bytes, unsigned little-endian 32-bit integer |
-| 4–7 | CRC32C, unsigned little-endian 32-bit integer |
-| 8–15 | Sequence, unsigned little-endian 64-bit integer |
-| 16 onward | Strict UTF-8 wire JSON payload |
+| 0–3 | Payload size as a 32-bit integer |
+| 4–7 | CRC32C as a 32-bit integer |
+| 8–15 | Sequence as a 64-bit integer |
+| 16–19 | Bitwise complement of the payload size as a 32-bit integer |
+| 20 onward | Exactly the declared number of UTF-8 JSON bytes |
 
-CRC32C covers the length, sequence, and payload in that order. A header
-uses the sequence in its file name. The header JSON has `version` (1),
-`kind` (`log` or `snapshot`), `store` (16 random bytes as 32 hexadecimal
-digits), and `schema`. The schema names concepts, value normalizations,
-parameters, blocks, fields, value types, and uniqueness constraints.
+CRC32C covers bytes 0–3, bytes 8–15, and the payload, in that order. Use
+reflected polynomial `0x82f63b78`, initial state `0xffffffff`, and final
+XOR `0xffffffff`. Check the complemented size before trusting the frame
+extent.
 
-A commit carries `request`, `time`, `trace`, and `changes`. Each change
-names its `block` and has one target. `counter` stores the latest identity
-number. `id` targets a row. `singleton` targets a singleton. The latter
-two carry an optional `value` whose absence removes the stored entry.
-`order` lists the identities in a sequence. A snapshot carries `trace`
-and `state`, with state using the same change representation.
-Journal metadata uses plain integers through the JavaScript safe
-integer limit and decimal strings for larger unsigned values.
+The header frame uses the sequence in the file name. Its JSON object
+has `version` (2), `kind` (`"log"` or `"snapshot"`), `store` (16 random
+bytes rendered as 32 hexadecimal digits), and `schema`.
 
-## Example commit
+## JSON and values
 
-```json
-{"request":"add","time":101,"trace":0,"changes":[{"block":"Example.Items","counter":1}]}
-```
+Payloads use one UTF-8 JSON value with standard JSON whitespace. Object keys
+are unique after unescaping. Strings follow JSON escaping and Unicode rules,
+including paired surrogate escapes. Arrays and objects can nest at most 64
+levels, counting the outermost container as one. Numbers in plain JSON
+syntax are signed base-10 integers in the range
+−9,007,199,254,740,991 through 9,007,199,254,740,991, without a fractional
+part, exponent, plus sign, or leading zeroes.
 
-At sequence 1, the 88-byte payload gives a CRC32C of `0xfac6b46f`.
+Journal metadata integers are unsigned 64-bit values. Through the safe
+integer limit they are JSON integers. Above it they are decimal strings in
+canonical form, without leading zeroes or a sign.
 
-```text
-58 00 00 00 6f b4 c6 fa 01 00 00 00 00 00 00 00
-7b 22 72 65 71 75 65 73 74 22 3a 22 61 64 64 22
-2c 22 74 69 6d 65 22 3a 31 30 31 2c 22 74 72 61
-63 65 22 3a 30 2c 22 63 68 61 6e 67 65 73 22 3a
-5b 7b 22 62 6c 6f 63 6b 22 3a 22 45 78 61 6d 70
-6c 65 2e 49 74 65 6d 73 22 2c 22 63 6f 75 6e 74
-65 72 22 3a 31 7d 5d 7d
-```
+In stored values a singleton-key object `{"$decimal":"1.25"}` represents a
+decimal variant with the given text. A singleton-key object
+`{"$integer":"9007199254740992"}` represents a signed 128-bit integer
+outside the plain JSON range, as canonical decimal text. An ordinary
+object whose sole key is `$decimal`, `$integer`, or `$object` is wrapped
+as `{"$object":{…}}`. The inner object's key is literal and its values
+still use these rules. This preserves tagged values and ordinary JSON
+objects even when their spellings coincide.
+
+A wire identity is a string `origin~number`. The origin is the canonical
+name of an allocating block. The number is a nonzero unsigned 64-bit
+integer in unpadded decimal.
+
+## Schema
+
+The header's `schema` object contains these arrays in declaration order.
+
+| Key | Entries |
+| --- | --- |
+| `concepts` | `[instanceName, conceptName]` |
+| `normalizations` | `[instanceValueTypePath, version]`, such as `["Topics.Name",1]` |
+| `parameters` | `[instanceParameterPath, [allowedOriginPath, …]]` |
+| `containments` | `[subjectPath, targetSubsetPath]` |
+| `blocks` | Block objects |
+
+Paths use dots between an instance, declaration, and any qualifier or
+nested name. A block is `{"name": path, "kind": kind, "row": row}`. The
+`kind` tuple has one of these forms.
+
+| Form | Meaning |
+| --- | --- |
+| `["owned", collection]` | Allocating set or sequence |
+| `["parameter", collection]` | Set or sequence using outside identities |
+| `["subset", collection]` | Subset with its own rows or membership |
+| `["singleton", required]` | Singleton |
+| `["singleton-subset", required]` | Singleton subset with one member identity when present |
+
+A collection is `"set"` or `"seq"`. A `required` value is a boolean.
+
+A row description is `{"fields":[field, …],"unique":[[fieldName, …], …]}`.
+Each field has `name` (string), `optional` (boolean), and `atom` (tuple).
+It may also have `collection`, `pair` (a row description on each
+owner–element pair), or `stages` (an array of `[classificationValue, row]`
+tuples). Omission means that the field has no such property.
+
+| Atom form | Meaning |
+| --- | --- |
+| `["value", typeName]` | Named value type, with its app-defined wire codec |
+| `["identity", declarationPath]` | Member of the named declaration |
+| `["classification", typeName, [valueName, …]]` | Named classification and its possible values |
+
+## Changes and row layouts
+
+A commit is `{"request":string,"time":uint,"trace":uint,"changes":[change, …]}`.
+A transition commit also has `"checkpoint":[change, …]`. A snapshot is
+`{"trace":uint,"state":[change, …]}`. A snapshot or transition checkpoint
+contains the complete state, with its counters, current rows, singleton
+presence, and sequence orders. The checkpoint replaces all prior state and
+already contains the transition commit's changes.
+
+Every change has a string `block` and exactly one of these targets.
+
+| Target | Meaning |
+| --- | --- |
+| `"counter":uint` | Latest allocated number in an owned block |
+| `"id":identity` | Row identified by its wire identity |
+| `"singleton":true` | Singleton or singleton subset |
+| `"order":[identity, …]` | Entire sequence order, with each member exactly once |
+
+A row or singleton change may have `value`. Omission removes the row or
+clears the singleton. JSON `null` is the value of a **present** fieldless
+row or singleton. A singleton subset has `[identity, row]` as its value,
+where the row can be fieldless. A row with fields is an object keyed by
+field name.
+
+An optional field is absent when omitted or encoded as `null`. A present
+value normally uses its inner encoding. When that encoding is `null` or
+a singleton-key `$some` object, it is wrapped as `{"$some": inner}`.
+Collections are arrays. A collection with pair fields uses
+`[element, pairRow]` entries. A classification without stages is a string.
+A staged classification is `{"kind": classificationValue,"fields":{…}}`.
+For a stage with no fields, `fields` is an empty object.
+
+The reserved `$after.pending` sequence carries row values
+`{"reaction":name,"version":uint,"payload":{…}}`. The app decodes pending
+runs against its current reactions. The reserved `$after.failed` sequence
+stores historical values `{"reaction":name,"payload":{…},"error":text,
+"now":uint,"seed":uint}`. The historical payload is available without the
+reaction's code. The unsigned `now` and `seed` use the stored-value
+integer encoding. The failed rows use identities from `$after.pending`.
 
 ## Publication and recovery
 
-The first log is published with the complete creation and startup record.
-An ordinary append syncs data before the app releases its answer. On an
-I/O failure the journal stops accepting writes. A commit that received
-no answer can still be present after restart.
+New files use mode 0600 and a newly created data directory uses 0700,
+subject to the process umask. The writer syncs
+staged data, renames the file into place, and syncs the directory. The first
+log includes the complete creation and startup commit. For an ordinary
+checkpoint at N, the writer publishes `log-(N+1)` before `snap-N`. A
+schema transition has its own segment with a complete checkpoint in its
+first commit. It counts as a checkpoint for retention.
 
-The writer syncs staged data, renames it into place, and syncs the
-directory. It publishes the empty successor segment before its snapshot.
-A schema transition first publishes a segment whose initial commit also
-contains a complete `checkpoint` in the new schema. That commit is the
-replay boundary if the schema transition's snapshot is damaged. A normal
-checkpoint uses the current sequence and creates no commit.
+Ordinary appends sync data before the app releases its answer. An I/O
+failure stops writes. A commit can survive even when the client received
+no answer. Crash durability requires the local filesystem and device to
+honor sync requests.
 
-Recovery checks the retained files and uses the newest valid snapshot or a
-later schema transition checkpoint. The writer truncates and syncs a
-damaged final frame in the active segment. The reader refuses an invalid
-sequence or payload whose checksum passes. CRC detects damage but cannot
-tell whether a checksum-bad final frame was torn before acknowledgement
-or suffered later storage corruption. Crash durability assumes the local
-filesystem and device honor sync requests.
+Recovery selects the latest valid checkpoint and applies later commits in
+sequence order. The writer retains the two newest checkpoint generations
+and the log needed to replay from the older one. Until there is a second
+checkpoint, it retains the creation log. Damaged snapshot frames permit
+fallback to the preceding generation when its history is available.
+Visible sequence gaps, missing snapshot successors, mixed store IDs, and
+checksummed records with invalid payloads cause recovery to fail.
 
-Pruning retains the newest and previous usable snapshots and the log after
-the previous snapshot. The first snapshot also retains the creation log
-for fallback. Point-in-time dumps are limited to the recoverable retained
-history.
+Recovery follows frame lengths. Incomplete prefixes, incomplete payloads
+with a valid length check, or checksum failures may be repaired only at
+the end of the final log segment. Interior damage and a mismatched length
+check cause recovery to fail. A writable open truncates the torn frame and
+syncs the result. A read-only inspection leaves the file intact. CRC
+cannot distinguish a torn append from corruption of a fully written final
+frame.
+
+## Byte fixture
+
+The fixture contains `log-1`, `snap-1`, and `log-2`. Sequence 1 creates an
+owned item and a fieldless optional flag whose value is absent. Sequence 2
+changes the schema, stores a present fieldless flag, and adds a singleton
+with fields. The transition commit carries the full new state. The
+expected decoded state is in `expected.json`. [Fixture](tests/fixtures/transition)
+
+Run the independent reader with Bun.
+
+```sh
+bun crates/persistence/tests/read-format.mjs crates/persistence/tests/fixtures/transition
+```

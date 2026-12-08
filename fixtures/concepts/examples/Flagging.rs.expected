@@ -318,26 +318,14 @@ mod state_access {
         }
         pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
             schema.concepts.push((instance.into(), "Flagging".into()));
-            if !schema
-                .normalizations
-                .iter()
-                .any(|(name, _)| name == "Reason")
-            {
-                schema.normalizations.push((
-                    "Reason".into(),
-                    <values::Reason as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
-            if !schema
-                .normalizations
-                .iter()
-                .any(|(name, _)| name == "Explanation")
-            {
-                schema.normalizations.push((
-                    "Explanation".into(),
-                    <values::Explanation as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
+            schema.normalizations.push((
+                format!("{instance}.{}", "Reason"),
+                <values::Reason as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
+            schema.normalizations.push((
+                format!("{instance}.{}", "Explanation"),
+                <values::Explanation as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row, Stage};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Flags"),

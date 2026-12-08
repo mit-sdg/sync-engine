@@ -38,9 +38,22 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
     );
     for value in &model.schema.value_types {
         let ty = crate::names::identifier(value);
-        let _ = writeln!(out, "if !schema.normalizations.iter().any(|(name, _)| name == {value:?}) {{
-            schema.normalizations.push(({value:?}.into(), <values::{ty} as engine::wire::Wire>::NORMALIZATION_VERSION));
-        }}");
+        let _ = writeln!(
+            out,
+            "schema.normalizations.push((format!(\"{{instance}}.{{}}\", {value:?}), <values::{ty} as engine::wire::Wire>::NORMALIZATION_VERSION));"
+        );
+    }
+    for rule in &model.schema.containments {
+        let set = &rule.set;
+        let subject = rule
+            .subject
+            .as_ref()
+            .map_or_else(|| set.clone(), |name| format!("{set}.{name}"));
+        let target = format!("{set}.{}", rule.target);
+        let _ = writeln!(
+            out,
+            "schema.containments.push((format!(\"{{instance}}.{{}}\", {subject:?}), format!(\"{{instance}}.{{}}\", {target:?})));"
+        );
     }
     if model.blocks.iter().any(|block| kind(block.kind).is_some()) {
         out.push_str("use engine::persistence::{Block, BlockKind, Row");

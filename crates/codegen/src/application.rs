@@ -286,13 +286,8 @@ impl App<'_> {
         } else {
             ""
         };
-        let app_after = if self.has_after {
-            ", after: AfterQueue"
-        } else {
-            ""
-        };
         let _ = writeln!(out, "}}\nstruct Cx<'a> {{ states: &'a States, concepts: &'a Concepts, wire: &'a WireCx{cx_after} }}
-            pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx{app_after}, traces: runtime::Traces }}");
+            pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx, after: AfterQueue, traces: runtime::Traces }}");
         for i in &self.instances {
             let _ = writeln!(
                 out,
@@ -366,8 +361,7 @@ impl App<'_> {
         out.push_str("| {\n");
         self.dispatch_reactions("startup", &self.program.graph.started, None, out);
         out.push_str("Ok(())\n}).map_err(|error| match error { Failure::Fault(fault) => fault, Failure::Refused(code) => Fault::execution(code) })?;\n");
-        let after = if self.has_after { ", after" } else { "" };
-        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire{after}, traces: runtime::Traces::default() }})\n}}
+        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire, after, traces: runtime::Traces::default() }})\n}}
             pub fn wire(&self) -> &WireCx {{ &self.wire }}
             pub fn trace(&self, id: TraceId) -> Option<&Fault> {{ self.traces.get(id) }}
             pub fn snapshot(&self) -> Result<Snapshot, LoadError> {{ self.store.snapshot(&self.wire) }}

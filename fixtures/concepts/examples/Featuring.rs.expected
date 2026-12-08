@@ -150,12 +150,10 @@ mod state_access {
         }
         pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
             schema.concepts.push((instance.into(), "Featuring".into()));
-            if !schema.normalizations.iter().any(|(name, _)| name == "Time") {
-                schema.normalizations.push((
-                    "Time".into(),
-                    <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
+            schema.normalizations.push((
+                format!("{instance}.{}", "Time"),
+                <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Items"),

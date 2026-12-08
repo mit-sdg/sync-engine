@@ -16,7 +16,7 @@ fn field(name: &str, optional: bool) -> Field {
 fn schema() -> SchemaDescription {
     SchemaDescription {
         concepts: vec![("Topics".into(), "Categorizing".into())],
-        normalizations: vec![("Text".into(), 1)],
+        normalizations: vec![("Topics.Text".into(), 1)],
         blocks: vec![Block {
             name: "Topics.Categories".into(),
             kind: BlockKind::Owned(Collection::Set),
@@ -142,8 +142,8 @@ fn refuses_incompatible_changes_with_the_stored_names() {
     current.normalizations[0].1 = 2;
     check(
         current,
-        SchemaIssue::ChangedValueNormalization("Text".into()),
-        "Changed normalization of value type Text",
+        SchemaIssue::ChangedValueNormalization("Topics.Text".into()),
+        "Changed normalization of value type Topics.Text",
     );
 
     let mut current = stored.clone();
@@ -153,4 +153,93 @@ fn refuses_incompatible_changes_with_the_stored_names() {
         SchemaIssue::ChangedBlock("Topics.Categories".into()),
         "Changed kind of stored declaration Topics.Categories",
     );
+}
+
+#[test]
+fn refuses_replaced_concepts_removed_constraints_and_changed_bindings() {
+    let mut stored = schema();
+    stored
+        .parameters
+        .push(("Topics.P".into(), vec!["Topics.Categories".into()]));
+    stored.containments.push((
+        "Topics.Categories".into(),
+        "Topics.Categories.Visible".into(),
+    ));
+    stored.blocks[0].row.unique.push(vec!["name".into()]);
+    let mut current = stored.clone();
+    current.concepts[0].1 = "Different".into();
+    current.parameters.clear();
+    current.blocks[0].row.unique.clear();
+    current.normalizations.clear();
+    current.containments.clear();
+    assert_eq!(
+        current.compatibility(&stored, &[]).unwrap_err(),
+        [
+            SchemaIssue::ChangedConcept("Topics".into()),
+            SchemaIssue::RemovedUnique {
+                block: "Topics.Categories".into(),
+                fields: vec!["name".into()]
+            },
+            SchemaIssue::ChangedParameter("Topics.P".into()),
+            SchemaIssue::ChangedValueNormalization("Topics.Text".into()),
+            SchemaIssue::ChangedContainment {
+                subject: "Topics.Categories".into(),
+                target: "Topics.Categories.Visible".into(),
+            },
+        ]
+    );
+
+    let mut current = stored.clone();
+    current.parameters[0].1[0] = "Other.Items".into();
+    current.containments.push((
+        "Topics.Categories.Highlighted".into(),
+        "Topics.Categories.Visible".into(),
+    ));
+    assert!(matches!(
+        current.compatibility(&stored, &[]).unwrap_err().as_slice(),
+        [
+            SchemaIssue::ChangedParameter(_),
+            SchemaIssue::ChangedContainment { .. }
+        ]
+    ));
+}
+
+#[test]
+fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
+    let mut stored = schema();
+    stored
+        .parameters
+        .push(("Topics.P".into(), vec!["Topics.Categories".into()]));
+    stored.containments.push((
+        "Topics.Categories".into(),
+        "Topics.Categories.Visible".into(),
+    ));
+    stored.blocks[0].row.unique.push(vec!["name".into()]);
+    let mut current = stored.clone();
+    current.concepts[0].0 = "Sections".into();
+    current.normalizations[0].0 = "Sections.Text".into();
+    current.parameters[0] = ("Sections.P".into(), vec!["Sections.Categories".into()]);
+    current.containments[0] = (
+        "Sections.Categories".into(),
+        "Sections.Categories.Public".into(),
+    );
+    let block = &mut current.blocks[0];
+    block.name = "Sections.Categories".into();
+    block.row.fields[0].name = "title".into();
+    block.row.unique[0][0] = "title".into();
+    let aliases = [
+        Alias {
+            original: "Topics",
+            current: "Sections",
+        },
+        Alias {
+            original: "Topics.Categories.Visible",
+            current: "Sections.Categories.Public",
+        },
+        Alias {
+            original: "Topics.Categories.name",
+            current: "Sections.Categories.title",
+        },
+    ];
+    assert_eq!(current.compatibility(&stored, &aliases), Ok(()));
 }

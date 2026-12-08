@@ -122,6 +122,7 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
                 &mut self.store,
                 &mut self.traces,
                 next,
+                &engine::wire::WireCx::default(),
                 |_| "Fails",
                 |_, _| Err(Exit::Aborted("Rejected")),
             )
@@ -161,8 +162,11 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
     assert_eq!(failed.len(), 256);
     assert!(app.trace(TraceId(0)).is_none());
     for (run, failed) in (1..257).zip(failed) {
-        assert_eq!((failed.run, failed.trace), (run, TraceId(run)));
-        assert!(app.trace(failed.trace).is_some());
+        assert_eq!(failed.reaction, "Fails");
+        assert_eq!(failed.payload, Value::Integer(run.into()));
+        assert!(failed.error.contains("Rejected"));
+        assert_eq!((failed.now, failed.seed), (run + 1, run + 1000));
+        assert!(app.trace(TraceId(run)).is_some());
     }
     let expected: Vec<_> = (0..257)
         .map(|id| {

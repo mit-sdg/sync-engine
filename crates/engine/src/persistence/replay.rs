@@ -6,44 +6,9 @@ use crate::{
 };
 
 use super::{
-    Alias, BlockKind, Change, Collection, LoadError, Replay, SchemaDescription, schema,
+    Alias, BlockKind, Change, LoadError, Replay, SchemaDescription, schema,
     storage::{Storage, state_error},
 };
-
-#[derive(Default)]
-struct BlockState {
-    counter: Option<u64>,
-    rows: BTreeMap<String, Value>,
-    singleton: Option<Option<Value>>,
-    order: Option<Vec<String>>,
-}
-
-impl BlockState {
-    fn apply(&mut self, change: Change, wire: &WireCx) -> Result<(), LoadError> {
-        match change {
-            Change::Counter { block, last } => {
-                if self.counter.is_some_and(|previous| previous > last) {
-                    return Err(state_error(&block, "Identity counter went backwards"));
-                }
-                self.counter = Some(last);
-            }
-            Change::Row { block, id, value } => {
-                let id = wire
-                    .persisted_identity(&id)
-                    .and_then(|id| wire.persisted_name(id))
-                    .map_err(|error| state_error(&block, error.to_string()))?;
-                if let Some(value) = value {
-                    self.rows.insert(id, value);
-                } else {
-                    self.rows.remove(&id);
-                }
-            }
-            Change::Singleton { value, .. } => self.singleton = Some(value),
-            Change::Order { members, .. } => self.order = Some(members),
-        }
-        Ok(())
-    }
-}
 
 pub(crate) fn restore(
     storage: &[Storage],
@@ -56,59 +21,18 @@ pub(crate) fn restore(
     current
         .compatibility(&replay.schema, aliases)
         .map_err(LoadError::Schema)?;
-    if replay.snapshot.is_none() && replay.changes.is_empty() {
-        return Err(state_error("store", "Missing store creation"));
-    }
-    let old_blocks: BTreeMap<_, _> = replay
-        .schema
-        .blocks
-        .iter()
-        .map(|block| (block.name.as_str(), schema::renamed(&block.name, aliases)))
-        .collect();
-    let mut blocks = BTreeMap::<&str, BlockState>::new();
-    let changes = replay
-        .snapshot
-        .into_iter()
-        .flat_map(|snapshot| snapshot.state)
-        .chain(replay.changes.into_iter().flat_map(|commit| commit.changes));
-    for change in changes {
-        let name = change.block();
-        let Some(current_name) = old_blocks.get(name) else {
-            return Err(state_error(
-                name,
-                "Declaration is absent from the stored schema",
-            ));
-        };
-        blocks
-            .entry(current_name.as_str())
-            .or_default()
-            .apply(change, wire)?;
-    }
-    let mut wire = wire.clone();
+    let state = replay.fold(|id| {
+        wire.persisted_identity(&id)
+            .and_then(|id| wire.persisted_name(id))
+    })?;
+    let mut blocks = BTreeMap::new();
     let mut stored = BTreeMap::new();
-    for old in &replay.schema.blocks {
+    let mut raw = state.blocks;
+    let mut wire = wire.for_persistence();
+    for old in &state.schema.blocks {
         let name = schema::renamed(&old.name, aliases);
-        let state = blocks.get(name.as_str());
-        if matches!(old.kind, BlockKind::Owned(_))
-            && state.is_none_or(|state| state.counter.is_none())
-        {
-            return Err(state_error(&name, "Missing identity counter"));
-        }
-        if matches!(
-            old.kind,
-            BlockKind::Owned(Collection::Seq)
-                | BlockKind::Parameter(Collection::Seq)
-                | BlockKind::Subset(Collection::Seq)
-        ) && state.is_none_or(|state| state.order.is_none())
-        {
-            return Err(state_error(&name, "Missing sequence order"));
-        }
-        if matches!(
-            old.kind,
-            BlockKind::Singleton { .. } | BlockKind::SingletonSubset { .. }
-        ) && state.is_none_or(|state| state.singleton.is_none())
-        {
-            return Err(state_error(&name, "Missing singleton value"));
+        if let Some(state) = raw.remove(&old.name) {
+            blocks.insert(name.clone(), state);
         }
         stored.insert(name, old);
     }
@@ -179,7 +103,7 @@ pub(crate) fn restore(
             || state.counter.is_some()
             || state.order.is_some()
         {
-            return Err(state_error(name, "No storage for declaration"));
+            return Err(state_error(&name, "No storage for declaration"));
         }
     }
     Ok(())

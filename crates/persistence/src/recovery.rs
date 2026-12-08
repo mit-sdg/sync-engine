@@ -1,6 +1,9 @@
 mod startup;
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use engine::{
     TraceId,
@@ -12,22 +15,22 @@ use engine::{
 use crate::{
     codec::{self, Header, Kind, StoreId},
     files::{self, Catalog, Entry},
-    frame::{self, Frame},
+    frame::{ReadFrame, Reader},
 };
 
 use startup::StartupLog;
 
-pub(crate) enum Retain {
-    History,
-    #[allow(dead_code, reason = "the inspection command always retains history")]
-    Startup,
+#[derive(Clone, Copy)]
+pub(crate) struct Boundary {
+    pub sequence: u64,
+    pub log_start: u64,
 }
 
-pub(crate) struct Checkpoint {
-    pub at: JournalLocation,
-    pub snapshot: Snapshot,
-    pub trace: TraceId,
-    pub schema: SchemaDescription,
+struct Checkpoint {
+    at: JournalLocation,
+    snapshot: Snapshot,
+    trace: TraceId,
+    schema: SchemaDescription,
 }
 
 pub(crate) struct Record {
@@ -35,14 +38,30 @@ pub(crate) struct Record {
     pub commit: ChangeSet,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Scan {
+    Replay { until: u64 },
+    Log,
+    Startup,
+}
+
+impl Scan {
+    fn until(self) -> u64 {
+        match self {
+            Self::Replay { until } => until,
+            Self::Log | Self::Startup => u64::MAX,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct History {
     pub id: Option<StoreId>,
     pub records: Vec<Record>,
-    pub snapshots: Vec<Checkpoint>,
-    checkpoints: Vec<Checkpoint>,
+    checkpoint: Option<Checkpoint>,
     startup: Option<StartupLog>,
-    pub genesis: Option<(JournalLocation, SchemaDescription)>,
+    pub retained: Option<Boundary>,
+    genesis: Option<(JournalLocation, SchemaDescription)>,
     pub active: Option<PathBuf>,
     pub last: u64,
     pub log_growth: Option<LogGrowth>,
@@ -51,36 +70,20 @@ pub(crate) struct History {
 }
 
 impl History {
-    pub fn replay(self, until: u64) -> Option<Replay> {
-        let base = self
-            .checkpoints
-            .into_iter()
-            .chain(self.snapshots)
-            .filter(|checkpoint| checkpoint.at.sequence <= until)
-            .max_by_key(|checkpoint| checkpoint.at.sequence);
-        let (mut source, schema, snapshot, trace, start) = match base {
-            Some(base) => {
-                let sequence = base.at.sequence;
-                (
-                    base.at,
-                    base.schema,
-                    Some(base.snapshot),
-                    base.trace,
-                    sequence,
-                )
-            }
+    pub fn replay(self) -> Option<Replay> {
+        let (mut source, schema, snapshot, trace) = match self.checkpoint {
+            Some(base) => (base.at, base.schema, Some(base.snapshot), base.trace),
             None => {
                 let (at, schema) = self.genesis?;
-                (at, schema, None, TraceId(0), 0)
+                (at, schema, None, TraceId(0))
             }
         };
         source.offset = 0;
-        let changes: Vec<_> = match self.startup {
+        let changes = match self.startup {
             Some(startup) => startup.finish(),
             None => self
                 .records
                 .into_iter()
-                .filter(|record| record.sequence > start && record.sequence <= until)
                 .map(|record| record.commit)
                 .collect(),
         };
@@ -96,32 +99,6 @@ impl History {
         })
     }
 
-    fn record(&mut self, sequence: u64, commit: ChangeSet, checkpoint: Option<Checkpoint>) {
-        if let Some(checkpoint) = checkpoint {
-            self.checkpoints.push(checkpoint);
-        }
-        let Some(startup) = &mut self.startup else {
-            self.records.push(Record { sequence, commit });
-            return;
-        };
-        if self
-            .snapshots
-            .last()
-            .is_some_and(|base| sequence <= base.at.sequence)
-        {
-            return;
-        }
-        if self
-            .checkpoints
-            .last()
-            .is_some_and(|base| sequence == base.at.sequence)
-        {
-            *startup = StartupLog::default();
-        } else {
-            startup.push(sequence, commit);
-        }
-    }
-
     fn identify(&mut self, id: StoreId, at: JournalLocation) -> Result<(), JournalError> {
         if self.id.is_some_and(|known| known != id) {
             return Err(JournalError::OtherStore { at });
@@ -129,126 +106,183 @@ impl History {
         self.id = Some(id);
         Ok(())
     }
+
+    fn remember(&mut self, checkpoint: Checkpoint, log_start: u64, scan: Scan) {
+        let sequence = checkpoint.at.sequence;
+        if self
+            .retained
+            .is_none_or(|previous| previous.sequence < sequence)
+        {
+            self.retained = Some(Boundary {
+                sequence,
+                log_start,
+            });
+            self.checkpoint = Some(checkpoint);
+            self.log_growth = None;
+            if !matches!(scan, Scan::Log) {
+                self.records.clear();
+            }
+            if let Some(startup) = &mut self.startup {
+                *startup = StartupLog::default();
+            }
+        }
+    }
 }
 
 pub(crate) fn scan(
     directory: &Path,
     catalog: &Catalog,
-    retain: Retain,
+    scan: Scan,
 ) -> Result<History, JournalError> {
     let mut history = History {
-        startup: matches!(retain, Retain::Startup).then(StartupLog::default),
+        startup: matches!(scan, Scan::Startup).then(StartupLog::default),
         ..History::default()
     };
-    let mut oldest_log = catalog.logs.first().map(Entry::read).transpose()?;
-    if let Some((file, bytes)) = catalog.logs.first().zip(oldest_log.as_deref()) {
-        let header = frame::read(bytes).map_err(|detail| file.corrupt(0, file.sequence, detail))?;
-        read_header(&mut history, file, Kind::Log, &header)?;
-    }
-    for file in &catalog.snapshots {
-        let bytes = file.read()?;
-        let header = match frame::read(&bytes) {
-            Ok(header) => header,
-            Err(detail) => {
-                history
-                    .damaged_snapshots
-                    .push(file.corrupt(0, file.sequence, detail));
-                continue;
-            }
-        };
-        let schema = read_header(&mut history, file, Kind::Snapshot, &header)?;
-        let at = file.at(header.size, file.sequence);
-        let data = match frame::read(&bytes[header.size..]) {
-            Ok(data) => data,
-            Err(detail) => {
-                history
-                    .damaged_snapshots
-                    .push(JournalError::Corrupt { at, detail });
-                continue;
-            }
-        };
-        if data.sequence != file.sequence || data.size != bytes.len() - header.size {
-            return Err(file.corrupt(
-                header.size,
-                file.sequence,
-                "invalid snapshot frame or trailing data",
+    let until = scan.until();
+    let mut snapshots = BTreeMap::new();
+    for file in catalog
+        .snapshots
+        .iter()
+        .take_while(|file| file.sequence <= until)
+    {
+        let sequence = file.sequence;
+        let next = sequence
+            .checked_add(1)
+            .ok_or_else(|| file.corrupt(0, sequence, "snapshot has no successor sequence"))?;
+        if sequence < until
+            && catalog
+                .logs
+                .binary_search_by_key(&next, |log| log.sequence)
+                .is_err()
+        {
+            return Err(missing_log(
+                directory,
+                next,
+                "missing log segment after snapshot",
             ));
         }
-        let (snapshot, trace) = codec::decode(data.payload)
+        let mut reader = Reader::open(file)?;
+        let header = match reader.next(sequence)? {
+            ReadFrame::Complete(frame) if frame.sequence == sequence => {
+                decode_header(&mut history, file, Kind::Snapshot, frame.payload)?
+            }
+            ReadFrame::Complete(_) => {
+                return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
+            }
+            ReadFrame::Torn(detail) | ReadFrame::Invalid(detail) => {
+                history
+                    .damaged_snapshots
+                    .push(file.corrupt(0, sequence, detail));
+                continue;
+            }
+            ReadFrame::End => {
+                history.damaged_snapshots.push(file.corrupt(
+                    0,
+                    sequence,
+                    "missing snapshot header",
+                ));
+                continue;
+            }
+        };
+        let offset = reader.offset;
+        let data = match reader.next(sequence)? {
+            ReadFrame::Complete(frame) if frame.sequence == sequence => frame.payload,
+            ReadFrame::Complete(_) => {
+                return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
+            }
+            ReadFrame::Torn(detail) | ReadFrame::Invalid(detail) => {
+                history
+                    .damaged_snapshots
+                    .push(file.corrupt(offset, sequence, detail));
+                continue;
+            }
+            ReadFrame::End => {
+                history.damaged_snapshots.push(file.corrupt(
+                    offset,
+                    sequence,
+                    "missing snapshot frame",
+                ));
+                continue;
+            }
+        };
+        let (snapshot, trace) = codec::decode(data)
             .and_then(codec::snapshot)
-            .ok_or_else(|| file.corrupt(header.size, file.sequence, "invalid snapshot payload"))?;
-        history.snapshots.push(Checkpoint {
-            at,
-            schema,
-            snapshot,
-            trace,
-        });
+            .ok_or_else(|| file.corrupt(offset, sequence, "invalid snapshot payload"))?;
+        if reader.has_more() {
+            return Err(file.corrupt(offset, sequence, "trailing data after snapshot frame"));
+        }
+        snapshots.insert(sequence, (header.clone(), trace));
+        history.remember(
+            Checkpoint {
+                at: file.at(offset, sequence),
+                snapshot,
+                trace,
+                schema: header,
+            },
+            next,
+            scan,
+        );
     }
 
-    let floor = catalog.snapshots.first().map_or(0, |file| file.sequence);
     let mut previous = None;
-    for (index, file) in catalog.logs.iter().enumerate() {
-        let expected = previous.as_ref().map_or(1, |(next, _)| *next);
-        if file.sequence < expected {
-            return Err(file.corrupt(0, file.sequence, "overlapping log segment"));
-        }
-        if file.sequence > expected && (index != 0 || file.sequence > floor.saturating_add(1)) {
-            return Err(JournalError::Corrupt {
-                at: JournalLocation {
-                    file: files::path(directory, Kind::Log, expected),
-                    offset: 0,
-                    sequence: expected,
-                },
-                detail: "missing log segment",
-            });
-        }
-        let bytes = match oldest_log.take() {
-            Some(bytes) => bytes,
-            None => file.read()?,
-        };
-        let last = index + 1 == catalog.logs.len();
-        previous = Some(read_log(&mut history, file, &bytes, last, previous)?);
-    }
-    for file in &catalog.snapshots {
-        let next = file
-            .sequence
-            .checked_add(1)
-            .ok_or_else(|| file.corrupt(0, file.sequence, "snapshot has no successor sequence"))?;
-        if catalog
-            .logs
-            .binary_search_by_key(&next, |log| log.sequence)
-            .is_err()
-        {
-            return Err(JournalError::Corrupt {
-                at: JournalLocation {
-                    file: files::path(directory, Kind::Log, next),
-                    offset: 0,
-                    sequence: next,
-                },
-                detail: "missing log segment after snapshot",
-            });
-        }
-    }
-    if let Some(first) = catalog.logs.first()
-        && history.genesis.is_none()
-        && history.snapshots.is_empty()
-        && history.checkpoints.is_empty()
+    for (index, file) in catalog
+        .logs
+        .iter()
+        .enumerate()
+        .take_while(|(_, file)| file.sequence <= until)
     {
-        return Err(first.corrupt(0, 1, "missing usable snapshot or store creation"));
+        if let Some((expected, _)) = &previous {
+            if file.sequence < *expected {
+                return Err(file.corrupt(0, file.sequence, "overlapping log segment"));
+            }
+            if file.sequence > *expected {
+                return Err(missing_log(directory, *expected, "missing log segment"));
+            }
+        }
+        let last = index + 1 == catalog.logs.len();
+        previous = Some(read_log(
+            &mut history,
+            file,
+            last,
+            previous,
+            &snapshots,
+            scan,
+        )?);
+    }
+    if history.genesis.is_none()
+        && history.checkpoint.is_none()
+        && let Some(first) = catalog.logs.first().filter(|file| file.sequence <= until)
+    {
+        return Err(first.corrupt(
+            0,
+            first.sequence,
+            "missing usable snapshot or store creation",
+        ));
+    }
+    if let Some(boundary) = history.retained {
+        history.last = history.last.max(boundary.sequence);
     }
     Ok(history)
 }
 
-fn read_header(
+fn missing_log(directory: &Path, sequence: u64, detail: &'static str) -> JournalError {
+    JournalError::Corrupt {
+        at: JournalLocation {
+            file: files::path(directory, Kind::Log, sequence),
+            offset: 0,
+            sequence,
+        },
+        detail,
+    }
+}
+
+fn decode_header(
     history: &mut History,
     file: &Entry,
     kind: Kind,
-    frame: &Frame<'_>,
+    payload: &[u8],
 ) -> Result<SchemaDescription, JournalError> {
-    if frame.sequence != file.sequence {
-        return Err(file.corrupt(0, file.sequence, "header sequence differs from file name"));
-    }
-    let value = codec::decode(frame.payload)
+    let value = codec::decode(payload)
         .ok_or_else(|| file.corrupt(0, file.sequence, "invalid header JSON"))?;
     let Header { id, schema } =
         codec::header(&value, kind).map_err(|detail| file.corrupt(0, file.sequence, detail))?;
@@ -259,49 +293,55 @@ fn read_header(
 fn read_log(
     history: &mut History,
     file: &Entry,
-    bytes: &[u8],
     last: bool,
     previous: Option<(u64, SchemaDescription)>,
+    snapshots: &BTreeMap<u64, (SchemaDescription, TraceId)>,
+    scan: Scan,
 ) -> Result<(u64, SchemaDescription), JournalError> {
-    let header = frame::read(bytes).map_err(|detail| file.corrupt(0, file.sequence, detail))?;
-    let schema = read_header(history, file, Kind::Log, &header)?;
-    let mut offset = header.size;
+    let mut reader = Reader::open(file)?;
     let mut sequence = file.sequence;
+    let schema = match reader.next(sequence)? {
+        ReadFrame::Complete(frame) if frame.sequence == sequence => {
+            decode_header(history, file, Kind::Log, frame.payload)?
+        }
+        ReadFrame::Complete(_) => {
+            return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
+        }
+        ReadFrame::Torn(detail) | ReadFrame::Invalid(detail) => {
+            return Err(file.corrupt(0, sequence, detail));
+        }
+        ReadFrame::End => return Err(file.corrupt(0, sequence, "missing log header")),
+    };
     let preceding_schema = previous
         .as_ref()
-        .filter(|(next, _)| *next == sequence)
         .map(|(_, schema)| schema)
-        .or_else(|| {
-            history
-                .snapshots
-                .iter()
-                .find(|snapshot| snapshot.at.sequence.checked_add(1) == Some(sequence))
-                .map(|snapshot| &snapshot.schema)
-        });
-    let same_schema = preceding_schema == Some(&schema);
-    let changed = preceding_schema.is_some() && !same_schema;
-    let start = sequence;
-    while offset < bytes.len() {
-        let frame = match frame::read(&bytes[offset..]) {
-            Ok(frame) => frame,
-            Err(detail) if last && (offset != header.size || (!changed && sequence != 1)) => {
-                if has_later_record(&bytes[offset..]) {
-                    return Err(file.corrupt(offset, sequence, detail));
+        .or_else(|| snapshots.get(&(sequence - 1)).map(|(schema, _)| schema));
+    let changed = preceding_schema.is_some_and(|previous| previous != &schema);
+    let mut first = true;
+    while sequence <= scan.until() {
+        let offset = reader.offset;
+        let frame = match reader.next(sequence)? {
+            ReadFrame::End => break,
+            ReadFrame::Complete(frame) if frame.sequence == sequence => frame,
+            ReadFrame::Complete(_) => {
+                return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
+            }
+            ReadFrame::Invalid(detail) => return Err(file.corrupt(offset, sequence, detail)),
+            ReadFrame::Torn(detail) => {
+                let error = file.corrupt(offset, sequence, detail);
+                if !last || (first && (changed || sequence == 1)) {
+                    return Err(error);
                 }
-                history.tail = Some(file.corrupt(offset, sequence, detail));
+                history.tail = Some(error);
                 break;
             }
-            Err(detail) => return Err(file.corrupt(offset, sequence, detail)),
         };
-        if frame.sequence != sequence {
-            return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
-        }
-        let (commit, checkpoint) = codec::decode(frame.payload)
+        let (mut commit, checkpoint) = codec::decode(frame.payload)
             .and_then(codec::commit)
             .ok_or_else(|| file.corrupt(offset, sequence, "invalid change set payload"))?;
-        let first = offset == header.size;
         if (first && changed && checkpoint.is_none())
-            || (checkpoint.is_some() && (!first || sequence == 1 || same_schema))
+            || (checkpoint.is_some()
+                && (!first || sequence == 1 || preceding_schema == Some(&schema)))
         {
             return Err(file.corrupt(
                 offset,
@@ -309,17 +349,8 @@ fn read_log(
                 "schema transition requires a checkpoint at the start of a new segment",
             ));
         }
-        let checkpoint = checkpoint.map(|snapshot| Checkpoint {
-            at: file.at(offset, sequence),
-            snapshot,
-            trace: commit.trace,
-            schema: schema.clone(),
-        });
-        if let Some(snapshot) = history
-            .snapshots
-            .iter()
-            .find(|snapshot| snapshot.at.sequence == sequence)
-            && (snapshot.schema != schema || snapshot.trace != commit.trace)
+        if let Some((saved_schema, trace)) = snapshots.get(&sequence)
+            && (*saved_schema != schema || *trace != commit.trace)
         {
             return Err(file.corrupt(
                 offset,
@@ -327,21 +358,48 @@ fn read_log(
                 "record disagrees with snapshot schema or trace",
             ));
         }
-        if history
-            .snapshots
-            .last()
-            .is_none_or(|snapshot| sequence > snapshot.at.sequence)
-        {
+        if let Some(snapshot) = checkpoint {
+            history.remember(
+                Checkpoint {
+                    at: file.at(offset, sequence),
+                    snapshot,
+                    trace: commit.trace,
+                    schema: schema.clone(),
+                },
+                sequence,
+                scan,
+            );
+        }
+        let after_checkpoint = history.retained.is_none_or(|base| sequence > base.sequence);
+        if after_checkpoint {
             record_growth(&mut history.log_growth, commit.now, frame.size);
         }
-        history.record(sequence, commit, checkpoint);
-        offset += frame.size;
+        match scan {
+            Scan::Log => {
+                commit.changes.clear();
+                history.records.push(Record { sequence, commit });
+            }
+            Scan::Startup if after_checkpoint => {
+                if let Some(startup) = &mut history.startup {
+                    startup.push(sequence, commit);
+                }
+            }
+            Scan::Replay { .. } if after_checkpoint => {
+                history.records.push(Record { sequence, commit });
+            }
+            Scan::Startup | Scan::Replay { .. } => {}
+        }
+        first = false;
         sequence = sequence
             .checked_add(1)
             .ok_or_else(|| file.corrupt(offset, sequence, "record sequence exhausted"))?;
     }
-    if start == sequence && (changed || file.sequence == 1 || !last) {
-        return Err(file.corrupt(offset, sequence, "missing first record in log segment"));
+    if first && (changed || file.sequence == 1 || !last) {
+        return Err(file.corrupt(
+            reader.offset,
+            sequence,
+            "missing first record in log segment",
+        ));
     }
     if file.sequence == 1 {
         history.genesis = Some((file.at(0, 1), schema.clone()));
@@ -357,16 +415,4 @@ pub(crate) fn record_growth(growth: &mut Option<LogGrowth>, now: u64, size: usiz
         since: now,
     });
     growth.bytes = growth.bytes.saturating_add(size as u64);
-}
-
-fn has_later_record(bytes: &[u8]) -> bool {
-    // A damaged length can hide a following frame, so also search the suffix.
-    (1..bytes.len().saturating_sub(frame::PREFIX)).any(|offset| {
-        bytes[offset + frame::PREFIX..].starts_with(br#"{"request":"#)
-            && frame::read(&bytes[offset..]).is_ok_and(|frame| {
-                codec::decode(frame.payload)
-                    .and_then(codec::commit)
-                    .is_some()
-            })
-    })
 }

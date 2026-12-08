@@ -2,34 +2,20 @@
 
 use crate::{
     Code, Failure, Fault, Flow, Key, Relations, Store, Table, TableOrder, TableSource, TraceId,
-    wire::{BadInput, Shape, Value, Wire, WireCx},
+    wire::{Value, Wire, WireCx},
 };
 
 use super::{Exit, Traces, request_end, traces::RETAINED_FAULTS};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FailedAfter<T> {
-    pub run: T,
-    pub trace: TraceId,
-}
-
-impl<T: Wire> Wire for FailedAfter<T> {
-    fn shape() -> Shape {
-        Shape::Row(vec![("run", T::shape()), ("trace", TraceId::shape())])
-    }
-
-    fn encode(&self, wire: &WireCx) -> Value {
-        crate::wire::object_from([
-            ("run", self.run.encode(wire)),
-            ("trace", self.trace.encode(wire)),
-        ])
-    }
-
-    fn decode(value: &Value, wire: &WireCx) -> Result<Self, BadInput> {
-        Ok(Self {
-            run: T::decode(value.required_field("run")?, wire)?,
-            trace: TraceId::decode(value.required_field("trace")?, wire)?,
-        })
+crate::wire_fields! {
+    /// Historical details of a failed after run.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FailedAfter {
+        reaction: String => required("reaction"),
+        payload: Value => required("payload"),
+        error: String => required("error"),
+        now: u64 => required("now"),
+        seed: u64 => required("seed"),
     }
 }
 
@@ -49,7 +35,7 @@ pub enum AfterOutcome {
 /// Pending and failed reaction payloads in their delivery order.
 pub struct AfterQueue<T> {
     pending: Table<T>,
-    failed: Table<FailedAfter<T>>,
+    failed: Table<FailedAfter>,
 }
 
 impl<T: Clone + 'static> AfterQueue<T> {
@@ -116,7 +102,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
         snapshot(self.pending, store)
     }
 
-    pub fn failed(&self, store: &mut Store) -> Result<Vec<FailedAfter<T>>, Fault> {
+    pub fn failed(&self, store: &mut Store) -> Result<Vec<FailedAfter>, Fault> {
         snapshot(self.failed, store)
     }
 
@@ -124,12 +110,15 @@ impl<T: Clone + 'static> AfterQueue<T> {
         &self,
         store: &mut Store,
         traces: &mut Traces,
-        now: u64,
-        seed: u64,
+        (now, seed): (u64, u64),
+        wire: &WireCx,
         name: fn(&T) -> &'static str,
         run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
-    ) -> Vec<AfterOutcome> {
-        self.drain_with(store, traces, || Some((now, seed)), name, run)
+    ) -> Vec<AfterOutcome>
+    where
+        T: Wire,
+    {
+        self.drain_with(store, traces, || Some((now, seed)), wire, name, run)
     }
 
     pub fn drain_with(
@@ -137,9 +126,13 @@ impl<T: Clone + 'static> AfterQueue<T> {
         store: &mut Store,
         traces: &mut Traces,
         mut next: impl FnMut() -> Option<(u64, u64)>,
+        wire: &WireCx,
         name: fn(&T) -> &'static str,
         mut run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
-    ) -> Vec<AfterOutcome> {
+    ) -> Vec<AfterOutcome>
+    where
+        T: Wire,
+    {
         let mut outcomes = Vec::new();
         loop {
             let pending = store.read(0, |flow| {
@@ -167,7 +160,9 @@ impl<T: Clone + 'static> AfterQueue<T> {
             match result {
                 Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
                 Err(error) => {
-                    let trace = traces.record(flow_fault(error), now, seed);
+                    let fault = flow_fault(error);
+                    let error = fault.to_string();
+                    let trace = traces.record(fault, now, seed);
                     outcomes.push(AfterOutcome::Failed {
                         reaction,
                         trace,
@@ -175,6 +170,18 @@ impl<T: Clone + 'static> AfterQueue<T> {
                         seed,
                     });
                     if store.stopped().is_some() {
+                        break;
+                    }
+                    let stored = wire.for_persistence();
+                    let encoded = payload.encode(&stored);
+                    let payload = encoded
+                        .field("payload")
+                        .ok()
+                        .flatten()
+                        .cloned()
+                        .unwrap_or(encoded);
+                    if stored.invalid_encoding() {
+                        traces.record(Fault::execution(reaction), now, seed);
                         break;
                     }
                     let archived = store.named_flow(reaction, now, seed, |flow| {
@@ -188,8 +195,11 @@ impl<T: Clone + 'static> AfterQueue<T> {
                         failed.set(
                             id,
                             FailedAfter {
-                                run: payload,
-                                trace,
+                                reaction: reaction.into(),
+                                payload,
+                                error,
+                                now,
+                                seed,
                             },
                         );
                         self.pending.tx(flow).remove(id);

@@ -19,6 +19,7 @@ mod files;
 )]
 mod frame;
 mod inspection;
+#[allow(dead_code, reason = "the command and writer share journal recovery")]
 mod recovery;
 
 fn main() -> std::process::ExitCode {

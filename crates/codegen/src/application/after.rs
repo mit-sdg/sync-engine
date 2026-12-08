@@ -157,14 +157,14 @@ impl App<'_> {
             }}
         "
         );
-        out.push_str("pub use runtime::AfterOutcome;\npub type FailedAfter = runtime::FailedAfter<AfterRun>;\n");
+        out.push_str("pub use runtime::AfterOutcome;\npub use runtime::FailedAfter;\ntype AfterQueue = runtime::AfterQueue<AfterRun>;\n");
         if self.has_after {
             let _ = writeln!(out, "{run}}}}}");
             out.push_str(include_str!("after_queue.rs.txt"));
         } else {
             out.push_str("impl App {
                 pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> { self.stopped().cloned().map_or_else(|| Ok(Vec::new()), Err) }
-                pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> { self.stopped().cloned().map_or_else(|| Ok(Vec::new()), Err) }
+                pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> { self.after.failed(&mut self.store) }
                 pub fn run_after(&mut self, _now: u64, _seed: u64) -> Vec<AfterOutcome> { Vec::new() }
             }");
         }

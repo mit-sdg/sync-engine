@@ -465,22 +465,18 @@ mod state_access {
         }
         pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
             schema.concepts.push((instance.into(), "Vouching".into()));
-            if !schema
-                .normalizations
-                .iter()
-                .any(|(name, _)| name == "Reputation")
-            {
-                schema.normalizations.push((
-                    "Reputation".into(),
-                    <values::Reputation as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
-            if !schema.normalizations.iter().any(|(name, _)| name == "Time") {
-                schema.normalizations.push((
-                    "Time".into(),
-                    <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
+            schema.normalizations.push((
+                format!("{instance}.{}", "Reputation"),
+                <values::Reputation as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
+            schema.normalizations.push((
+                format!("{instance}.{}", "Time"),
+                <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
+            schema.containments.push((
+                format!("{instance}.{}", "Users.Trusted"),
+                format!("{instance}.{}", "Users.Verified"),
+            ));
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Users"),

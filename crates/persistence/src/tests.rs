@@ -191,7 +191,7 @@ fn falls_back_to_previous_snapshot_and_retains_two_generations() {
 }
 
 #[test]
-fn schema_transition_survives_damage_to_its_snapshot() {
+fn transition_checkpoint_is_retained_without_a_duplicate_snapshot() {
     let dir = Directory::new();
     let mut journal = populated(&dir, 1);
     journal.checkpoint(&snapshot(1)).unwrap();
@@ -202,7 +202,8 @@ fn schema_transition_survives_damage_to_its_snapshot() {
         .unwrap();
     journal.append(&new, &commit(3), None).unwrap();
     drop(journal);
-    fs::write(dir.0.join("snap-2"), b"torn snapshot").unwrap();
+    assert!(!dir.0.join("snap-2").exists());
+    assert!(!dir.0.join("log-3").exists());
     let replay = dir.journal().load().unwrap().unwrap();
     assert_eq!(replay.schema, new);
     assert_eq!(replay.snapshot, Some(snapshot(2)));
@@ -466,4 +467,258 @@ fn crash_at_every_schema_transition_boundary() {
             }
         },
     );
+}
+
+#[test]
+fn damaged_interior_frame_is_fatal_with_reordered_or_damaged_successor() {
+    for reordered in [true, false] {
+        let dir = Directory::new();
+        drop(populated(&dir, 3));
+        let p = dir.0.join("log-1");
+        let mut b = fs::read(&p).unwrap();
+        let one = frame::read(&b).unwrap().size;
+        let two = one + frame::read(&b[one..]).unwrap().size;
+        let three = two + frame::read(&b[two..]).unwrap().size;
+        if reordered {
+            let mut v = codec::commit_value(&commit(3), None);
+            if let engine::wire::Value::Object(f) = &mut v {
+                f.rotate_left(1);
+            }
+            b.truncate(three);
+            b.extend(frame::encode(3, &codec::encode(&v).unwrap()).unwrap());
+            fs::write(&p, &b).unwrap();
+            assert_eq!(last(&dir), 3);
+        } else {
+            b[three + 4] ^= 1;
+        }
+        b[two + 4] ^= 1;
+        fs::write(&p, &b).unwrap();
+        corrupt_at(&dir, "log-1", two, 2);
+        assert_eq!(fs::read(p).unwrap(), b);
+    }
+}
+
+#[test]
+fn owned_rows_only_commit_with_an_allocated_identity_and_its_counter() {
+    use engine::{
+        Failure, Key, Ref, Relations, Store, Table, TableOrder, TableSource,
+        wire::{Value, WireCx},
+    };
+    let dir = Directory::new();
+    let install = || {
+        let mut store = Store::new().unwrap();
+        const ITEMS: Key = Key::new("Items");
+        let relations = Relations::new(&mut store, &[ITEMS]);
+        let table = Table::<()>::new(
+            &mut store,
+            relations,
+            ITEMS,
+            TableOrder::Set,
+            TableSource::Owned,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let mut wire = WireCx::default();
+        let origin = table.origin().unwrap();
+        wire.register_origin("Example.Items", origin).unwrap();
+        table.persist(&mut store, "Example.Items");
+        (
+            store
+                .open_journal(dir.journal(), &wire, schema(), &[])
+                .unwrap(),
+            table,
+            wire,
+        )
+    };
+    let (mut store, table, wire) = install();
+    store.startup(1, 0, |_| Ok::<_, ()>(())).unwrap();
+    let future: Ref = wire
+        .decode_identity(
+            &Value::String("Example.Items~7".into()),
+            &[table.origin().unwrap()],
+        )
+        .unwrap();
+    assert!(matches!(
+        store.flow(2, 0, |flow| {
+            table.tx(flow).set(future, ());
+            Ok::<_, ()>(())
+        }),
+        Err(Failure::Fault(_))
+    ));
+
+    let mut leaked = None;
+    assert_eq!(
+        store.flow(3, 0, |flow| {
+            leaked = Some(table.tx(flow).add(()));
+            Err::<(), ()>(())
+        }),
+        Err(Failure::Refused(()))
+    );
+    store
+        .flow(4, 0, |flow| {
+            table.tx(flow).set(leaked.unwrap(), ());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    let state = store.snapshot(&wire).unwrap();
+    assert_eq!(
+        state.state[0],
+        Change::Counter {
+            block: "Example.Items".into(),
+            last: 1
+        }
+    );
+    drop(store);
+
+    let (store, _, wire) = install();
+    assert_eq!(store.snapshot(&wire).unwrap(), state);
+    drop(store);
+    assert_eq!(last(&dir), 2);
+}
+
+#[test]
+fn optional_unit_and_raw_values_survive_reopening() {
+    use engine::{
+        Key, Relations, Store, Table, TableOrder, TableSource,
+        wire::{Value, WireCx},
+    };
+    engine::wire_fields! {
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        struct Row {
+            optional: Option<()> => optional("optional"),
+            raw: Value => required("raw"),
+        }
+    }
+
+    let dir = Directory::new();
+    let install = || {
+        let mut store = Store::new().unwrap();
+        const ITEMS: Key = Key::new("Items");
+        let relations = Relations::new(&mut store, &[ITEMS]);
+        let table = Table::<Row>::new(
+            &mut store,
+            relations,
+            ITEMS,
+            TableOrder::Set,
+            TableSource::Owned,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let mut wire = WireCx::default();
+        wire.register_origin("Example.Items", table.origin().unwrap())
+            .unwrap();
+        table.persist(&mut store, "Example.Items");
+        (
+            store
+                .open_journal(dir.journal(), &wire, schema(), &[])
+                .unwrap(),
+            table,
+            wire,
+        )
+    };
+    let rows = [
+        Row {
+            optional: Some(()),
+            raw: Value::Decimal("1.25".into()),
+        },
+        Row {
+            optional: None,
+            raw: Value::String("1.25".into()),
+        },
+        Row {
+            optional: Some(()),
+            raw: Value::Object(vec![(
+                "$decimal".into(),
+                Value::List(vec![
+                    Value::Integer(i128::MIN),
+                    Value::Decimal("2.5".into()),
+                ]),
+            )]),
+        },
+    ];
+    let (mut store, table, _) = install();
+    store
+        .startup(1, 0, |flow| {
+            for row in &rows {
+                table.tx(flow).add(row.clone());
+            }
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    drop(store);
+
+    let (mut store, table, _) = install();
+    store
+        .read(2, |flow| {
+            let read = table.read(flow);
+            let actual: Vec<_> = read
+                .iter()
+                .map(|id| read.get(id).unwrap().clone())
+                .collect();
+            assert_eq!(actual, rows);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn recovering_again_after_crashing_between_truncation_and_sync() {
+    let dir = Directory::new();
+    drop(populated(&dir, 1));
+    let path = dir.0.join("log-1");
+    let good = fs::read(&path).unwrap();
+    let frame = frame::encode(
+        2,
+        &codec::encode(&codec::commit_value(&commit(2), None)).unwrap(),
+    )
+    .unwrap();
+    let mut partial = good.clone();
+    partial.extend(&frame[..frame.len() - 1]);
+    fs::write(&path, &partial).unwrap();
+
+    let layer = CrashDisk::new(&dir.0, 3, false);
+    let mut journal = FileJournal::open(&dir.0, layer.clone()).unwrap();
+    assert!(matches!(
+        journal.load(),
+        Err(JournalError::Io {
+            operation: "sync data",
+            ..
+        })
+    ));
+    assert_eq!(fs::read(&path).unwrap(), good);
+    drop(journal);
+    layer.crash();
+    assert_eq!(fs::read(&path).unwrap(), partial);
+    assert_eq!(last(&dir), 1);
+    assert_eq!(fs::read(path).unwrap(), good);
+}
+
+#[test]
+fn transition_checkpoint_survives_pruning_and_falls_back_after_snapshot_damage() {
+    let dir = Directory::new();
+    let mut journal = populated(&dir, 1);
+    let mut new = schema();
+    new.concepts.push(("New".into(), "New".into()));
+    journal
+        .append(&new, &commit(2), Some(&snapshot(2)))
+        .unwrap();
+    assert!(journal.log_growth().is_none());
+    journal.append(&new, &commit(3), None).unwrap();
+    assert_eq!(journal.log_growth().unwrap().since, 3);
+    journal.checkpoint(&snapshot(3)).unwrap();
+    assert!(journal.log_growth().is_none());
+    drop(journal);
+    assert!(!dir.0.join("log-1").exists());
+    assert!(dir.0.join("log-2").is_file());
+
+    let snapshot_path = dir.0.join("snap-3");
+    let mut damaged = fs::read(&snapshot_path).unwrap();
+    *damaged.last_mut().unwrap() ^= 1;
+    fs::write(snapshot_path, damaged).unwrap();
+    let mut journal = dir.journal();
+    let replay = journal.load_for_startup().unwrap().unwrap();
+    assert_eq!(replay.schema, new);
+    assert_eq!(replay.snapshot, Some(snapshot(2)));
+    assert_eq!(replay.changes, [commit(3)]);
+    assert_eq!(journal.log_growth().unwrap().since, 3);
 }

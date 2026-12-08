@@ -213,6 +213,10 @@ impl WireCx {
         }
     }
 
+    pub(crate) fn is_persistence(&self) -> bool {
+        self.invalid.is_some()
+    }
+
     fn note_invalid(&self) {
         if let Some(invalid) = &self.invalid {
             invalid.set(true);

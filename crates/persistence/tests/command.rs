@@ -182,3 +182,218 @@ fn inspects_and_recovers_a_copy_taken_during_append() {
             .contains("log-2 at byte 0, sequence 2: missing log segment")
     );
 }
+
+#[test]
+fn drop_unlocks_while_a_forked_child_still_holds_the_descriptor() {
+    use std::{
+        ffi::{c_int, c_void},
+        os::{fd::AsRawFd, unix::net::UnixStream},
+    };
+
+    unsafe extern "C" {
+        fn fork() -> c_int;
+        fn read(fd: c_int, buffer: *mut c_void, size: usize) -> isize;
+        fn _exit(status: c_int) -> !;
+        fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
+    }
+
+    let dir = Directory::new();
+    let held = persistence::open(&dir.0).unwrap();
+    let (mut parent, child) = UnixStream::pair().unwrap();
+    let fd = child.as_raw_fd();
+    // After fork the child waits using only async-signal-safe system calls.
+    let pid = unsafe { fork() };
+    if pid == 0 {
+        let mut signal = 0_u8;
+        unsafe {
+            _exit(c_int::from(
+                read(fd, std::ptr::from_mut(&mut signal).cast(), 1) != 1,
+            ))
+        };
+    }
+    assert!(pid > 0);
+
+    drop(held);
+    let reopened = persistence::open(&dir.0);
+    let sent = parent.write_all(b"x");
+    let mut status = 0;
+    assert_eq!(unsafe { waitpid(pid, &mut status, 0) }, pid);
+    sent.unwrap();
+    assert_eq!(status, 0);
+    assert!(reopened.is_ok(), "lock held by forked child");
+}
+
+#[test]
+fn historical_dump_stops_before_the_next_frame_and_distinguishes_singleton_presence() {
+    let dir = Directory::new();
+    let schema = SchemaDescription {
+        blocks: vec![Block {
+            name: "Flag".into(),
+            kind: BlockKind::Singleton { required: false },
+            row: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let mut journal = persistence::open(&dir.0).unwrap();
+    journal.load().unwrap();
+    for (sequence, value, expected) in [
+        (1, None, r#"{"singleton":false}"#),
+        (2, Some(Value::Null), r#"{"singleton":true,"value":null}"#),
+        (
+            3,
+            Some(Value::Object(vec![("note".into(), Value::Bool(true))])),
+            r#"{"singleton":true,"value":{"note":true}}"#,
+        ),
+    ] {
+        journal
+            .append(
+                &schema,
+                &ChangeSet {
+                    request: "toggle".into(),
+                    now: sequence,
+                    trace: TraceId(sequence),
+                    changes: vec![Change::Singleton {
+                        block: "Flag".into(),
+                        value,
+                    }],
+                },
+                None,
+            )
+            .unwrap();
+        let dump = cli("dump", &dir.0, &["--until", &sequence.to_string()]);
+        assert!(dump.status.success(), "{dump:?}");
+        assert_eq!(
+            String::from_utf8(dump.stdout).unwrap(),
+            format!("{{\"sequence\":{sequence},\"state\":{{\"Flag\":{expected}}}}}\n")
+        );
+    }
+    drop(journal);
+
+    let log = dir.0.join("log-1");
+    let mut bytes = fs::read(&log).unwrap();
+    let size = |bytes: &[u8]| 20 + u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    let first = size(&bytes);
+    let second = first + size(&bytes[first..]);
+    bytes[second + 4] ^= 1;
+    fs::write(log, bytes).unwrap();
+    assert!(cli("dump", &dir.0, &["--until", "1"]).status.success());
+    assert!(!cli("dump", &dir.0, &["--until", "2"]).status.success());
+}
+
+#[test]
+fn verify_checks_owned_identity_counters() {
+    for counter in [None, Some(1)] {
+        let directory = Directory::new();
+        let schema = SchemaDescription {
+            blocks: vec![Block {
+                name: "Example.Items".into(),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Default::default(),
+            }],
+            ..Default::default()
+        };
+        let mut journal = persistence::open(&directory.0).unwrap();
+        journal.load().unwrap();
+        let mut state = changes(2);
+        match counter {
+            None => {
+                state.remove(0);
+            }
+            Some(last) => {
+                state[0] = Change::Counter {
+                    block: "Example.Items".into(),
+                    last,
+                }
+            }
+        }
+        journal
+            .append(
+                &schema,
+                &ChangeSet {
+                    request: "add".into(),
+                    now: 1,
+                    trace: TraceId(0),
+                    changes: state,
+                },
+                None,
+            )
+            .unwrap();
+        let verify = cli("verify", &directory.0, &[]);
+        assert!(!verify.status.success(), "{verify:?}");
+        let message = String::from_utf8(verify.stderr).unwrap();
+        assert!(
+            message.contains(match counter {
+                None => "Missing identity counter",
+                Some(_) => "Row identity Example.Items~2 is outside its origin counter",
+            }),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn verifies_the_target_sequence_of_a_copy_interleaved_with_pruning() {
+    use std::{fs::File, io};
+
+    let source = Directory::new();
+    let backup = Directory::new();
+    let schema = SchemaDescription {
+        blocks: vec![Block {
+            name: "Example.Items".into(),
+            kind: BlockKind::Owned(Collection::Set),
+            row: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let snapshot = |sequence| {
+        let mut state = vec![Change::Counter {
+            block: "Example.Items".into(),
+            last: sequence,
+        }];
+        for number in 1..=sequence {
+            state.extend(changes(number).into_iter().skip(1));
+        }
+        Snapshot { state }
+    };
+    let mut journal = persistence::open(&source.0).unwrap();
+    journal.load().unwrap();
+    for sequence in 1..=2 {
+        append(journal.as_mut(), &schema, sequence);
+        journal.checkpoint(&snapshot(sequence)).unwrap();
+    }
+    fs::copy(source.0.join("snap-2"), backup.0.join("snap-2")).unwrap();
+    let mut copied_segment = File::open(source.0.join("log-3")).unwrap();
+    for sequence in 3..=5 {
+        append(journal.as_mut(), &schema, sequence);
+        journal.checkpoint(&snapshot(sequence)).unwrap();
+    }
+    assert!(!source.0.join("snap-2").exists());
+    assert!(!source.0.join("log-3").exists());
+
+    assert!(
+        !cli("verify", &backup.0, &["--expect", "3"])
+            .status
+            .success()
+    );
+    io::copy(
+        &mut copied_segment,
+        &mut File::create(backup.0.join("log-3")).unwrap(),
+    )
+    .unwrap();
+    let good = cli("verify", &backup.0, &["--expect", "3"]);
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(good.stdout, b"Recoverable through sequence 3\n");
+    let dump = cli("dump", &backup.0, &[]);
+    assert!(dump.status.success(), "{dump:?}");
+    let state = String::from_utf8(dump.stdout).unwrap();
+    for number in 1..=3 {
+        assert!(state.contains(&format!("Example.Items~{number}")));
+    }
+    let stale = cli("verify", &backup.0, &["--expect", "4"]);
+    assert!(!stale.status.success());
+    assert!(
+        String::from_utf8(stale.stderr)
+            .unwrap()
+            .contains("Expected sequence 4; last recoverable sequence is 3")
+    );
+}

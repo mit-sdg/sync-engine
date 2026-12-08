@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeMap,
     env,
     error::Error,
     io::{self, Write},
@@ -7,34 +6,51 @@ use std::{
 };
 
 use engine::{
-    persistence::{Change, Replay},
+    persistence::StoredState,
     wire::{Value, object_from},
 };
 
 use crate::{
     codec,
     files::{self, catalog},
-    recovery::{Retain, scan},
+    recovery::{Scan, scan},
 };
 
-const USAGE: &str = "Usage: persistence (dump|log|verify) <directory> [--until <sequence>]";
+const USAGE: &str = "Usage: persistence dump <directory> [--until <sequence>]
+       persistence log <directory>
+       persistence verify <directory> [--expect <sequence>]";
+
+enum Command {
+    Dump(Option<u64>),
+    Log,
+    Verify(Option<u64>),
+}
 
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     let [command, directory, rest @ ..] = arguments.as_slice() else {
         return Err(USAGE.into());
     };
-    let (command, until) = match (command.to_str(), rest) {
-        (Some(command @ ("dump" | "log" | "verify")), []) => (command, None),
-        (Some("dump"), [flag, sequence]) if flag == "--until" => (
-            "dump",
-            Some(sequence.to_str().ok_or(USAGE)?.parse::<u64>()?),
-        ),
+    let command = match (command.to_str(), rest) {
+        (Some("dump"), []) => Command::Dump(None),
+        (Some("dump"), [flag, sequence]) if flag == "--until" => {
+            Command::Dump(Some(sequence.to_str().ok_or(USAGE)?.parse()?))
+        }
+        (Some("log"), []) => Command::Log,
+        (Some("verify"), []) => Command::Verify(None),
+        (Some("verify"), [flag, sequence]) if flag == "--expect" => {
+            Command::Verify(Some(sequence.to_str().ok_or(USAGE)?.parse()?))
+        }
         _ => return Err(USAGE.into()),
     };
+    let mode = match command {
+        Command::Log => Scan::Log,
+        Command::Dump(Some(until)) => Scan::Replay { until },
+        _ => Scan::Replay { until: u64::MAX },
+    };
     let directory = Path::new(directory);
-    let history = scan(directory, &catalog(directory)?, Retain::History)?;
-    if history.active.is_none() {
+    let history = scan(directory, &catalog(directory)?, mode)?;
+    if history.last == 0 && !matches!(command, Command::Dump(Some(_))) {
         return Err(files::io_error(directory, "verify", "missing store creation (log-1)").into());
     }
     for warning in &history.damaged_snapshots {
@@ -46,7 +62,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 
     let mut output = io::stdout().lock();
     match command {
-        "dump" => {
+        Command::Dump(until) => {
             let until = until.unwrap_or(history.last);
             if until > history.last {
                 return Err(format!(
@@ -56,11 +72,11 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                 .into());
             }
             let replay = history
-                .replay(until)
+                .replay()
                 .ok_or_else(|| format!("Sequence {until} precedes the retained store history"))?;
-            write_json(&mut output, &state(replay, until))?;
+            write_json(&mut output, &state(replay.into_state()?, until))?;
         }
-        "log" => {
+        Command::Log => {
             for record in history.records {
                 write_json(
                     &mut output,
@@ -73,7 +89,23 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                 )?;
             }
         }
-        _ => writeln!(output, "Recoverable through sequence {}", history.last)?,
+        Command::Verify(expect) => {
+            let last = history.last;
+            history
+                .replay()
+                .ok_or("missing recoverable state")?
+                .into_state()?
+                .verify_identities()?;
+            if let Some(expected) = expect
+                && last < expected
+            {
+                return Err(format!(
+                    "Expected sequence {expected}; last recoverable sequence is {last}"
+                )
+                .into());
+            }
+            writeln!(output, "Recoverable through sequence {last}")?;
+        }
     }
     Ok(())
 }
@@ -84,44 +116,8 @@ fn write_json(output: &mut impl Write, value: &Value) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-#[derive(Default)]
-struct BlockState {
-    counter: Option<u64>,
-    rows: BTreeMap<String, Value>,
-    singleton: Option<Option<Value>>,
-    order: Option<Vec<String>>,
-}
-
-fn state(replay: Replay, sequence: u64) -> Value {
-    let mut blocks = BTreeMap::<String, BlockState>::new();
-    for change in replay
-        .snapshot
-        .into_iter()
-        .flat_map(|snapshot| snapshot.state)
-        .chain(replay.changes.into_iter().flat_map(|commit| commit.changes))
-    {
-        match change {
-            Change::Counter { block, last } => {
-                blocks.entry(block).or_default().counter = Some(last)
-            }
-            Change::Row { block, id, value } => {
-                let rows = &mut blocks.entry(block).or_default().rows;
-                if let Some(value) = value {
-                    rows.insert(id, value);
-                } else {
-                    rows.remove(&id);
-                }
-            }
-            Change::Singleton { block, value } => {
-                blocks.entry(block).or_default().singleton = Some(value)
-            }
-            Change::Order { block, members } => {
-                blocks.entry(block).or_default().order = Some(members)
-            }
-        }
-    }
-    let state = replay
-        .schema
+fn state(StoredState { schema, mut blocks }: StoredState, sequence: u64) -> Value {
+    let state = schema
         .blocks
         .into_iter()
         .map(|declaration| {
@@ -131,7 +127,10 @@ fn state(replay: Replay, sequence: u64) -> Value {
                 fields.push(("counter", codec::number(counter)));
             }
             if let Some(singleton) = block.singleton {
-                fields.push(("singleton", singleton.unwrap_or(Value::Null)));
+                fields.push(("singleton", Value::Bool(singleton.is_some())));
+                if let Some(value) = singleton {
+                    fields.push(("value", value));
+                }
             } else {
                 fields.push(("rows", Value::Object(block.rows.into_iter().collect())));
             }

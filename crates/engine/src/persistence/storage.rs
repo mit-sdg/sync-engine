@@ -11,7 +11,7 @@ type Write = Box<dyn Fn(&mut Flow, &WireCx, Change) -> Result<(), BadInput>>;
 
 pub(crate) struct Storage {
     name: String,
-    origin: Option<Origin>,
+    owned: Option<(Origin, usize)>,
     read: Read,
     write: Write,
     pub(crate) new_requirement: Option<(Relations, Key)>,
@@ -44,14 +44,14 @@ impl Selection {
 impl Storage {
     pub(crate) fn new(
         name: &str,
-        origin: Option<Origin>,
+        owned: Option<(Origin, usize)>,
         read: impl Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput> + 'static,
         write: impl Fn(&mut Flow, &WireCx, Change) -> Result<(), BadInput> + 'static,
     ) -> Self {
         // Each registration owns a single declaration's codecs and slot handles.
         Self {
             name: name.into(),
-            origin,
+            owned,
             read: Box::new(move |flow, wire, selection, out| read(flow, wire, selection, out)),
             write: Box::new(write),
             new_requirement: None,
@@ -70,7 +70,7 @@ impl Storage {
         out: &mut Vec<Change>,
         counters: Option<&BTreeMap<usize, u64>>,
     ) -> Result<(), BadInput> {
-        if let Some(origin) = self.origin
+        if let Some((origin, _)) = self.owned
             && selection.selected(origin.counter.index)
         {
             let last = counters
@@ -92,7 +92,7 @@ impl Storage {
         change: Change,
     ) -> Result<(), BadInput> {
         if let Change::Counter { last, .. } = change {
-            let origin = self.origin.ok_or(BadInput::Expected("an allocating set"))?;
+            let (origin, _) = self.owned.ok_or(BadInput::Expected("an allocating set"))?;
             *flow
                 .slot_mut(origin.counter)
                 .ok_or(BadInput::InvalidIdentity)? = last;
@@ -135,7 +135,7 @@ impl Persistence {
         let counters = storage
             .iter()
             .filter_map(|entry| {
-                let origin = entry.origin?;
+                let (origin, _) = entry.owned?;
                 Some((origin.counter.index, *flow.slot(origin.counter)?))
             })
             .collect();
@@ -162,6 +162,16 @@ impl Persistence {
             let mut slots = flow.journal.written();
             for &slot in flow.allocations.iter().flatten() {
                 slots.entry(slot).or_default();
+            }
+            for entry in storage {
+                if let Some((origin, rows)) = entry.owned
+                    && let Some(&durable) = self.counters.get(&origin.counter.index)
+                    && slots
+                        .get(&rows)
+                        .is_some_and(|ids| ids.iter().flatten().any(|id| id.number > durable))
+                {
+                    slots.entry(origin.counter.index).or_default();
+                }
             }
             Selection::Written(slots)
         };
@@ -192,8 +202,8 @@ impl Persistence {
             .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))?;
         self.next_trace = trace.checked_add(1);
         for entry in storage {
-            if let Some(origin) = entry.origin
-                && selection.selected(origin.counter.index)
+            if let Some((origin, _)) = entry.owned
+                && (selection.selected(origin.counter.index) || checkpoint.is_some())
                 && let Some(&last) = flow.slot(origin.counter)
             {
                 self.counters.insert(origin.counter.index, last);

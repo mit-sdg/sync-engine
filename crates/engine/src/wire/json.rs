@@ -116,50 +116,187 @@ fn read_integer(input: &mut &str) -> Option<i128> {
 }
 
 pub fn encode(value: &Value) -> Option<Vec<u8>> {
+    encode_with(value, Encoding::Wire)
+}
+
+/// Encodes journal values without losing decimal or integer variants.
+pub fn encode_exact(value: &Value) -> Option<Vec<u8>> {
+    encode_with(value, Encoding::Journal)
+}
+
+/// Decodes journal values, including escaped objects and tagged numbers.
+pub fn decode_exact(bytes: &[u8], remaining: usize) -> Option<Value> {
+    let mut value = decode(bytes, remaining)?;
+    restore_exact(&mut value)?;
+    Some(value)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Encoding {
+    Wire,
+    Journal,
+}
+
+fn encode_with(value: &Value, encoding: Encoding) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    write_value(&mut bytes, value)?;
+    encoding.write(&mut bytes, value, 0)?;
     Some(bytes)
 }
 
-fn write_value(bytes: &mut Vec<u8>, value: &Value) -> Option<()> {
+fn tagged(fields: &[(String, Value)]) -> bool {
+    matches!(fields, [(key, _)] if matches!(key.as_str(), "$decimal" | "$integer" | "$object"))
+}
+
+fn restore_exact(value: &mut Value) -> Option<()> {
     match value {
-        Value::Null => bytes.extend(b"null"),
-        Value::Bool(true) => bytes.extend(b"true"),
-        Value::Bool(false) => bytes.extend(b"false"),
-        Value::Integer(number) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(number) => {
-            serde_json::to_writer(bytes, number).ok()?;
-        }
-        Value::Integer(_) => return None,
-        Value::Decimal(text) | Value::String(text) => serde_json::to_writer(bytes, text).ok()?,
         Value::List(items) => {
-            bytes.push(b'[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    bytes.push(b',');
-                }
-                write_value(bytes, item)?;
+            for item in items {
+                restore_exact(item)?;
             }
-            bytes.push(b']');
         }
-        Value::Object(fields) => {
-            bytes.push(b'{');
-            for (index, (key, value)) in fields.iter().enumerate() {
-                if index > 0 {
-                    bytes.push(b',');
+        Value::Object(fields) if tagged(fields) => {
+            let (tag, inner) = fields.pop()?;
+            *value = match (tag.as_str(), inner) {
+                ("$decimal", Value::String(text)) => Value::Decimal(text),
+                ("$integer", Value::String(text)) => {
+                    let number: i128 = text.parse().ok()?;
+                    if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&number)
+                        || number.to_string() != text
+                    {
+                        return None;
+                    }
+                    Value::Integer(number)
                 }
-                serde_json::to_writer(&mut *bytes, key).ok()?;
-                bytes.push(b':');
-                write_value(bytes, value)?;
-            }
-            bytes.push(b'}');
+                ("$object", Value::Object(mut inner)) if tagged(&inner) => {
+                    restore_fields(&mut inner)?;
+                    Value::Object(inner)
+                }
+                _ => return None,
+            };
         }
+        Value::Object(fields) => restore_fields(fields)?,
+        _ => {}
     }
+    Some(())
+}
+
+fn restore_fields(fields: &mut [(String, Value)]) -> Option<()> {
+    for (_, value) in fields {
+        restore_exact(value)?;
+    }
+    Some(())
+}
+
+impl Encoding {
+    fn write(self, bytes: &mut Vec<u8>, value: &Value, depth: usize) -> Option<()> {
+        match value {
+            Value::Null => bytes.extend(b"null"),
+            Value::Bool(true) => bytes.extend(b"true"),
+            Value::Bool(false) => bytes.extend(b"false"),
+            Value::Integer(number) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(number) => {
+                serde_json::to_writer(bytes, number).ok()?;
+            }
+            Value::Integer(number) if self == Self::Journal => {
+                write_tag(bytes, "$integer", &number.to_string(), depth)?;
+            }
+            Value::Integer(_) => return None,
+            Value::Decimal(text) if self == Self::Journal => {
+                write_tag(bytes, "$decimal", text, depth)?;
+            }
+            Value::Decimal(text) | Value::String(text) => {
+                serde_json::to_writer(bytes, text).ok()?
+            }
+            Value::List(items) => {
+                if depth >= MAX_DEPTH {
+                    return None;
+                }
+                bytes.push(b'[');
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        bytes.push(b',');
+                    }
+                    self.write(bytes, item, depth + 1)?;
+                }
+                bytes.push(b']');
+            }
+            Value::Object(fields) if self == Self::Journal && tagged(fields) => {
+                if depth >= MAX_DEPTH {
+                    return None;
+                }
+                bytes.extend(br#"{"$object":"#);
+                self.write_object(bytes, fields, depth + 1)?;
+                bytes.push(b'}');
+            }
+            Value::Object(fields) => self.write_object(bytes, fields, depth)?,
+        }
+        Some(())
+    }
+
+    fn write_object(
+        self,
+        bytes: &mut Vec<u8>,
+        fields: &[(String, Value)],
+        depth: usize,
+    ) -> Option<()> {
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let mut keys =
+            (fields.len() > SMALL_OBJECT_FIELDS).then(|| HashSet::with_capacity(fields.len()));
+        bytes.push(b'{');
+        for (index, (key, value)) in fields.iter().enumerate() {
+            let duplicate = match &mut keys {
+                Some(keys) => !keys.insert(key),
+                None => fields[..index].iter().any(|(earlier, _)| earlier == key),
+            };
+            if duplicate {
+                return None;
+            }
+            if index > 0 {
+                bytes.push(b',');
+            }
+            serde_json::to_writer(&mut *bytes, key).ok()?;
+            bytes.push(b':');
+            self.write(bytes, value, depth + 1)?;
+        }
+        bytes.push(b'}');
+        Some(())
+    }
+}
+
+fn write_tag(bytes: &mut Vec<u8>, tag: &str, text: &str, depth: usize) -> Option<()> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
+    bytes.push(b'{');
+    serde_json::to_writer(&mut *bytes, tag).ok()?;
+    bytes.push(b':');
+    serde_json::to_writer(&mut *bytes, text).ok()?;
+    bytes.push(b'}');
     Some(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_enforces_depth_and_rejects_duplicate_keys() {
+        for size in [2, SMALL_OBJECT_FIELDS + 1] {
+            let mut fields = (0..size)
+                .map(|i| (i.to_string(), Value::Null))
+                .collect::<Vec<_>>();
+            fields[size - 1].0 = "0".into();
+            let value = Value::Object(fields);
+            assert!(encode(&value).is_none());
+            assert!(encode_exact(&value).is_none());
+        }
+        let lists = |count, value| (0..count).fold(value, |value, _| Value::List(vec![value]));
+        let deepest = lists(MAX_DEPTH, Value::Null);
+        assert!(encode_exact(&deepest).is_some());
+        assert!(encode(&lists(MAX_DEPTH + 1, Value::Null)).is_none());
+        assert!(encode_exact(&lists(MAX_DEPTH, Value::Decimal("1.25".into()))).is_none());
+    }
 
     #[test]
     fn preserves_wire_strings_and_enforces_input_limits() {

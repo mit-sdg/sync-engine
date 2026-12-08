@@ -1,0 +1,28 @@
+concept Review
+
+purpose
+  Review a list of entries.
+
+principle
+  An entry can be closed while keeping its tags.
+
+state
+  a set of Entries (Entry) with
+    a unique label Text
+    an optional note Text
+    a Status is Open or Closed
+    a set of Tags with
+      an optional weight Text
+
+  a set of Closed Entries with
+    an optional reason Text
+
+  a set of Featured Entries
+  a set of Tags
+  a set of Extras
+  an optional Flag with
+    an optional note Text
+  an optional Marker
+
+actions
+  act ()

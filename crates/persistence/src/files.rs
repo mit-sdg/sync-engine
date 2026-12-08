@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
@@ -72,6 +72,16 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    pub fn open(&self) -> Result<File, JournalError> {
+        let kind = fs::symlink_metadata(&self.path)
+            .map_err(|error| io_error(&self.path, "stat", error))?
+            .file_type();
+        if !kind.is_file() {
+            return Err(self.corrupt(0, self.sequence, "journal file is not a regular file"));
+        }
+        File::open(&self.path).map_err(|error| io_error(&self.path, "open", error))
+    }
+
     pub fn at(&self, offset: usize, sequence: u64) -> JournalLocation {
         JournalLocation {
             file: self.path.clone(),
@@ -85,19 +95,6 @@ impl Entry {
             at: self.at(offset, sequence),
             detail,
         }
-    }
-
-    pub fn read(&self) -> Result<Vec<u8>, JournalError> {
-        let file = File::open(&self.path).map_err(|error| io_error(&self.path, "open", error))?;
-        let size = file
-            .metadata()
-            .map_err(|error| io_error(&self.path, "stat", error))?
-            .len();
-        let mut bytes = Vec::new();
-        file.take(size)
-            .read_to_end(&mut bytes)
-            .map_err(|error| io_error(&self.path, "read", error))?;
-        Ok(bytes)
     }
 }
 
@@ -139,12 +136,6 @@ pub(crate) fn catalog(directory: &Path) -> Result<Catalog, JournalError> {
             .filter(|sequence| *sequence > 0 && sequence.to_string() == number)
             .ok_or_else(|| entry.corrupt(0, 0, "invalid journal file name"))?;
         entry.sequence = sequence;
-        let kind = fs::symlink_metadata(&entry.path)
-            .map_err(|error| io_error(&entry.path, "stat", error))?
-            .file_type();
-        if !kind.is_file() {
-            return Err(entry.corrupt(0, sequence, "journal file is not a regular file"));
-        }
         files.push(entry);
     }
     catalog.logs.sort_by_key(|entry| entry.sequence);

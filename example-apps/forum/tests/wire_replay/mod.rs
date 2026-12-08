@@ -523,7 +523,8 @@ fn file_startup_checkpoints_an_added_optional_field() {
     assert_eq!(replay.schema, App::schema_description());
     assert_eq!(replay.snapshot, Some(initial));
     assert!(replay.changes.is_empty());
-    assert!(directory.0.join("snap-2").exists());
+    assert_eq!(replay.source.unwrap().file, directory.0.join("log-2"));
+    assert!(!directory.0.join("snap-2").exists());
 }
 
 #[test]

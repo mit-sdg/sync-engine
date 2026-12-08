@@ -1,0 +1,13 @@
+concept Audit
+
+purpose
+  Record audit events.
+
+principle
+  A new event is recorded.
+
+state
+  a set of Events
+
+actions
+  act ()

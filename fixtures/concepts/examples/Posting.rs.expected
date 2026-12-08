@@ -193,22 +193,14 @@ mod state_access {
         }
         pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
             schema.concepts.push((instance.into(), "Posting".into()));
-            if !schema.normalizations.iter().any(|(name, _)| name == "Body") {
-                schema.normalizations.push((
-                    "Body".into(),
-                    <values::Body as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
-            if !schema
-                .normalizations
-                .iter()
-                .any(|(name, _)| name == "Count")
-            {
-                schema.normalizations.push((
-                    "Count".into(),
-                    <values::Count as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
+            schema.normalizations.push((
+                format!("{instance}.{}", "Body"),
+                <values::Body as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
+            schema.normalizations.push((
+                format!("{instance}.{}", "Count"),
+                <values::Count as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Posts"),

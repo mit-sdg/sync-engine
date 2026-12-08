@@ -8,6 +8,8 @@ use engine::{
 
 use Value::{Bool, Integer, List, String as Text};
 
+const VERSION: i128 = 2;
+
 pub(crate) type StoreId = [u8; 16];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +29,7 @@ pub(crate) fn header_value(id: StoreId, kind: Kind, schema: &SchemaDescription) 
         Kind::Snapshot => "snapshot",
     };
     object_from([
-        ("version", Integer(1)),
+        ("version", Integer(VERSION)),
         ("kind", Text(kind.into())),
         (
             "store",
@@ -38,7 +40,7 @@ pub(crate) fn header_value(id: StoreId, kind: Kind, schema: &SchemaDescription) 
 }
 
 pub(crate) fn header(value: &Value, kind: Kind) -> Result<Header, &'static str> {
-    if field(value, "version") != Some(&Integer(1)) {
+    if field(value, "version") != Some(&Integer(VERSION)) {
         return Err("unsupported journal format version");
     }
     let expected = match kind {
@@ -66,14 +68,11 @@ pub(crate) fn header(value: &Value, kind: Kind) -> Result<Header, &'static str> 
 }
 
 pub(crate) fn encode(value: &Value) -> Result<Vec<u8>, JournalError> {
-    let bytes = json::encode(value).ok_or(JournalError::Encoding)?;
-    // Apply the reader's nesting and duplicate-key checks before committing.
-    decode(&bytes).ok_or(JournalError::Encoding)?;
-    Ok(bytes)
+    json::encode_exact(value).ok_or(JournalError::Encoding)
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Option<Value> {
-    json::decode(bytes, bytes.len())
+    json::decode_exact(bytes, bytes.len())
 }
 
 pub(crate) fn commit_value(commit: &ChangeSet, checkpoint: Option<&Snapshot>) -> Value {
@@ -216,7 +215,7 @@ pub(crate) fn number(value: u64) -> Value {
 
 fn unsigned(value: &Value) -> Option<u64> {
     match value {
-        Integer(value) => (*value).try_into().ok(),
+        Integer(value) if *value <= MAX_SAFE_INTEGER => (*value).try_into().ok(),
         Text(value) => {
             let integer: u64 = value.parse().ok()?;
             (i128::from(integer) > MAX_SAFE_INTEGER && integer.to_string() == *value)

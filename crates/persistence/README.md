@@ -16,7 +16,7 @@ changes. Request a snapshot with `app.checkpoint()?` between flows.
 Run the read-only command against a store that has started at least once.
 
 ```sh
-cargo run -q -p persistence -- verify ./data
+cargo run -q -p persistence -- verify ./data --expect 1
 cargo run -q -p persistence -- dump ./data --until 1
 ```
 
@@ -30,12 +30,14 @@ damaged tail or fallback snapshot on stderr. A recoverable prefix exits
 successfully. Gaps, missing successor segments, and mixed store IDs cause
 verification to fail. Verification can establish the copied prefix.
 A later commit or file absent from the whole copy leaves no evidence of
-its existence. Use the last reported sequence to identify what the copy
-contains. Keep backups private because they contain application state.
+its existence. Pass an independently recorded sequence to `--expect`
+to make a shorter copy fail verification. Verification also checks
+stored identity counters and sequence orders. The app checks its
+promises at startup. Keep backups private because they contain application state.
 
 ## Format and development
 
-- [Format version 1](FORMAT.md)
+- [Format version 2](FORMAT.md)
 - [Persistence design](../../notes/engine/08-persistence.md)
-- `cargo test -p persistence` runs the disk, crash, corruption, and command tests.
+- `cargo test -p persistence` runs the disk, crash, corruption, and command tests. Put Bun on `PATH` for the independent format reader.
 - `cargo test -p forum wire_replay` exercises the Commons fixtures with the file journal.

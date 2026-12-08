@@ -260,6 +260,13 @@ impl<T: 'static> TableTx<'_, T> {
         if self.reject_unissued(id) {
             return;
         }
+        if self.flow.allocations.is_some()
+            && let Some(origin) = self.table.origin()
+            && !origin.covers(self.flow, id)
+        {
+            self.flow.missing_member(self.table.key, Some(id));
+            return;
+        }
         if let Some(order) = self.table.order
             && !self.contains(id)
         {

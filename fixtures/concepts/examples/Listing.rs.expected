@@ -245,22 +245,14 @@ mod state_access {
         }
         pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {
             schema.concepts.push((instance.into(), "Listing".into()));
-            if !schema.normalizations.iter().any(|(name, _)| name == "Name") {
-                schema.normalizations.push((
-                    "Name".into(),
-                    <values::Name as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
-            if !schema
-                .normalizations
-                .iter()
-                .any(|(name, _)| name == "Position")
-            {
-                schema.normalizations.push((
-                    "Position".into(),
-                    <values::Position as engine::wire::Wire>::NORMALIZATION_VERSION,
-                ));
-            }
+            schema.normalizations.push((
+                format!("{instance}.{}", "Name"),
+                <values::Name as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
+            schema.normalizations.push((
+                format!("{instance}.{}", "Position"),
+                <values::Position as engine::wire::Wire>::NORMALIZATION_VERSION,
+            ));
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Lists"),

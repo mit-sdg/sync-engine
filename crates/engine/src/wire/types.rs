@@ -102,14 +102,40 @@ impl<T: Wire> Wire for Option<T> {
     }
 
     fn encode(&self, cx: &WireCx) -> Value {
-        self.as_ref().map_or(Value::Null, |value| value.encode(cx))
+        let Some(value) = self else {
+            return Value::Null;
+        };
+        let value = value.encode(cx);
+        if cx.is_persistence() && (value == Value::Null || present(&value).is_some()) {
+            Value::Object(vec![("$some".into(), value)])
+        } else {
+            value
+        }
     }
 
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
         match value {
             Value::Null => Ok(None),
-            _ => T::decode(value, cx).map(Some),
+            _ => {
+                let value = if cx.is_persistence() {
+                    present(value).unwrap_or(value)
+                } else {
+                    value
+                };
+                T::decode(value, cx).map(Some)
+            }
         }
+    }
+}
+
+fn present(value: &Value) -> Option<&Value> {
+    if let Value::Object(fields) = value
+        && let [(key, value)] = fields.as_slice()
+        && key == "$some"
+    {
+        Some(value)
+    } else {
+        None
     }
 }
 

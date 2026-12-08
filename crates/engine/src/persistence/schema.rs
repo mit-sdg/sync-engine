@@ -14,6 +14,7 @@ pub struct SchemaDescription {
     pub concepts: Vec<(String, String)>,
     pub normalizations: Vec<(String, u64)>,
     pub parameters: Vec<(String, Vec<String>)>,
+    pub containments: Vec<(String, String)>,
     pub blocks: Vec<Block>,
 }
 
@@ -86,6 +87,16 @@ impl SchemaDescription {
                 issues.push(invalid_alias(alias.original, alias.current));
             }
         }
+        for (instance, concept) in &stored.concepts {
+            let name = renamed(instance, aliases);
+            if !self
+                .concepts
+                .iter()
+                .any(|(current, source)| *current == name && source == concept)
+            {
+                issues.push(SchemaIssue::ChangedConcept(name));
+            }
+        }
         let mut matched = std::collections::BTreeSet::new();
         for old in &stored.blocks {
             let name = renamed(&old.name, aliases);
@@ -105,25 +116,53 @@ impl SchemaDescription {
         }
         for (parameter, origins) in &stored.parameters {
             let name = renamed(parameter, aliases);
-            if let Some((_, current)) = self
-                .parameters
-                .iter()
-                .find(|(candidate, _)| *candidate == name)
-                && (origins.len() != current.len()
-                    || origins
+            if !self.parameters.iter().any(|(candidate, current)| {
+                *candidate == name
+                    && origins.len() == current.len()
+                    && origins
                         .iter()
-                        .any(|origin| !current.contains(&renamed(origin, aliases))))
-            {
+                        .all(|origin| current.contains(&renamed(origin, aliases)))
+            }) {
                 issues.push(SchemaIssue::ChangedParameter(name));
             }
         }
         for (name, version) in &stored.normalizations {
-            if self
+            let name = renamed(name, aliases);
+            if !self
                 .normalizations
                 .iter()
-                .any(|(current, found)| current == name && found != version)
+                .any(|(current, found)| *current == name && found == version)
             {
-                issues.push(SchemaIssue::ChangedValueNormalization(name.clone()));
+                issues.push(SchemaIssue::ChangedValueNormalization(name));
+            }
+        }
+        let old_rules: Vec<_> = stored
+            .containments
+            .iter()
+            .map(|(subject, target)| (renamed(subject, aliases), renamed(target, aliases)))
+            .collect();
+        for (subject, target) in &old_rules {
+            if !self
+                .containments
+                .contains(&(subject.clone(), target.clone()))
+            {
+                issues.push(SchemaIssue::ChangedContainment {
+                    subject: subject.clone(),
+                    target: target.clone(),
+                });
+            }
+        }
+        for (subject, target) in &self.containments {
+            if stored.concepts.iter().any(|(instance, _)| {
+                subject
+                    .strip_prefix(&renamed(instance, aliases))
+                    .is_some_and(|suffix| suffix.starts_with('.'))
+            }) && !old_rules.contains(&(subject.clone(), target.clone()))
+            {
+                issues.push(SchemaIssue::ChangedContainment {
+                    subject: subject.clone(),
+                    target: target.clone(),
+                });
             }
         }
         if issues.is_empty() {
@@ -205,6 +244,22 @@ fn compare_row(
             )));
         }
     }
+    for key in &old.unique {
+        let names: Option<Vec<_>> = key
+            .iter()
+            .map(|name| field_name(&format!("{old_path}.{name}"), new_path, aliases))
+            .collect();
+        if !names.is_some_and(|names| {
+            new.unique.iter().any(|current| {
+                names.len() == current.len() && names.iter().all(|name| current.contains(name))
+            })
+        }) {
+            issues.push(SchemaIssue::RemovedUnique {
+                block: new_path.into(),
+                fields: key.clone(),
+            });
+        }
+    }
 }
 
 fn compare_field(
@@ -241,7 +296,7 @@ fn compare_field(
     }
     let empty = Row::default();
     match (&old.pair, &new.pair) {
-        (Some(old), None) if !old.fields.is_empty() => {
+        (Some(old), None) => {
             compare_row(old, &empty, old_path, new_path, aliases, issues);
         }
         (_, Some(new)) => compare_row(

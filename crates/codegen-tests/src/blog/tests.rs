@@ -242,7 +242,9 @@ fn a_failed_after_run_is_archived_and_the_next_run_commits() {
     };
     let failed = app.failed_after().unwrap();
     assert_eq!(failed.len(), 1);
-    assert_eq!(failed[0].trace, *trace);
+    assert_eq!(failed[0].reaction, "AfterZFails");
+    assert_eq!((failed[0].now, failed[0].seed), (22, 3));
+    assert!(failed[0].error.contains("DuplicateName"));
     let dispatch = app.trace(*trace).unwrap().dispatch.as_ref().unwrap();
     assert_eq!(dispatch.reaction_path, ["AfterZFails"]);
     assert_eq!(dispatch.code, "DuplicateName");
@@ -1209,4 +1211,93 @@ fn an_unknown_pending_payload_refuses_startup() {
             .to_string()
             .contains("Cannot load $after.pending: Expected known after reaction")
     );
+}
+
+#[test]
+fn concept_local_normalization_bumps_are_checked() {
+    use engine::persistence::{SchemaDescription, SchemaIssue};
+    let mut current = SchemaDescription::default();
+    crate::categorizing::State::describe(&mut current, "First");
+    crate::listing::State::describe(&mut current, "Second");
+    let names: Vec<_> = current
+        .normalizations
+        .iter()
+        .filter(|(name, _)| name.ends_with(".Name"))
+        .map(|(name, version)| (name.as_str(), *version))
+        .collect();
+    assert_eq!(names, [("First.Name", 1), ("Second.Name", 2)]);
+    let mut stored = current.clone();
+    stored
+        .normalizations
+        .iter_mut()
+        .find(|(name, _)| name == "Second.Name")
+        .unwrap()
+        .1 = 1;
+    assert_eq!(
+        current.compatibility(&stored, &[]),
+        Err(vec![SchemaIssue::ChangedValueNormalization(
+            "Second.Name".into()
+        )])
+    );
+}
+
+#[test]
+fn failed_after_history_survives_a_retired_reaction_and_reused_trace() {
+    use engine::persistence::{Change, ChangeSet, Journal, MemoryJournal};
+
+    let journal = MemoryJournal::default();
+    let mut app = start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
+    let author = register(&mut app, "ari");
+    create(&mut app, author, "fail after");
+    app.run_after(22, 3);
+    assert!(app.pending_after().unwrap().is_empty());
+    let mut expected = app.failed_after().unwrap().remove(0);
+    let mut snapshot = app.snapshot().unwrap();
+    drop(app);
+
+    let Change::Row {
+        value: Some(Value::Object(fields)),
+        ..
+    } = snapshot
+        .state
+        .iter_mut()
+        .find(|change| matches!(change, Change::Row { block, .. } if block == "$after.failed"))
+        .unwrap()
+    else {
+        panic!("missing failure row")
+    };
+    expected.reaction = "RetiredAfter".into();
+    fields
+        .iter_mut()
+        .find(|(key, _)| key == "reaction")
+        .unwrap()
+        .1 = Value::String(expected.reaction.clone());
+    let mut history = MemoryJournal::default();
+    history
+        .append(
+            &App::schema_description(),
+            &ChangeSet {
+                request: "startup".into(),
+                now: 1,
+                trace: engine::TraceId(0),
+                changes: snapshot.state,
+            },
+            None,
+        )
+        .unwrap();
+
+    let mut app = start(Aliases::default(), Some(Box::new(history))).unwrap();
+    assert!(app.pending_after().unwrap().is_empty());
+    let Reply::Faulted(trace) = app.register(
+        30,
+        4,
+        RegisterInput {
+            name: accounting::values::Name("blocked".into()),
+        },
+    ) else {
+        panic!("expected an unrelated fault")
+    };
+    assert_eq!(trace, engine::TraceId(0));
+    assert_eq!(app.trace(trace).unwrap().replay().unwrap().now, 30);
+    assert_eq!(app.failed_after().unwrap(), [expected]);
 }

@@ -26,6 +26,13 @@ fn generate() -> Result<(), String> {
     let concepts = manifest.join("concepts");
     codegen::build(&concepts.join("fixtures"), &out.join("fixtures"))?;
 
+    for edition in ["old", "new"] {
+        codegen::build(
+            &concepts.join("persistence").join(edition),
+            &out.join("persistence").join(edition),
+        )?;
+    }
+
     let path = concepts.join("diagnostics/ContainmentChecks.concept");
     println!("cargo:rerun-if-changed={}", path.display());
     let mut warnings = Vec::new();

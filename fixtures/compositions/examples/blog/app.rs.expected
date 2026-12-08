@@ -5799,7 +5799,8 @@ mod generated_app {
     }
 
     pub use runtime::AfterOutcome;
-    pub type FailedAfter = runtime::FailedAfter<AfterRun>;
+    pub use runtime::FailedAfter;
+    type AfterQueue = runtime::AfterQueue<AfterRun>;
     fn run_after_payload(cx: &Cx<'_>, flow: &mut Flow, run: &AfterRun) -> Result<(), Exit> {
         match run {
             AfterRun::LabelPublishedPosts { post, published_at } => {
@@ -5870,8 +5871,6 @@ mod generated_app {
             }),
         }
     }
-    type AfterQueue = runtime::AfterQueue<AfterRun>;
-
     impl App {
         pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> {
             self.after.pending(&mut self.store)
@@ -5899,6 +5898,7 @@ mod generated_app {
                 &mut self.store,
                 &mut self.traces,
                 next,
+                &self.wire,
                 AfterRun::reaction,
                 |flow, run| run_after_payload(&cx, flow, run),
             )

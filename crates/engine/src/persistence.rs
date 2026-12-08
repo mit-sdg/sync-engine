@@ -3,6 +3,7 @@
 mod error;
 mod replay;
 mod schema;
+mod state;
 mod storage;
 
 use std::{error::Error, fmt};
@@ -10,6 +11,7 @@ use std::{error::Error, fmt};
 pub use error::{JournalError, JournalLocation};
 pub(crate) use replay::restore;
 pub use schema::{Alias, Atom, Block, BlockKind, Collection, Field, Row, SchemaDescription, Stage};
+pub use state::{BlockState, StoredState};
 pub(crate) use storage::{Persistence, Selection, Storage, collect};
 
 use crate::{Fault, TraceId, wire::Value};
@@ -180,6 +182,9 @@ pub enum SchemaIssue {
     ChangedType(String),
     ChangedValueNormalization(String),
     ChangedParameter(String),
+    ChangedConcept(String),
+    ChangedContainment { subject: String, target: String },
+    RemovedUnique { block: String, fields: Vec<String> },
     InvalidAlias { original: String, current: String },
 }
 
@@ -196,6 +201,13 @@ impl fmt::Display for SchemaIssue {
             }
             Self::ChangedParameter(name) => {
                 write!(f, "Changed identity origins of parameter {name}")
+            }
+            Self::ChangedConcept(name) => write!(f, "Changed concept of stored instance {name}"),
+            Self::ChangedContainment { subject, target } => {
+                write!(f, "Changed containment of {subject} in {target}")
+            }
+            Self::RemovedUnique { block, fields } => {
+                write!(f, "Removed unique key on {block} ({})", fields.join(", "))
             }
             Self::InvalidAlias { original, current } => {
                 write!(f, "Invalid stored name alias {original} to {current}")

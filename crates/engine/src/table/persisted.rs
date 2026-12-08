@@ -14,13 +14,18 @@ impl<T: Wire + 'static> Table<T> {
         let block = name.to_owned();
         store.register_storage(Storage::new(
             name,
-            self.origin(),
+            self.origin().map(|origin| (origin, self.rows.index)),
             move |flow, wire, selection, out| {
                 let rows = match selection {
                     Selection::All => flow.slot(self.rows).map_or_else(Vec::new, super::Rows::ids),
                     Selection::Written(_) => selection.rows(self.rows.index).collect::<Vec<_>>(),
                 };
                 for id in rows {
+                    if let Some(origin) = self.origin()
+                        && !origin.covers(flow, id)
+                    {
+                        return Err(BadInput::InvalidIdentity);
+                    }
                     out.push(Change::Row {
                         block: block.clone(),
                         id: wire.persisted_name(id)?,
@@ -45,11 +50,7 @@ impl<T: Wire + 'static> Table<T> {
                     Change::Row { id, value, .. } => {
                         let id = wire.persisted_identity(&id)?;
                         if let Some(origin) = self.origin()
-                            && (id.origin != origin.unissued().origin
-                                || id.namespace != origin.counter.namespace
-                                || flow
-                                    .slot(origin.counter)
-                                    .is_none_or(|last| id.number > *last))
+                            && !origin.covers(flow, id)
                         {
                             return Err(BadInput::InvalidIdentity);
                         }

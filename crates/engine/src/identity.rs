@@ -67,6 +67,13 @@ impl Origin {
         Ref::unissued(self.counter.namespace, self.origin)
     }
 
+    pub(crate) fn covers(self, flow: &Flow, id: Ref) -> bool {
+        Ref::unissued(id.namespace, id.origin) == self.unissued()
+            && flow
+                .slot(self.counter)
+                .is_some_and(|last| id.number <= *last)
+    }
+
     pub fn allocate(self, flow: &mut Flow) -> Result<Ref, Fault> {
         let Some(counter) = flow.slot_mut(self.counter) else {
             let fault = Fault::at(FaultKind::WrongStore, "identity origin");
