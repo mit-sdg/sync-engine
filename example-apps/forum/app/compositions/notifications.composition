@@ -5,13 +5,20 @@ computation mentionedUsername(handle: Posting.Handle) : (username: Authenticatin
 computation notificationDiscussionTitle(optional opening: Posting.Content) : (title: Text)
 computation forumNotificationUrl(conversation: Conversing.Conversation, post: Posting.Post) : (url: Text)
 computation notificationMailSubject(kind: Notifying.Kind, title: Text) : (subject: Mailing.Subject)
-computation notificationMailText(kind: Notifying.Kind, title: Text, url: Text) : (text: Mailing.Text)
-computation notificationMailHtml(kind: Notifying.Kind, title: Text, url: Text) : (html: Mailing.Html)
+computation notificationMailAuthor(username: Authenticating.Username, optional displayName: Profiling.DisplayName) : (authorName: Text)
+computation notificationMailText(kind: Notifying.Kind, title: Text, url: Text, authorName: Text, content: Posting.Content) : (text: Mailing.Text)
+computation notificationMailHtml(kind: Notifying.Kind, title: Text, url: Text, authorName: Text, content: Posting.Content) : (html: Mailing.Html)
 
 view notificationOpening(conversation) : optional (content)
   root = Conversing.getRoot(conversation)
   readable(root)
   content = Posting.getPost(root).content
+
+view notificationMailPost(post) : optional (content, username, optional displayName)
+  entry = Posting.getPost(post)
+  content = entry.content
+  username = Authenticating.getById(entry.author).username
+  displayName = Profiling.getProfileFields(entry.author).displayName otherwise none
 
 reaction PurgeClearsNotifications
   when Trashing.purge() : (item)
@@ -23,12 +30,15 @@ reaction NotificationQueuesEmail
     email = Authenticating.getById(recipient).email
     readable(subject)
     conversation = conversationOf(subject)
+    post = notificationMailPost(subject)
   then
     opening = notificationOpening(conversation) otherwise none
     title = notificationDiscussionTitle(opening)
     url = forumNotificationUrl(conversation, post: subject)
+    authorName = notificationMailAuthor(post.username, post.displayName)
     Mailing.enqueue(key: notification, recipient: mailRecipient(email), subject: notificationMailSubject(kind, title),
-        text: notificationMailText(kind, title, url), html: notificationMailHtml(kind, title, url), at)
+        text: notificationMailText(kind, title, url, authorName, post.content),
+        html: notificationMailHtml(kind, title, url, authorName, post.content), at)
       on MailRecipientInvalid: ignore
 
 view isNotMentionedIn(user, post)

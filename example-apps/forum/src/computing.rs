@@ -7,6 +7,7 @@ use crate::{
     mailing::values::{Html, Recipient, Subject},
     notifying::values::Kind,
     posting::values::{Content, Handle},
+    profiling::values::DisplayName,
 };
 
 /// Configuration and pure computations for the forum.
@@ -91,19 +92,48 @@ impl crate::generated::Computations for Computing {
         Subject(format!("{}: {title}", notification_event(&kind)))
     }
 
-    fn notification_mail_text(&self, kind: Kind, title: String, url: String) -> String {
+    fn notification_mail_author(
+        &self,
+        username: Username,
+        display_name: Option<DisplayName>,
+    ) -> String {
+        let Username(username) = username;
+        match display_name.as_ref().map(|name| name.0.trim()) {
+            Some(name) if !name.is_empty() => format!("{name} (@{username})"),
+            _ => format!("@{username}"),
+        }
+    }
+
+    fn notification_mail_text(
+        &self,
+        kind: Kind,
+        title: String,
+        url: String,
+        author_name: String,
+        content: Content,
+    ) -> String {
+        let event = notification_event(&kind);
+        let Content(content) = content;
         format!(
-            "{}.\n\nDiscussion: {title}\n\nSign in to view the details:\n{url}",
-            notification_event(&kind)
+            "{event}.\nAuthor: {author_name}\n\nDiscussion: {title}\n\n{content}\n\nView in Commons:\n{url}"
         )
     }
 
-    fn notification_mail_html(&self, kind: Kind, title: String, url: String) -> Html {
+    fn notification_mail_html(
+        &self,
+        kind: Kind,
+        title: String,
+        url: String,
+        author_name: String,
+        content: Content,
+    ) -> Html {
         let event = notification_event(&kind);
         let title = escape_html(&title);
         let url = escape_html(&url);
+        let author = escape_html(&author_name);
+        let message = message_paragraphs(&content.0);
         Html(format!(
-            "<p>{event}.</p><p>Discussion: <strong>{title}</strong></p><p><a href=\"{url}\">Sign in to view the details</a></p>"
+            "<p>{event}.</p><p>Author: <strong>{author}</strong></p><p>Discussion: <strong>{title}</strong></p><blockquote>{message}</blockquote><p><a href=\"{url}\">View in Commons</a></p>"
         ))
     }
 
@@ -156,6 +186,23 @@ fn escape_html(text: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
+}
+
+fn message_paragraphs(content: &str) -> String {
+    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
+    let mut remaining = normalized.as_str();
+    let mut html = String::new();
+    loop {
+        let (paragraph, next) = match remaining.split_once("\n\n") {
+            Some((paragraph, rest)) => (paragraph, Some(rest.trim_start_matches('\n'))),
+            None => (remaining, None),
+        };
+        html.push_str("<p>");
+        html.push_str(&escape_html(paragraph).replace('\n', "<br>"));
+        html.push_str("</p>");
+        let Some(next) = next else { return html };
+        remaining = next;
+    }
 }
 
 fn title_link_labels(mut line: &str) -> String {
