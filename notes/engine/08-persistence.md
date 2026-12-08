@@ -356,7 +356,8 @@ checkpoint (a 14 MB snapshot, about a 1 s pause for writes).
   to a savepoint are not recorded. Snapshots keep whole orders. Format v5;
   v4 stores are refused with the recreate message.
 - **The check, at commit before acknowledging and again at replay,** costs
-  O(k) for k touched identities: for each identity touched by a row change
+  O(k) for k touched identities (applying an edit to the order is O(n), as in
+  memory): for each identity touched by a row change
   or an order edit, its presence in the order starts as its row membership
   before the change set; an insert must find it absent, a removal or move
   must find it at exactly `from`, every destination is in bounds; after
@@ -367,6 +368,10 @@ checkpoint (a 14 MB snapshot, about a 1 s pause for writes).
 - **Not now:** a whole-order fallback for large edits (no bulk reorder
   exists), an index from identity to position (a scan is microseconds at
   forum size), orders kept per parent.
+- **After review (Astra, Opus):** the creation record is the final order as
+  plain inserts; identities in a record are checked against the counters
+  as of that record; a checkpoint's orders are checked at the checkpoint;
+  opening existing history over populated tables is refused.
 - **Next of the same kind, to measure first:** rows whose fields are
   collections are rewritten whole on every touch; history kept without
   limit (failed `after` runs, expired sessions) grows every snapshot.
