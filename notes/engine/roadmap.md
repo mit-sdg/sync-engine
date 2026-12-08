@@ -283,3 +283,25 @@ forum-comparison 4c); slides updated. Still growing with the data,
 to decide later: rows with collection fields are rewritten whole, and mail
 and notification history is kept without limit (9.5 MB and 2.3 MB of the
 benchmark store).
+
+## Direction after the fifth milestone (decided by the lead designer, 2026-12-08)
+
+The forum was a measuring stick, not the product: forum-only work (its
+missing commons features, adapting commons' frontend, invitations as a
+forum feature) is out of scope. Next steps are general engine work, each
+to be designed with the board before it is built:
+
+1. **Effects outside a flow:** timers and outgoing messages, and the
+   delivery promise a crash leaves (at most once or at least once).
+2. **Safe retries and offline creation:** request keys and temporary
+   references (designed in `../ssf/08-identities.md`, "Deferred").
+3. **App-wide rules and paged views in the language:** a check written
+   once for an app (sign-in), and views that page through large
+   collections.
+4. **Storage that stays small and never pauses:** rows with collection
+   fields journaled as edits, retention for history, snapshots that do not
+   stop writes; declared migrations for changes that are not additive.
+5. **Parallel writes:** only once a workload needs them (one writer serves
+   the forum benchmark at 501 req/s on one core); to discuss.
+
+The forum stays as the benchmark and the end-to-end test.
