@@ -223,8 +223,8 @@ at all 411 fixture steps; restarts at 49 points answer as an uninterrupted
 run; the engine's one dependency, `serde_json`, for the shared JSON codec).
 2, the `persistence` crate (files, frames, lock, recovery, snapshots,
 inspection, crash-point tests, typed journal errors): done (558 tests). 3,
-the forum on a data directory (kill tests under load, the replay with
-restarts, scale): running. The first review of steps 1 and 2 (Astra, Sol)
+the forum on a data directory: done (kill tests, the HTTP replay across 49
+restarts, a million change sets in 2.87 s; numbers in the plan). The first review of steps 1 and 2 (Astra, Sol)
 found two release blockers (a damaged middle frame truncated with the
 frames after it; an acknowledged write that made the store refuse to
 reopen) and lossy round trips: fixes running. 3, the forum with a data

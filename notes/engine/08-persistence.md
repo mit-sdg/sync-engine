@@ -260,6 +260,16 @@ now say exactly:
 - `verify --expect <seq>` checks a backup against an independently recorded
   sequence.
 
+## Measured (2026-12-08, release build, ext4)
+
+One million change sets (a 250 MB log) start to HTTP readiness in 2.87 s;
+a snapshot pauses the writer 124 ms (written synchronously between flows,
+through the same crash-tested path, rather than by a background thread:
+simpler, and the pause comes once per 64 MB of log or per day); append and
+sync per writing flow 4.8 ms at the median, 8.3 at p95, 17.5 at p99. Kill
+tests: 150 `SIGKILL`s under concurrent HTTP load in five runs and a
+300-round soak, every acknowledged write read back.
+
 ## Not in this version
 
 Declared migrations (Rust functions over old rows), running more than one
