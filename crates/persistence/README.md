@@ -7,8 +7,9 @@ the journal. The crate is early and unpublished.
 ## Open a journal
 
 Call `persistence::open(directory)` and pass the returned
-`Box<dyn engine::persistence::Journal>` to the generated `App::start`.
-The parent directory must already exist. Startup restores committed
+`Box<dyn engine::persistence::Journal + Send>` to the generated
+`App::start`. The parent directory must already exist. A new data
+directory is created with owner-only permissions. Startup restores committed
 state, checks the application's promises, and publishes any startup
 changes. Request a snapshot with `app.checkpoint()?` between flows.
 

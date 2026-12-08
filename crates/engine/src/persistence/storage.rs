@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Change, ChangeSet, Journal, LoadError, SchemaDescription, Snapshot};
+use super::{Change, ChangeSet, Journal, LoadError, LogGrowth, SchemaDescription, Snapshot};
 use crate::{
     Fault, FaultKind, Flow, Key, Origin, Ref, Relations, TraceId,
     wire::{BadInput, WireCx},
@@ -200,6 +200,10 @@ impl Persistence {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn log_growth(&self) -> Option<LogGrowth> {
+        self.journal.log_growth()
     }
 
     pub(crate) fn checkpoint(&mut self, storage: &[Storage], flow: &Flow) -> Result<(), Fault> {

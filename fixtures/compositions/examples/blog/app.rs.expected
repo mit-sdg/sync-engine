@@ -1,6 +1,6 @@
 // Generated application.
 mod generated_app {
-    use ::engine::persistence::{Journal, LoadError, SchemaDescription, Snapshot};
+    use ::engine::persistence::{Journal, LoadError, LogGrowth, SchemaDescription, Snapshot};
     #[allow(unused_imports)]
     use ::engine::{
         Call, Code, EntropyUnavailable, Failure, Fault, Flow, Ref, Reply, RequestEnd, Store,
@@ -730,6 +730,9 @@ mod generated_app {
         }
         pub fn snapshot(&self) -> Result<Snapshot, LoadError> {
             self.store.snapshot(&self.wire)
+        }
+        pub fn log_growth(&self) -> Option<LogGrowth> {
+            self.store.log_growth()
         }
         pub fn checkpoint(&mut self) -> Result<(), Fault> {
             self.store.checkpoint()

@@ -1,6 +1,11 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::{env, error::Error, future, io, process::ExitCode, str::FromStr, time::Duration};
+#[path = "serve/snapshots.rs"]
+mod snapshots;
+
+use std::{
+    env, error::Error, future, io, path::PathBuf, process::ExitCode, str::FromStr, time::Duration,
+};
 
 use engine::wire::{Value, Wire, WireCx};
 use forum::{Computing, authenticating::values::PasswordVerifier};
@@ -49,13 +54,55 @@ fn run() -> Result<(), Box<dyn Error>> {
         Err(error) => return Err(invalid_setting("FORUM_SETUP_VERIFIER", error).into()),
     };
     let computing = Computing::new(settings.public_origin.clone(), verifier);
+    let directory = data_directory()?;
+    let (journal, _schedule) = if let Some(directory) = directory {
+        let limit = setting("FORUM_SNAPSHOT_LOG_BYTES", 64_000_000_u64)?;
+        if limit == 0 {
+            return Err(invalid_setting("FORUM_SNAPSHOT_LOG_BYTES", "must be positive").into());
+        }
+        let journal = persistence::open(directory)?;
+        let schedule = snapshots::Schedule::start(&mut settings, limit)?;
+        (Some(journal), Some(schedule))
+    } else {
+        report_fatal(format_args!(
+            "Warning: FORUM_IN_MEMORY=1, forum writes are temporary"
+        ));
+        (None, None)
+    };
     serve(
-        move |now, seed, entropy| forum::start(computing, now, seed, entropy),
+        move |now, seed, entropy| {
+            forum::start_with_journal(
+                computing,
+                now,
+                seed,
+                entropy,
+                journal.map(|journal| journal as Box<dyn engine::persistence::Journal>),
+            )
+        },
         forum::http(),
         settings,
         future::pending(),
     )?;
     Ok(())
+}
+
+fn data_directory() -> io::Result<Option<PathBuf>> {
+    let directory = env::var_os("FORUM_DATA_DIR");
+    match env::var("FORUM_IN_MEMORY") {
+        Ok(value) if value == "1" && directory.is_none() => Ok(None),
+        Ok(value) if value == "1" => Err(invalid_setting(
+            "FORUM_IN_MEMORY",
+            "unset FORUM_DATA_DIR to run in memory",
+        )),
+        Err(env::VarError::NotPresent) => match directory {
+            Some(path) if !path.is_empty() => Ok(Some(path.into())),
+            _ => Err(invalid_setting(
+                "FORUM_DATA_DIR",
+                "set a data directory or explicitly set FORUM_IN_MEMORY=1",
+            )),
+        },
+        _ => Err(invalid_setting("FORUM_IN_MEMORY", "expected 1 or unset")),
+    }
 }
 
 fn setting<T: FromStr>(name: &str, default: T) -> io::Result<T> {

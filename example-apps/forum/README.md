@@ -5,7 +5,9 @@ Authenticating, Sessioning, Profiling, and Roling. The build script reads
 [the forum specifications](app/concepts/) and generates the
 action and query traits implemented by this crate.
 
-The generated `App` runs the forum compositions in memory. Supply a secure entropy source to `App::start` for account and session actions.
+The server runs the forum compositions with a file journal on Unix. When
+embedding the generated `App`, supply a secure entropy source for account
+and session actions. Pass a journal to keep state across runs.
 
 ## Read the forum identity
 
@@ -104,27 +106,38 @@ Commons' storage format. The user resolution request tries an app wire identity 
 
 Notifying keeps inboxes, Subscribing follows targets, and Tracking records
 what each reader has seen. Reacting and Bookmarking record named reactions
-and private saved lists. Mailing queues rendered messages in memory; it
-does not deliver them. Where Commons used sequence counters, these ports
-use allocation order within each concept's own set to order query results.
+and private saved lists. Mailing queues rendered messages for inspection.
+Mail delivery is outside the forum's scope. Where Commons used sequence
+counters, these ports use allocation order within each concept's own set
+to order query results.
 
 ## Serve the forum
 
+Choose a data directory on local disk. Its parent must already exist and
+be writable by the server account. The server creates a missing directory
+with owner-only permissions. For an existing directory, give the server
+account ownership and set mode `0700`.
+
 ```sh
-cargo run -p forum --bin serve
+FORUM_DATA_DIR=./forum-data cargo run -p forum --bin serve
 ```
 
 ```sh
 curl --json '{}' http://localhost:8080/api/forum
 ```
 
-On a fresh server this returns `{"forum":"Hosting.Forums~1"}`. The forum
-keeps its state in memory. SIGINT and SIGTERM stop the listener and drain
-the writer. Fatal errors exit with a failure code after a bounded attempt to
-write the diagnostic to stderr.
+On a fresh server this returns `{"forum":"Hosting.Forums~1"}`. A writing
+flow is synced before its answer is sent. A journal failure stops the
+writer and exits the server with an error. SIGINT and SIGTERM stop the
+listener and drain the writer. For temporary development state, unset
+`FORUM_DATA_DIR` and set `FORUM_IN_MEMORY=1`. This mode logs a warning at
+startup and loses its state on exit.
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
+| `FORUM_DATA_DIR` | Required for persistence | Local data directory |
+| `FORUM_IN_MEMORY` | Unset | Set to `1` to run with temporary state and no data directory |
+| `FORUM_SNAPSHOT_LOG_BYTES` | `64000000` | Snapshot threshold in committed log bytes since the last snapshot. Must be positive |
 | `FORUM_BIND` | `127.0.0.1:8080` | Socket address to listen on |
 | `FORUM_PUBLIC_ORIGIN` | `http://localhost:8080` | Browser-facing origin used for origin checks and notification links |
 | `FORUM_ALLOWED_ORIGINS` | Empty | Comma-separated additional browser origins. A distinct origin enables cross-origin credentials and `SameSite=None` cookies |
@@ -161,7 +174,72 @@ The forum uses the transport's status convention with these overrides.
 | `InvalidCredentials` | 401 | The credentials supplied for login or a password change failed verification |
 | `VerifierUnavailable` | 500 | The server failed to create a password verifier |
 
+### Snapshots, backups, and restores
+
+The server checks the log size about once a second and requests a snapshot
+when the committed log reaches the threshold or the oldest unsnapshotted
+commit is at least 24 hours old. The writer takes it between flows and
+the server logs the full checkpoint pause in milliseconds. A busy queue
+can delay the snapshot. The journal keeps the previous
+generation for recovery.
+
+Copy the whole data directory into a fresh private directory. The server
+can stay running. The copy contains user data, password verifiers, and
+session tokens, so keep it readable only by its owner. Run these commands
+from the repository root with `./forum-data` as the live store.
+
+```sh
+umask 077
+mkdir ./forum-backup
+cp -R ./forum-data/. ./forum-backup/
+cargo run -q -p persistence -- verify ./forum-backup
+```
+
+Use the sequence reported by `verify` to identify the recoverable end of
+the backup. A live copy can capture a partial final append or race with
+snapshot publication and removal of old files. A partial final append
+leaves a recoverable prefix. If copying or verification fails, retry into
+a fresh directory. If files continue to change during the copy, stop the
+server and copy again.
+
+To restore, first verify the backup. Use a new empty directory on local
+disk owned by the server account. Copy the verified backup there and point
+the server at the restored directory.
+
+```sh
+umask 077
+mkdir ./forum-restored
+cp -R ./forum-backup/. ./forum-restored/
+FORUM_DATA_DIR=./forum-restored cargo run -p forum --bin serve
+```
+
+Check `GET /health/ready` for HTTP 200, then read an expected post or
+thread through the API. To inspect a retained point in time, run
+`cargo run -q -p persistence -- dump ./forum-backup --until <seq>`
+with a sequence from that backup. This prints JSON for inspection.
+
 ### Deployment
+
+Stop the old server and wait for it to exit before starting the new one
+with the same directory. The directory lock refuses a second process.
+Check `GET /health/ready` after starting. Startup replays durable changes
+and checks the application's promises before readiness.
+
+The server accepts additive stored schema changes such as a new set or
+optional field, and renames covered by declared aliases. It writes a fresh
+snapshot before serving a changed schema. Incompatible changes such as a
+removed field, a new required field, or a changed stored type are refused.
+Follow the startup diagnostic to choose a recovery action.
+
+- For a lock error, find the other server using the directory and wait
+  for it to stop. The operating system releases the lock on exit.
+- For permissions or disk errors, fix access or storage and restart.
+- For schema errors, start the compatible binary against that directory
+  or deploy a compatible schema. If a pending reaction cannot decode,
+  use the compatible binary to drain it before deploying.
+- For corruption or promise errors, preserve the directory and the
+  diagnostic. Verify a known good backup and restore it into a new
+  directory.
 
 Deploy behind a TLS-terminating reverse proxy and keep the forum upstream
 private. Preserve the incoming `Origin` header and set
@@ -212,7 +290,8 @@ Refresh it with `UPDATE_EXPECTED=1 cargo test -p forum --test client`.
 ## Test
 
 Run `cargo test -p forum` to exercise the concepts and replay the 411 Commons
-fixture steps. The replay sends 370 requests over HTTP and runs 23 setup
+fixture steps. The HTTP replay uses a file journal and restarts the server
+at reproducibly selected steps. It sends 370 requests over HTTP and runs 23 setup
 steps and 18 direct concept steps on the same writer. It checks HTTP statuses,
 error envelopes and declared answer shapes, and retains one known Commons
 fixture discrepancy. Named
@@ -221,3 +300,44 @@ missing-session steps expect `401 Unauthorized` where Commons recorded
 password change, an authenticated read, and a successful password change.
 See the [engine README](../../crates/engine/README.md) for flows and the
 [forum port plan](../../notes/engine/forum-port.md) for scope.
+
+Run the binary crash tests with `cargo test -p forum --test file_server`.
+The default run uses 30 SIGKILL rounds while concurrent clients create
+threads, reply, react, and sign in. Each replacement server must reach
+readiness. The test checks every acknowledged write through the API and
+checks the full set again after the last restart. Use this command for the
+300-round soak.
+
+```sh
+cargo test --release -p forum --test file_server acknowledged_writes_survive_300_kills -- --ignored --nocapture
+```
+
+### Persistence measurements
+
+Release build on an Intel Xeon E5-2699 v4 with an ext4 data directory.
+The store had 256 threads and 1,000,000 change sets in a 249,951,483-byte
+log. The synthetic history alternated two actual profile edits through
+the journal. The startup measurement used a warm filesystem cache and
+replayed the log from creation. The test allows five seconds to readiness.
+
+| Measurement | Result |
+| --- | --- |
+| Server launch to HTTP readiness | 2.87 s |
+| Snapshot file size | 295,109 bytes |
+| Checkpoint writer pause | 123.65 ms |
+| Journal append and sync, median | 4.80 ms |
+| Journal append and sync, p95 | 8.27 ms |
+| Journal append and sync, p99 | 17.54 ms |
+| Journal append and sync, maximum | 108.89 ms |
+
+The latency sample covers 1,000 writing flows sent by four concurrent
+HTTP clients. The recorded run batched fixture-generation flushes and
+synced the finished log before timing startup. The server's recovery,
+snapshot, and latency measurements used normal disk syncs.
+
+```sh
+cargo test --release -p forum --test file_server release_scale -- --ignored --nocapture
+```
+
+The test command syncs each synthetic append and can spend most of its
+runtime building the fixture.

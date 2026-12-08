@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use super::{MAX_SAFE_INTEGER, Value};
 
 const MAX_DEPTH: usize = 64;
+const SMALL_OBJECT_FIELDS: usize = 8;
 
 pub fn decode(bytes: &[u8], mut remaining: usize) -> Option<Value> {
     let mut input = std::str::from_utf8(bytes).ok()?;
@@ -16,12 +17,19 @@ fn read_value(input: &mut &str, depth: usize, remaining: &mut usize) -> Option<V
     match input.as_bytes().first()? {
         b'{' if depth < MAX_DEPTH => {
             *input = &input[1..];
-            let mut fields = Vec::new();
-            let mut keys = HashSet::new();
+            let mut fields: Vec<(String, Value)> = Vec::new();
+            let mut keys: Option<HashSet<String>> = None;
             if !take(input, "}") {
                 loop {
                     let key = read_string(input)?;
-                    if !keys.insert(key.clone()) || !take(input, ":") {
+                    if fields.len() == SMALL_OBJECT_FIELDS {
+                        keys = Some(fields.iter().map(|(name, _)| name.clone()).collect());
+                    }
+                    let duplicate = match &mut keys {
+                        Some(keys) => !keys.insert(key.clone()),
+                        None => fields.iter().any(|(name, _)| name == &key),
+                    };
+                    if duplicate || !take(input, ":") {
                         return None;
                     }
                     fields.push((key, read_value(input, depth + 1, remaining)?));
@@ -75,6 +83,18 @@ fn take(input: &mut &str, prefix: &str) -> bool {
 
 fn read_string(input: &mut &str) -> Option<String> {
     *input = whitespace(input);
+    let text = input.strip_prefix('"')?;
+    for (index, byte) in text.bytes().enumerate() {
+        match byte {
+            b'"' => {
+                *input = &text[index + 1..];
+                return Some(text[..index].into());
+            }
+            b'\\' => break,
+            0..=31 => return None,
+            _ => {}
+        }
+    }
     let mut stream = serde_json::Deserializer::from_str(input).into_iter::<String>();
     let string = stream.next()?.ok()?;
     *input = &input[stream.byte_offset()..];
@@ -169,6 +189,10 @@ mod tests {
         ] {
             assert!(decode(input.as_bytes(), 3).is_none(), "{input}");
         }
+        let wide = r#"{"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1,"i":1}"#;
+        assert!(decode(wide.as_bytes(), 10).is_some());
+        let duplicate = format!(r#"{}, "\u0061": 2}}"#, &wide[..wide.len() - 1]);
+        assert!(decode(duplicate.as_bytes(), 11).is_none());
         assert!(encode(&Value::Integer(MAX_SAFE_INTEGER + 1)).is_none());
     }
 }

@@ -9,8 +9,8 @@ use crate::{
     DispatchTrace, Fault, FaultKind, Key, Mark, Ref, RowRef,
     identity::{exhausted, namespace},
     persistence::{
-        self, Alias, Journal, LoadError, Persistence, SchemaDescription, Selection, Snapshot,
-        Storage,
+        self, Alias, Journal, LoadError, LogGrowth, Persistence, SchemaDescription, Selection,
+        Snapshot, Storage,
     },
     relations::{Relations, Touched},
     savepoint::UndoLog,
@@ -164,7 +164,7 @@ impl Store {
         aliases: &[Alias<'_>],
     ) -> Result<Self, LoadError> {
         let mut previous = None;
-        if let Some(replay) = journal.load().map_err(LoadError::Journal)? {
+        if let Some(replay) = journal.load_for_startup().map_err(LoadError::Journal)? {
             previous = Some((replay.last_trace, replay.schema != schema));
             let mut deferred = BTreeSet::new();
             for entry in &self.storage {
@@ -249,6 +249,11 @@ impl Store {
                 None,
             ),
         }
+    }
+
+    /// Committed records since the latest snapshot, if tracked and nonempty.
+    pub fn log_growth(&self) -> Option<LogGrowth> {
+        self.persistence.as_ref().and_then(Persistence::log_growth)
     }
 
     /// Checkpoints the current committed state when a journal is installed.

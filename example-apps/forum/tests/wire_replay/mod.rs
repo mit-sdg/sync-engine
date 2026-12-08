@@ -1,7 +1,15 @@
 //! Replays Commons fixtures through a live forum server.
 //! The JSON copies are from Commons 78d716747dfba439d5ad15270bed5709306c0f4d.
 
-use std::{cell::Cell, collections::BTreeMap, fs, path::PathBuf, rc::Rc};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+};
 
 use crate::generated::{App, REQUESTS};
 use engine::{EntropyUnavailable, Fault, Request, persistence::Journal, wire::Value};
@@ -102,13 +110,13 @@ fn replay(
 
 /// Starts a replay with deterministic entropy, clock, and random seed.
 fn start_replay_app(now: u64, seed: u64) -> Result<App, Fault> {
-    start_journal_app(now, seed, Rc::default(), None)
+    start_journal_app(now, seed, Arc::default(), None)
 }
 
 fn start_journal_app(
     now: u64,
     seed: u64,
-    draw: Rc<Cell<u64>>,
+    draw: Arc<AtomicU64>,
     journal: Option<Box<dyn Journal>>,
 ) -> Result<App, Fault> {
     let computing = crate::Computing::new("https://commons.example".into(), None);
@@ -118,8 +126,10 @@ fn start_journal_app(
         seed,
         move |bytes| {
             for chunk in bytes.chunks_mut(8) {
-                let next = draw.get().checked_add(1).ok_or(EntropyUnavailable)?;
-                draw.set(next);
+                let next = draw
+                    .try_update(Relaxed, Relaxed, |value| value.checked_add(1))
+                    .map_err(|_| EntropyUnavailable)?
+                    + 1;
                 chunk.copy_from_slice(&next.to_le_bytes()[..chunk.len()]);
             }
             Ok(())
@@ -336,17 +346,17 @@ impl Drop for JournalDirectory {
 }
 
 fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
-    let draw = Rc::default();
+    let draw = Arc::default();
     let directory = JournalDirectory::new("journal");
     let copy = JournalDirectory::new("backup");
-    let live = start_journal_app(START, SEED, Rc::clone(&draw), Some(directory.open())).unwrap();
+    let live = start_journal_app(START, SEED, Arc::clone(&draw), Some(directory.open())).unwrap();
     let initial = live.snapshot().unwrap();
     drop(live);
     let creation = directory.open().load().unwrap().unwrap();
     assert_eq!(creation.changes.len(), 1);
     assert_eq!(creation.changes[0].request, "startup");
     assert_eq!(creation.changes[0].changes, initial.state);
-    let live = start_journal_app(START, SEED, Rc::clone(&draw), Some(directory.open())).unwrap();
+    let live = start_journal_app(START, SEED, Arc::clone(&draw), Some(directory.open())).unwrap();
     let mut uninterrupted = start_replay_app(START, SEED).unwrap();
     let mut random = 17_u64;
     let mut restarts = 0;
@@ -361,7 +371,7 @@ fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
             step.id
         );
         copy.copy_from(&directory);
-        let rebuilt = start_journal_app(now, seed, Rc::clone(&draw), Some(copy.open())).unwrap();
+        let rebuilt = start_journal_app(now, seed, Arc::clone(&draw), Some(copy.open())).unwrap();
         assert_eq!(
             rebuilt.snapshot().unwrap(),
             app.snapshot().unwrap(),
@@ -375,7 +385,7 @@ fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
             app.checkpoint().unwrap();
             let expected = app.snapshot().unwrap();
             drop(app);
-            app = start_journal_app(now, seed, Rc::clone(&draw), Some(directory.open())).unwrap();
+            app = start_journal_app(now, seed, Arc::clone(&draw), Some(directory.open())).unwrap();
             assert_eq!(
                 app.snapshot().unwrap(),
                 expected,
@@ -391,7 +401,7 @@ fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
             step.id
         );
         copy.copy_from(&directory);
-        let drained = start_journal_app(now, seed, Rc::clone(&draw), Some(copy.open())).unwrap();
+        let drained = start_journal_app(now, seed, Arc::clone(&draw), Some(copy.open())).unwrap();
         assert_eq!(
             drained.snapshot().unwrap(),
             app.snapshot().unwrap(),
@@ -506,7 +516,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
         .unwrap();
     drop(journal);
 
-    let app = start_journal_app(START, SEED, Rc::default(), Some(directory.open())).unwrap();
+    let app = start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
     assert_eq!(app.snapshot().unwrap(), initial);
     drop(app);
     let replay = directory.open().load().unwrap().unwrap();
@@ -556,7 +566,7 @@ fn file_startup_preserves_typed_schema_and_promise_failures() {
             .unwrap();
         drop(journal);
 
-        let Err(fault) = start_journal_app(START, SEED, Rc::default(), Some(directory.open()))
+        let Err(fault) = start_journal_app(START, SEED, Arc::default(), Some(directory.open()))
         else {
             panic!("invalid stored state unexpectedly loaded");
         };
