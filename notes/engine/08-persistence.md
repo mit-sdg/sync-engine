@@ -24,8 +24,8 @@ thousands of posts a term); the state fits in memory, as it does now.
    the rows it removed, the identity counters it advanced, and the pending
    or finished `after` runs it changed. Indexes are not saved; they are
    rebuilt on load. A failed or faulted flow has no change set.
-3. The change set is appended to the **log** as one checksummed,
-   sequence-numbered record, and the log is synced to disk.
+3. The app's **journal** appends the change set to the **log** as one
+   checksummed, sequence-numbered record, and syncs it to disk.
 4. Only then is the answer released. A read that changed nothing needs no
    sync.
 5. A deferred `after` run is one flow like any other: its effects and its
@@ -176,17 +176,31 @@ restricted permissions.
 
 ## The crates
 
+Persistence belongs to the **app**, not to any transport: an app started in
+a test, from a command-line tool, or behind HTTP is persisted the same way
+(the lead designer, 2026-12-08).
+
 - **`engine`** (no input or output, as now): produces an owned **change
   set** for each committed flow, in identities and field names (never
   vector positions); exports a snapshot of the whole store and builds a
   store from a snapshot plus change sets; describes its schema and checks a
-  stored description for compatibility.
-- **`persistence`** (new): opens a data directory (lock, recovery, the
-  loaded snapshot and change sets), appends and syncs records, writes
-  snapshots, and provides the inspection command. One public entry point.
-- **`transport-http`**'s writer thread connects them: commit, append, sync,
-  answer. Faults and traces stay out of the data log (they changed no
-  state): best effort, to stderr or a trace file.
+  stored description for compatibility. It defines a small **`Journal`
+  trait**: at each commit the app hands the change set to its journal and
+  waits until it is durable; at start the app loads from it. The engine only
+  calls the trait.
+- **`persistence`** (new): implements `Journal` with files: the lock,
+  recovery, appending and syncing records, snapshots, and the inspection
+  command. One public entry point. Tests may use an in-memory journal.
+- **The app is started with or without a journal** (`App::start(…,
+  journal)`); without one it behaves as today, in memory.
+- **`transport-http` knows nothing about persistence:** its writer thread
+  runs requests on whatever app it is given (it exists to serve many HTTP
+  clients one at a time, an HTTP concern). Faults and traces stay out of the
+  data log (they changed no state): best effort, to stderr or a trace file.
+
+Group commit (open question 3, option b) would later need the code that runs
+flows and the journal to cooperate (answers held until their batch is
+synced); one sync per flow needs only the trait.
 
 No new dependencies: CRC32C by hand, the lock and files from the standard
 library, JSON through the shared wire codec.
@@ -208,6 +222,8 @@ Opus's (one fewer file to keep consistent), unless you prefer the manifest.
   during first initialization, snapshot publication, and old-file removal.
 - **Corruption:** flip bits in a middle record and in a snapshot; start-up
   refuses (or falls back to the older snapshot), with a precise message.
+- **Without HTTP:** the in-process fixture replay runs against a persistent
+  app (replay equality needs no server).
 - **Real kills:** run the forum under concurrent load, record every
   acknowledged answer, `SIGKILL` the server at random moments hundreds of
   times; every acknowledged write is there after restart.
