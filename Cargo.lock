@@ -1074,6 +1074,7 @@ dependencies = [
  "hyper-util",
  "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]

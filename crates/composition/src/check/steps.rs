@@ -100,7 +100,7 @@ impl Checker<'_> {
             CommitError(code) => {
                 self.request_only(flow, at);
                 return (
-                    c::StepForm::CommitError(self.written_error(code)),
+                    c::StepForm::CommitError(self.error_source(code, c::ErrorOrigin::CommitError)),
                     Exit::Ends,
                 );
             }
@@ -232,10 +232,14 @@ impl Checker<'_> {
     }
 
     fn written_error(&mut self, code: &w::Name) -> String {
+        self.error_source(code, c::ErrorOrigin::Written)
+    }
+
+    fn error_source(&mut self, code: &w::Name, origin: c::ErrorOrigin) -> String {
         self.written_errors.push(c::ErrorSource {
             code: code.value.clone(),
             site: self.site(code.at),
-            origin: c::ErrorOrigin::Written,
+            origin,
         });
         code.value.clone()
     }

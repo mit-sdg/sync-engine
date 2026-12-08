@@ -28,7 +28,7 @@ use std::{
 
 pub use client::client_ts;
 pub use contract::{Contract, ContractError, ContractIssue, SessionCookie};
-pub use log::install_panic_hook;
+pub use log::{install_panic_hook, report_fatal};
 pub use server::serve;
 pub use writer::{RunError, WriterHandle};
 
@@ -85,10 +85,10 @@ impl<A> Default for Settings<A> {
 pub enum ServeError {
     Contract(ContractError),
     Settings(&'static str),
+    Origin { canonical: String },
     Io(io::Error),
     Startup(String),
     WriterStopped,
-    ConnectionStopped,
 }
 
 impl fmt::Display for ServeError {
@@ -96,10 +96,10 @@ impl fmt::Display for ServeError {
         match self {
             Self::Contract(error) => error.fmt(f),
             Self::Settings(message) => f.write_str(message),
+            Self::Origin { canonical } => write!(f, "Configured origin must be {canonical}"),
             Self::Io(error) => error.fmt(f),
             Self::Startup(fault) => write!(f, "Application startup failed: {fault}"),
             Self::WriterStopped => f.write_str("Application writer stopped"),
-            Self::ConnectionStopped => f.write_str("HTTP connection task stopped unexpectedly"),
         }
     }
 }

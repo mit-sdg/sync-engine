@@ -1,5 +1,5 @@
 use std::{
-    io,
+    fmt, io,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Mutex,
@@ -245,7 +245,7 @@ fn run<A: Served>(
         getrandom::fill(bytes).map_err(|_| EntropyUnavailable)
     })
     .map_err(|fault| ServeError::Startup(fault.to_string()))?;
-    after(&mut app, &mut sources, log)?;
+    after(&mut app, &mut sources, |message| log.write(message))?;
     ready.store(true, Ordering::Release);
     while let Some(work) = queue.blocking_recv() {
         match work {
@@ -272,12 +272,16 @@ fn run<A: Served>(
                 work(&mut app, now, seed);
             }
         }
-        after(&mut app, &mut sources, log)?;
+        after(&mut app, &mut sources, |message| log.write(message))?;
     }
     Ok(())
 }
 
-fn after<A: Served>(app: &mut A, sources: &mut Sources, log: &Log) -> Result<(), ServeError> {
+fn after<A: Served>(
+    app: &mut A,
+    sources: &mut Sources,
+    mut log: impl FnMut(fmt::Arguments<'_>),
+) -> Result<(), ServeError> {
     let mut error = Ok(());
     let outcomes = app.run_after_with(|| match sources.next() {
         Ok(input) => Some(input),
@@ -287,18 +291,17 @@ fn after<A: Served>(app: &mut A, sources: &mut Sources, log: &Log) -> Result<(),
         }
     });
     for outcome in outcomes {
-        if let AfterOutcome::Failed { reaction, trace } = outcome {
-            if let Some(replay) = app.trace(trace).and_then(|fault| fault.replay()) {
-                log.write(format_args!(
-                    "after reaction={reaction:?} trace={} now={} seed={}",
-                    trace.0, replay.now, replay.seed,
-                ));
-            } else {
-                log.write(format_args!(
-                    "after reaction={reaction:?} trace={}",
-                    trace.0
-                ));
-            }
+        if let AfterOutcome::Failed {
+            reaction,
+            trace,
+            now,
+            seed,
+        } = outcome
+        {
+            log(format_args!(
+                "after reaction={reaction:?} trace={} now={now} seed={seed}",
+                trace.0,
+            ));
         }
     }
     error

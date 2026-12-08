@@ -9,6 +9,7 @@ pub struct Request<A> {
     pub name: &'static str,
     pub address: &'static str,
     pub errors: &'static [Code],
+    pub committed_errors: &'static [Code],
     pub input: Shape,
     pub answer: Shape,
     pub writes: bool,
@@ -29,11 +30,18 @@ impl<A> Request<A> {
             name,
             address,
             errors,
+            committed_errors: &[],
             input,
             answer,
             writes,
             invoke,
         }
+    }
+
+    /// Declares which request error codes can keep writes.
+    pub fn with_committed_errors(mut self, codes: &'static [Code]) -> Self {
+        self.committed_errors = codes;
+        self
     }
 
     pub fn run(&self, app: &mut A, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {

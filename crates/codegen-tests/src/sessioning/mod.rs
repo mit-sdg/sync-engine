@@ -11,10 +11,10 @@ impl Actions for Sessioning {
         let lifetime = tx.limits().get().session_lifetime().0;
         let started_at = tx.now();
         let expires_at = values::Time(started_at.0.saturating_add(lifetime));
-        let token = Token(tx.entropy());
+        let token = fresh_token(tx.entropy());
         tx.sessions().add(Session {
             subject,
-            token,
+            token: token.clone(),
             started_at,
             expires_at,
         });
@@ -31,8 +31,8 @@ impl Actions for Sessioning {
         if now >= *row.expires_at() {
             return Err(RefreshRefusal::Expired);
         }
-        let token = Token(tx.entropy());
-        tx.sessions().set_token(id, token);
+        let token = fresh_token(tx.entropy());
+        tx.sessions().set_token(id, token.clone());
         Ok(token)
     }
 
@@ -62,4 +62,8 @@ impl Queries for Sessioning {
         let row = sessions.get(sessions.find_by_token(&token)?)?;
         (tx.now() < *row.expires_at()).then(|| *row.subject())
     }
+}
+
+fn fresh_token(bytes: [u8; 32]) -> Token {
+    Token(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }

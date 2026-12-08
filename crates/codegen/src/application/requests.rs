@@ -92,9 +92,15 @@ impl App<'_> {
             out.push_str(&steps);
             out.push_str("}\n");
             let mut errors = Vec::new();
+            let mut committed_errors = Vec::new();
             for source in &request.errors {
-                if !errors.contains(&source.code.as_str()) {
-                    errors.push(source.code.as_str());
+                let code = source.code.as_str();
+                if !errors.contains(&code) {
+                    errors.push(code);
+                }
+                if source.origin == c::ErrorOrigin::CommitError && !committed_errors.contains(&code)
+                {
+                    committed_errors.push(code);
                 }
             }
             let address = &request.address;
@@ -105,7 +111,7 @@ impl App<'_> {
             let writes = request.writes;
             let _ = writeln!(
                 registry,
-                "    {name}({input}, {answer}, {error}) => request_{function} {{\n        name: {:?},\n        address: {address:?},\n        errors: {errors:?},\n        answer: {answer_shape},\n        writes: {writes},\n        normalize: [{normalize}],\n    }},",
+                "    {name}({input}, {answer}, {error}) => request_{function} {{\n        name: {:?},\n        address: {address:?},\n        errors: {errors:?},\n        committed_errors: {committed_errors:?},\n        answer: {answer_shape},\n        writes: {writes},\n        normalize: [{normalize}],\n    }},",
                 d.name
             );
         }

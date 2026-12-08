@@ -57,27 +57,37 @@ impl Answer {
     }
 
     pub fn error(status: StatusCode, code: Code, committed: bool) -> Self {
-        let value = if committed {
-            json!({"error": code, "committed": true})
-        } else {
-            json!({"error": code})
-        };
-        let mut answer = Self::json(status, value.to_string().into_bytes());
-        answer.code = Some(code);
-        answer
+        Self::error_envelope(status, code, committed, None)
     }
 
     pub fn fault(trace: Trace, committed: bool) -> Self {
-        let mut value = json!({"error": "InternalError", "trace": trace.value()});
+        Self::error_envelope(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "InternalError",
+            committed,
+            Some(trace),
+        )
+    }
+
+    fn error_envelope(
+        status: StatusCode,
+        code: Code,
+        committed: bool,
+        trace: Option<Trace>,
+    ) -> Self {
+        let mut value = json!({"error": code});
+        if let Some(trace) = &trace {
+            value["trace"] = json!(trace.value());
+        }
         if committed {
             value["committed"] = json!(true);
         }
-        let mut answer = Self::json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            value.to_string().into_bytes(),
-        );
-        answer.code = Some("InternalError");
-        answer.trace = Some(trace);
+        let mut answer = Self::json(status, value.to_string().into_bytes());
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            answer.header(header::RETRY_AFTER, "1");
+        }
+        answer.code = Some(code);
+        answer.trace = trace;
         answer
     }
 
@@ -131,7 +141,7 @@ impl<'a> RequestLog<'a> {
         Self {
             log,
             method,
-            path,
+            path: &path[..path.floor_char_boundary(256)],
             start: Instant::now(),
             status: 499,
             code: Some("ClientClosed"),

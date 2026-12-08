@@ -215,6 +215,8 @@ fn a_failed_after_run_is_archived_and_the_next_run_commits() {
         AfterOutcome::Failed {
             reaction: "AfterZFails",
             trace,
+            now: 22,
+            seed: 3,
         },
         AfterOutcome::Done {
             reaction: "AfterZZContinues",
@@ -462,8 +464,14 @@ fn sessions_use_supplied_entropy_and_expire_at_the_flow_time() {
     let mut app = app();
     let author = register(&mut app, "ari");
     let token = answered(app.begin_session(13, 3, BeginSessionInput { subject: author })).token;
-    assert_eq!(token.0, [1; 32]);
-    let first = answered(app.current(14, 3, CurrentInput { token }));
+    assert_eq!(token.0, "01".repeat(32));
+    let first = answered(app.current(
+        14,
+        3,
+        CurrentInput {
+            token: token.clone(),
+        },
+    ));
     let later = answered(app.current(113, 3, CurrentInput { token }));
     assert_eq!(first.user, Some(author));
     assert_eq!(later.user, None);
@@ -907,6 +915,21 @@ fn an_after_envelope_reports_a_non_string_reaction() {
         AfterRun::decode(&malformed, app.wire()),
         Err(engine::wire::BadInput::Expected("string"))
     );
+}
+
+#[test]
+fn registry_distinguishes_committed_error_codes() {
+    for (name, committed) in [
+        ("label", &["CategoryMissing"][..]),
+        ("renameAndReject", &["CategoryRenamed"]),
+        ("discardAfterEnqueue", &[]),
+    ] {
+        let request = REQUESTS
+            .iter()
+            .find(|request| request.name == name)
+            .unwrap();
+        assert_eq!(request.committed_errors, committed, "{name}");
+    }
 }
 
 #[test]

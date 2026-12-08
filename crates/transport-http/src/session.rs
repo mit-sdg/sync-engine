@@ -1,5 +1,3 @@
-use std::fmt::Write;
-
 use engine::{
     Code,
     wire::{MAX_SAFE_INTEGER, Shape, Value},
@@ -13,44 +11,20 @@ use crate::SessionCookie;
 
 const MAX_COOKIE_BYTES: usize = 4096;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Token {
-    Text,
-    Bytes,
-}
-
-impl Token {
-    pub fn from_shape(shape: &Shape) -> Option<Self> {
-        match shape {
-            Shape::Text => Some(Self::Text),
-            Shape::List(inner) if **inner == Shape::Integer => Some(Self::Bytes),
-            _ => None,
-        }
-    }
-}
-
-enum Missing {
+pub(crate) enum InputCookie {
     Reject,
     Omit,
     Null,
 }
 
-pub(crate) struct InputCookie {
-    token: Token,
-    missing: Missing,
-}
-
 impl InputCookie {
-    pub fn from_shape(shape: &Shape, issuer: Option<Token>) -> Option<Self> {
+    pub fn from_shape(shape: &Shape) -> Option<Self> {
         let missing = match shape {
-            Shape::Optional(_) => Missing::Omit,
-            Shape::Nullable(_) => Missing::Null,
-            _ => Missing::Reject,
+            Shape::Optional(_) => Self::Omit,
+            Shape::Nullable(_) => Self::Null,
+            _ => Self::Reject,
         };
-        let token = Token::from_shape(required_shape(shape))?;
-        issuer
-            .is_none_or(|issuer| issuer == token)
-            .then_some(Self { token, missing })
+        matches!(required_shape(shape), Shape::Text).then_some(missing)
     }
 }
 
@@ -75,10 +49,13 @@ pub(crate) fn inject(
     }
     let mut token = None;
     for header in headers.get_all(COOKIE) {
-        let header = header.to_str().map_err(|_| "BadInput")?;
-        for pair in header.split(';') {
-            if let Some((name, value)) = pair.trim().split_once('=')
-                && name == binding.name
+        for pair in header.as_bytes().split(|&byte| byte == b';') {
+            let mut parts = pair.trim_ascii().splitn(2, |&byte| byte == b'=');
+            if parts.next() == Some(binding.name.as_bytes())
+                && let Some(value) = parts
+                    .next()
+                    .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                && cookie_token(value)
                 && token.replace(value).is_some()
             {
                 return Err("BadInput");
@@ -86,13 +63,12 @@ pub(crate) fn inject(
         }
     }
     if let Some(token) = token {
-        let token = decode_token(token, policy.token).ok_or("Unauthorized")?;
-        fields.push((binding.input.into(), token));
+        fields.push((binding.input.into(), Value::String(token.into())));
     } else {
-        match policy.missing {
-            Missing::Reject => return Err("Unauthorized"),
-            Missing::Omit => {}
-            Missing::Null => fields.push((binding.input.into(), Value::Null)),
+        match policy {
+            InputCookie::Reject => return Err("Unauthorized"),
+            InputCookie::Omit => {}
+            InputCookie::Null => fields.push((binding.input.into(), Value::Null)),
         }
     }
     Ok(())
@@ -111,13 +87,19 @@ pub(crate) fn issue(
         return None;
     }
     let expiry = u64::try_from(*expiry).ok()?;
-    let token = encode_token(answer.required_field(binding.token).ok()?)?;
+    let Value::String(token) = answer.required_field(binding.token).ok()? else {
+        return None;
+    };
+    if token.len() > MAX_COOKIE_BYTES || !cookie_token(token) {
+        return None;
+    }
     let max_age = expiry.saturating_sub(now).div_ceil(1000);
+    let issued = cookie(binding, token, max_age, cross_origin)?;
     let Value::Object(fields) = answer else {
         return None;
     };
     fields.retain(|(name, _)| name != binding.token && name != binding.expiry);
-    cookie(binding, &token, max_age, cross_origin)
+    Some(issued)
 }
 
 pub(crate) fn clear(binding: &SessionCookie, cross_origin: bool) -> Option<HeaderValue> {
@@ -148,45 +130,4 @@ fn cookie_token(token: &str) -> bool {
         && token
             .bytes()
             .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
-}
-
-fn encode_token(token: &Value) -> Option<String> {
-    match token {
-        Value::String(token) if token.len() <= MAX_COOKIE_BYTES && cookie_token(token) => {
-            Some(token.clone())
-        }
-        Value::List(bytes) if !bytes.is_empty() && bytes.len() <= MAX_COOKIE_BYTES / 2 => {
-            let mut token = String::with_capacity(bytes.len() * 2);
-            for byte in bytes {
-                let Value::Integer(byte) = byte else {
-                    return None;
-                };
-                write!(token, "{:02x}", u8::try_from(*byte).ok()?).ok()?;
-            }
-            Some(token)
-        }
-        _ => None,
-    }
-}
-
-fn decode_token(token: &str, kind: Token) -> Option<Value> {
-    if !cookie_token(token) {
-        return None;
-    }
-    if kind == Token::Text {
-        return Some(Value::String(token.into()));
-    }
-    let (pairs, remainder) = token.as_bytes().as_chunks::<2>();
-    if !remainder.is_empty() || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return None;
-    }
-    pairs
-        .iter()
-        .map(|pair| {
-            let pair = std::str::from_utf8(pair).ok()?;
-            let byte = u8::from_str_radix(pair, 16).ok()?;
-            Some(Value::Integer(byte.into()))
-        })
-        .collect::<Option<Vec<_>>>()
-        .map(Value::List)
 }

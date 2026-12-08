@@ -4,7 +4,7 @@ use crate::{
     Code, Failure, Fault, Flow, Key, Relations, Store, Table, TableOrder, TableSource, TraceId,
 };
 
-use super::{Exit, Traces, request_end};
+use super::{Exit, Traces, request_end, traces::RETAINED_FAULTS};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FailedAfter<T> {
@@ -20,6 +20,8 @@ pub enum AfterOutcome {
     Failed {
         reaction: &'static str,
         trace: TraceId,
+        now: u64,
+        seed: u64,
     },
 }
 
@@ -115,8 +117,21 @@ impl<T: Clone + 'static> AfterQueue<T> {
                 Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
                 Err(error) => {
                     let trace = traces.record(flow_fault(error), now, seed);
+                    outcomes.push(AfterOutcome::Failed {
+                        reaction,
+                        trace,
+                        now,
+                        seed,
+                    });
                     let archived = store.flow(now, seed, |flow| {
-                        self.failed.tx(flow).set(
+                        let mut failed = self.failed.tx(flow);
+                        let oldest = failed.iter().next();
+                        if let Some(oldest) = oldest
+                            && failed.iter().count() == RETAINED_FAULTS
+                        {
+                            failed.remove(oldest);
+                        }
+                        failed.set(
                             id,
                             FailedAfter {
                                 run: payload,
@@ -130,7 +145,6 @@ impl<T: Clone + 'static> AfterQueue<T> {
                         traces.record(flow_fault(error), now, seed);
                         break;
                     }
-                    outcomes.push(AfterOutcome::Failed { reaction, trace });
                 }
             }
         }

@@ -82,61 +82,17 @@ fn read_string(input: &mut &str) -> Option<String> {
 }
 
 fn read_integer(input: &mut &str) -> Option<i128> {
-    let negative = input.starts_with('-');
-    if negative {
-        *input = &input[1..];
-    }
-    let integer = digits(input)?;
-    if integer.starts_with('0') && integer.len() > 1 {
+    let digits = input.strip_prefix('-').unwrap_or(input);
+    let rest = digits.trim_start_matches(|character: char| character.is_ascii_digit());
+    let count = digits.len() - rest.len();
+    if !(1..=16).contains(&count) || (count > 1 && digits.starts_with('0')) {
         return None;
     }
-    let fraction = if let Some(rest) = input.strip_prefix('.') {
-        *input = rest;
-        digits(input)?
-    } else {
-        ""
-    };
-    let exponent = if let Some(rest) = input.strip_prefix(['e', 'E']) {
-        let negative = rest.starts_with('-');
-        *input = rest.strip_prefix(['+', '-']).unwrap_or(rest);
-        let exponent: i64 = digits(input)?.parse().ok()?;
-        if negative { -exponent } else { exponent }
-    } else {
-        0
-    };
-
-    let significant = integer
-        .bytes()
-        .chain(fraction.bytes())
-        .skip_while(|&b| b == b'0');
-    let length = significant.clone().count();
-    if length == 0 {
-        return Some(0);
-    }
-    let places = exponent.checked_sub(i64::try_from(fraction.len()).ok()?)?;
-    let length = i64::try_from(length).ok()?;
-    let expanded = length.checked_add(places)?;
-    if !(1..=16).contains(&expanded) {
-        return None;
-    }
-    // Check the integral value without expanding exponent notation.
-    let mut number = 0;
-    for (position, digit) in significant.enumerate() {
-        if i64::try_from(position).ok()? < expanded {
-            number = number * 10 + i128::from(digit - b'0');
-        } else if digit != b'0' {
-            return None;
-        }
-    }
-    number *= 10_i128.pow(u32::try_from(places.max(0)).ok()?);
-    (number <= MAX_SAFE_INTEGER).then_some(if negative { -number } else { number })
-}
-
-fn digits<'a>(input: &mut &'a str) -> Option<&'a str> {
-    let end = input.bytes().take_while(u8::is_ascii_digit).count();
-    let (digits, rest) = input.split_at(end);
+    let integer = input[..input.len() - rest.len()].parse::<i128>().ok()?;
     *input = rest;
-    (!digits.is_empty()).then_some(digits)
+    (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER)
+        .contains(&integer)
+        .then_some(integer)
 }
 
 pub(crate) fn encode(value: &Value) -> Option<Vec<u8>> {

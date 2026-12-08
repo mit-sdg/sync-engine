@@ -27,1606 +27,1657 @@ export type SubscribingSubscriptionsId = string & { readonly [identity]: "Subscr
 export type Requests = {
   "/setup/register-admin": {
     input: {
-      setupSecret: string;
-      username: string;
-      password: string;
-      displayName: string;
-      email: string;
+      "setupSecret": string;
+      "username": string;
+      "password": string;
+      "displayName": string;
+      "email": string;
     };
     answer: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/setup/register-admin"]["errors"][number];
+    error: keyof (typeof routes)["/setup/register-admin"]["errors"] | "InternalError";
   };
   "/auth/login": {
     input: {
-      username: string;
-      password: string;
+      "username": string;
+      "password": string;
     };
     answer: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/auth/login"]["errors"][number];
+    error: keyof (typeof routes)["/auth/login"]["errors"] | "InternalError";
   };
   "/auth/logout": {
     input: Record<string, never>;
     answer: {
-      ok: boolean;
+      "ok": boolean;
     };
-    error: (typeof routes)["/auth/logout"]["errors"][number];
+    error: keyof (typeof routes)["/auth/logout"]["errors"] | "InternalError";
   };
   "/auth/me": {
     input: Record<string, never>;
     answer: {
-      user: AuthenticatingUsersId;
-      username: string;
-      email: string;
-      profile: {
-        displayName: string;
-        bio: string;
-        avatar: string;
-        email: string;
+      "user": AuthenticatingUsersId;
+      "username": string;
+      "email": string;
+      "profile": {
+        "displayName": string;
+        "bio": string;
+        "avatar": string;
+        "email": string;
       };
     };
-    error: (typeof routes)["/auth/me"]["errors"][number];
+    error: keyof (typeof routes)["/auth/me"]["errors"] | "InternalError";
   };
   "/auth/resolve": {
     input: {
-      username: string;
+      "username": string;
     };
     answer: {
-      user: AuthenticatingUsersId | null;
+      "user": AuthenticatingUsersId | null;
     };
-    error: (typeof routes)["/auth/resolve"]["errors"][number];
+    error: keyof (typeof routes)["/auth/resolve"]["errors"] | "InternalError";
   };
   "/auth/changePassword": {
     input: {
-      oldPassword: string;
-      newPassword: string;
+      "oldPassword": string;
+      "newPassword": string;
     };
     answer: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/auth/changePassword"]["errors"][number];
+    error: keyof (typeof routes)["/auth/changePassword"]["errors"] | "InternalError";
   };
   "/bookmarks/save": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      bookmark: BookmarkingBookmarksId;
+      "bookmark": BookmarkingBookmarksId;
     };
-    error: (typeof routes)["/bookmarks/save"]["errors"][number];
+    error: keyof (typeof routes)["/bookmarks/save"]["errors"] | "InternalError";
   };
   "/bookmarks/unsave": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      bookmark: BookmarkingBookmarksId;
+      "bookmark": BookmarkingBookmarksId;
     };
-    error: (typeof routes)["/bookmarks/unsave"]["errors"][number];
+    error: keyof (typeof routes)["/bookmarks/unsave"]["errors"] | "InternalError";
   };
   "/bookmarks/list": {
     input: Record<string, never>;
     answer: {
-      bookmarks: Array<{
-        item: PostingPostsId;
-        savedAt: Millis;
+      "bookmarks": Array<{
+        "item": PostingPostsId;
+        "savedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/bookmarks/list"]["errors"][number];
+    error: keyof (typeof routes)["/bookmarks/list"]["errors"] | "InternalError";
   };
   "/bookmarks/isSaved": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      saved: boolean;
+      "saved": boolean;
     };
-    error: (typeof routes)["/bookmarks/isSaved"]["errors"][number];
+    error: keyof (typeof routes)["/bookmarks/isSaved"]["errors"] | "InternalError";
   };
   "/categories/create": {
     input: {
-      name: string;
-      description: string;
+      "name": string;
+      "description": string;
     };
     answer: {
-      category: CategorizingCategoriesId;
+      "category": CategorizingCategoriesId;
     };
-    error: (typeof routes)["/categories/create"]["errors"][number];
+    error: keyof (typeof routes)["/categories/create"]["errors"] | "InternalError";
   };
   "/categories/delete": {
     input: {
-      category: CategorizingCategoriesId;
+      "category": CategorizingCategoriesId;
     };
     answer: {
-      category: CategorizingCategoriesId;
+      "category": CategorizingCategoriesId;
     };
-    error: (typeof routes)["/categories/delete"]["errors"][number];
+    error: keyof (typeof routes)["/categories/delete"]["errors"] | "InternalError";
   };
   "/categories/assign": {
     input: {
-      item: PostingPostsId;
-      category: CategorizingCategoriesId;
+      "item": PostingPostsId;
+      "category": CategorizingCategoriesId;
     };
     answer: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
-    error: (typeof routes)["/categories/assign"]["errors"][number];
+    error: keyof (typeof routes)["/categories/assign"]["errors"] | "InternalError";
   };
   "/categories/unassign": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
-    error: (typeof routes)["/categories/unassign"]["errors"][number];
+    error: keyof (typeof routes)["/categories/unassign"]["errors"] | "InternalError";
   };
   "/categories/list": {
     input: Record<string, never>;
     answer: {
-      categories: Array<{
-        category: CategorizingCategoriesId;
-        name: string;
-        description: string;
+      "categories": Array<{
+        "category": CategorizingCategoriesId;
+        "name": string;
+        "description": string;
       }>;
     };
-    error: (typeof routes)["/categories/list"]["errors"][number];
+    error: keyof (typeof routes)["/categories/list"]["errors"] | "InternalError";
   };
   "/categories/items": {
     input: {
-      category: CategorizingCategoriesId;
+      "category": CategorizingCategoriesId;
     };
     answer: {
-      items: Array<{
-        item: PostingPostsId;
+      "items": Array<{
+        "item": PostingPostsId;
       }>;
     };
-    error: (typeof routes)["/categories/items"]["errors"][number];
+    error: keyof (typeof routes)["/categories/items"]["errors"] | "InternalError";
   };
   "/categories/forItem": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      category: Array<{
-        category: CategorizingCategoriesId;
-        name: string;
-        description: string;
+      "category": Array<{
+        "category": CategorizingCategoriesId;
+        "name": string;
+        "description": string;
       }>;
     };
-    error: (typeof routes)["/categories/forItem"]["errors"][number];
+    error: keyof (typeof routes)["/categories/forItem"]["errors"] | "InternalError";
   };
   "/threads/get": {
     input: {
-      conversation: ConversingConversationsId;
+      "conversation": ConversingConversationsId;
     };
     answer: {
-      thread: Array<{
-        node: ConversingNodesId;
-        item: PostingPostsId;
-        parent: ConversingNodesId | null;
-        depth: number;
-        post: {
-          author: AuthenticatingUsersId;
-          content: string;
-          createdAt: Millis;
-          editedAt: Millis | null;
+      "thread": Array<{
+        "node": ConversingNodesId;
+        "item": PostingPostsId;
+        "parent": ConversingNodesId | null;
+        "depth": number;
+        "post": {
+          "author": AuthenticatingUsersId;
+          "content": string;
+          "createdAt": Millis;
+          "editedAt": Millis | null;
         };
-        rendered: string;
+        "rendered": string;
       }>;
-      context: Array<{
-        item: PostingPostsId;
-        category: {
-          category: CategorizingCategoriesId;
-          name: string;
-          description: string;
+      "context": Array<{
+        "item": PostingPostsId;
+        "category": {
+          "category": CategorizingCategoriesId;
+          "name": string;
+          "description": string;
         } | null;
-        tags: Array<{
-          tag: TaggingTagsId;
-          name: string;
+        "tags": Array<{
+          "tag": TaggingTagsId;
+          "name": string;
         }>;
-        locked: boolean;
-        acceptedAnswer: PostingPostsId | null;
-        replyCount: number;
-        lastActivityAt: Millis | null;
-        participants: Array<AuthenticatingUsersId>;
+        "locked": boolean;
+        "acceptedAnswer": PostingPostsId | null;
+        "replyCount": number;
+        "lastActivityAt": Millis | null;
+        "participants": Array<AuthenticatingUsersId>;
       }>;
     };
-    error: (typeof routes)["/threads/get"]["errors"][number];
+    error: keyof (typeof routes)["/threads/get"]["errors"] | "InternalError";
   };
   "/threads/latest": {
     input: Record<string, never>;
     answer: {
-      conversations: Array<{
-        conversation: ConversingConversationsId;
-        root: ConversingNodesId;
-        item: PostingPostsId;
-        createdAt: Millis;
-        category: {
-          category: CategorizingCategoriesId;
-          name: string;
-          description: string;
+      "conversations": Array<{
+        "conversation": ConversingConversationsId;
+        "root": ConversingNodesId;
+        "item": PostingPostsId;
+        "createdAt": Millis;
+        "category": {
+          "category": CategorizingCategoriesId;
+          "name": string;
+          "description": string;
         } | null;
-        tags: Array<{
-          tag: TaggingTagsId;
-          name: string;
+        "tags": Array<{
+          "tag": TaggingTagsId;
+          "name": string;
         }>;
-        locked: boolean;
-        resolved: boolean;
-        post: {
-          author: AuthenticatingUsersId;
-          content: string;
-          createdAt: Millis;
-          editedAt: Millis | null;
+        "locked": boolean;
+        "resolved": boolean;
+        "post": {
+          "author": AuthenticatingUsersId;
+          "content": string;
+          "createdAt": Millis;
+          "editedAt": Millis | null;
         };
-        replyCount: number;
-        lastActivityAt: Millis | null;
-        participants: Array<AuthenticatingUsersId>;
+        "replyCount": number;
+        "lastActivityAt": Millis | null;
+        "participants": Array<AuthenticatingUsersId>;
       }>;
     };
-    error: (typeof routes)["/threads/latest"]["errors"][number];
+    error: keyof (typeof routes)["/threads/latest"]["errors"] | "InternalError";
   };
   "/threads/activity": {
     input: Record<string, never>;
     answer: {
-      conversations: Array<{
-        conversation: ConversingConversationsId;
-        root: ConversingNodesId;
-        item: PostingPostsId;
-        createdAt: Millis;
-        category: {
-          category: CategorizingCategoriesId;
-          name: string;
-          description: string;
+      "conversations": Array<{
+        "conversation": ConversingConversationsId;
+        "root": ConversingNodesId;
+        "item": PostingPostsId;
+        "createdAt": Millis;
+        "category": {
+          "category": CategorizingCategoriesId;
+          "name": string;
+          "description": string;
         } | null;
-        tags: Array<{
-          tag: TaggingTagsId;
-          name: string;
+        "tags": Array<{
+          "tag": TaggingTagsId;
+          "name": string;
         }>;
-        locked: boolean;
-        resolved: boolean;
-        post: {
-          author: AuthenticatingUsersId;
-          content: string;
-          createdAt: Millis;
-          editedAt: Millis | null;
+        "locked": boolean;
+        "resolved": boolean;
+        "post": {
+          "author": AuthenticatingUsersId;
+          "content": string;
+          "createdAt": Millis;
+          "editedAt": Millis | null;
         };
-        replyCount: number;
-        lastActivityAt: Millis | null;
-        participants: Array<AuthenticatingUsersId>;
+        "replyCount": number;
+        "lastActivityAt": Millis | null;
+        "participants": Array<AuthenticatingUsersId>;
       }>;
     };
-    error: (typeof routes)["/threads/activity"]["errors"][number];
+    error: keyof (typeof routes)["/threads/activity"]["errors"] | "InternalError";
   };
   "/forum": {
     input: Record<string, never>;
     answer: {
-      forum: HostingForumsId;
+      "forum": HostingForumsId;
     };
-    error: (typeof routes)["/forum"]["errors"][number];
+    error: keyof (typeof routes)["/forum"]["errors"] | "InternalError";
   };
   "/links/backlinks": {
     input: {
-      target: PostingPostsId;
+      "target": PostingPostsId;
     };
     answer: {
-      sources: Array<{
-        source: PostingPostsId;
+      "sources": Array<{
+        "source": PostingPostsId;
       }>;
     };
-    error: (typeof routes)["/links/backlinks"]["errors"][number];
+    error: keyof (typeof routes)["/links/backlinks"]["errors"] | "InternalError";
   };
   "/links/forward": {
     input: {
-      source: PostingPostsId;
+      "source": PostingPostsId;
     };
     answer: {
-      targets: Array<{
-        target: PostingPostsId;
+      "targets": Array<{
+        "target": PostingPostsId;
       }>;
     };
-    error: (typeof routes)["/links/forward"]["errors"][number];
+    error: keyof (typeof routes)["/links/forward"]["errors"] | "InternalError";
   };
   "/trash/trash": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
-    error: (typeof routes)["/trash/trash"]["errors"][number];
+    error: keyof (typeof routes)["/trash/trash"]["errors"] | "InternalError";
   };
   "/trash/restore": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
-    error: (typeof routes)["/trash/restore"]["errors"][number];
+    error: keyof (typeof routes)["/trash/restore"]["errors"] | "InternalError";
   };
   "/trash/purge": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
-    error: (typeof routes)["/trash/purge"]["errors"][number];
+    error: keyof (typeof routes)["/trash/purge"]["errors"] | "InternalError";
   };
   "/trash/list": {
     input: Record<string, never>;
     answer: {
-      trashed: Array<{
-        item: PostingPostsId;
-        trashedBy: AuthenticatingUsersId;
-        trashedAt: Millis;
+      "trashed": Array<{
+        "item": PostingPostsId;
+        "trashedBy": AuthenticatingUsersId;
+        "trashedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/trash/list"]["errors"][number];
+    error: keyof (typeof routes)["/trash/list"]["errors"] | "InternalError";
   };
   "/trash/isTrashed": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      trashed: boolean;
+      "trashed": boolean;
     };
-    error: (typeof routes)["/trash/isTrashed"]["errors"][number];
+    error: keyof (typeof routes)["/trash/isTrashed"]["errors"] | "InternalError";
   };
   "/moderation/posts/get": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      post: {
-        author: AuthenticatingUsersId;
-        content: string;
-        createdAt: Millis;
-        editedAt: Millis | null;
-        rendered: string;
+      "post": {
+        "author": AuthenticatingUsersId;
+        "content": string;
+        "createdAt": Millis;
+        "editedAt": Millis | null;
+        "rendered": string;
       };
     };
-    error: (typeof routes)["/moderation/posts/get"]["errors"][number];
+    error: keyof (typeof routes)["/moderation/posts/get"]["errors"] | "InternalError";
   };
   "/locks/lock": {
     input: {
-      target: ConversingConversationsId | PostingPostsId;
+      "target": ConversingConversationsId | PostingPostsId;
     };
     answer: {
-      target: ConversingConversationsId | PostingPostsId;
+      "target": ConversingConversationsId | PostingPostsId;
     };
-    error: (typeof routes)["/locks/lock"]["errors"][number];
+    error: keyof (typeof routes)["/locks/lock"]["errors"] | "InternalError";
   };
   "/locks/unlock": {
     input: {
-      target: ConversingConversationsId | PostingPostsId;
+      "target": ConversingConversationsId | PostingPostsId;
     };
     answer: {
-      target: ConversingConversationsId | PostingPostsId;
+      "target": ConversingConversationsId | PostingPostsId;
     };
-    error: (typeof routes)["/locks/unlock"]["errors"][number];
+    error: keyof (typeof routes)["/locks/unlock"]["errors"] | "InternalError";
   };
   "/locks/list": {
     input: Record<string, never>;
     answer: {
-      locked: Array<{
-        target: ConversingConversationsId | PostingPostsId;
-        lockedAt: Millis;
+      "locked": Array<{
+        "target": ConversingConversationsId | PostingPostsId;
+        "lockedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/locks/list"]["errors"][number];
+    error: keyof (typeof routes)["/locks/list"]["errors"] | "InternalError";
   };
   "/locks/isLocked": {
     input: {
-      target: ConversingConversationsId | PostingPostsId;
+      "target": ConversingConversationsId | PostingPostsId;
     };
     answer: {
-      locked: boolean;
+      "locked": boolean;
     };
-    error: (typeof routes)["/locks/isLocked"]["errors"][number];
+    error: keyof (typeof routes)["/locks/isLocked"]["errors"] | "InternalError";
   };
   "/flags/raise": {
     input: {
-      target: PostingPostsId;
-      reason: string;
+      "target": PostingPostsId;
+      "reason": string;
     };
     answer: {
-      flag: FlaggingFlagsId;
+      "flag": FlaggingFlagsId;
     };
-    error: (typeof routes)["/flags/raise"]["errors"][number];
+    error: keyof (typeof routes)["/flags/raise"]["errors"] | "InternalError";
   };
   "/flags/resolve": {
     input: {
-      target: PostingPostsId;
-      outcome: string;
+      "target": PostingPostsId;
+      "outcome": string;
     };
     answer: {
-      target: PostingPostsId;
+      "target": PostingPostsId;
     };
-    error: (typeof routes)["/flags/resolve"]["errors"][number];
+    error: keyof (typeof routes)["/flags/resolve"]["errors"] | "InternalError";
   };
   "/flags/open": {
     input: Record<string, never>;
     answer: {
-      targets: Array<{
-        target: PostingPostsId;
-        count: number;
+      "targets": Array<{
+        "target": PostingPostsId;
+        "count": number;
       }>;
     };
-    error: (typeof routes)["/flags/open"]["errors"][number];
+    error: keyof (typeof routes)["/flags/open"]["errors"] | "InternalError";
   };
   "/flags/forTarget": {
     input: {
-      target: PostingPostsId;
+      "target": PostingPostsId;
     };
     answer: {
-      flags: Array<{
-        flag: FlaggingFlagsId;
-        reporter: AuthenticatingUsersId;
-        reason: string;
-        status: "Open" | "Upheld" | "Dismissed";
-        createdAt: Millis;
+      "flags": Array<{
+        "flag": FlaggingFlagsId;
+        "reporter": AuthenticatingUsersId;
+        "reason": string;
+        "status": "Open" | "Upheld" | "Dismissed";
+        "createdAt": Millis;
       }>;
     };
-    error: (typeof routes)["/flags/forTarget"]["errors"][number];
+    error: keyof (typeof routes)["/flags/forTarget"]["errors"] | "InternalError";
   };
   "/notifications/list": {
     input: Record<string, never>;
     answer: {
-      notifications: Array<{
-        notification: NotifyingNotificationsId;
-        kind: string;
-        subject: PostingPostsId;
-        link: PostingPostsId | null;
-        createdAt: Millis;
-        read: boolean;
+      "notifications": Array<{
+        "notification": NotifyingNotificationsId;
+        "kind": string;
+        "subject": PostingPostsId;
+        "link": PostingPostsId | null;
+        "createdAt": Millis;
+        "read": boolean;
       }>;
     };
-    error: (typeof routes)["/notifications/list"]["errors"][number];
+    error: keyof (typeof routes)["/notifications/list"]["errors"] | "InternalError";
   };
   "/notifications/inbox": {
     input: Record<string, never>;
     answer: {
-      notifications: Array<{
-        notification: NotifyingNotificationsId;
-        kind: string;
-        link: PostingPostsId | null;
-        createdAt: Millis;
-        read: boolean;
-        post: {
-          author: AuthenticatingUsersId;
-          content: string;
-          createdAt: Millis;
-          editedAt: Millis | null;
+      "notifications": Array<{
+        "notification": NotifyingNotificationsId;
+        "kind": string;
+        "link": PostingPostsId | null;
+        "createdAt": Millis;
+        "read": boolean;
+        "post": {
+          "author": AuthenticatingUsersId;
+          "content": string;
+          "createdAt": Millis;
+          "editedAt": Millis | null;
         } | null;
-        actor: {
-          user: AuthenticatingUsersId;
-          username: string;
-          displayName: string | null;
-          avatar: string | null;
+        "actor": {
+          "user": AuthenticatingUsersId;
+          "username": string;
+          "displayName": string | null;
+          "avatar": string | null;
         } | null;
       }>;
     };
-    error: (typeof routes)["/notifications/inbox"]["errors"][number];
+    error: keyof (typeof routes)["/notifications/inbox"]["errors"] | "InternalError";
   };
   "/notifications/unreadCount": {
     input: Record<string, never>;
     answer: {
-      count: number;
+      "count": number;
     };
-    error: (typeof routes)["/notifications/unreadCount"]["errors"][number];
+    error: keyof (typeof routes)["/notifications/unreadCount"]["errors"] | "InternalError";
   };
   "/notifications/markRead": {
     input: {
-      notification: NotifyingNotificationsId;
+      "notification": NotifyingNotificationsId;
     };
     answer: {
-      notification: NotifyingNotificationsId;
+      "notification": NotifyingNotificationsId;
     };
-    error: (typeof routes)["/notifications/markRead"]["errors"][number];
+    error: keyof (typeof routes)["/notifications/markRead"]["errors"] | "InternalError";
   };
   "/notifications/markAllRead": {
     input: Record<string, never>;
     answer: {
-      recipient: AuthenticatingUsersId;
+      "recipient": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/notifications/markAllRead"]["errors"][number];
+    error: keyof (typeof routes)["/notifications/markAllRead"]["errors"] | "InternalError";
   };
   "/notifications/dismiss": {
     input: {
-      notification: NotifyingNotificationsId;
+      "notification": NotifyingNotificationsId;
     };
     answer: {
-      notification: NotifyingNotificationsId;
+      "notification": NotifyingNotificationsId;
     };
-    error: (typeof routes)["/notifications/dismiss"]["errors"][number];
+    error: keyof (typeof routes)["/notifications/dismiss"]["errors"] | "InternalError";
   };
   "/pins/pin": {
     input: {
-      item: PostingPostsId;
-      scope: ConversingConversationsId | HostingForumsId;
-      priority: Decimal | number;
+      "item": PostingPostsId;
+      "scope": ConversingConversationsId | HostingForumsId;
+      "priority": Decimal | number;
     };
     answer: {
-      pin: PinningPinsId;
+      "pin": PinningPinsId;
     };
-    error: (typeof routes)["/pins/pin"]["errors"][number];
+    error: keyof (typeof routes)["/pins/pin"]["errors"] | "InternalError";
   };
   "/pins/unpin": {
     input: {
-      item: PostingPostsId;
-      scope: ConversingConversationsId | HostingForumsId;
+      "item": PostingPostsId;
+      "scope": ConversingConversationsId | HostingForumsId;
     };
     answer: {
-      pin: PinningPinsId;
+      "pin": PinningPinsId;
     };
-    error: (typeof routes)["/pins/unpin"]["errors"][number];
+    error: keyof (typeof routes)["/pins/unpin"]["errors"] | "InternalError";
   };
   "/pins/setPriority": {
     input: {
-      item: PostingPostsId;
-      scope: ConversingConversationsId | HostingForumsId;
-      priority: Decimal | number;
+      "item": PostingPostsId;
+      "scope": ConversingConversationsId | HostingForumsId;
+      "priority": Decimal | number;
     };
     answer: {
-      pin: PinningPinsId;
+      "pin": PinningPinsId;
     };
-    error: (typeof routes)["/pins/setPriority"]["errors"][number];
+    error: keyof (typeof routes)["/pins/setPriority"]["errors"] | "InternalError";
   };
   "/pins/forScope": {
     input: {
-      scope: ConversingConversationsId | HostingForumsId;
+      "scope": ConversingConversationsId | HostingForumsId;
     };
     answer: {
-      pinned: Array<{
-        item: PostingPostsId;
-        priority: Decimal;
+      "pinned": Array<{
+        "item": PostingPostsId;
+        "priority": Decimal;
       }>;
     };
-    error: (typeof routes)["/pins/forScope"]["errors"][number];
+    error: keyof (typeof routes)["/pins/forScope"]["errors"] | "InternalError";
   };
   "/pins/isPinned": {
     input: {
-      item: PostingPostsId;
-      scope: ConversingConversationsId | HostingForumsId;
+      "item": PostingPostsId;
+      "scope": ConversingConversationsId | HostingForumsId;
     };
     answer: {
-      pinned: boolean;
+      "pinned": boolean;
     };
-    error: (typeof routes)["/pins/isPinned"]["errors"][number];
+    error: keyof (typeof routes)["/pins/isPinned"]["errors"] | "InternalError";
   };
   "/posts/get": {
     input: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
     answer: {
-      post: {
-        author: AuthenticatingUsersId;
-        content: string;
-        createdAt: Millis;
-        editedAt: Millis | null;
-        rendered: string;
+      "post": {
+        "author": AuthenticatingUsersId;
+        "content": string;
+        "createdAt": Millis;
+        "editedAt": Millis | null;
+        "rendered": string;
       };
     };
-    error: (typeof routes)["/posts/get"]["errors"][number];
+    error: keyof (typeof routes)["/posts/get"]["errors"] | "InternalError";
   };
   "/posts/byAuthor": {
     input: {
-      author: AuthenticatingUsersId;
+      "author": AuthenticatingUsersId;
     };
     answer: {
-      posts: Array<{
-        post: PostingPostsId;
+      "posts": Array<{
+        "post": PostingPostsId;
       }>;
     };
-    error: (typeof routes)["/posts/byAuthor"]["errors"][number];
+    error: keyof (typeof routes)["/posts/byAuthor"]["errors"] | "InternalError";
   };
   "/posts/edit": {
     input: {
-      post: PostingPostsId;
-      content: string;
+      "post": PostingPostsId;
+      "content": string;
     };
     answer: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
-    error: (typeof routes)["/posts/edit"]["errors"][number];
+    error: keyof (typeof routes)["/posts/edit"]["errors"] | "InternalError";
   };
   "/posts/delete": {
     input: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
     answer: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
-    error: (typeof routes)["/posts/delete"]["errors"][number];
+    error: keyof (typeof routes)["/posts/delete"]["errors"] | "InternalError";
   };
   "/profiles/get": {
     input: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
     answer: {
-      profile: {
-        displayName: string;
-        bio: string;
-        avatar: string;
-        email: string;
+      "profile": {
+        "displayName": string;
+        "bio": string;
+        "avatar": string;
+        "email": string;
       };
     };
-    error: (typeof routes)["/profiles/get"]["errors"][number];
+    error: keyof (typeof routes)["/profiles/get"]["errors"] | "InternalError";
   };
   "/profiles/setDisplayName": {
     input: {
-      displayName: string;
+      "displayName": string;
     };
     answer: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/profiles/setDisplayName"]["errors"][number];
+    error: keyof (typeof routes)["/profiles/setDisplayName"]["errors"] | "InternalError";
   };
   "/profiles/setBio": {
     input: {
-      bio: string;
+      "bio": string;
     };
     answer: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/profiles/setBio"]["errors"][number];
+    error: keyof (typeof routes)["/profiles/setBio"]["errors"] | "InternalError";
   };
   "/profiles/setAvatar": {
     input: {
-      avatar: string;
+      "avatar": string;
     };
     answer: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/profiles/setAvatar"]["errors"][number];
+    error: keyof (typeof routes)["/profiles/setAvatar"]["errors"] | "InternalError";
   };
   "/users/search": {
     input: {
-      query: string;
+      "query": string;
     };
     answer: null;
-    error: (typeof routes)["/users/search"]["errors"][number];
+    error: keyof (typeof routes)["/users/search"]["errors"] | "InternalError";
   };
   "/users/resolve": {
     input: {
-      ref: string;
+      "ref": string;
     };
     answer: {
-      user: AuthenticatingUsersId | null;
-      username: string | null;
+      "user": AuthenticatingUsersId | null;
+      "username": string | null;
     };
-    error: (typeof routes)["/users/resolve"]["errors"][number];
+    error: keyof (typeof routes)["/users/resolve"]["errors"] | "InternalError";
   };
   "/reactions/add": {
     input: {
-      target: PostingPostsId;
-      kind: string;
+      "target": PostingPostsId;
+      "kind": string;
     };
     answer: {
-      reaction: ReactingReactionsId;
+      "reaction": ReactingReactionsId;
     };
-    error: (typeof routes)["/reactions/add"]["errors"][number];
+    error: keyof (typeof routes)["/reactions/add"]["errors"] | "InternalError";
   };
   "/reactions/remove": {
     input: {
-      target: PostingPostsId;
-      kind: string;
+      "target": PostingPostsId;
+      "kind": string;
     };
     answer: {
-      ok: boolean;
+      "ok": boolean;
     };
-    error: (typeof routes)["/reactions/remove"]["errors"][number];
+    error: keyof (typeof routes)["/reactions/remove"]["errors"] | "InternalError";
   };
   "/reactions/forTarget": {
     input: {
-      target: PostingPostsId;
+      "target": PostingPostsId;
     };
     answer: {
-      reactions: Array<{
-        reaction: ReactingReactionsId;
-        user: AuthenticatingUsersId;
-        kind: string;
+      "reactions": Array<{
+        "reaction": ReactingReactionsId;
+        "user": AuthenticatingUsersId;
+        "kind": string;
       }>;
     };
-    error: (typeof routes)["/reactions/forTarget"]["errors"][number];
+    error: keyof (typeof routes)["/reactions/forTarget"]["errors"] | "InternalError";
   };
   "/resolutions/accept": {
     input: {
-      question: PostingPostsId;
-      answer: PostingPostsId;
+      "question": PostingPostsId;
+      "answer": PostingPostsId;
     };
     answer: {
-      resolution: PostingPostsId;
+      "resolution": PostingPostsId;
     };
-    error: (typeof routes)["/resolutions/accept"]["errors"][number];
+    error: keyof (typeof routes)["/resolutions/accept"]["errors"] | "InternalError";
   };
   "/resolutions/clear": {
     input: {
-      question: PostingPostsId;
+      "question": PostingPostsId;
     };
     answer: {
-      question: PostingPostsId;
+      "question": PostingPostsId;
     };
-    error: (typeof routes)["/resolutions/clear"]["errors"][number];
+    error: keyof (typeof routes)["/resolutions/clear"]["errors"] | "InternalError";
   };
   "/resolutions/get": {
     input: {
-      question: PostingPostsId;
+      "question": PostingPostsId;
     };
     answer: {
-      resolution: Array<{
-        answer: PostingPostsId;
-        resolvedBy: AuthenticatingUsersId;
-        resolvedAt: Millis;
+      "resolution": Array<{
+        "answer": PostingPostsId;
+        "resolvedBy": AuthenticatingUsersId;
+        "resolvedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/resolutions/get"]["errors"][number];
+    error: keyof (typeof routes)["/resolutions/get"]["errors"] | "InternalError";
   };
   "/resolutions/isResolved": {
     input: {
-      question: PostingPostsId;
+      "question": PostingPostsId;
     };
     answer: {
-      resolved: boolean;
+      "resolved": boolean;
     };
-    error: (typeof routes)["/resolutions/isResolved"]["errors"][number];
+    error: keyof (typeof routes)["/resolutions/isResolved"]["errors"] | "InternalError";
   };
   "/revisions/list": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      revisions: Array<{
-        revision: RevisingRevisionsId;
-        number: number;
-        content: string;
-        savedAt: Millis;
+      "revisions": Array<{
+        "revision": RevisingRevisionsId;
+        "number": number;
+        "content": string;
+        "savedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/revisions/list"]["errors"][number];
+    error: keyof (typeof routes)["/revisions/list"]["errors"] | "InternalError";
   };
   "/revisions/get": {
     input: {
-      item: PostingPostsId;
-      number: number;
+      "item": PostingPostsId;
+      "number": number;
     };
     answer: {
-      revision: Array<{
-        content: string;
-        savedAt: Millis;
+      "revision": Array<{
+        "content": string;
+        "savedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/revisions/get"]["errors"][number];
+    error: keyof (typeof routes)["/revisions/get"]["errors"] | "InternalError";
   };
   "/revisions/latest": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      revision: Array<{
-        revision: RevisingRevisionsId;
-        number: number;
-        content: string;
-        savedAt: Millis;
+      "revision": Array<{
+        "revision": RevisingRevisionsId;
+        "number": number;
+        "content": string;
+        "savedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/revisions/latest"]["errors"][number];
+    error: keyof (typeof routes)["/revisions/latest"]["errors"] | "InternalError";
   };
   "/moderation/revisions/list": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      revisions: Array<{
-        revision: RevisingRevisionsId;
-        number: number;
-        content: string;
-        savedAt: Millis;
+      "revisions": Array<{
+        "revision": RevisingRevisionsId;
+        "number": number;
+        "content": string;
+        "savedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/moderation/revisions/list"]["errors"][number];
+    error: keyof (typeof routes)["/moderation/revisions/list"]["errors"] | "InternalError";
   };
   "/moderation/revisions/get": {
     input: {
-      item: PostingPostsId;
-      number: number;
+      "item": PostingPostsId;
+      "number": number;
     };
     answer: {
-      revision: Array<{
-        content: string;
-        savedAt: Millis;
+      "revision": Array<{
+        "content": string;
+        "savedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/moderation/revisions/get"]["errors"][number];
+    error: keyof (typeof routes)["/moderation/revisions/get"]["errors"] | "InternalError";
   };
   "/moderation/revisions/latest": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      revision: Array<{
-        revision: RevisingRevisionsId;
-        number: number;
-        content: string;
-        savedAt: Millis;
+      "revision": Array<{
+        "revision": RevisingRevisionsId;
+        "number": number;
+        "content": string;
+        "savedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/moderation/revisions/latest"]["errors"][number];
+    error: keyof (typeof routes)["/moderation/revisions/latest"]["errors"] | "InternalError";
   };
   "/roles/define": {
     input: {
-      name: string;
-      capabilities: Array<string>;
+      "name": string;
+      "capabilities": Array<string>;
     };
     answer: {
-      role: RolingRolesId;
+      "role": RolingRolesId;
     };
-    error: (typeof routes)["/roles/define"]["errors"][number];
+    error: keyof (typeof routes)["/roles/define"]["errors"] | "InternalError";
   };
   "/roles/grant": {
     input: {
-      user: AuthenticatingUsersId;
-      context: ConversingConversationsId | HostingForumsId;
-      role: RolingRolesId;
+      "user": AuthenticatingUsersId;
+      "context": ConversingConversationsId | HostingForumsId;
+      "role": RolingRolesId;
     };
     answer: {
-      grant: RolingGrantsId;
+      "grant": RolingGrantsId;
     };
-    error: (typeof routes)["/roles/grant"]["errors"][number];
+    error: keyof (typeof routes)["/roles/grant"]["errors"] | "InternalError";
   };
   "/roles/revoke": {
     input: {
-      user: AuthenticatingUsersId;
-      context: ConversingConversationsId | HostingForumsId;
-      role: string;
+      "user": AuthenticatingUsersId;
+      "context": ConversingConversationsId | HostingForumsId;
+      "role": string;
     };
     answer: {
-      grant: RolingGrantsId;
+      "grant": RolingGrantsId;
     };
-    error: (typeof routes)["/roles/revoke"]["errors"][number];
+    error: keyof (typeof routes)["/roles/revoke"]["errors"] | "InternalError";
   };
   "/roles/forUser": {
     input: {
-      user: AuthenticatingUsersId;
-      context: ConversingConversationsId | HostingForumsId;
+      "user": AuthenticatingUsersId;
+      "context": ConversingConversationsId | HostingForumsId;
     };
     answer: {
-      roles: Array<{
-        role: RolingRolesId;
+      "roles": Array<{
+        "role": RolingRolesId;
       }>;
     };
-    error: (typeof routes)["/roles/forUser"]["errors"][number];
+    error: keyof (typeof routes)["/roles/forUser"]["errors"] | "InternalError";
   };
   "/roles/can": {
     input: {
-      user: AuthenticatingUsersId;
-      context: ConversingConversationsId | HostingForumsId;
-      capability: string;
+      "user": AuthenticatingUsersId;
+      "context": ConversingConversationsId | HostingForumsId;
+      "capability": string;
     };
     answer: {
-      allowed: boolean;
+      "allowed": boolean;
     };
-    error: (typeof routes)["/roles/can"]["errors"][number];
+    error: keyof (typeof routes)["/roles/can"]["errors"] | "InternalError";
   };
   "/roles/get": {
     input: {
-      role: RolingRolesId;
+      "role": RolingRolesId;
     };
     answer: {
-      name: string;
-      capabilities: Array<string>;
+      "name": string;
+      "capabilities": Array<string>;
     };
-    error: (typeof routes)["/roles/get"]["errors"][number];
+    error: keyof (typeof routes)["/roles/get"]["errors"] | "InternalError";
   };
   "/roles/list": {
     input: Record<string, never>;
     answer: {
-      roles: Array<{
-        role: RolingRolesId;
-        name: string;
-        capabilities: Array<string>;
+      "roles": Array<{
+        "role": RolingRolesId;
+        "name": string;
+        "capabilities": Array<string>;
       }>;
     };
-    error: (typeof routes)["/roles/list"]["errors"][number];
+    error: keyof (typeof routes)["/roles/list"]["errors"] | "InternalError";
   };
   "/subscriptions/subscribe": {
     input: {
-      target: ConversingConversationsId;
+      "target": ConversingConversationsId;
     };
     answer: {
-      subscription: SubscribingSubscriptionsId;
+      "subscription": SubscribingSubscriptionsId;
     };
-    error: (typeof routes)["/subscriptions/subscribe"]["errors"][number];
+    error: keyof (typeof routes)["/subscriptions/subscribe"]["errors"] | "InternalError";
   };
   "/subscriptions/unsubscribe": {
     input: {
-      target: ConversingConversationsId;
+      "target": ConversingConversationsId;
     };
     answer: {
-      subscription: SubscribingSubscriptionsId;
+      "subscription": SubscribingSubscriptionsId;
     };
-    error: (typeof routes)["/subscriptions/unsubscribe"]["errors"][number];
+    error: keyof (typeof routes)["/subscriptions/unsubscribe"]["errors"] | "InternalError";
   };
   "/subscriptions/mine": {
     input: Record<string, never>;
     answer: {
-      subscriptions: Array<{
-        target: ConversingConversationsId;
-        subscribedAt: Millis;
+      "subscriptions": Array<{
+        "target": ConversingConversationsId;
+        "subscribedAt": Millis;
       }>;
     };
-    error: (typeof routes)["/subscriptions/mine"]["errors"][number];
+    error: keyof (typeof routes)["/subscriptions/mine"]["errors"] | "InternalError";
   };
   "/subscriptions/isSubscribed": {
     input: {
-      target: ConversingConversationsId;
+      "target": ConversingConversationsId;
     };
     answer: {
-      subscribed: boolean;
+      "subscribed": boolean;
     };
-    error: (typeof routes)["/subscriptions/isSubscribed"]["errors"][number];
+    error: keyof (typeof routes)["/subscriptions/isSubscribed"]["errors"] | "InternalError";
   };
   "/subscriptions/subscribers": {
     input: {
-      target: ConversingConversationsId;
+      "target": ConversingConversationsId;
     };
     answer: {
-      subscribers: Array<{
-        user: AuthenticatingUsersId;
+      "subscribers": Array<{
+        "user": AuthenticatingUsersId;
       }>;
     };
-    error: (typeof routes)["/subscriptions/subscribers"]["errors"][number];
+    error: keyof (typeof routes)["/subscriptions/subscribers"]["errors"] | "InternalError";
   };
   "/tags/create": {
     input: {
-      name: string;
+      "name": string;
     };
     answer: {
-      tag: TaggingTagsId;
+      "tag": TaggingTagsId;
     };
-    error: (typeof routes)["/tags/create"]["errors"][number];
+    error: keyof (typeof routes)["/tags/create"]["errors"] | "InternalError";
   };
   "/tags/add": {
     input: {
-      target: PostingPostsId;
-      tag: TaggingTagsId;
+      "target": PostingPostsId;
+      "tag": TaggingTagsId;
     };
     answer: {
-      target: PostingPostsId;
+      "target": PostingPostsId;
     };
-    error: (typeof routes)["/tags/add"]["errors"][number];
+    error: keyof (typeof routes)["/tags/add"]["errors"] | "InternalError";
   };
   "/tags/remove": {
     input: {
-      target: PostingPostsId;
-      tag: TaggingTagsId;
+      "target": PostingPostsId;
+      "tag": TaggingTagsId;
     };
     answer: {
-      target: PostingPostsId;
+      "target": PostingPostsId;
     };
-    error: (typeof routes)["/tags/remove"]["errors"][number];
+    error: keyof (typeof routes)["/tags/remove"]["errors"] | "InternalError";
   };
   "/tags/targets": {
     input: {
-      tag: TaggingTagsId;
+      "tag": TaggingTagsId;
     };
     answer: {
-      targets: Array<{
-        target: PostingPostsId;
+      "targets": Array<{
+        "target": PostingPostsId;
       }>;
     };
-    error: (typeof routes)["/tags/targets"]["errors"][number];
+    error: keyof (typeof routes)["/tags/targets"]["errors"] | "InternalError";
   };
   "/tags/targetsByName": {
     input: {
-      name: string;
+      "name": string;
     };
     answer: {
-      targets: Array<{
-        target: PostingPostsId;
+      "targets": Array<{
+        "target": PostingPostsId;
       }>;
     };
-    error: (typeof routes)["/tags/targetsByName"]["errors"][number];
+    error: keyof (typeof routes)["/tags/targetsByName"]["errors"] | "InternalError";
   };
   "/tags/forTarget": {
     input: {
-      target: PostingPostsId;
+      "target": PostingPostsId;
     };
     answer: {
-      tags: Array<{
-        tag: TaggingTagsId;
-        name: string;
+      "tags": Array<{
+        "tag": TaggingTagsId;
+        "name": string;
       }>;
     };
-    error: (typeof routes)["/tags/forTarget"]["errors"][number];
+    error: keyof (typeof routes)["/tags/forTarget"]["errors"] | "InternalError";
   };
   "/tags/list": {
     input: Record<string, never>;
     answer: {
-      tags: Array<{
-        tag: TaggingTagsId;
-        name: string;
+      "tags": Array<{
+        "tag": TaggingTagsId;
+        "name": string;
       }>;
     };
-    error: (typeof routes)["/tags/list"]["errors"][number];
+    error: keyof (typeof routes)["/tags/list"]["errors"] | "InternalError";
   };
   "/threads/create": {
     input: {
-      content: string;
+      "content": string;
     };
     answer: {
-      post: PostingPostsId;
-      conversation: ConversingConversationsId;
-      node: ConversingNodesId;
+      "post": PostingPostsId;
+      "conversation": ConversingConversationsId;
+      "node": ConversingNodesId;
     };
-    error: (typeof routes)["/threads/create"]["errors"][number];
+    error: keyof (typeof routes)["/threads/create"]["errors"] | "InternalError";
   };
   "/threads/reply": {
     input: {
-      parent: ConversingNodesId;
-      content: string;
+      "parent": ConversingNodesId;
+      "content": string;
     };
     answer: {
-      post: PostingPostsId;
-      node: ConversingNodesId;
+      "post": PostingPostsId;
+      "node": ConversingNodesId;
     };
-    error: (typeof routes)["/threads/reply"]["errors"][number];
+    error: keyof (typeof routes)["/threads/reply"]["errors"] | "InternalError";
   };
   "/threads/forItem": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      conversation: ConversingConversationsId | PostingPostsId | null;
+      "conversation": ConversingConversationsId | PostingPostsId | null;
     };
-    error: (typeof routes)["/threads/forItem"]["errors"][number];
+    error: keyof (typeof routes)["/threads/forItem"]["errors"] | "InternalError";
   };
   "/unread/list": {
     input: {
-      scope: ConversingConversationsId;
+      "scope": ConversingConversationsId;
     };
     answer: {
-      items: Array<{
-        item: PostingPostsId;
+      "items": Array<{
+        "item": PostingPostsId;
       }>;
     };
-    error: (typeof routes)["/unread/list"]["errors"][number];
+    error: keyof (typeof routes)["/unread/list"]["errors"] | "InternalError";
   };
   "/unread/count": {
     input: {
-      scope: ConversingConversationsId;
+      "scope": ConversingConversationsId;
     };
     answer: {
-      count: number;
+      "count": number;
     };
-    error: (typeof routes)["/unread/count"]["errors"][number];
+    error: keyof (typeof routes)["/unread/count"]["errors"] | "InternalError";
   };
   "/unread/markSeen": {
     input: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
     answer: {
-      item: PostingPostsId;
+      "item": PostingPostsId;
     };
-    error: (typeof routes)["/unread/markSeen"]["errors"][number];
+    error: keyof (typeof routes)["/unread/markSeen"]["errors"] | "InternalError";
   };
   "/unread/markAllSeen": {
     input: {
-      scope: ConversingConversationsId;
+      "scope": ConversingConversationsId;
     };
     answer: {
-      user: AuthenticatingUsersId;
+      "user": AuthenticatingUsersId;
     };
-    error: (typeof routes)["/unread/markAllSeen"]["errors"][number];
+    error: keyof (typeof routes)["/unread/markAllSeen"]["errors"] | "InternalError";
   };
 };
 
 const routes = {
   ["/setup/register-admin"]: {
     path: "/api/setup/register-admin",
-    errors: ["BadInput", "Unauthorized", "Conflict", "InvalidBody", "UsernameInvalidLength", "UsernameInvalidChars", "PasswordInvalidLength", "UsernameTaken", "VerifierUnavailable", "ProfileAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Conflict"]: 409, ["InvalidBody"]: 400, ["UsernameInvalidLength"]: 400, ["UsernameInvalidChars"]: 400, ["PasswordInvalidLength"]: 400, ["UsernameTaken"]: 409, ["VerifierUnavailable"]: 500, ["ProfileAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/auth/login"]: {
     path: "/api/auth/login",
-    errors: ["BadInput", "InvalidCredentials", "InternalError"],
+    errors: { ["BadInput"]: 400, ["InvalidCredentials"]: 401 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/auth/logout"]: {
     path: "/api/auth/logout",
-    errors: ["BadInput", "Unauthorized", "SessionNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["SessionNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["ok", "boolean"]]],
   },
   ["/auth/me"]: {
     path: "/api/auth/me",
-    errors: ["BadInput", "Unauthorized", "UserNotFound", "ProfileNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["UserNotFound"]: 404, ["ProfileNotFound"]: 404 },
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]], ["username", "text"], ["email", "text"], ["profile", ["row", [["displayName", "text"], ["bio", "text"], ["avatar", "text"], ["email", "text"]]]]]],
   },
   ["/auth/resolve"]: {
     path: "/api/auth/resolve",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["user", ["nullable", ["identity", ["Authenticating.Users"]]]]]],
   },
   ["/auth/changePassword"]: {
     path: "/api/auth/changePassword",
-    errors: ["BadInput", "Unauthorized", "UserNotFound", "InvalidCredentials", "PasswordInvalidLength", "VerifierUnavailable", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["UserNotFound"]: 404, ["InvalidCredentials"]: 401, ["PasswordInvalidLength"]: 400, ["VerifierUnavailable"]: 500 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/bookmarks/save"]: {
     path: "/api/bookmarks/save",
-    errors: ["BadInput", "Unauthorized", "NotFound", "BookmarkAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["BookmarkAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["bookmark", ["identity", ["Bookmarking.Bookmarks"]]]]],
   },
   ["/bookmarks/unsave"]: {
     path: "/api/bookmarks/unsave",
-    errors: ["BadInput", "Unauthorized", "NotFound", "BookmarkNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["BookmarkNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["bookmark", ["identity", ["Bookmarking.Bookmarks"]]]]],
   },
   ["/bookmarks/list"]: {
     path: "/api/bookmarks/list",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     answer: ["row", [["bookmarks", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["savedAt", "time"]]]]]]],
   },
   ["/bookmarks/isSaved"]: {
     path: "/api/bookmarks/isSaved",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["saved", "boolean"]]],
   },
   ["/categories/create"]: {
     path: "/api/categories/create",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "CategoryAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["CategoryAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["category", ["identity", ["Categorizing.Categories"]]]]],
   },
   ["/categories/delete"]: {
     path: "/api/categories/delete",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "CategoryNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["CategoryNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["category", ["identity", ["Categorizing.Categories"]]]]],
   },
   ["/categories/assign"]: {
     path: "/api/categories/assign",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "CategoryNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["CategoryNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/categories/unassign"]: {
     path: "/api/categories/unassign",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemNotCategorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemNotCategorized"]: 409 },
+    writes: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/categories/list"]: {
     path: "/api/categories/list",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["categories", ["list", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]]]],
   },
   ["/categories/items"]: {
     path: "/api/categories/items",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["items", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/categories/forItem"]: {
     path: "/api/categories/forItem",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["category", ["list", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]]]],
   },
   ["/threads/get"]: {
     path: "/api/threads/get",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["thread", ["list", ["row", [["node", ["identity", ["Conversing.Nodes"]]], ["item", ["identity", ["Posting.Posts"]]], ["parent", ["nullable", ["identity", ["Conversing.Nodes"]]]], ["depth", "integer"], ["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]], ["rendered", "text"]]]]], ["context", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["category", ["nullable", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]], ["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]], ["locked", "boolean"], ["acceptedAnswer", ["nullable", ["identity", ["Posting.Posts"]]]], ["replyCount", "integer"], ["lastActivityAt", ["nullable", "time"]], ["participants", ["list", ["identity", ["Authenticating.Users"]]]]]]]]]],
   },
   ["/threads/latest"]: {
     path: "/api/threads/latest",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["conversations", ["list", ["row", [["conversation", ["identity", ["Conversing.Conversations"]]], ["root", ["identity", ["Conversing.Nodes"]]], ["item", ["identity", ["Posting.Posts"]]], ["createdAt", "time"], ["category", ["nullable", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]], ["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]], ["locked", "boolean"], ["resolved", "boolean"], ["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]], ["replyCount", "integer"], ["lastActivityAt", ["nullable", "time"]], ["participants", ["list", ["identity", ["Authenticating.Users"]]]]]]]]]],
   },
   ["/threads/activity"]: {
     path: "/api/threads/activity",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["conversations", ["list", ["row", [["conversation", ["identity", ["Conversing.Conversations"]]], ["root", ["identity", ["Conversing.Nodes"]]], ["item", ["identity", ["Posting.Posts"]]], ["createdAt", "time"], ["category", ["nullable", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]], ["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]], ["locked", "boolean"], ["resolved", "boolean"], ["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]], ["replyCount", "integer"], ["lastActivityAt", ["nullable", "time"]], ["participants", ["list", ["identity", ["Authenticating.Users"]]]]]]]]]],
   },
   ["/forum"]: {
     path: "/api/forum",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["forum", ["identity", ["Hosting.Forums"]]]]],
   },
   ["/links/backlinks"]: {
     path: "/api/links/backlinks",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["sources", ["list", ["row", [["source", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/links/forward"]: {
     path: "/api/links/forward",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/trash/trash"]: {
     path: "/api/trash/trash",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemAlreadyTrashed", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemAlreadyTrashed"]: 409 },
+    writes: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/restore"]: {
     path: "/api/trash/restore",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "ItemNotTrashed", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["ItemNotTrashed"]: 409 },
+    writes: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/purge"]: {
     path: "/api/trash/purge",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "ItemNotTrashed", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["ItemNotTrashed"]: 409 },
+    writes: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/list"]: {
     path: "/api/trash/list",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["trashed", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["trashedBy", ["identity", ["Authenticating.Users"]]], ["trashedAt", "time"]]]]]]],
   },
   ["/trash/isTrashed"]: {
     path: "/api/trash/isTrashed",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["trashed", "boolean"]]],
   },
   ["/moderation/posts/get"]: {
     path: "/api/moderation/posts/get",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]], ["rendered", "text"]]]]]],
   },
   ["/locks/lock"]: {
     path: "/api/locks/lock",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "TargetAlreadyLocked", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["TargetAlreadyLocked"]: 409 },
+    writes: true,
     answer: ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]],
   },
   ["/locks/unlock"]: {
     path: "/api/locks/unlock",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "TargetNotLocked", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["TargetNotLocked"]: 409 },
+    writes: true,
     answer: ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]],
   },
   ["/locks/list"]: {
     path: "/api/locks/list",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["locked", ["list", ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]], ["lockedAt", "time"]]]]]]],
   },
   ["/locks/isLocked"]: {
     path: "/api/locks/isLocked",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["locked", "boolean"]]],
   },
   ["/flags/raise"]: {
     path: "/api/flags/raise",
-    errors: ["BadInput", "Unauthorized", "NotFound", "FlagAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["FlagAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["flag", ["identity", ["Flagging.Flags"]]]]],
   },
   ["/flags/resolve"]: {
     path: "/api/flags/resolve",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ValidationFailed", "FlagNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ValidationFailed"]: 400, ["FlagNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/flags/open"]: {
     path: "/api/flags/open",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]], ["count", "integer"]]]]]]],
   },
   ["/flags/forTarget"]: {
     path: "/api/flags/forTarget",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["flags", ["list", ["row", [["flag", ["identity", ["Flagging.Flags"]]], ["reporter", ["identity", ["Authenticating.Users"]]], ["reason", "text"], ["status", ["classification", ["Open", "Upheld", "Dismissed"]]], ["createdAt", "time"]]]]]]],
   },
   ["/notifications/list"]: {
     path: "/api/notifications/list",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     answer: ["row", [["notifications", ["list", ["row", [["notification", ["identity", ["Notifying.Notifications"]]], ["kind", "text"], ["subject", ["identity", ["Posting.Posts"]]], ["link", ["nullable", ["identity", ["Posting.Posts"]]]], ["createdAt", "time"], ["read", "boolean"]]]]]]],
   },
   ["/notifications/inbox"]: {
     path: "/api/notifications/inbox",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     answer: ["row", [["notifications", ["list", ["row", [["notification", ["identity", ["Notifying.Notifications"]]], ["kind", "text"], ["link", ["nullable", ["identity", ["Posting.Posts"]]]], ["createdAt", "time"], ["read", "boolean"], ["post", ["nullable", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]]], ["actor", ["nullable", ["row", [["user", ["identity", ["Authenticating.Users"]]], ["username", "text"], ["displayName", ["nullable", "text"]], ["avatar", ["nullable", "text"]]]]]]]]]]]],
   },
   ["/notifications/unreadCount"]: {
     path: "/api/notifications/unreadCount",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     answer: ["row", [["count", "integer"]]],
   },
   ["/notifications/markRead"]: {
     path: "/api/notifications/markRead",
-    errors: ["BadInput", "Unauthorized", "NotificationNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotificationNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["notification", ["identity", ["Notifying.Notifications"]]]]],
   },
   ["/notifications/markAllRead"]: {
     path: "/api/notifications/markAllRead",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
+    writes: true,
     answer: ["row", [["recipient", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/notifications/dismiss"]: {
     path: "/api/notifications/dismiss",
-    errors: ["BadInput", "Unauthorized", "NotificationNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotificationNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["notification", ["identity", ["Notifying.Notifications"]]]]],
   },
   ["/pins/pin"]: {
     path: "/api/pins/pin",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemAlreadyPinned", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemAlreadyPinned"]: 409 },
+    writes: true,
     answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/unpin"]: {
     path: "/api/pins/unpin",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemNotPinned", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemNotPinned"]: 409 },
+    writes: true,
     answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/setPriority"]: {
     path: "/api/pins/setPriority",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemNotPinned", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemNotPinned"]: 409 },
+    writes: true,
     answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/forScope"]: {
     path: "/api/pins/forScope",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["pinned", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["priority", "decimal"]]]]]]],
   },
   ["/pins/isPinned"]: {
     path: "/api/pins/isPinned",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["pinned", "boolean"]]],
   },
   ["/posts/get"]: {
     path: "/api/posts/get",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]], ["rendered", "text"]]]]]],
   },
   ["/posts/byAuthor"]: {
     path: "/api/posts/byAuthor",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["posts", ["list", ["row", [["post", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/posts/edit"]: {
     path: "/api/posts/edit",
-    errors: ["BadInput", "Unauthorized", "PostNotFound", "NotFound", "Forbidden", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["PostNotFound"]: 404, ["NotFound"]: 404, ["Forbidden"]: 403 },
+    writes: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["/posts/delete"]: {
     path: "/api/posts/delete",
-    errors: ["BadInput", "Unauthorized", "PostNotFound", "NotFound", "Forbidden", "PostHasReplies", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["PostNotFound"]: 404, ["NotFound"]: 404, ["Forbidden"]: 403, ["PostHasReplies"]: 409 },
+    writes: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["/profiles/get"]: {
     path: "/api/profiles/get",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["profile", ["row", [["displayName", "text"], ["bio", "text"], ["avatar", "text"], ["email", "text"]]]]]],
   },
   ["/profiles/setDisplayName"]: {
     path: "/api/profiles/setDisplayName",
-    errors: ["BadInput", "Unauthorized", "ProfileNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ProfileNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/profiles/setBio"]: {
     path: "/api/profiles/setBio",
-    errors: ["BadInput", "Unauthorized", "ProfileNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ProfileNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/profiles/setAvatar"]: {
     path: "/api/profiles/setAvatar",
-    errors: ["BadInput", "Unauthorized", "ProfileNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ProfileNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/users/search"]: {
     path: "/api/users/search",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: "null",
   },
   ["/users/resolve"]: {
     path: "/api/users/resolve",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["user", ["nullable", ["identity", ["Authenticating.Users"]]]], ["username", ["nullable", "text"]]]],
   },
   ["/reactions/add"]: {
     path: "/api/reactions/add",
-    errors: ["BadInput", "Unauthorized", "NotFound", "ReactionAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["ReactionAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["reaction", ["identity", ["Reacting.Reactions"]]]]],
   },
   ["/reactions/remove"]: {
     path: "/api/reactions/remove",
-    errors: ["BadInput", "Unauthorized", "NotFound", "ReactionNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["ReactionNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["ok", "boolean"]]],
   },
   ["/reactions/forTarget"]: {
     path: "/api/reactions/forTarget",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["reactions", ["list", ["row", [["reaction", ["identity", ["Reacting.Reactions"]]], ["user", ["identity", ["Authenticating.Users"]]], ["kind", "text"]]]]]]],
   },
   ["/resolutions/accept"]: {
     path: "/api/resolutions/accept",
-    errors: ["BadInput", "Unauthorized", "NotFound", "Forbidden", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["Forbidden"]: 403 },
+    writes: true,
     answer: ["row", [["resolution", ["identity", ["Posting.Posts"]]]]],
   },
   ["/resolutions/clear"]: {
     path: "/api/resolutions/clear",
-    errors: ["BadInput", "Unauthorized", "NotFound", "Forbidden", "ResolutionNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["Forbidden"]: 403, ["ResolutionNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["question", ["identity", ["Posting.Posts"]]]]],
   },
   ["/resolutions/get"]: {
     path: "/api/resolutions/get",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["resolution", ["list", ["row", [["answer", ["identity", ["Posting.Posts"]]], ["resolvedBy", ["identity", ["Authenticating.Users"]]], ["resolvedAt", "time"]]]]]]],
   },
   ["/resolutions/isResolved"]: {
     path: "/api/resolutions/isResolved",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["resolved", "boolean"]]],
   },
   ["/revisions/list"]: {
     path: "/api/revisions/list",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["revisions", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/revisions/get"]: {
     path: "/api/revisions/get",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["revision", ["list", ["row", [["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/revisions/latest"]: {
     path: "/api/revisions/latest",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["revision", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/moderation/revisions/list"]: {
     path: "/api/moderation/revisions/list",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["revisions", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/moderation/revisions/get"]: {
     path: "/api/moderation/revisions/get",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["revision", ["list", ["row", [["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/moderation/revisions/latest"]: {
     path: "/api/moderation/revisions/latest",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["revision", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/roles/define"]: {
     path: "/api/roles/define",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "RoleAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["RoleAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["role", ["identity", ["Roling.Roles"]]]]],
   },
   ["/roles/grant"]: {
     path: "/api/roles/grant",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "RoleNotFound", "GrantAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["RoleNotFound"]: 404, ["GrantAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["grant", ["identity", ["Roling.Grants"]]]]],
   },
   ["/roles/revoke"]: {
     path: "/api/roles/revoke",
-    errors: ["BadInput", "Unauthorized", "Forbidden", "GrantNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["GrantNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["grant", ["identity", ["Roling.Grants"]]]]],
   },
   ["/roles/forUser"]: {
     path: "/api/roles/forUser",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["roles", ["list", ["row", [["role", ["identity", ["Roling.Roles"]]]]]]]]],
   },
   ["/roles/can"]: {
     path: "/api/roles/can",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["allowed", "boolean"]]],
   },
   ["/roles/get"]: {
     path: "/api/roles/get",
-    errors: ["BadInput", "RoleNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["RoleNotFound"]: 404 },
     answer: ["row", [["name", "text"], ["capabilities", ["list", "text"]]]],
   },
   ["/roles/list"]: {
     path: "/api/roles/list",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["roles", ["list", ["row", [["role", ["identity", ["Roling.Roles"]]], ["name", "text"], ["capabilities", ["list", "text"]]]]]]]],
   },
   ["/subscriptions/subscribe"]: {
     path: "/api/subscriptions/subscribe",
-    errors: ["BadInput", "Unauthorized", "NotFound", "AlreadySubscribed", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["AlreadySubscribed"]: 409 },
+    writes: true,
     answer: ["row", [["subscription", ["identity", ["Subscribing.Subscriptions"]]]]],
   },
   ["/subscriptions/unsubscribe"]: {
     path: "/api/subscriptions/unsubscribe",
-    errors: ["BadInput", "Unauthorized", "NotFound", "NotSubscribed", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["NotSubscribed"]: 409 },
+    writes: true,
     answer: ["row", [["subscription", ["identity", ["Subscribing.Subscriptions"]]]]],
   },
   ["/subscriptions/mine"]: {
     path: "/api/subscriptions/mine",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     answer: ["row", [["subscriptions", ["list", ["row", [["target", ["identity", ["Conversing.Conversations"]]], ["subscribedAt", "time"]]]]]]],
   },
   ["/subscriptions/isSubscribed"]: {
     path: "/api/subscriptions/isSubscribed",
-    errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
     answer: ["row", [["subscribed", "boolean"]]],
   },
   ["/subscriptions/subscribers"]: {
     path: "/api/subscriptions/subscribers",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["subscribers", ["list", ["row", [["user", ["identity", ["Authenticating.Users"]]]]]]]]],
   },
   ["/tags/create"]: {
     path: "/api/tags/create",
-    errors: ["BadInput", "Unauthorized", "TagAlreadyExists", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["TagAlreadyExists"]: 409 },
+    writes: true,
     answer: ["row", [["tag", ["identity", ["Tagging.Tags"]]]]],
   },
   ["/tags/add"]: {
     path: "/api/tags/add",
-    errors: ["BadInput", "Unauthorized", "NotFound", "TagNotFound", "TagAlreadyApplied", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["TagNotFound"]: 404, ["TagAlreadyApplied"]: 409 },
+    writes: true,
     answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/tags/remove"]: {
     path: "/api/tags/remove",
-    errors: ["BadInput", "Unauthorized", "NotFound", "TagNotApplied", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["TagNotApplied"]: 409 },
+    writes: true,
     answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/tags/targets"]: {
     path: "/api/tags/targets",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/tags/targetsByName"]: {
     path: "/api/tags/targetsByName",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/tags/forTarget"]: {
     path: "/api/tags/forTarget",
-    errors: ["BadInput", "NotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
     answer: ["row", [["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]]]],
   },
   ["/tags/list"]: {
     path: "/api/tags/list",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]]]],
   },
   ["/threads/create"]: {
     path: "/api/threads/create",
-    errors: ["BadInput", "Unauthorized", "ItemAlreadyInConversation", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ItemAlreadyInConversation"]: 409 },
+    writes: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]], ["conversation", ["identity", ["Conversing.Conversations"]]], ["node", ["identity", ["Conversing.Nodes"]]]]],
   },
   ["/threads/reply"]: {
     path: "/api/threads/reply",
-    errors: ["BadInput", "Unauthorized", "ParentNodeNotFound", "Forbidden", "ItemAlreadyInConversation", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ParentNodeNotFound"]: 404, ["Forbidden"]: 403, ["ItemAlreadyInConversation"]: 409 },
+    writes: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]], ["node", ["identity", ["Conversing.Nodes"]]]]],
   },
   ["/threads/forItem"]: {
     path: "/api/threads/forItem",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["conversation", ["nullable", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]]],
   },
   ["/unread/list"]: {
     path: "/api/unread/list",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     answer: ["row", [["items", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/unread/count"]: {
     path: "/api/unread/count",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     answer: ["row", [["count", "integer"]]],
   },
   ["/unread/markSeen"]: {
     path: "/api/unread/markSeen",
-    errors: ["BadInput", "Unauthorized", "ItemNotRegistered", "ItemAlreadySeen", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ItemNotRegistered"]: 409, ["ItemAlreadySeen"]: 409 },
+    writes: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/unread/markAllSeen"]: {
     path: "/api/unread/markAllSeen",
-    errors: ["BadInput", "Unauthorized", "InternalError"],
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
 } as const;
 
-const httpErrors = [
-  "BadInput", "Unauthorized", "Forbidden", "NotFound", "MethodNotAllowed",
-  "UnsupportedMediaType", "PayloadTooLarge", "RequestTimeout", "Unavailable",
-] as const;
+const httpErrors = {
+  BadInput: 400,
+  Unauthorized: 401,
+  Forbidden: 403,
+  NotFound: 404,
+  MethodNotAllowed: 405,
+  RequestTimeout: 408,
+  PayloadTooLarge: 413,
+  UnsupportedMediaType: 415,
+  Unavailable: 503,
+} as const;
 
 /** After sending a write, NetworkError or InvalidResponse can leave its outcome
  * unknown. Check what happened before retrying. */
-export type ClientError = (typeof httpErrors)[number]
+export type ClientError = keyof typeof httpErrors
   | "InvalidInput" | "NetworkError" | "InvalidResponse";
 
 export type Result<Value, ErrorCode extends string> =
   | { ok: true; value: Value }
-  | { ok: false; error: ErrorCode | ClientError; committed?: true; trace?: string };
+  | { ok: false; error: ErrorCode | ClientError; committed?: true; trace?: string; status?: number };
 
 export type ClientOptions = {
   /** Server origin or proxy prefix. The app's contract path is appended. */
@@ -1638,14 +1689,24 @@ type CallArgs = {
   [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined];
 }[keyof Requests];
 
-function hasCode<Code extends string>(codes: readonly Code[], value: unknown): value is Code {
-  return codes.some((code) => code === value);
-}
+type RequestMethods = {
+  [Address in keyof Requests]: (
+    input: Requests[Address]["input"], signal?: AbortSignal,
+  ) => Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>>;
+};
+
+type Route = {
+  path: string;
+  errors: Readonly<Partial<Record<string, number>>>;
+  writes?: true;
+  committedErrors?: readonly string[];
+  answer: Shape;
+};
 
 type Shape =
   | "any" | "null" | "boolean" | "integer" | "time" | "decimal" | "text"
   | readonly ["identity" | "classification", readonly string[]]
-  | readonly ["list" | "nullable" | "optional", Shape]
+  | readonly ["list" | "set" | "nullable" | "optional", Shape]
   | readonly ["row", readonly (readonly [string, Shape])[]]
   | readonly ["tuple" | "oneOf", readonly Shape[]];
 
@@ -1674,6 +1735,19 @@ function matchesShape(value: unknown, shape: Shape): boolean {
     }
     case "classification": return typeof value === "string" && shape[1].includes(value);
     case "list": return Array.isArray(value) && value.every((item) => matchesShape(item, shape[1]));
+    case "set": {
+      if (!Array.isArray(value)) return false;
+      const seen = new Set<string>();
+      return value.every((item) => {
+        if (!matchesShape(item, shape[1])) return false;
+        const key = JSON.stringify(item, (_name, part: unknown) => isObject(part)
+          ? Object.fromEntries(Object.keys(part).sort().map((name) => [name, part[name]]))
+          : part);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
     case "optional": return matchesShape(value, shape[1]);
     case "nullable": return value === null || matchesShape(value, shape[1]);
     case "tuple": return Array.isArray(value) && value.length === shape[1].length
@@ -1681,18 +1755,60 @@ function matchesShape(value: unknown, shape: Shape): boolean {
     case "oneOf": return shape[1].some((item) => matchesShape(value, item));
     case "row": {
       if (!isObject(value)) return false;
-      let present = 0;
       for (const [name, field] of shape[1]) {
         if (!Object.hasOwn(value, name)) {
           if (typeof field === "string" || field[0] !== "optional") return false;
         } else {
-          present++;
           if (!matchesShape(value[name], field)) return false;
         }
       }
-      return present === Object.keys(value).length;
+      return true;
     }
   }
+}
+
+function hasSafeWireNumbers(text: string): boolean {
+  // JSON.parse checks the grammar. Scan its source to check numbers without rounding.
+  const tokens = /"|\\[\s\S]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  const integer = /^-?(?:0|[1-9]\d{0,15})$/;
+  let inString = false;
+  for (const [token] of text.matchAll(tokens)) {
+    if (token === '"') {
+      inString = !inString;
+    } else if (!inString && (!integer.test(token) || !Number.isSafeInteger(Number(token)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function responseError<Code extends string>(
+  status: number, data: unknown, route: Route,
+): Extract<Result<never, Code>, { ok: false }> {
+  const invalid = { ok: false, error: "InvalidResponse", status } as const;
+  if (!isObject(data) || !Object.hasOwn(data, "error") || typeof data.error !== "string"
+    || Object.keys(data).some((key) => !["error", "committed", "trace", "at"].includes(key))) {
+    return invalid;
+  }
+
+  const { error, committed, trace, at } = data;
+  if (committed !== undefined && (committed !== true || !route.writes)) return invalid;
+  if (error === "InternalError") {
+    if (status !== 500 || at !== undefined || typeof trace !== "string") return invalid;
+    const id = /^(http-)?(0|[1-9][0-9]{0,19})$/.exec(trace);
+    if (id === null || (id[2].length === 20 && id[2] > "18446744073709551615")
+      || (committed && id[1] === undefined)) return invalid;
+    return { ok: false, error: error as Code, trace, ...(committed ? { committed } : {}) };
+  }
+
+  const application = Object.hasOwn(route.errors, error) && route.errors[error] === status;
+  const transport = Object.hasOwn(httpErrors, error) && httpErrors[error as keyof typeof httpErrors] === status;
+  if ((!application && !transport) || trace !== undefined
+    || (committed && (!application || !route.committedErrors?.includes(error)))
+    || (at !== undefined && (error !== "BadInput" || !transport || committed || typeof at !== "string"))) {
+    return invalid;
+  }
+  return { ok: false, error: error as Code | ClientError, ...(committed ? { committed } : {}) };
 }
 
 export function createClient({ baseUrl = "", credentials = "same-origin" }: ClientOptions = {}) {
@@ -1705,7 +1821,7 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     const address = args[0];
     if (!Object.hasOwn(routes, address)) return { ok: false, error: "InvalidInput" };
 
-    const route: { path: string; errors: readonly Requests[Address]["error"][]; answer: Shape } = routes[address];
+    const route: Route = routes[address];
     let body: string | undefined;
     try {
       body = JSON.stringify(args[1], (_key, value: unknown) => {
@@ -1735,232 +1851,26 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
       return { ok: false, error: "NetworkError" };
     }
 
-    let data: unknown;
+    const invalid = { ok: false, error: "InvalidResponse", status: response.status } as const;
     try {
-      data = JSON.parse(text);
+      const data: unknown = JSON.parse(text);
+      if (!hasSafeWireNumbers(text)) return invalid;
+      if (response.ok) {
+        return matchesShape(data, route.answer)
+          ? { ok: true, value: data as Requests[Address]["answer"] }
+          : invalid;
+      }
+      return responseError<Requests[Address]["error"]>(response.status, data, route);
     } catch {
-      return { ok: false, error: "InvalidResponse" };
+      return invalid;
     }
-    if (response.ok) {
-      return matchesShape(data, route.answer)
-        ? { ok: true, value: data as Requests[Address]["answer"] }
-        : { ok: false, error: "InvalidResponse" };
-    }
-
-    if (!isObject(data) || typeof data.error !== "string" || data.error.length === 0
-      || (Object.hasOwn(data, "committed") && data.committed !== true)
-      || (Object.hasOwn(data, "trace") && typeof data.trace !== "string")
-      || (Object.hasOwn(data, "at") && typeof data.at !== "string")) {
-      return { ok: false, error: "InvalidResponse" };
-    }
-    const error = hasCode(route.errors, data.error) || hasCode(httpErrors, data.error)
-      ? data.error
-      : "InvalidResponse";
-    return {
-      ok: false,
-      error,
-      ...("committed" in data && data.committed === true ? { committed: true } : {}),
-      ...("trace" in data && typeof data.trace === "string" ? { trace: data.trace } : {}),
-    };
   }
 
-  return {
-    call,
-    requests: {
-      ["/setup/register-admin"]: (input: Requests["/setup/register-admin"]["input"], signal?: AbortSignal) =>
-        call("/setup/register-admin", input, signal),
-      ["/auth/login"]: (input: Requests["/auth/login"]["input"], signal?: AbortSignal) =>
-        call("/auth/login", input, signal),
-      ["/auth/logout"]: (input: Requests["/auth/logout"]["input"], signal?: AbortSignal) =>
-        call("/auth/logout", input, signal),
-      ["/auth/me"]: (input: Requests["/auth/me"]["input"], signal?: AbortSignal) =>
-        call("/auth/me", input, signal),
-      ["/auth/resolve"]: (input: Requests["/auth/resolve"]["input"], signal?: AbortSignal) =>
-        call("/auth/resolve", input, signal),
-      ["/auth/changePassword"]: (input: Requests["/auth/changePassword"]["input"], signal?: AbortSignal) =>
-        call("/auth/changePassword", input, signal),
-      ["/bookmarks/save"]: (input: Requests["/bookmarks/save"]["input"], signal?: AbortSignal) =>
-        call("/bookmarks/save", input, signal),
-      ["/bookmarks/unsave"]: (input: Requests["/bookmarks/unsave"]["input"], signal?: AbortSignal) =>
-        call("/bookmarks/unsave", input, signal),
-      ["/bookmarks/list"]: (input: Requests["/bookmarks/list"]["input"], signal?: AbortSignal) =>
-        call("/bookmarks/list", input, signal),
-      ["/bookmarks/isSaved"]: (input: Requests["/bookmarks/isSaved"]["input"], signal?: AbortSignal) =>
-        call("/bookmarks/isSaved", input, signal),
-      ["/categories/create"]: (input: Requests["/categories/create"]["input"], signal?: AbortSignal) =>
-        call("/categories/create", input, signal),
-      ["/categories/delete"]: (input: Requests["/categories/delete"]["input"], signal?: AbortSignal) =>
-        call("/categories/delete", input, signal),
-      ["/categories/assign"]: (input: Requests["/categories/assign"]["input"], signal?: AbortSignal) =>
-        call("/categories/assign", input, signal),
-      ["/categories/unassign"]: (input: Requests["/categories/unassign"]["input"], signal?: AbortSignal) =>
-        call("/categories/unassign", input, signal),
-      ["/categories/list"]: (input: Requests["/categories/list"]["input"], signal?: AbortSignal) =>
-        call("/categories/list", input, signal),
-      ["/categories/items"]: (input: Requests["/categories/items"]["input"], signal?: AbortSignal) =>
-        call("/categories/items", input, signal),
-      ["/categories/forItem"]: (input: Requests["/categories/forItem"]["input"], signal?: AbortSignal) =>
-        call("/categories/forItem", input, signal),
-      ["/threads/get"]: (input: Requests["/threads/get"]["input"], signal?: AbortSignal) =>
-        call("/threads/get", input, signal),
-      ["/threads/latest"]: (input: Requests["/threads/latest"]["input"], signal?: AbortSignal) =>
-        call("/threads/latest", input, signal),
-      ["/threads/activity"]: (input: Requests["/threads/activity"]["input"], signal?: AbortSignal) =>
-        call("/threads/activity", input, signal),
-      ["/forum"]: (input: Requests["/forum"]["input"], signal?: AbortSignal) =>
-        call("/forum", input, signal),
-      ["/links/backlinks"]: (input: Requests["/links/backlinks"]["input"], signal?: AbortSignal) =>
-        call("/links/backlinks", input, signal),
-      ["/links/forward"]: (input: Requests["/links/forward"]["input"], signal?: AbortSignal) =>
-        call("/links/forward", input, signal),
-      ["/trash/trash"]: (input: Requests["/trash/trash"]["input"], signal?: AbortSignal) =>
-        call("/trash/trash", input, signal),
-      ["/trash/restore"]: (input: Requests["/trash/restore"]["input"], signal?: AbortSignal) =>
-        call("/trash/restore", input, signal),
-      ["/trash/purge"]: (input: Requests["/trash/purge"]["input"], signal?: AbortSignal) =>
-        call("/trash/purge", input, signal),
-      ["/trash/list"]: (input: Requests["/trash/list"]["input"], signal?: AbortSignal) =>
-        call("/trash/list", input, signal),
-      ["/trash/isTrashed"]: (input: Requests["/trash/isTrashed"]["input"], signal?: AbortSignal) =>
-        call("/trash/isTrashed", input, signal),
-      ["/moderation/posts/get"]: (input: Requests["/moderation/posts/get"]["input"], signal?: AbortSignal) =>
-        call("/moderation/posts/get", input, signal),
-      ["/locks/lock"]: (input: Requests["/locks/lock"]["input"], signal?: AbortSignal) =>
-        call("/locks/lock", input, signal),
-      ["/locks/unlock"]: (input: Requests["/locks/unlock"]["input"], signal?: AbortSignal) =>
-        call("/locks/unlock", input, signal),
-      ["/locks/list"]: (input: Requests["/locks/list"]["input"], signal?: AbortSignal) =>
-        call("/locks/list", input, signal),
-      ["/locks/isLocked"]: (input: Requests["/locks/isLocked"]["input"], signal?: AbortSignal) =>
-        call("/locks/isLocked", input, signal),
-      ["/flags/raise"]: (input: Requests["/flags/raise"]["input"], signal?: AbortSignal) =>
-        call("/flags/raise", input, signal),
-      ["/flags/resolve"]: (input: Requests["/flags/resolve"]["input"], signal?: AbortSignal) =>
-        call("/flags/resolve", input, signal),
-      ["/flags/open"]: (input: Requests["/flags/open"]["input"], signal?: AbortSignal) =>
-        call("/flags/open", input, signal),
-      ["/flags/forTarget"]: (input: Requests["/flags/forTarget"]["input"], signal?: AbortSignal) =>
-        call("/flags/forTarget", input, signal),
-      ["/notifications/list"]: (input: Requests["/notifications/list"]["input"], signal?: AbortSignal) =>
-        call("/notifications/list", input, signal),
-      ["/notifications/inbox"]: (input: Requests["/notifications/inbox"]["input"], signal?: AbortSignal) =>
-        call("/notifications/inbox", input, signal),
-      ["/notifications/unreadCount"]: (input: Requests["/notifications/unreadCount"]["input"], signal?: AbortSignal) =>
-        call("/notifications/unreadCount", input, signal),
-      ["/notifications/markRead"]: (input: Requests["/notifications/markRead"]["input"], signal?: AbortSignal) =>
-        call("/notifications/markRead", input, signal),
-      ["/notifications/markAllRead"]: (input: Requests["/notifications/markAllRead"]["input"], signal?: AbortSignal) =>
-        call("/notifications/markAllRead", input, signal),
-      ["/notifications/dismiss"]: (input: Requests["/notifications/dismiss"]["input"], signal?: AbortSignal) =>
-        call("/notifications/dismiss", input, signal),
-      ["/pins/pin"]: (input: Requests["/pins/pin"]["input"], signal?: AbortSignal) =>
-        call("/pins/pin", input, signal),
-      ["/pins/unpin"]: (input: Requests["/pins/unpin"]["input"], signal?: AbortSignal) =>
-        call("/pins/unpin", input, signal),
-      ["/pins/setPriority"]: (input: Requests["/pins/setPriority"]["input"], signal?: AbortSignal) =>
-        call("/pins/setPriority", input, signal),
-      ["/pins/forScope"]: (input: Requests["/pins/forScope"]["input"], signal?: AbortSignal) =>
-        call("/pins/forScope", input, signal),
-      ["/pins/isPinned"]: (input: Requests["/pins/isPinned"]["input"], signal?: AbortSignal) =>
-        call("/pins/isPinned", input, signal),
-      ["/posts/get"]: (input: Requests["/posts/get"]["input"], signal?: AbortSignal) =>
-        call("/posts/get", input, signal),
-      ["/posts/byAuthor"]: (input: Requests["/posts/byAuthor"]["input"], signal?: AbortSignal) =>
-        call("/posts/byAuthor", input, signal),
-      ["/posts/edit"]: (input: Requests["/posts/edit"]["input"], signal?: AbortSignal) =>
-        call("/posts/edit", input, signal),
-      ["/posts/delete"]: (input: Requests["/posts/delete"]["input"], signal?: AbortSignal) =>
-        call("/posts/delete", input, signal),
-      ["/profiles/get"]: (input: Requests["/profiles/get"]["input"], signal?: AbortSignal) =>
-        call("/profiles/get", input, signal),
-      ["/profiles/setDisplayName"]: (input: Requests["/profiles/setDisplayName"]["input"], signal?: AbortSignal) =>
-        call("/profiles/setDisplayName", input, signal),
-      ["/profiles/setBio"]: (input: Requests["/profiles/setBio"]["input"], signal?: AbortSignal) =>
-        call("/profiles/setBio", input, signal),
-      ["/profiles/setAvatar"]: (input: Requests["/profiles/setAvatar"]["input"], signal?: AbortSignal) =>
-        call("/profiles/setAvatar", input, signal),
-      ["/users/search"]: (input: Requests["/users/search"]["input"], signal?: AbortSignal) =>
-        call("/users/search", input, signal),
-      ["/users/resolve"]: (input: Requests["/users/resolve"]["input"], signal?: AbortSignal) =>
-        call("/users/resolve", input, signal),
-      ["/reactions/add"]: (input: Requests["/reactions/add"]["input"], signal?: AbortSignal) =>
-        call("/reactions/add", input, signal),
-      ["/reactions/remove"]: (input: Requests["/reactions/remove"]["input"], signal?: AbortSignal) =>
-        call("/reactions/remove", input, signal),
-      ["/reactions/forTarget"]: (input: Requests["/reactions/forTarget"]["input"], signal?: AbortSignal) =>
-        call("/reactions/forTarget", input, signal),
-      ["/resolutions/accept"]: (input: Requests["/resolutions/accept"]["input"], signal?: AbortSignal) =>
-        call("/resolutions/accept", input, signal),
-      ["/resolutions/clear"]: (input: Requests["/resolutions/clear"]["input"], signal?: AbortSignal) =>
-        call("/resolutions/clear", input, signal),
-      ["/resolutions/get"]: (input: Requests["/resolutions/get"]["input"], signal?: AbortSignal) =>
-        call("/resolutions/get", input, signal),
-      ["/resolutions/isResolved"]: (input: Requests["/resolutions/isResolved"]["input"], signal?: AbortSignal) =>
-        call("/resolutions/isResolved", input, signal),
-      ["/revisions/list"]: (input: Requests["/revisions/list"]["input"], signal?: AbortSignal) =>
-        call("/revisions/list", input, signal),
-      ["/revisions/get"]: (input: Requests["/revisions/get"]["input"], signal?: AbortSignal) =>
-        call("/revisions/get", input, signal),
-      ["/revisions/latest"]: (input: Requests["/revisions/latest"]["input"], signal?: AbortSignal) =>
-        call("/revisions/latest", input, signal),
-      ["/moderation/revisions/list"]: (input: Requests["/moderation/revisions/list"]["input"], signal?: AbortSignal) =>
-        call("/moderation/revisions/list", input, signal),
-      ["/moderation/revisions/get"]: (input: Requests["/moderation/revisions/get"]["input"], signal?: AbortSignal) =>
-        call("/moderation/revisions/get", input, signal),
-      ["/moderation/revisions/latest"]: (input: Requests["/moderation/revisions/latest"]["input"], signal?: AbortSignal) =>
-        call("/moderation/revisions/latest", input, signal),
-      ["/roles/define"]: (input: Requests["/roles/define"]["input"], signal?: AbortSignal) =>
-        call("/roles/define", input, signal),
-      ["/roles/grant"]: (input: Requests["/roles/grant"]["input"], signal?: AbortSignal) =>
-        call("/roles/grant", input, signal),
-      ["/roles/revoke"]: (input: Requests["/roles/revoke"]["input"], signal?: AbortSignal) =>
-        call("/roles/revoke", input, signal),
-      ["/roles/forUser"]: (input: Requests["/roles/forUser"]["input"], signal?: AbortSignal) =>
-        call("/roles/forUser", input, signal),
-      ["/roles/can"]: (input: Requests["/roles/can"]["input"], signal?: AbortSignal) =>
-        call("/roles/can", input, signal),
-      ["/roles/get"]: (input: Requests["/roles/get"]["input"], signal?: AbortSignal) =>
-        call("/roles/get", input, signal),
-      ["/roles/list"]: (input: Requests["/roles/list"]["input"], signal?: AbortSignal) =>
-        call("/roles/list", input, signal),
-      ["/subscriptions/subscribe"]: (input: Requests["/subscriptions/subscribe"]["input"], signal?: AbortSignal) =>
-        call("/subscriptions/subscribe", input, signal),
-      ["/subscriptions/unsubscribe"]: (input: Requests["/subscriptions/unsubscribe"]["input"], signal?: AbortSignal) =>
-        call("/subscriptions/unsubscribe", input, signal),
-      ["/subscriptions/mine"]: (input: Requests["/subscriptions/mine"]["input"], signal?: AbortSignal) =>
-        call("/subscriptions/mine", input, signal),
-      ["/subscriptions/isSubscribed"]: (input: Requests["/subscriptions/isSubscribed"]["input"], signal?: AbortSignal) =>
-        call("/subscriptions/isSubscribed", input, signal),
-      ["/subscriptions/subscribers"]: (input: Requests["/subscriptions/subscribers"]["input"], signal?: AbortSignal) =>
-        call("/subscriptions/subscribers", input, signal),
-      ["/tags/create"]: (input: Requests["/tags/create"]["input"], signal?: AbortSignal) =>
-        call("/tags/create", input, signal),
-      ["/tags/add"]: (input: Requests["/tags/add"]["input"], signal?: AbortSignal) =>
-        call("/tags/add", input, signal),
-      ["/tags/remove"]: (input: Requests["/tags/remove"]["input"], signal?: AbortSignal) =>
-        call("/tags/remove", input, signal),
-      ["/tags/targets"]: (input: Requests["/tags/targets"]["input"], signal?: AbortSignal) =>
-        call("/tags/targets", input, signal),
-      ["/tags/targetsByName"]: (input: Requests["/tags/targetsByName"]["input"], signal?: AbortSignal) =>
-        call("/tags/targetsByName", input, signal),
-      ["/tags/forTarget"]: (input: Requests["/tags/forTarget"]["input"], signal?: AbortSignal) =>
-        call("/tags/forTarget", input, signal),
-      ["/tags/list"]: (input: Requests["/tags/list"]["input"], signal?: AbortSignal) =>
-        call("/tags/list", input, signal),
-      ["/threads/create"]: (input: Requests["/threads/create"]["input"], signal?: AbortSignal) =>
-        call("/threads/create", input, signal),
-      ["/threads/reply"]: (input: Requests["/threads/reply"]["input"], signal?: AbortSignal) =>
-        call("/threads/reply", input, signal),
-      ["/threads/forItem"]: (input: Requests["/threads/forItem"]["input"], signal?: AbortSignal) =>
-        call("/threads/forItem", input, signal),
-      ["/unread/list"]: (input: Requests["/unread/list"]["input"], signal?: AbortSignal) =>
-        call("/unread/list", input, signal),
-      ["/unread/count"]: (input: Requests["/unread/count"]["input"], signal?: AbortSignal) =>
-        call("/unread/count", input, signal),
-      ["/unread/markSeen"]: (input: Requests["/unread/markSeen"]["input"], signal?: AbortSignal) =>
-        call("/unread/markSeen", input, signal),
-      ["/unread/markAllSeen"]: (input: Requests["/unread/markAllSeen"]["input"], signal?: AbortSignal) =>
-        call("/unread/markAllSeen", input, signal),
-    },
-  };
+  const requests = Object.fromEntries(
+    (Object.keys(routes) as (keyof Requests)[]).map((address) => [
+      address,
+      (input: unknown, signal?: AbortSignal) => call(...([address, input, signal] as CallArgs)),
+    ]),
+  ) as RequestMethods;
+  return { call, requests };
 }

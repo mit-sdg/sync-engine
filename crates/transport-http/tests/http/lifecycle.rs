@@ -49,15 +49,46 @@ fn health_is_live_during_startup_and_ready_afterward() {
         );
         entered(&startup).await;
         assert_eq!(get(server.addr, "/health/live").await.status, 200);
-        get(server.addr, "/health/ready")
-            .await
-            .error(503, "Unavailable");
-        post(server.addr, "register", json!({"name": "too early"}))
-            .await
-            .error(503, "Unavailable");
+        let ready = get(server.addr, "/health/ready").await;
+        ready.error(503, "Unavailable");
+        assert_eq!(ready.headers["retry-after"], "1");
+        let early = post(server.addr, "register", json!({"name": "too early"})).await;
+        early.error(503, "Unavailable");
+        assert_eq!(early.headers["retry-after"], "1");
         startup.release();
         server.ready().await;
         server.finish().unwrap();
+    });
+}
+
+#[test]
+fn seed_source_failure_stops_serving() {
+    run(async {
+        let mut initialized = false;
+        let server = Server::start(
+            Settings {
+                seed: Box::new(move || {
+                    if std::mem::replace(&mut initialized, true) {
+                        Err(std::io::Error::other("seed unavailable"))
+                    } else {
+                        Ok(0)
+                    }
+                }),
+                ..settings()
+            },
+            Hooks::default(),
+        );
+        server.ready().await;
+        let fault = post(server.addr, "postCount", json!({})).await;
+        assert_eq!(fault.status, 500);
+        assert_eq!(
+            fault.body,
+            json!({"error": "InternalError", "trace": "http-0"})
+        );
+        wait_closed(server.addr).await;
+        assert!(
+            matches!(server.finish(), Err(ServeError::Io(error)) if error.to_string() == "seed unavailable")
+        );
     });
 }
 
@@ -463,6 +494,16 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
         )
         .await;
         assert_eq!(answer.status, 200);
+        let path = format!("/api/{}-omitted-tail", "x".repeat(4096));
+        send(
+            addr,
+            Method::POST,
+            &path,
+            &[("content-type", "application/json")],
+            "{}",
+        )
+        .await
+        .error(404, "NotFound");
         let fault = post(addr, "register", json!({"name":"blocked"})).await;
         assert_eq!(fault.status, 500);
         let trace = fault.body["trace"].as_str().unwrap().to_owned();
@@ -479,9 +520,19 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
             .unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{stderr}");
-        for secret in ["cookie-secret", "query-secret", "body-secret"] {
+        for secret in [
+            "cookie-secret",
+            "query-secret",
+            "body-secret",
+            "omitted-tail",
+        ] {
             assert!(!stderr.contains(secret), "{stderr}");
         }
+        let logged_path = format!("method=POST path=\"{}\" status=404", &path[..256]);
+        assert!(
+            stderr.lines().any(|line| line.starts_with(&logged_path)),
+            "{stderr}"
+        );
         let lines = stderr
             .lines()
             .filter(|line| line.starts_with("method=POST path=\"/api/register\""))
@@ -921,27 +972,134 @@ fn malformed_framing_and_unsupported_codings_close_the_connection() {
 }
 
 #[test]
-fn rejected_uploads_deliver_403_and_415_and_close() {
+fn half_closing_while_a_request_runs_ends_the_connection_without_a_reply() {
+    run(async {
+        let gate = Arc::new(Gate::default());
+        let server = Server::start(
+            settings(),
+            Hooks {
+                after_commit: Some(gate.clone()),
+                ..Hooks::default()
+            },
+        );
+        server.ready().await;
+        let addr = server.addr;
+        let author = register(addr, "ari").await;
+        let input = json!({"author":author,"body":"half-closed"}).to_string();
+        let mut socket = raw_socket(
+            addr,
+            &format!(
+                "POST /api/createPost HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{input}",
+                input.len()
+            ),
+        );
+        entered(&gate).await;
+        let result = spawn_blocking(move || {
+            socket.get_mut().shutdown(std::net::Shutdown::Write)?;
+            socket.read(&mut [0])
+        })
+        .await
+        .unwrap();
+        gate.release();
+        assert_eq!(result.unwrap(), 0);
+        assert_eq!(post(addr, "postCount", json!({})).await.body, 1);
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn rejected_uploads_deliver_the_error_and_close() {
     run(async {
         let server = Server::start(settings(), Hooks::default());
         server.ready().await;
         let addr = server.addr;
-        for (header, status, code) in [
-            ("Origin: https://evil.example", 403, "Forbidden"),
-            ("Content-Type: text/plain", 415, "UnsupportedMediaType"),
+        for (request, status, code) in [
+            (
+                "POST /api/echo HTTP/1.1\r\nOrigin: https://evil.example",
+                403,
+                "Forbidden",
+            ),
+            (
+                "POST /api/echo HTTP/1.1\r\nContent-Type: text/plain",
+                415,
+                "UnsupportedMediaType",
+            ),
+            ("POST /api/unknown HTTP/1.1", 404, "NotFound"),
+            ("PUT /api/echo HTTP/1.1", 405, "MethodNotAllowed"),
         ] {
             spawn_blocking(move || {
-                let mut socket = raw_socket(addr, &format!(
-                    "POST /api/echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n{header}\r\n\r\n{{"
-                ));
+                let mut socket = raw_socket(
+                    addr,
+                    &format!("{request}\r\nHost: localhost\r\nContent-Length: 100000\r\n\r\n{{"),
+                );
                 let head = response_head(&mut socket);
                 assert!(head.starts_with(&format!("HTTP/1.1 {status}")), "{head}");
                 assert!(head.contains("connection: close"), "{head}");
+                if status == 405 {
+                    assert!(head.contains("allow: POST"), "{head}");
+                }
                 let mut body = String::new();
                 socket.read_to_string(&mut body).unwrap();
-                assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap(), json!({"error":code}));
-            }).await.unwrap();
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+                    json!({"error":code})
+                );
+            })
+            .await
+            .unwrap();
         }
         server.finish().unwrap();
     });
+}
+
+#[test]
+fn the_panic_hook_reports_an_unrouted_thread() {
+    use std::{
+        process::{Command, Stdio},
+        sync::mpsc,
+        thread,
+    };
+
+    const CHILD: &str = "TRANSPORT_HTTP_UNROUTED_PANIC_TEST";
+    if std::env::var_os(CHILD).is_some() {
+        transport_http::install_panic_hook();
+        assert!(
+            thread::spawn(|| panic!("unrouted diagnostic"))
+                .join()
+                .is_err()
+        );
+        let mut release = String::new();
+        std::io::stdin().read_line(&mut release).unwrap();
+        return;
+    }
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "lifecycle::the_panic_hook_reports_an_unrouted_thread",
+        ])
+        .env(CHILD, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (sent, received) = mpsc::channel();
+    let stderr = child.stderr.take().unwrap();
+    let reader = thread::spawn(move || {
+        let mut line = String::new();
+        BufReader::new(stderr).read_line(&mut line).unwrap();
+        let _ = sent.send(line);
+    });
+    let line = received.recv_timeout(WAIT);
+    if line.is_err() {
+        let _ = child.kill();
+    }
+    drop(child.stdin.take());
+    let status = child.wait().unwrap();
+    reader.join().unwrap();
+    let line = line.unwrap();
+    assert!(status.success());
+    assert!(line.starts_with("panic at "), "{line}");
+    assert!(line.contains("lifecycle.rs"), "{line}");
+    assert!(line.contains("unrouted diagnostic"), "{line}");
 }

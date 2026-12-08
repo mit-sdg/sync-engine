@@ -1,5 +1,5 @@
 use std::{
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -34,7 +34,6 @@ pub(crate) struct Http<A: 'static> {
     pub writer: WriterHandle<A>,
     pub trace: AtomicU64,
     pub log: Log,
-    pub connection_failed: AtomicBool,
 }
 
 impl<A: Served> Http<A> {
@@ -92,7 +91,7 @@ impl<A: Served> Http<A> {
             }
         }
         let Some(route) = self.contract.route(path) else {
-            return Answer::error(StatusCode::NOT_FOUND, "NotFound", false);
+            return reject_upload(StatusCode::NOT_FOUND, "NotFound", &body);
         };
         if method == Method::OPTIONS
             && has_origin
@@ -103,7 +102,7 @@ impl<A: Served> Http<A> {
         }
         if method != Method::POST {
             let mut answer =
-                Answer::error(StatusCode::METHOD_NOT_ALLOWED, "MethodNotAllowed", false);
+                reject_upload(StatusCode::METHOD_NOT_ALLOWED, "MethodNotAllowed", &body);
             answer.header(header::ALLOW, "POST");
             return answer;
         }
@@ -148,7 +147,6 @@ impl<A: Served> Http<A> {
         {
             return if code == "Unauthorized" {
                 Answer::error(StatusCode::UNAUTHORIZED, code, false)
-                    .cookie(session::clear(binding, self.credentials))
             } else {
                 bad_input()
             };
@@ -164,7 +162,7 @@ impl<A: Served> Http<A> {
     }
 
     pub fn ready(&self) -> bool {
-        !self.connection_failed.load(Ordering::Relaxed) && self.writer.available().is_ok()
+        self.writer.available().is_ok()
     }
 
     fn unavailable(&self, error: RunError) -> Answer {
@@ -177,14 +175,12 @@ impl<A: Served> Http<A> {
 
     fn render(&self, route: &Route<A>, finished: Finished) -> Answer {
         let binding = self.session.as_ref();
-        let clear = matches!(
-            finished.reply,
-            Reply::Failed("Unauthorized") | Reply::CommittedError("Unauthorized")
-        ) || (matches!(route.cookie, CookieAction::Clear)
+        let writes = route.request.writes;
+        let clear = matches!(route.cookie, CookieAction::Clear)
             && matches!(
                 finished.reply,
                 Reply::Answered(_) | Reply::CommittedError(_)
-            ));
+            );
         let cleared = binding
             .filter(|_| clear)
             .and_then(|binding| session::clear(binding, self.credentials));
@@ -196,23 +192,27 @@ impl<A: Served> Http<A> {
                 {
                     cookie = session::issue(binding, &mut value, finished.now, self.credentials);
                     if cookie.is_none() {
-                        return self.transport_fault(true).cookie(cleared);
+                        return self.transport_fault(writes).cookie(cleared);
                     }
                 }
                 let Some(bytes) = json::encode(&value) else {
-                    return self.transport_fault(true).cookie(cleared);
+                    return self.transport_fault(writes).cookie(cleared);
                 };
                 (Answer::json(StatusCode::OK, bytes), cookie)
             }
             Reply::Failed(code) => (self.application_error(code, false), None),
-            Reply::CommittedError(code) => (self.application_error(code, true), None),
+            Reply::CommittedError(code) => (self.application_error(code, writes), None),
             Reply::Faulted(trace) => (Answer::fault(Trace::Engine(trace), false), None),
         };
         answer.cookie(cleared.or(issued))
     }
 
     fn application_error(&self, code: Code, committed: bool) -> Answer {
-        Answer::error(self.contract.error_status(code), code, committed)
+        if code == "InternalError" {
+            self.transport_fault(committed)
+        } else {
+            Answer::error(self.contract.error_status(code), code, committed)
+        }
     }
 
     fn transport_fault(&self, committed: bool) -> Answer {

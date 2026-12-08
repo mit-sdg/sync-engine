@@ -257,10 +257,9 @@ fn sessions_issue_inject_and_clear() {
                 attributes,
                 format!(" Max-Age=60; Path=/; Secure; HttpOnly; SameSite={flags}")
             );
-            let second = post(addr, "beginSession", json!({"subject": user})).await;
-            assert_ne!(second.headers["set-cookie"], issue.headers["set-cookie"]);
-
-            let cookies = format!("unrelated=ignored; {cookie}");
+            let cookies = format!(
+                "broken; theme=café; nön-ascii=opaque; {SESSION}-old=ignored; {SESSION}=café; {cookie}"
+            );
             let headers = [
                 ("content-type", "application/json"),
                 ("cookie", cookies.as_str()),
@@ -321,12 +320,30 @@ fn sessions_issue_inject_and_clear() {
             let logout = send(addr, Method::POST, "/api/logout", &headers, "{}").await;
             assert_eq!(logout.body, json!({"ok": true}));
             assert_eq!(logout.headers["set-cookie"], empty_cookie);
-            let unauthorized = send(addr, Method::POST, "/api/sessionUser", &headers, "{}").await;
-            unauthorized.error(401, "Unauthorized");
-            assert_eq!(unauthorized.headers["set-cookie"], empty_cookie);
+            let second = post(addr, "beginSession", json!({"subject": user})).await;
+            assert_ne!(second.headers["set-cookie"], issue.headers["set-cookie"]);
+
+            // Another tab's stale request can arrive after the fresh login.
+            for path in ["/api/sessionUser", "/api/logout"] {
+                let unauthorized = send(addr, Method::POST, path, &headers, "{}").await;
+                unauthorized.error(401, "Unauthorized");
+                assert!(!unauthorized.headers.contains_key("set-cookie"));
+            }
+            for cookie in ["theme=café".to_owned(), format!("{SESSION}=café")] {
+                let unauthorized = send(
+                    addr,
+                    Method::POST,
+                    "/api/sessionUser",
+                    &[("content-type", "application/json"), ("cookie", &cookie)],
+                    "{}",
+                )
+                .await;
+                unauthorized.error(401, "Unauthorized");
+                assert!(!unauthorized.headers.contains_key("set-cookie"));
+            }
             let absent = post(addr, "sessionUser", json!({})).await;
             absent.error(401, "Unauthorized");
-            assert_eq!(absent.headers["set-cookie"], empty_cookie);
+            assert!(!absent.headers.contains_key("set-cookie"));
             let live_cookie = second.headers["set-cookie"]
                 .to_str()
                 .unwrap()
@@ -343,7 +360,7 @@ fn sessions_issue_inject_and_clear() {
             now.store(61_000, Ordering::Relaxed);
             let expired = send(addr, Method::POST, "/api/sessionUser", &headers, "{}").await;
             expired.error(401, "Unauthorized");
-            assert_eq!(expired.headers["set-cookie"], empty_cookie);
+            assert!(!expired.headers.contains_key("set-cookie"));
             server.finish().unwrap();
         }
     });
@@ -372,6 +389,13 @@ fn input_rejects_malformed_duplicate_deep_and_unsafe_numbers() {
             "9.007199254740992e15",
             "9007199254740992.00",
             "1e99999999",
+            "1e2",
+            "0e-1000",
+            "1.0",
+            "-0.0",
+            "01",
+            "-01",
+            r#"{"nested":[1.0]}"#,
             "1e-99999999",
             "01",
             "+1",
@@ -394,10 +418,10 @@ fn input_rejects_malformed_duplicate_deep_and_unsafe_numbers() {
             .error(400, "BadInput");
         }
         let answer = send(server.addr, Method::POST, "/api/echo", &headers,
-            r#"{"numbers":[9007199254740991,-9007199254740991,1.25e2],"present":null,"text":"\u0041"}"#).await;
+            r#"{"numbers":[9007199254740991,-9007199254740991,125,-0],"present":null,"text":"\u0041"}"#).await;
         assert_eq!(
             answer.body,
-            json!({"numbers":[9007199254740991i64,-9007199254740991i64,125],"present":null,"text":"A"})
+            json!({"numbers":[9007199254740991i64,-9007199254740991i64,125,0],"present":null,"text":"A"})
         );
         let depth_limit = format!("{}0{}", "[".repeat(64), "]".repeat(64));
         assert_eq!(
@@ -695,6 +719,43 @@ fn text_cookie_round_trips_and_never_issues_invalid_cookie_values() {
 }
 
 #[test]
+fn read_only_requests_never_report_committed() {
+    run(async {
+        let contract = Contract::new("/api").session(SessionCookie {
+            name: SESSION,
+            input: "session",
+            issue: "readOnlyIssue",
+            token: "session",
+            expiry: "expiresAt",
+            clear: &[],
+        });
+        let server = Server::launch(
+            Settings {
+                seed: Box::new(|| Ok(u64::MAX)),
+                ..settings()
+            },
+            contract,
+            |now, seed, entropy| Fixture::start(Hooks::default(), now, seed, entropy),
+        );
+        server.ready().await;
+        let addr = server.addr;
+        for (route, input) in [("readOnlyIssue", json!("")), ("flowInputs", json!({}))] {
+            let fault = post(addr, route, input).await;
+            assert_eq!(fault.status, 500, "{route}");
+            assert_eq!(fault.body["error"], "InternalError");
+            assert!(fault.body["trace"].as_str().unwrap().starts_with("http-"));
+            assert!(fault.body.get("committed").is_none());
+            assert!(!fault.headers.contains_key("set-cookie"));
+        }
+
+        let rejected = post(addr, "readOnlyIssue", json!("reject")).await;
+        assert_eq!(rejected.status, 409);
+        assert_eq!(rejected.body, json!({"error":"Rejected"}));
+        server.finish().unwrap();
+    });
+}
+
+#[test]
 fn default_body_limit_accepts_one_mebibyte_and_rejects_larger_bodies() {
     run(async {
         let server = Server::start(settings(), Hooks::default());
@@ -711,6 +772,39 @@ fn default_body_limit_accepts_one_mebibyte_and_rejects_larger_bodies() {
         assert_eq!(answer.body.as_str().unwrap().len(), 1024 * 1024 - 2);
         server.finish().unwrap();
     });
+}
+
+#[test]
+fn configured_origins_must_match_browser_serialization() {
+    for (setting, expected) in [
+        ("HTTPS://forum.example", "https://forum.example"),
+        ("https://Forum.Example", "https://forum.example"),
+        ("https://forum.example:443", "https://forum.example"),
+        ("http://forum.example:80", "http://forum.example"),
+        ("https://forum.example:00444", "https://forum.example:444"),
+        ("http://[0:0::1]", "http://[::1]"),
+    ] {
+        for public in [true, false] {
+            let mut settings = settings();
+            if public {
+                settings.public_origin = setting.into();
+            } else {
+                settings.allowed_origins = vec![setting.into()];
+            }
+            settings.on_listening = Box::new(|_, _| panic!("invalid origin started listening"));
+            let error = serve(
+                blog,
+                Contract::new("/api"),
+                settings,
+                std::future::ready(()),
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("Configured origin must be {expected}")
+            );
+        }
+    }
 }
 
 #[test]
@@ -885,15 +979,15 @@ fn exact_decimal_strings_round_trip_and_json_numbers_are_safe_integers() {
             .error(400, "BadInput");
         let object = json!({"$serde_json::private::Number": "123"});
         assert_eq!(post(addr, "echo", object.clone()).await.body, object);
-        let answer = send(
+        send(
             addr,
             Method::POST,
-            "/api/echo",
+            "/api/echoDecimal",
             &[("content-type", "application/json")],
             "900719925474099100000000000000e-14",
         )
-        .await;
-        assert_eq!(answer.body, json!(9007199254740991i64));
+        .await
+        .error(400, "BadInput");
         server.finish().unwrap();
     });
 }

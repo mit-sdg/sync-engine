@@ -162,6 +162,7 @@ macro_rules! request {
             source.writes,
             $invoke,
         )
+        .with_committed_errors(source.committed_errors)
     }};
 }
 
@@ -228,6 +229,18 @@ impl Served for Fixture {
                 request!("createAnnouncement"),
                 request!("current"),
                 request!("recordChoices"),
+                Request::<Fixture>::new(
+                    "setAnswer",
+                    "setAnswer",
+                    &[],
+                    empty(),
+                    Shape::Set(Box::new(Shape::Row(vec![
+                        ("label", Shape::Text),
+                        ("count", Shape::Integer),
+                    ]))),
+                    false,
+                    |_, _, _, _| Reply::Answered(Value::List(vec![])),
+                ),
                 Request::<Fixture>::new(
                     "unsafeChoices",
                     "unsafeChoices",
@@ -310,6 +323,24 @@ impl Served for Fixture {
                     },
                 ),
                 Request::<Fixture>::new(
+                    "readOnlyIssue",
+                    "readOnlyIssue",
+                    &["Rejected"],
+                    Shape::Text,
+                    Shape::Row(vec![("session", Shape::Text), ("expiresAt", Shape::Time)]),
+                    false,
+                    |_, now, _, input| {
+                        if input == &Value::String("reject".into()) {
+                            return Reply::CommittedError("Rejected");
+                        }
+                        Reply::Answered(object_from([
+                            ("session", input.clone()),
+                            ("expiresAt", Value::Integer((now + 1200).into())),
+                        ]))
+                    },
+                )
+                .with_committed_errors(&["Rejected"]),
+                Request::<Fixture>::new(
                     "optionalSession",
                     "optionalSession",
                     &[],
@@ -380,13 +411,16 @@ impl Served for Fixture {
                 Request::<Fixture>::new(
                     "applicationError",
                     "applicationError",
-                    &["Forbidden", "NotFound", "BadInput"],
+                    &["Forbidden", "NotFound", "BadInput", "InternalError"],
                     Shape::Text,
                     Shape::Null,
                     false,
                     |_, _, _, input| match input {
                         Value::String(code) if code == "Forbidden" => Reply::Failed("Forbidden"),
                         Value::String(code) if code == "NotFound" => Reply::Failed("NotFound"),
+                        Value::String(code) if code == "InternalError" => {
+                            Reply::Failed("InternalError")
+                        }
                         _ => Reply::Failed("BadInput"),
                     },
                 ),
@@ -589,7 +623,10 @@ pub async fn send(
         .uri(path)
         .header("host", addr.to_string());
     for &(name, value) in headers {
-        request = request.header(name, value);
+        request = request.header(
+            name,
+            hyper::header::HeaderValue::from_bytes(value.as_bytes()).unwrap(),
+        );
     }
     let response = client
         .send_request(request.body(Full::new(body.into())).unwrap())

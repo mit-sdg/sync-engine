@@ -52,7 +52,7 @@ fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
 
 #[test]
 fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
-    let (log, _) = Log::start(io::sink()).unwrap();
+    let log = Log::start(io::sink(), || {}).unwrap();
     let Writer { handle, thread, .. } = spawn(
         |_, _, _| Ok(App::default()),
         4,
@@ -94,4 +94,84 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
     );
     handle.close();
     thread.join().unwrap();
+}
+
+#[test]
+fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
+    use engine::{
+        Store, TraceId,
+        application::{AfterQueue, Exit, Traces},
+    };
+
+    struct FailingReactions {
+        store: Store,
+        queue: AfterQueue<u64>,
+        traces: Traces,
+    }
+
+    impl Served for FailingReactions {
+        fn requests() -> &'static [Request<Self>] {
+            &[]
+        }
+
+        fn run_after_with(
+            &mut self,
+            next: impl FnMut() -> Option<(u64, u64)>,
+        ) -> Vec<AfterOutcome> {
+            self.queue.drain_with(
+                &mut self.store,
+                &mut self.traces,
+                next,
+                |_| "Fails",
+                |_, _| Err(Exit::Aborted("Rejected")),
+            )
+        }
+
+        fn trace(&self, id: TraceId) -> Option<&Fault> {
+            self.traces.get(id)
+        }
+    }
+
+    let mut store = Store::new().unwrap();
+    let queue = AfterQueue::new(&mut store).unwrap();
+    store
+        .flow(0, 0, |flow| {
+            for run in 0..257 {
+                assert!(queue.enqueue(flow, run));
+            }
+            Ok::<_, Code>(())
+        })
+        .unwrap();
+    let mut app = FailingReactions {
+        store,
+        queue,
+        traces: Traces::default(),
+    };
+    let mut times = 1..;
+    let mut seeds = 1000..;
+    let mut sources = Sources::new(
+        Box::new(move || times.next().unwrap()),
+        Box::new(move || Ok(seeds.next().unwrap())),
+    );
+    let mut lines = Vec::new();
+    after(&mut app, &mut sources, |line| lines.push(line.to_string())).unwrap();
+
+    assert!(app.queue.pending(&mut app.store).unwrap().is_empty());
+    let failed = app.queue.failed(&mut app.store).unwrap();
+    assert_eq!(failed.len(), 256);
+    assert!(app.trace(TraceId(0)).is_none());
+    for (run, failed) in (1..257).zip(failed) {
+        assert_eq!((failed.run, failed.trace), (run, TraceId(run)));
+        assert!(app.trace(failed.trace).is_some());
+    }
+    let expected: Vec<_> = (0..257)
+        .map(|id| {
+            format!(
+                "after reaction=\"Fails\" trace={id} now={} seed={}",
+                id + 1,
+                id + 1000
+            )
+        })
+        .collect();
+    assert_eq!(lines, expected);
 }

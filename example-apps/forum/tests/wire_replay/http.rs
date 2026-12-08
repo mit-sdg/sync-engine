@@ -10,7 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use engine::{Request as AppRequest, wire::Value};
+use engine::{
+    Request as AppRequest, Served,
+    wire::{Shape, Value},
+};
 use http_body_util::{BodyExt, Full};
 use hyper::{
     Method, Request,
@@ -25,7 +28,7 @@ use transport_http::{Settings, WriterHandle, serve};
 
 use super::{
     Operation, SEED, START, Step, direct, start_replay_app,
-    support::{wire, wire_shaped},
+    support::{check_numbers, wire, wire_shaped},
 };
 use crate::generated::App;
 
@@ -106,6 +109,11 @@ impl Forum {
 
     fn replay(&self, steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
         let answer = self.send(Method::POST, "/api/forum", None, "{}".into())?;
+        let request = App::requests()
+            .iter()
+            .find(|request| request.address == "/forum")
+            .ok_or("missing forum request")?;
+        wire_shaped(&answer.body, &request.answer)?;
         let forum = answer
             .body
             .get("forum")
@@ -191,8 +199,22 @@ impl Forum {
             fixture_error
         };
         response.check_status(error)?;
+        if error.is_some() {
+            response.check_error_form(request)?;
+        }
 
         if error.is_none() && request.name == "login" {
+            let Shape::Row(answer) = &request.answer else {
+                return Err("expected a row shape for login".into());
+            };
+            let visible = Shape::Row(
+                answer
+                    .iter()
+                    .filter(|(name, _)| !matches!(*name, "session" | "expiresAt"))
+                    .cloned()
+                    .collect(),
+            );
+            wire_shaped(&response.body, &visible)?;
             let (token, age) = response.session()?;
             if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err("login cookie must contain a 32-byte hex token".into());
@@ -212,11 +234,14 @@ impl Forum {
                 .ok_or("session expiry outside the fixture's time range")?;
             fields.insert("session".into(), Json::String(token));
             fields.insert("expiresAt".into(), Json::from(expiry));
-        } else if (error == Some("UNAUTHORIZED")
-            || (error.is_none() && matches!(request.name, "logout" | "changePassword")))
-            && response.session()? != ("", 0)
+        } else if (error.is_none() || response.body.get("committed") == Some(&Json::Bool(true)))
+            && matches!(request.name, "logout" | "changePassword")
         {
-            return Err("expected the session cookie to be cleared".into());
+            if response.session()? != ("", 0) {
+                return Err("expected the session cookie to be cleared".into());
+            }
+        } else if response.headers.contains_key(header::SET_COOKIE) {
+            return Err("unexpected Set-Cookie".into());
         }
 
         if let Some(error) = fixture_error {
@@ -251,10 +276,12 @@ impl Forum {
                 let (parts, body) = client.send_request(request).await?.into_parts();
                 let bytes = body.collect().await?.to_bytes();
                 connection.await??;
+                let body = serde_json::from_slice(&bytes)?;
+                check_numbers(&body)?;
                 Ok(Response {
                     status: parts.status.as_u16(),
                     headers: parts.headers,
-                    body: serde_json::from_slice(&bytes)?,
+                    body,
                 })
             })
             .await?
@@ -312,6 +339,35 @@ impl Response {
                 self.status, self.body
             ))
         }
+    }
+
+    fn check_error_form(&self, request: &AppRequest<App>) -> Result<(), String> {
+        let code = self.body["error"].as_str().ok_or("missing error code")?;
+        if !request.errors.contains(&code) && !matches!(code, "BadInput" | "Unauthorized") {
+            return Err(format!("error {code} is undeclared on {}", request.address));
+        }
+        let fields = self.body.as_object().ok_or("expected an error object")?;
+        for (key, value) in fields {
+            let allowed = match key.as_str() {
+                "error" => true,
+                "committed" => {
+                    value == &Json::Bool(true)
+                        && request.writes
+                        && request.committed_errors.contains(&code)
+                }
+                "at" => {
+                    code == "BadInput"
+                        && self.status == 400
+                        && value.is_string()
+                        && !fields.contains_key("committed")
+                }
+                _ => false,
+            };
+            if !allowed {
+                return Err(format!("unexpected error field {key}: {value}"));
+            }
+        }
+        Ok(())
     }
 
     fn session(&self) -> Result<(&str, u64), Box<dyn Error>> {

@@ -4,10 +4,20 @@ use std::{env, error::Error, future, io, process::ExitCode, str::FromStr, time::
 
 use engine::wire::{Value, Wire, WireCx};
 use forum::{Computing, authenticating::values::PasswordVerifier};
-use transport_http::{ServeError, Settings, install_panic_hook, serve};
+use transport_http::{Settings, install_panic_hook, report_fatal, serve};
 
-fn main() -> Result<ExitCode, Box<dyn Error>> {
+fn main() -> ExitCode {
     install_panic_hook();
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            report_fatal(format_args!("Forum server failed: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
     let mut settings = Settings::default();
     settings.bind = setting("FORUM_BIND", settings.bind)?;
     settings.public_origin = setting("FORUM_PUBLIC_ORIGIN", settings.public_origin)?;
@@ -39,16 +49,13 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         Err(error) => return Err(invalid_setting("FORUM_SETUP_VERIFIER", error).into()),
     };
     let computing = Computing::new(settings.public_origin.clone(), verifier);
-    match serve(
+    serve(
         move |now, seed, entropy| forum::start(computing, now, seed, entropy),
         forum::http(),
         settings,
         future::pending(),
-    ) {
-        Ok(()) => Ok(ExitCode::SUCCESS),
-        Err(ServeError::WriterStopped) => Ok(ExitCode::FAILURE),
-        Err(error) => Err(error.into()),
-    }
+    )?;
+    Ok(())
 }
 
 fn setting<T: FromStr>(name: &str, default: T) -> io::Result<T> {

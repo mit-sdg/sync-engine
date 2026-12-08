@@ -15,418 +15,467 @@ export type AnnouncementsPostsId = string & { readonly [identity]: "Announcement
 export type Requests = {
   "register": {
     input: {
-      name: string;
+      "name": string;
     };
     answer: {
-      user: AccountingUsersId;
+      "user": AccountingUsersId;
     };
-    error: (typeof routes)["register"]["errors"][number];
+    error: keyof (typeof routes)["register"]["errors"] | "InternalError";
   };
   "/auth/resolve": {
     input: {
-      username: string;
+      "username": string;
     };
     answer: {
-      user: AccountingUsersId | null;
+      "user": AccountingUsersId | null;
     };
-    error: (typeof routes)["/auth/resolve"]["errors"][number];
+    error: keyof (typeof routes)["/auth/resolve"]["errors"] | "InternalError";
   };
   "createPost": {
     input: {
-      author: AccountingUsersId;
-      body: string;
+      "author": AccountingUsersId;
+      "body": string;
     };
     answer: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
-    error: (typeof routes)["createPost"]["errors"][number];
+    error: keyof (typeof routes)["createPost"]["errors"] | "InternalError";
   };
   "renameAndReject": {
     input: {
-      category: TopicsCategoriesId;
+      "category": TopicsCategoriesId;
     };
     answer: null;
-    error: (typeof routes)["renameAndReject"]["errors"][number];
+    error: keyof (typeof routes)["renameAndReject"]["errors"] | "InternalError";
   };
   "rejectAfterEnqueue": {
     input: {
-      author: AccountingUsersId;
-      body: string;
+      "author": AccountingUsersId;
+      "body": string;
     };
     answer: null;
-    error: (typeof routes)["rejectAfterEnqueue"]["errors"][number];
+    error: keyof (typeof routes)["rejectAfterEnqueue"]["errors"] | "InternalError";
   };
   "discardAfterEnqueue": {
     input: {
-      author: AccountingUsersId;
-      body: string;
+      "author": AccountingUsersId;
+      "body": string;
     };
     answer: null;
-    error: (typeof routes)["discardAfterEnqueue"]["errors"][number];
+    error: keyof (typeof routes)["discardAfterEnqueue"]["errors"] | "InternalError";
   };
   "usingCode": {
     input: {
-      category: TopicsCategoriesId;
+      "category": TopicsCategoriesId;
     };
     answer: Array<{
-      post: PostingPostsId;
+      "post": PostingPostsId;
     }>;
-    error: (typeof routes)["usingCode"]["errors"][number];
+    error: keyof (typeof routes)["usingCode"]["errors"] | "InternalError";
   };
   "editPost": {
     input: {
-      post: PostingPostsId;
-      body: string;
+      "post": PostingPostsId;
+      "body": string;
     };
     answer: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
-    error: (typeof routes)["editPost"]["errors"][number];
+    error: keyof (typeof routes)["editPost"]["errors"] | "InternalError";
   };
   "bodyOf": {
     input: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
     answer: string;
-    error: (typeof routes)["bodyOf"]["errors"][number];
+    error: keyof (typeof routes)["bodyOf"]["errors"] | "InternalError";
   };
   "readPost": {
     input: {
-      post: PostingPostsId;
-      requester?: AccountingUsersId | null;
+      "post": PostingPostsId;
+      "requester"?: AccountingUsersId | null;
     };
     answer: {
-      body: string;
-      author: AccountingUsersId | null;
+      "body": string;
+      "author": AccountingUsersId | null;
     };
-    error: (typeof routes)["readPost"]["errors"][number];
+    error: keyof (typeof routes)["readPost"]["errors"] | "InternalError";
   };
   "/posts/publish": {
     input: {
-      post: PostingPostsId;
+      "post": PostingPostsId;
     };
     answer: {
-      publishedAt: Millis;
+      "publishedAt": Millis;
     };
-    error: (typeof routes)["/posts/publish"]["errors"][number];
+    error: keyof (typeof routes)["/posts/publish"]["errors"] | "InternalError";
   };
   "feed": {
     input: {
-      size?: number;
+      "size"?: number;
     };
     answer: Array<{
-      post: PostingPostsId;
-      body: string;
-      status: "Draft" | "Published" | "Archived" | null;
-      topics: Array<{
-        category: TopicsCategoriesId;
+      "post": PostingPostsId;
+      "body": string;
+      "status": "Draft" | "Published" | "Archived" | null;
+      "topics": Array<{
+        "category": TopicsCategoriesId;
       }>;
     }>;
-    error: (typeof routes)["feed"]["errors"][number];
+    error: keyof (typeof routes)["feed"]["errors"] | "InternalError";
   };
   "announcements": {
     input: Record<string, never>;
     answer: Array<{
-      post: AnnouncementsPostsId;
-      body: string;
+      "post": AnnouncementsPostsId;
+      "body": string;
     }>;
-    error: (typeof routes)["announcements"]["errors"][number];
+    error: keyof (typeof routes)["announcements"]["errors"] | "InternalError";
   };
   "createAnnouncement": {
     input: {
-      author: AccountingUsersId;
-      body: string;
+      "author": AccountingUsersId;
+      "body": string;
     };
     answer: {
-      post: AnnouncementsPostsId;
+      "post": AnnouncementsPostsId;
     };
-    error: (typeof routes)["createAnnouncement"]["errors"][number];
+    error: keyof (typeof routes)["createAnnouncement"]["errors"] | "InternalError";
   };
   "current": {
     input: Record<string, never>;
     answer: {
-      user: AccountingUsersId | null;
+      "user": AccountingUsersId | null;
     };
-    error: (typeof routes)["current"]["errors"][number];
+    error: keyof (typeof routes)["current"]["errors"] | "InternalError";
   };
   "recordChoices": {
     input: {
-      choices: Array<number>;
+      "choices": Array<number>;
     };
     answer: {
-      size: number;
-      choices: Array<number>;
+      "size": number;
+      "choices": Array<number>;
     };
-    error: (typeof routes)["recordChoices"]["errors"][number];
+    error: keyof (typeof routes)["recordChoices"]["errors"] | "InternalError";
+  };
+  "setAnswer": {
+    input: Record<string, never>;
+    answer: Array<{
+      "label": string;
+      "count": number;
+    }>;
+    error: keyof (typeof routes)["setAnswer"]["errors"] | "InternalError";
   };
   "unsafeChoices": {
     input: Record<string, never>;
     answer: {
-      size: number;
-      choices: Array<number>;
+      "size": number;
+      "choices": Array<number>;
     };
-    error: (typeof routes)["unsafeChoices"]["errors"][number];
+    error: keyof (typeof routes)["unsafeChoices"]["errors"] | "InternalError";
   };
   "beginSession": {
     input: {
-      subject: AccountingUsersId;
+      "subject": AccountingUsersId;
     };
     answer: {
-      active: boolean;
-      note?: string | null;
+      "active": boolean;
+      "note"?: string | null;
     };
-    error: (typeof routes)["beginSession"]["errors"][number];
+    error: keyof (typeof routes)["beginSession"]["errors"] | "InternalError";
   };
   "sessionUser": {
     input: Record<string, never>;
     answer: {
-      user: AccountingUsersId | null;
+      "user": AccountingUsersId | null;
     };
-    error: (typeof routes)["sessionUser"]["errors"][number];
+    error: keyof (typeof routes)["sessionUser"]["errors"] | "InternalError";
   };
   "logout": {
     input: Record<string, never>;
     answer: {
-      ok: boolean;
+      "ok": boolean;
     };
-    error: (typeof routes)["logout"]["errors"][number];
+    error: keyof (typeof routes)["logout"]["errors"] | "InternalError";
   };
   "issueText": {
     input: {
-      name: string;
-      cookieToken: string;
+      "name": string;
+      "cookieToken": string;
     };
     answer: {
-      session: string;
-      expiresAt: Millis;
+      "session": string;
+      "expiresAt": Millis;
     };
-    error: (typeof routes)["issueText"]["errors"][number];
+    error: keyof (typeof routes)["issueText"]["errors"] | "InternalError";
+  };
+  "readOnlyIssue": {
+    input: string;
+    answer: {
+      "session": string;
+      "expiresAt": Millis;
+    };
+    error: keyof (typeof routes)["readOnlyIssue"]["errors"] | "InternalError";
   };
   "optionalSession": {
     input: {
-      session?: string;
+      "session"?: string;
     };
     answer: string;
-    error: (typeof routes)["optionalSession"]["errors"][number];
+    error: keyof (typeof routes)["optionalSession"]["errors"] | "InternalError";
   };
   "flowInputs": {
     input: Record<string, never>;
     answer: unknown;
-    error: (typeof routes)["flowInputs"]["errors"][number];
+    error: keyof (typeof routes)["flowInputs"]["errors"] | "InternalError";
   };
   "traceExists": {
     input: unknown;
     answer: boolean;
-    error: (typeof routes)["traceExists"]["errors"][number];
+    error: keyof (typeof routes)["traceExists"]["errors"] | "InternalError";
   };
   "echoDecimal": {
     input: Decimal | number;
     answer: Decimal;
-    error: (typeof routes)["echoDecimal"]["errors"][number];
+    error: keyof (typeof routes)["echoDecimal"]["errors"] | "InternalError";
   };
   "largeReply": {
     input: Record<string, never>;
     answer: string;
-    error: (typeof routes)["largeReply"]["errors"][number];
+    error: keyof (typeof routes)["largeReply"]["errors"] | "InternalError";
   };
   "applicationError": {
     input: string;
     answer: null;
-    error: (typeof routes)["applicationError"]["errors"][number];
+    error: keyof (typeof routes)["applicationError"]["errors"] | "InternalError";
   };
   "echo": {
     input: unknown;
     answer: unknown;
-    error: (typeof routes)["echo"]["errors"][number];
+    error: keyof (typeof routes)["echo"]["errors"] | "InternalError";
   };
   "panic": {
     input: Record<string, never>;
     answer: null;
-    error: (typeof routes)["panic"]["errors"][number];
+    error: keyof (typeof routes)["panic"]["errors"] | "InternalError";
   };
   "topicNames": {
     input: Record<string, never>;
     answer: unknown;
-    error: (typeof routes)["topicNames"]["errors"][number];
+    error: keyof (typeof routes)["topicNames"]["errors"] | "InternalError";
   };
   "postCount": {
     input: Record<string, never>;
     answer: number;
-    error: (typeof routes)["postCount"]["errors"][number];
+    error: keyof (typeof routes)["postCount"]["errors"] | "InternalError";
   };
 };
 
 const routes = {
   ["register"]: {
     path: "/api/register",
-    errors: ["BadInput", "RegistrationFailed", "InternalError"],
+    errors: { ["BadInput"]: 400, ["RegistrationFailed"]: 409 },
+    writes: true,
     answer: ["row", [["user", ["identity", ["Accounting.Users"]]]]],
   },
   ["/auth/resolve"]: {
     path: "/api/auth/resolve",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["user", ["nullable", ["identity", ["Accounting.Users"]]]]]],
   },
   ["createPost"]: {
     path: "/api/createPost",
-    errors: ["BadInput", "UnknownAuthor", "InternalError"],
+    errors: { ["BadInput"]: 400, ["UnknownAuthor"]: 409 },
+    writes: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["renameAndReject"]: {
     path: "/api/renameAndReject",
-    errors: ["BadInput", "CategoryNotFound", "CategoryRenamed", "InternalError"],
+    errors: { ["BadInput"]: 400, ["CategoryNotFound"]: 404, ["CategoryRenamed"]: 409 },
+    writes: true,
+    committedErrors: ["CategoryRenamed"],
     answer: "null",
   },
   ["rejectAfterEnqueue"]: {
     path: "/api/rejectAfterEnqueue",
-    errors: ["BadInput", "DeliberateRejection", "InternalError"],
+    errors: { ["BadInput"]: 400, ["DeliberateRejection"]: 409 },
+    writes: true,
+    committedErrors: ["DeliberateRejection"],
     answer: "null",
   },
   ["discardAfterEnqueue"]: {
     path: "/api/discardAfterEnqueue",
-    errors: ["BadInput", "DeliberateRejection", "InternalError"],
+    errors: { ["BadInput"]: 400, ["DeliberateRejection"]: 409 },
+    writes: true,
     answer: "null",
   },
   ["usingCode"]: {
     path: "/api/usingCode",
-    errors: ["BadInput", "PostNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["PostNotFound"]: 404 },
     answer: ["list", ["row", [["post", ["identity", ["Posting.Posts"]]]]]],
   },
   ["editPost"]: {
     path: "/api/editPost",
-    errors: ["BadInput", "PostNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["PostNotFound"]: 404 },
+    writes: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["bodyOf"]: {
     path: "/api/bodyOf",
-    errors: ["BadInput", "PostNotFound", "InternalError"],
+    errors: { ["BadInput"]: 400, ["PostNotFound"]: 404 },
     answer: "text",
   },
   ["readPost"]: {
     path: "/api/readPost",
-    errors: ["BadInput", "PostMissing", "InternalError"],
+    errors: { ["BadInput"]: 400, ["PostMissing"]: 404 },
     answer: ["row", [["body", "text"], ["author", ["nullable", ["identity", ["Accounting.Users"]]]]]],
   },
   ["/posts/publish"]: {
     path: "/api/posts/publish",
-    errors: ["BadInput", "NotSignedIn", "PostMissing", "Forbidden", "AlreadyPublished", "InternalError"],
+    errors: { ["BadInput"]: 400, ["NotSignedIn"]: 409, ["PostMissing"]: 404, ["Forbidden"]: 403, ["AlreadyPublished"]: 409 },
+    writes: true,
     answer: ["row", [["publishedAt", "time"]]],
   },
   ["feed"]: {
     path: "/api/feed",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["list", ["row", [["post", ["identity", ["Posting.Posts"]]], ["body", "text"], ["status", ["nullable", ["classification", ["Draft", "Published", "Archived"]]]], ["topics", ["list", ["row", [["category", ["identity", ["Topics.Categories"]]]]]]]]]],
   },
   ["announcements"]: {
     path: "/api/announcements",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["list", ["row", [["post", ["identity", ["Announcements.Posts"]]], ["body", "text"]]]],
   },
   ["createAnnouncement"]: {
     path: "/api/createAnnouncement",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
+    writes: true,
     answer: ["row", [["post", ["identity", ["Announcements.Posts"]]]]],
   },
   ["current"]: {
     path: "/api/current",
-    errors: ["BadInput", "InternalError"],
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["user", ["nullable", ["identity", ["Accounting.Users"]]]]]],
   },
   ["recordChoices"]: {
     path: "/api/recordChoices",
-    errors: ["BadInput", "InternalError"],
-    answer: ["row", [["size", "integer"], ["choices", ["list", "integer"]]]],
+    errors: { ["BadInput"]: 400 },
+    writes: true,
+    answer: ["row", [["size", "integer"], ["choices", ["set", "integer"]]]],
+  },
+  ["setAnswer"]: {
+    path: "/api/setAnswer",
+    errors: {  },
+    answer: ["set", ["row", [["label", "text"], ["count", "integer"]]]],
   },
   ["unsafeChoices"]: {
     path: "/api/unsafeChoices",
-    errors: ["InternalError"],
-    answer: ["row", [["size", "integer"], ["choices", ["list", "integer"]]]],
+    errors: {  },
+    writes: true,
+    answer: ["row", [["size", "integer"], ["choices", ["set", "integer"]]]],
   },
   ["beginSession"]: {
     path: "/api/beginSession",
-    errors: ["InternalError"],
+    errors: {  },
+    writes: true,
     answer: ["row", [["active", "boolean"], ["note", ["optional", ["nullable", "text"]]]]],
   },
   ["sessionUser"]: {
     path: "/api/sessionUser",
-    errors: ["Unauthorized", "InternalError"],
+    errors: { ["Unauthorized"]: 401 },
     answer: ["row", [["user", ["nullable", ["identity", ["Accounting.Users"]]]]]],
   },
   ["logout"]: {
     path: "/api/logout",
-    errors: ["Unauthorized", "InternalError"],
+    errors: { ["Unauthorized"]: 401 },
+    writes: true,
     answer: ["row", [["ok", "boolean"]]],
   },
   ["issueText"]: {
     path: "/api/issueText",
-    errors: ["InternalError"],
+    errors: {  },
+    writes: true,
+    answer: ["row", [["session", "text"], ["expiresAt", "time"]]],
+  },
+  ["readOnlyIssue"]: {
+    path: "/api/readOnlyIssue",
+    errors: { ["Rejected"]: 409 },
+    committedErrors: ["Rejected"],
     answer: ["row", [["session", "text"], ["expiresAt", "time"]]],
   },
   ["optionalSession"]: {
     path: "/api/optionalSession",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "text",
   },
   ["flowInputs"]: {
     path: "/api/flowInputs",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "any",
   },
   ["traceExists"]: {
     path: "/api/traceExists",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "boolean",
   },
   ["echoDecimal"]: {
     path: "/api/echoDecimal",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "decimal",
   },
   ["largeReply"]: {
     path: "/api/largeReply",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "text",
   },
   ["applicationError"]: {
     path: "/api/applicationError",
-    errors: ["Forbidden", "NotFound", "BadInput", "InternalError"],
+    errors: { ["Forbidden"]: 403, ["NotFound"]: 404, ["BadInput"]: 400, ["InternalError"]: 500 },
     answer: "null",
   },
   ["echo"]: {
     path: "/api/echo",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "any",
   },
   ["panic"]: {
     path: "/api/panic",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "null",
   },
   ["topicNames"]: {
     path: "/api/topicNames",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "any",
   },
   ["postCount"]: {
     path: "/api/postCount",
-    errors: ["InternalError"],
+    errors: {  },
     answer: "integer",
   },
 } as const;
 
-const httpErrors = [
-  "BadInput", "Unauthorized", "Forbidden", "NotFound", "MethodNotAllowed",
-  "UnsupportedMediaType", "PayloadTooLarge", "RequestTimeout", "Unavailable",
-] as const;
+const httpErrors = {
+  BadInput: 400,
+  Unauthorized: 401,
+  Forbidden: 403,
+  NotFound: 404,
+  MethodNotAllowed: 405,
+  RequestTimeout: 408,
+  PayloadTooLarge: 413,
+  UnsupportedMediaType: 415,
+  Unavailable: 503,
+} as const;
 
 /** After sending a write, NetworkError or InvalidResponse can leave its outcome
  * unknown. Check what happened before retrying. */
-export type ClientError = (typeof httpErrors)[number]
+export type ClientError = keyof typeof httpErrors
   | "InvalidInput" | "NetworkError" | "InvalidResponse";
 
 export type Result<Value, ErrorCode extends string> =
   | { ok: true; value: Value }
-  | { ok: false; error: ErrorCode | ClientError; committed?: true; trace?: string };
+  | { ok: false; error: ErrorCode | ClientError; committed?: true; trace?: string; status?: number };
 
 export type ClientOptions = {
   /** Server origin or proxy prefix. The app's contract path is appended. */
@@ -438,14 +487,24 @@ type CallArgs = {
   [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined];
 }[keyof Requests];
 
-function hasCode<Code extends string>(codes: readonly Code[], value: unknown): value is Code {
-  return codes.some((code) => code === value);
-}
+type RequestMethods = {
+  [Address in keyof Requests]: (
+    input: Requests[Address]["input"], signal?: AbortSignal,
+  ) => Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>>;
+};
+
+type Route = {
+  path: string;
+  errors: Readonly<Partial<Record<string, number>>>;
+  writes?: true;
+  committedErrors?: readonly string[];
+  answer: Shape;
+};
 
 type Shape =
   | "any" | "null" | "boolean" | "integer" | "time" | "decimal" | "text"
   | readonly ["identity" | "classification", readonly string[]]
-  | readonly ["list" | "nullable" | "optional", Shape]
+  | readonly ["list" | "set" | "nullable" | "optional", Shape]
   | readonly ["row", readonly (readonly [string, Shape])[]]
   | readonly ["tuple" | "oneOf", readonly Shape[]];
 
@@ -474,6 +533,19 @@ function matchesShape(value: unknown, shape: Shape): boolean {
     }
     case "classification": return typeof value === "string" && shape[1].includes(value);
     case "list": return Array.isArray(value) && value.every((item) => matchesShape(item, shape[1]));
+    case "set": {
+      if (!Array.isArray(value)) return false;
+      const seen = new Set<string>();
+      return value.every((item) => {
+        if (!matchesShape(item, shape[1])) return false;
+        const key = JSON.stringify(item, (_name, part: unknown) => isObject(part)
+          ? Object.fromEntries(Object.keys(part).sort().map((name) => [name, part[name]]))
+          : part);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
     case "optional": return matchesShape(value, shape[1]);
     case "nullable": return value === null || matchesShape(value, shape[1]);
     case "tuple": return Array.isArray(value) && value.length === shape[1].length
@@ -481,18 +553,60 @@ function matchesShape(value: unknown, shape: Shape): boolean {
     case "oneOf": return shape[1].some((item) => matchesShape(value, item));
     case "row": {
       if (!isObject(value)) return false;
-      let present = 0;
       for (const [name, field] of shape[1]) {
         if (!Object.hasOwn(value, name)) {
           if (typeof field === "string" || field[0] !== "optional") return false;
         } else {
-          present++;
           if (!matchesShape(value[name], field)) return false;
         }
       }
-      return present === Object.keys(value).length;
+      return true;
     }
   }
+}
+
+function hasSafeWireNumbers(text: string): boolean {
+  // JSON.parse checks the grammar. Scan its source to check numbers without rounding.
+  const tokens = /"|\\[\s\S]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  const integer = /^-?(?:0|[1-9]\d{0,15})$/;
+  let inString = false;
+  for (const [token] of text.matchAll(tokens)) {
+    if (token === '"') {
+      inString = !inString;
+    } else if (!inString && (!integer.test(token) || !Number.isSafeInteger(Number(token)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function responseError<Code extends string>(
+  status: number, data: unknown, route: Route,
+): Extract<Result<never, Code>, { ok: false }> {
+  const invalid = { ok: false, error: "InvalidResponse", status } as const;
+  if (!isObject(data) || !Object.hasOwn(data, "error") || typeof data.error !== "string"
+    || Object.keys(data).some((key) => !["error", "committed", "trace", "at"].includes(key))) {
+    return invalid;
+  }
+
+  const { error, committed, trace, at } = data;
+  if (committed !== undefined && (committed !== true || !route.writes)) return invalid;
+  if (error === "InternalError") {
+    if (status !== 500 || at !== undefined || typeof trace !== "string") return invalid;
+    const id = /^(http-)?(0|[1-9][0-9]{0,19})$/.exec(trace);
+    if (id === null || (id[2].length === 20 && id[2] > "18446744073709551615")
+      || (committed && id[1] === undefined)) return invalid;
+    return { ok: false, error: error as Code, trace, ...(committed ? { committed } : {}) };
+  }
+
+  const application = Object.hasOwn(route.errors, error) && route.errors[error] === status;
+  const transport = Object.hasOwn(httpErrors, error) && httpErrors[error as keyof typeof httpErrors] === status;
+  if ((!application && !transport) || trace !== undefined
+    || (committed && (!application || !route.committedErrors?.includes(error)))
+    || (at !== undefined && (error !== "BadInput" || !transport || committed || typeof at !== "string"))) {
+    return invalid;
+  }
+  return { ok: false, error: error as Code | ClientError, ...(committed ? { committed } : {}) };
 }
 
 export function createClient({ baseUrl = "", credentials = "same-origin" }: ClientOptions = {}) {
@@ -505,7 +619,7 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     const address = args[0];
     if (!Object.hasOwn(routes, address)) return { ok: false, error: "InvalidInput" };
 
-    const route: { path: string; errors: readonly Requests[Address]["error"][]; answer: Shape } = routes[address];
+    const route: Route = routes[address];
     let body: string | undefined;
     try {
       body = JSON.stringify(args[1], (_key, value: unknown) => {
@@ -535,100 +649,26 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
       return { ok: false, error: "NetworkError" };
     }
 
-    let data: unknown;
+    const invalid = { ok: false, error: "InvalidResponse", status: response.status } as const;
     try {
-      data = JSON.parse(text);
+      const data: unknown = JSON.parse(text);
+      if (!hasSafeWireNumbers(text)) return invalid;
+      if (response.ok) {
+        return matchesShape(data, route.answer)
+          ? { ok: true, value: data as Requests[Address]["answer"] }
+          : invalid;
+      }
+      return responseError<Requests[Address]["error"]>(response.status, data, route);
     } catch {
-      return { ok: false, error: "InvalidResponse" };
+      return invalid;
     }
-    if (response.ok) {
-      return matchesShape(data, route.answer)
-        ? { ok: true, value: data as Requests[Address]["answer"] }
-        : { ok: false, error: "InvalidResponse" };
-    }
-
-    if (!isObject(data) || typeof data.error !== "string" || data.error.length === 0
-      || (Object.hasOwn(data, "committed") && data.committed !== true)
-      || (Object.hasOwn(data, "trace") && typeof data.trace !== "string")
-      || (Object.hasOwn(data, "at") && typeof data.at !== "string")) {
-      return { ok: false, error: "InvalidResponse" };
-    }
-    const error = hasCode(route.errors, data.error) || hasCode(httpErrors, data.error)
-      ? data.error
-      : "InvalidResponse";
-    return {
-      ok: false,
-      error,
-      ...("committed" in data && data.committed === true ? { committed: true } : {}),
-      ...("trace" in data && typeof data.trace === "string" ? { trace: data.trace } : {}),
-    };
   }
 
-  return {
-    call,
-    requests: {
-      ["register"]: (input: Requests["register"]["input"], signal?: AbortSignal) =>
-        call("register", input, signal),
-      ["/auth/resolve"]: (input: Requests["/auth/resolve"]["input"], signal?: AbortSignal) =>
-        call("/auth/resolve", input, signal),
-      ["createPost"]: (input: Requests["createPost"]["input"], signal?: AbortSignal) =>
-        call("createPost", input, signal),
-      ["renameAndReject"]: (input: Requests["renameAndReject"]["input"], signal?: AbortSignal) =>
-        call("renameAndReject", input, signal),
-      ["rejectAfterEnqueue"]: (input: Requests["rejectAfterEnqueue"]["input"], signal?: AbortSignal) =>
-        call("rejectAfterEnqueue", input, signal),
-      ["discardAfterEnqueue"]: (input: Requests["discardAfterEnqueue"]["input"], signal?: AbortSignal) =>
-        call("discardAfterEnqueue", input, signal),
-      ["usingCode"]: (input: Requests["usingCode"]["input"], signal?: AbortSignal) =>
-        call("usingCode", input, signal),
-      ["editPost"]: (input: Requests["editPost"]["input"], signal?: AbortSignal) =>
-        call("editPost", input, signal),
-      ["bodyOf"]: (input: Requests["bodyOf"]["input"], signal?: AbortSignal) =>
-        call("bodyOf", input, signal),
-      ["readPost"]: (input: Requests["readPost"]["input"], signal?: AbortSignal) =>
-        call("readPost", input, signal),
-      ["/posts/publish"]: (input: Requests["/posts/publish"]["input"], signal?: AbortSignal) =>
-        call("/posts/publish", input, signal),
-      ["feed"]: (input: Requests["feed"]["input"], signal?: AbortSignal) =>
-        call("feed", input, signal),
-      ["announcements"]: (input: Requests["announcements"]["input"], signal?: AbortSignal) =>
-        call("announcements", input, signal),
-      ["createAnnouncement"]: (input: Requests["createAnnouncement"]["input"], signal?: AbortSignal) =>
-        call("createAnnouncement", input, signal),
-      ["current"]: (input: Requests["current"]["input"], signal?: AbortSignal) =>
-        call("current", input, signal),
-      ["recordChoices"]: (input: Requests["recordChoices"]["input"], signal?: AbortSignal) =>
-        call("recordChoices", input, signal),
-      ["unsafeChoices"]: (input: Requests["unsafeChoices"]["input"], signal?: AbortSignal) =>
-        call("unsafeChoices", input, signal),
-      ["beginSession"]: (input: Requests["beginSession"]["input"], signal?: AbortSignal) =>
-        call("beginSession", input, signal),
-      ["sessionUser"]: (input: Requests["sessionUser"]["input"], signal?: AbortSignal) =>
-        call("sessionUser", input, signal),
-      ["logout"]: (input: Requests["logout"]["input"], signal?: AbortSignal) =>
-        call("logout", input, signal),
-      ["issueText"]: (input: Requests["issueText"]["input"], signal?: AbortSignal) =>
-        call("issueText", input, signal),
-      ["optionalSession"]: (input: Requests["optionalSession"]["input"], signal?: AbortSignal) =>
-        call("optionalSession", input, signal),
-      ["flowInputs"]: (input: Requests["flowInputs"]["input"], signal?: AbortSignal) =>
-        call("flowInputs", input, signal),
-      ["traceExists"]: (input: Requests["traceExists"]["input"], signal?: AbortSignal) =>
-        call("traceExists", input, signal),
-      ["echoDecimal"]: (input: Requests["echoDecimal"]["input"], signal?: AbortSignal) =>
-        call("echoDecimal", input, signal),
-      ["largeReply"]: (input: Requests["largeReply"]["input"], signal?: AbortSignal) =>
-        call("largeReply", input, signal),
-      ["applicationError"]: (input: Requests["applicationError"]["input"], signal?: AbortSignal) =>
-        call("applicationError", input, signal),
-      ["echo"]: (input: Requests["echo"]["input"], signal?: AbortSignal) =>
-        call("echo", input, signal),
-      ["panic"]: (input: Requests["panic"]["input"], signal?: AbortSignal) =>
-        call("panic", input, signal),
-      ["topicNames"]: (input: Requests["topicNames"]["input"], signal?: AbortSignal) =>
-        call("topicNames", input, signal),
-      ["postCount"]: (input: Requests["postCount"]["input"], signal?: AbortSignal) =>
-        call("postCount", input, signal),
-    },
-  };
+  const requests = Object.fromEntries(
+    (Object.keys(routes) as (keyof Requests)[]).map((address) => [
+      address,
+      (input: unknown, signal?: AbortSignal) => call(...([address, input, signal] as CallArgs)),
+    ]),
+  ) as RequestMethods;
+  return { call, requests };
 }

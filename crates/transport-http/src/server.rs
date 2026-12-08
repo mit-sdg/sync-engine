@@ -1,7 +1,6 @@
 use std::{
     future::Future,
     io,
-    net::Ipv6Addr,
     pin::pin,
     sync::{
         Arc,
@@ -13,14 +12,13 @@ use std::{
 use engine::{Fault, Served};
 use hyper::{
     header::{self, HeaderValue},
-    http::uri::Authority,
     server::conn::http1,
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::{Semaphore, watch},
+    sync::{Semaphore, oneshot, watch},
     task::JoinSet,
     time,
 };
@@ -28,7 +26,7 @@ use tokio::{
 use crate::{
     Contract, ServeError, Settings,
     http::Http,
-    log::Log,
+    log::{FLUSH_TIMEOUT, Log},
     write_deadline::WriteDeadline,
     writer::{self, Entropy},
 };
@@ -92,7 +90,10 @@ fn serve_with_log<A: Served>(
             let signals = signals()?;
             let listener = TcpListener::bind(settings.bind).await?;
             let bound = listener.local_addr()?;
-            let (log, log_done) = Log::start(sink)?;
+            let (logged, log_done) = oneshot::channel();
+            let log = Log::start(sink, move || {
+                let _ = logged.send(());
+            })?;
             log.route_panics();
             let writer::Writer {
                 handle,
@@ -116,7 +117,6 @@ fn serve_with_log<A: Served>(
                 writer: handle.clone(),
                 trace: AtomicU64::new(0),
                 log,
-                connection_failed: AtomicBool::new(false),
             });
             let (closing, close) = watch::channel(false);
             let mut connections = JoinSet::new();
@@ -132,7 +132,7 @@ fn serve_with_log<A: Served>(
                     result = &mut done => {
                         break (Ok(()), Some(result.unwrap_or(Err(ServeError::WriterStopped))));
                     }
-                    Some(result) = connections.join_next() => observe_connection(&http, result),
+                    Some(task) = connections.join_next() => observe_connection(&http.log, task),
                     accepted = async {
                         accept_retry.as_mut().await;
                         listener.accept().await
@@ -168,64 +168,48 @@ fn serve_with_log<A: Served>(
             };
             // A slow reader must not keep shutdown open after the writer has drained.
             let _ = tokio::time::timeout(Duration::from_secs(1), async {
-                while let Some(result) = connections.join_next().await {
-                    observe_connection(&http, result);
+                while let Some(task) = connections.join_next().await {
+                    observe_connection(&http.log, task);
                 }
             })
             .await;
             connections.abort_all();
-            while let Some(result) = connections.join_next().await {
-                observe_connection(&http, result);
+            while let Some(task) = connections.join_next().await {
+                observe_connection(&http.log, task);
             }
-            let connection_failed = http.connection_failed.load(Ordering::Relaxed);
             drop(http);
             let joined = thread.join().map_err(|_| ServeError::WriterStopped);
             // Flush ordinary sinks without letting a stalled sink hold shutdown.
-            let _ = time::timeout(Duration::from_millis(100), log_done).await;
-            result.and(writer_result).and(joined)?;
-            if connection_failed {
-                return Err(ServeError::ConnectionStopped);
-            }
-            Ok(())
+            let _ = time::timeout(FLUSH_TIMEOUT, log_done).await;
+            result.and(writer_result).and(joined)
         })
 }
 
-fn observe_connection<A>(http: &Http<A>, result: Result<(), tokio::task::JoinError>) {
+fn observe_connection(log: &Log, result: Result<(), tokio::task::JoinError>) {
     if let Err(error) = result
         && !error.is_cancelled()
     {
-        http.connection_failed.store(true, Ordering::Relaxed);
-        http.log
-            .write(format_args!("HTTP connection task failed: {error}"));
+        log.write(format_args!("HTTP connection task failed: {}", error.id()));
     }
 }
 
 fn origin_header(origin: &str) -> Result<HeaderValue, ServeError> {
     const ERROR: &str = "Origins must be exact HTTP or HTTPS origins";
-    let (scheme, authority) = origin
+    let (_, authority) = origin
         .split_once("://")
         .ok_or(ServeError::Settings(ERROR))?;
-    let parsed: Authority = authority.parse().map_err(|_| ServeError::Settings(ERROR))?;
-    let host = parsed.host();
-    let valid_host = if let Some(ip) = host.strip_prefix('[').and_then(|ip| ip.strip_suffix(']')) {
-        ip.parse::<Ipv6Addr>().is_ok()
-    } else {
-        !host.is_empty()
-            && host
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
-    };
-    let port = authority.strip_prefix(host).and_then(|suffix| {
-        if suffix.is_empty() {
-            Some(())
-        } else {
-            let digits = suffix.strip_prefix(':')?;
-            (digits.bytes().all(|byte| byte.is_ascii_digit()) && digits.parse::<u16>().is_ok())
-                .then_some(())
-        }
-    });
-    if !matches!(scheme, "http" | "https") || !valid_host || port.is_none() {
+    let url = url::Url::parse(origin).map_err(|_| ServeError::Settings(ERROR))?;
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
+    if !matches!(url.scheme(), "http" | "https")
+        || authority.contains(['/', '?', '#', '@', '\\'])
+        || authority.ends_with(':')
+        || url.host_str().is_none_or(|host| host.contains('*'))
+    {
         return Err(ServeError::Settings(ERROR));
+    }
+    let canonical = url.origin().ascii_serialization();
+    if origin != canonical {
+        return Err(ServeError::Origin { canonical });
     }
     HeaderValue::from_str(origin).map_err(|_| ServeError::Settings(ERROR))
 }
@@ -237,6 +221,9 @@ async fn connection<A: Served>(
     header_timeout: Duration,
     response_timeout: Duration,
 ) {
+    #[cfg(test)]
+    tests::check_connection_panic();
+
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
