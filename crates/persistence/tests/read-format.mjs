@@ -25,16 +25,16 @@ function crc32c(parts) {
 function* read(file) {
   const data = readFileSync(join(directory, file));
   for (let offset = 0; offset < data.length;) {
-    const start = offset + 20;
+    const start = offset + 28;
     assert(start <= data.length);
     const size = data.readUInt32LE(offset);
     assert.equal(data.readUInt32LE(offset + 16), (~size) >>> 0);
     const end = start + size;
     assert(end <= data.length);
     const payload = data.subarray(start, end);
-    const crc = crc32c([data.subarray(offset, offset + 4), data.subarray(offset + 8, offset + 16), payload]);
+    const crc = crc32c([data.subarray(offset, offset + 4), data.subarray(offset + 8, offset + 16), data.subarray(offset + 20, offset + 28), payload]);
     assert.equal(crc, data.readUInt32LE(offset + 4));
-    yield [data.readBigUInt64LE(offset + 8), JSON.parse(text.decode(payload))];
+    yield [data.readBigUInt64LE(offset + 8), JSON.parse(text.decode(payload)), data.readBigUInt64LE(offset + 20)];
     offset = end;
   }
 }
@@ -65,20 +65,25 @@ function apply(changes) {
 
 for (const file of ["log-1", "snap-1", "log-2"]) {
   const frames = read(file);
-  const [number, header] = frames.next().value;
+  const [number, header, headerSynced] = frames.next().value;
   assert.equal(number, BigInt(file.split("-")[1]));
-  assert.equal(header.version, 3);
+  assert.equal(header.version, 4);
+  assert.equal(headerSynced, header.kind === "snapshot" ? number : number - 1n);
   store ??= header.store;
   assert.equal(header.store, store);
   const previous = schema;
   schema = header.schema;
-  for (const [number, frame] of frames) {
+  let synced = headerSynced;
+  for (const [number, frame, frameSynced] of frames) {
     if (header.kind === "snapshot") {
       assert.equal(number, BigInt(sequence));
+      assert.equal(frameSynced, number);
       reset();
       apply(frame.state);
     } else {
       assert.equal(number, BigInt(++sequence));
+      assert(frameSynced >= synced && frameSynced < number);
+      synced = frameSynced;
       if (!previous || frame.checkpoint) reset();
       apply(frame.checkpoint ?? frame.changes);
     }

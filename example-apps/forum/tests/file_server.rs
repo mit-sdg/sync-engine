@@ -24,6 +24,8 @@ use tokio::{net::TcpStream, runtime::Runtime};
 mod crash;
 #[path = "file_server/parallel.rs"]
 mod parallel;
+#[path = "file_server/paused_sync.rs"]
+mod paused_sync;
 #[path = "file_server/scale.rs"]
 mod scale;
 
@@ -156,6 +158,8 @@ struct Client {
 }
 
 struct Response {
+    sent: Instant,
+    received: Instant,
     status: u16,
     headers: HeaderMap,
     json: Value,
@@ -209,9 +213,12 @@ impl Client {
                 }
                 let body = body.map_or_else(String::new, Value::to_string);
                 let request = request.body(Full::new(Bytes::from(body)))?;
+                let sent = Instant::now();
                 let (parts, body) = client.send_request(request).await?.into_parts();
                 let bytes = body.collect().await?.to_bytes();
                 Ok(Response {
+                    sent,
+                    received: Instant::now(),
                     status: parts.status.as_u16(),
                     headers: parts.headers,
                     json: serde_json::from_slice(&bytes).expect("complete HTTP body must be JSON"),

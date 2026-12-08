@@ -175,7 +175,7 @@ impl<A: Served> Http<A> {
 
     fn render(&self, route: &Route<A>, finished: Finished) -> Answer {
         let binding = self.session.as_ref();
-        let writes = route.request.writes;
+        let writes = route.request.writes();
         let cleared = match finished.reply {
             Reply::Answered(_) | Reply::CommittedError(_) | Reply::Failed("Unauthorized") => {
                 self.clear_cookie(route)

@@ -4222,10 +4222,10 @@ mod generated_app {
         pub fn read_post(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: ReadPostInput,
         ) -> Reply<ReadPostAnswer, ReadPostError> {
-            self.run_read_request(now, seed, input, request_read_post, |answer, _, _| answer)
+            self.run_read_request(now, input, request_read_post, |answer, _, _| answer)
         }
     }
     fn request_read_post(
@@ -4298,8 +4298,8 @@ mod generated_app {
         }
     }
     impl App {
-        pub fn feed(&self, now: u64, seed: u64, input: FeedInput) -> Reply<FeedAnswer, FeedError> {
-            self.run_read_request(now, seed, input, request_feed, |answer, _, _| answer)
+        pub fn feed(&self, now: u64, _seed: u64, input: FeedInput) -> Reply<FeedAnswer, FeedError> {
+            self.run_read_request(now, input, request_feed, |answer, _, _| answer)
         }
     }
     fn request_feed(
@@ -4421,10 +4421,10 @@ mod generated_app {
         pub fn current(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: CurrentInput,
         ) -> Reply<CurrentAnswer, CurrentError> {
-            self.run_read_request(now, seed, input, request_current, |answer, _, _| answer)
+            self.run_read_request(now, input, request_current, |answer, _, _| answer)
         }
     }
     fn request_current(
@@ -4445,8 +4445,13 @@ mod generated_app {
         }
     }
     impl App {
-        pub fn _self(&self, now: u64, seed: u64, input: SelfInput) -> Reply<SelfAnswer, SelfError> {
-            self.run_read_request(now, seed, input, request_self, |answer, _, _| answer)
+        pub fn _self(
+            &self,
+            now: u64,
+            _seed: u64,
+            input: SelfInput,
+        ) -> Reply<SelfAnswer, SelfError> {
+            self.run_read_request(now, input, request_self, |answer, _, _| answer)
         }
     }
     fn request_self(
@@ -4472,10 +4477,10 @@ mod generated_app {
         pub fn using_code(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: UsingCodeInput,
         ) -> Reply<UsingCodeAnswer, UsingCodeError> {
-            self.run_read_request(now, seed, input, request_using_code, |answer, _, _| answer)
+            self.run_read_request(now, input, request_using_code, |answer, _, _| answer)
         }
     }
     fn request_using_code(
@@ -4550,10 +4555,10 @@ mod generated_app {
         pub fn echo_items(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: EchoItemsInput,
         ) -> Reply<EchoItemsAnswer, EchoItemsError> {
-            self.run_read_request(now, seed, input, request_echo_items, |answer, _, _| answer)
+            self.run_read_request(now, input, request_echo_items, |answer, _, _| answer)
         }
     }
     fn request_echo_items(
@@ -4582,14 +4587,12 @@ mod generated_app {
         pub fn count_choices(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             mut input: CountChoicesInput,
         ) -> Reply<CountChoicesAnswer, CountChoicesError> {
             input.choices = runtime::normalize_set(input.choices);
 
-            self.run_read_request(now, seed, input, request_count_choices, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_count_choices, |answer, _, _| answer)
         }
     }
     fn request_count_choices(
@@ -4613,15 +4616,13 @@ mod generated_app {
         pub fn same_choices(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             mut input: SameChoicesInput,
         ) -> Reply<SameChoicesAnswer, SameChoicesError> {
             input.left = runtime::normalize_set(input.left);
             input.right = runtime::normalize_set(input.right);
 
-            self.run_read_request(now, seed, input, request_same_choices, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_same_choices, |answer, _, _| answer)
         }
     }
     fn request_same_choices(
@@ -4651,12 +4652,10 @@ mod generated_app {
         pub fn ranked_probe(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: RankedProbeInput,
         ) -> Reply<RankedProbeAnswer, RankedProbeError> {
-            self.run_read_request(now, seed, input, request_ranked_probe, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_ranked_probe, |answer, _, _| answer)
         }
     }
     fn request_ranked_probe(
@@ -4680,12 +4679,10 @@ mod generated_app {
         pub fn contains_number(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: ContainsNumberInput,
         ) -> Reply<ContainsNumberAnswer, ContainsNumberError> {
-            self.run_read_request(now, seed, input, request_contains_number, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_contains_number, |answer, _, _| answer)
         }
     }
     fn request_contains_number(
@@ -4712,12 +4709,10 @@ mod generated_app {
         pub fn skipped_total(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: SkippedTotalInput,
         ) -> Reply<SkippedTotalAnswer, SkippedTotalError> {
-            self.run_read_request(now, seed, input, request_skipped_total, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_skipped_total, |answer, _, _| answer)
         }
     }
     fn request_skipped_total(
@@ -4740,12 +4735,10 @@ mod generated_app {
         pub fn broken_query(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: BrokenQueryInput,
         ) -> Reply<BrokenQueryAnswer, BrokenQueryError> {
-            self.run_read_request(now, seed, input, request_broken_query, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_broken_query, |answer, _, _| answer)
         }
     }
     fn request_broken_query(
@@ -4772,10 +4765,10 @@ mod generated_app {
         pub fn count_posts(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: CountPostsInput,
         ) -> Reply<CountPostsAnswer, CountPostsError> {
-            self.run_read_request(now, seed, input, request_count_posts, |answer, _, _| answer)
+            self.run_read_request(now, input, request_count_posts, |answer, _, _| answer)
         }
     }
     fn request_count_posts(
@@ -4805,12 +4798,11 @@ mod generated_app {
         pub fn without_reactions_field(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: WithoutReactionsFieldInput,
         ) -> Reply<WithoutReactionsFieldAnswer, WithoutReactionsFieldError> {
             self.run_read_request(
                 now,
-                seed,
                 input,
                 request_without_reactions_field,
                 |answer, _, _| answer,
@@ -4837,12 +4829,10 @@ mod generated_app {
         pub fn read_view_field(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: ReadViewFieldInput,
         ) -> Reply<ReadViewFieldAnswer, ReadViewFieldError> {
-            self.run_read_request(now, seed, input, request_read_view_field, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_read_view_field, |answer, _, _| answer)
         }
     }
     fn request_read_view_field(
@@ -4865,16 +4855,10 @@ mod generated_app {
         pub fn run_request_field(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: RunRequestFieldInput,
         ) -> Reply<RunRequestFieldAnswer, RunRequestFieldError> {
-            self.run_read_request(
-                now,
-                seed,
-                input,
-                request_run_request_field,
-                |answer, _, _| answer,
-            )
+            self.run_read_request(now, input, request_run_request_field, |answer, _, _| answer)
         }
     }
     fn request_run_request_field(
@@ -4897,12 +4881,10 @@ mod generated_app {
         pub fn run_after_field(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: RunAfterFieldInput,
         ) -> Reply<RunAfterFieldAnswer, RunAfterFieldError> {
-            self.run_read_request(now, seed, input, request_run_after_field, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_run_after_field, |answer, _, _| answer)
         }
     }
     fn request_run_after_field(
@@ -4927,15 +4909,13 @@ mod generated_app {
         pub fn compare_wrapped(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             mut input: CompareWrappedInput,
         ) -> Reply<CompareWrappedAnswer, CompareWrappedError> {
             input.left = runtime::normalize_set(input.left);
             input.right = runtime::normalize_set(input.right);
 
-            self.run_read_request(now, seed, input, request_compare_wrapped, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_compare_wrapped, |answer, _, _| answer)
         }
     }
     fn request_compare_wrapped(
@@ -4993,12 +4973,10 @@ mod generated_app {
         pub fn named_view_rows(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: NamedViewRowsInput,
         ) -> Reply<NamedViewRowsAnswer, NamedViewRowsError> {
-            self.run_read_request(now, seed, input, request_named_view_rows, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_named_view_rows, |answer, _, _| answer)
         }
     }
     fn request_named_view_rows(
@@ -5022,16 +5000,12 @@ mod generated_app {
         pub fn unnamed_query_values(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: UnnamedQueryValuesInput,
         ) -> Reply<UnnamedQueryValuesAnswer, UnnamedQueryValuesError> {
-            self.run_read_request(
-                now,
-                seed,
-                input,
-                request_unnamed_query_values,
-                |answer, _, _| answer,
-            )
+            self.run_read_request(now, input, request_unnamed_query_values, |answer, _, _| {
+                answer
+            })
         }
     }
     fn request_unnamed_query_values(
@@ -5061,16 +5035,12 @@ mod generated_app {
         pub fn flat_expression_rows(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: FlatExpressionRowsInput,
         ) -> Reply<FlatExpressionRowsAnswer, FlatExpressionRowsError> {
-            self.run_read_request(
-                now,
-                seed,
-                input,
-                request_flat_expression_rows,
-                |answer, _, _| answer,
-            )
+            self.run_read_request(now, input, request_flat_expression_rows, |answer, _, _| {
+                answer
+            })
         }
     }
     fn request_flat_expression_rows(
@@ -5092,8 +5062,8 @@ mod generated_app {
         }
     }
     impl App {
-        pub fn end(&self, now: u64, seed: u64, input: EndInput) -> Reply<EndAnswer, EndError> {
-            self.run_read_request(now, seed, input, request_end, |answer, _, _| answer)
+        pub fn end(&self, now: u64, _seed: u64, input: EndInput) -> Reply<EndAnswer, EndError> {
+            self.run_read_request(now, input, request_end, |answer, _, _| answer)
         }
     }
     fn request_end(
@@ -5198,12 +5168,10 @@ mod generated_app {
         pub fn list_as_choices(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: ListAsChoicesInput,
         ) -> Reply<ListAsChoicesAnswer, ListAsChoicesError> {
-            self.run_read_request(now, seed, input, request_list_as_choices, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_list_as_choices, |answer, _, _| answer)
         }
     }
     fn request_list_as_choices(
@@ -5228,12 +5196,10 @@ mod generated_app {
         pub fn resolve_account(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: ResolveAccountInput,
         ) -> Reply<ResolveAccountAnswer, ResolveAccountError> {
-            self.run_read_request(now, seed, input, request_resolve_account, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_resolve_account, |answer, _, _| answer)
         }
     }
     fn request_resolve_account(
@@ -5298,12 +5264,10 @@ mod generated_app {
         pub fn announcements(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: AnnouncementsInput,
         ) -> Reply<AnnouncementsAnswer, AnnouncementsError> {
-            self.run_read_request(now, seed, input, request_announcements, |answer, _, _| {
-                answer
-            })
+            self.run_read_request(now, input, request_announcements, |answer, _, _| answer)
         }
     }
     fn request_announcements(
@@ -5523,10 +5487,10 @@ mod generated_app {
         pub fn body_of(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: BodyOfInput,
         ) -> Reply<BodyOfAnswer, BodyOfError> {
-            self.run_read_request(now, seed, input, request_body_of, |answer, _, _| answer)
+            self.run_read_request(now, input, request_body_of, |answer, _, _| answer)
         }
     }
     fn request_body_of(
@@ -5552,16 +5516,12 @@ mod generated_app {
         pub fn read_body_using_code(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: ReadBodyUsingCodeInput,
         ) -> Reply<ReadBodyUsingCodeAnswer, ReadBodyUsingCodeError> {
-            self.run_read_request(
-                now,
-                seed,
-                input,
-                request_read_body_using_code,
-                |answer, _, _| answer,
-            )
+            self.run_read_request(now, input, request_read_body_using_code, |answer, _, _| {
+                answer
+            })
         }
     }
     fn request_read_body_using_code(
@@ -5583,16 +5543,10 @@ mod generated_app {
         pub fn body_from_lookup(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: BodyFromLookupInput,
         ) -> Reply<BodyFromLookupAnswer, BodyFromLookupError> {
-            self.run_read_request(
-                now,
-                seed,
-                input,
-                request_body_from_lookup,
-                |answer, _, _| answer,
-            )
+            self.run_read_request(now, input, request_body_from_lookup, |answer, _, _| answer)
         }
     }
     fn request_body_from_lookup(
@@ -5614,16 +5568,10 @@ mod generated_app {
         pub fn body_when_present(
             &self,
             now: u64,
-            seed: u64,
+            _seed: u64,
             input: BodyWhenPresentInput,
         ) -> Reply<BodyWhenPresentAnswer, BodyWhenPresentError> {
-            self.run_read_request(
-                now,
-                seed,
-                input,
-                request_body_when_present,
-                |answer, _, _| answer,
-            )
+            self.run_read_request(now, input, request_body_when_present, |answer, _, _| answer)
         }
     }
     fn request_body_when_present(
@@ -5750,11 +5698,7 @@ mod generated_app {
                     <RegisterAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = RegisterInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5784,11 +5728,7 @@ mod generated_app {
                     <PublishAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = PublishInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5810,24 +5750,18 @@ mod generated_app {
                     &["BadInput", "PostMissing"],
                     <ReadPostInput as Wire>::shape(),
                     <ReadPostAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = ReadPostInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(
-                            now,
-                            seed,
-                            input,
-                            request_read_post,
-                            runtime::encode_answer,
-                        )
+                        app.run_read_request(now, input, request_read_post, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -5837,18 +5771,18 @@ mod generated_app {
                     &["BadInput"],
                     <FeedInput as Wire>::shape(),
                     <FeedAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = FeedInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(now, seed, input, request_feed, runtime::encode_answer)
+                        app.run_read_request(now, input, request_feed, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -5860,11 +5794,7 @@ mod generated_app {
                     <LabelAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = LabelInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5888,11 +5818,7 @@ mod generated_app {
                     <ClearLabelsAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = ClearLabelsInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5914,24 +5840,18 @@ mod generated_app {
                     &["BadInput"],
                     <CurrentInput as Wire>::shape(),
                     <CurrentAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = CurrentInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(
-                            now,
-                            seed,
-                            input,
-                            request_current,
-                            runtime::encode_answer,
-                        )
+                        app.run_read_request(now, input, request_current, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -5941,18 +5861,18 @@ mod generated_app {
                     &["BadInput"],
                     <SelfInput as Wire>::shape(),
                     <SelfAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = SelfInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(now, seed, input, request_self, runtime::encode_answer)
+                        app.run_read_request(now, input, request_self, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -5962,24 +5882,18 @@ mod generated_app {
                     &["BadInput", "PostNotFound"],
                     <UsingCodeInput as Wire>::shape(),
                     <UsingCodeAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = UsingCodeInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(
-                            now,
-                            seed,
-                            input,
-                            request_using_code,
-                            runtime::encode_answer,
-                        )
+                        app.run_read_request(now, input, request_using_code, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -5991,11 +5905,7 @@ mod generated_app {
                     <CreatePostAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = CreatePostInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6017,24 +5927,18 @@ mod generated_app {
                     &["BadInput"],
                     <EchoItemsInput as Wire>::shape(),
                     <EchoItemsAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = EchoItemsInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(
-                            now,
-                            seed,
-                            input,
-                            request_echo_items,
-                            runtime::encode_answer,
-                        )
+                        app.run_read_request(now, input, request_echo_items, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -6044,12 +5948,12 @@ mod generated_app {
                     &["BadInput"],
                     <CountChoicesInput as Wire>::shape(),
                     <CountChoicesAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = CountChoicesInput::decode(input, app.wire()) else {
@@ -6057,7 +5961,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_count_choices,
                             runtime::encode_answer,
@@ -6071,12 +5974,12 @@ mod generated_app {
                     &["BadInput"],
                     <SameChoicesInput as Wire>::shape(),
                     <SameChoicesAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = SameChoicesInput::decode(input, app.wire()) else {
@@ -6084,7 +5987,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_same_choices,
                             runtime::encode_answer,
@@ -6098,12 +6000,12 @@ mod generated_app {
                     &["BadInput", "PostNotFound"],
                     <RankedProbeInput as Wire>::shape(),
                     <RankedProbeAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = RankedProbeInput::decode(input, app.wire()) else {
@@ -6111,7 +6013,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_ranked_probe,
                             runtime::encode_answer,
@@ -6125,12 +6026,12 @@ mod generated_app {
                     &["BadInput"],
                     <ContainsNumberInput as Wire>::shape(),
                     <ContainsNumberAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = ContainsNumberInput::decode(input, app.wire()) else {
@@ -6138,7 +6039,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_contains_number,
                             runtime::encode_answer,
@@ -6152,12 +6052,12 @@ mod generated_app {
                     &["BadInput", "PostNotFound"],
                     <SkippedTotalInput as Wire>::shape(),
                     <SkippedTotalAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = SkippedTotalInput::decode(input, app.wire()) else {
@@ -6165,7 +6065,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_skipped_total,
                             runtime::encode_answer,
@@ -6179,12 +6078,12 @@ mod generated_app {
                     &["BadInput"],
                     <BrokenQueryInput as Wire>::shape(),
                     <BrokenQueryAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = BrokenQueryInput::decode(input, app.wire()) else {
@@ -6192,7 +6091,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_broken_query,
                             runtime::encode_answer,
@@ -6206,12 +6104,12 @@ mod generated_app {
                     &["BadInput"],
                     <CountPostsInput as Wire>::shape(),
                     <CountPostsAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = CountPostsInput::decode(input, app.wire()) else {
@@ -6219,7 +6117,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_count_posts,
                             runtime::encode_answer,
@@ -6233,12 +6130,12 @@ mod generated_app {
                     &["BadInput"],
                     <WithoutReactionsFieldInput as Wire>::shape(),
                     <WithoutReactionsFieldAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = WithoutReactionsFieldInput::decode(input, app.wire())
@@ -6247,7 +6144,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_without_reactions_field,
                             runtime::encode_answer,
@@ -6261,12 +6157,12 @@ mod generated_app {
                     &["BadInput"],
                     <ReadViewFieldInput as Wire>::shape(),
                     <ReadViewFieldAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = ReadViewFieldInput::decode(input, app.wire()) else {
@@ -6274,7 +6170,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_read_view_field,
                             runtime::encode_answer,
@@ -6288,12 +6183,12 @@ mod generated_app {
                     &["BadInput"],
                     <RunRequestFieldInput as Wire>::shape(),
                     <RunRequestFieldAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = RunRequestFieldInput::decode(input, app.wire()) else {
@@ -6301,7 +6196,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_run_request_field,
                             runtime::encode_answer,
@@ -6315,12 +6209,12 @@ mod generated_app {
                     &["BadInput"],
                     <RunAfterFieldInput as Wire>::shape(),
                     <RunAfterFieldAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = RunAfterFieldInput::decode(input, app.wire()) else {
@@ -6328,7 +6222,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_run_after_field,
                             runtime::encode_answer,
@@ -6342,12 +6235,12 @@ mod generated_app {
                     &["BadInput"],
                     <CompareWrappedInput as Wire>::shape(),
                     <CompareWrappedAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = CompareWrappedInput::decode(input, app.wire()) else {
@@ -6355,7 +6248,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_compare_wrapped,
                             runtime::encode_answer,
@@ -6369,12 +6261,12 @@ mod generated_app {
                     &["BadInput"],
                     <NamedViewRowsInput as Wire>::shape(),
                     <NamedViewRowsAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = NamedViewRowsInput::decode(input, app.wire()) else {
@@ -6382,7 +6274,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_named_view_rows,
                             runtime::encode_answer,
@@ -6396,12 +6287,12 @@ mod generated_app {
                     &["BadInput"],
                     <UnnamedQueryValuesInput as Wire>::shape(),
                     <UnnamedQueryValuesAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = UnnamedQueryValuesInput::decode(input, app.wire()) else {
@@ -6409,7 +6300,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_unnamed_query_values,
                             runtime::encode_answer,
@@ -6423,12 +6313,12 @@ mod generated_app {
                     &["BadInput"],
                     <FlatExpressionRowsInput as Wire>::shape(),
                     <FlatExpressionRowsAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = FlatExpressionRowsInput::decode(input, app.wire()) else {
@@ -6436,7 +6326,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_flat_expression_rows,
                             runtime::encode_answer,
@@ -6450,18 +6339,18 @@ mod generated_app {
                     &["BadInput"],
                     <EndInput as Wire>::shape(),
                     <EndAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = EndInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(now, seed, input, request_end, runtime::encode_answer)
+                        app.run_read_request(now, input, request_end, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -6473,11 +6362,7 @@ mod generated_app {
                     <ReplaceBodyAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = ReplaceBodyInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6501,11 +6386,7 @@ mod generated_app {
                     <RecordChoicesAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = RecordChoicesInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6527,12 +6408,12 @@ mod generated_app {
                     &["BadInput"],
                     <ListAsChoicesInput as Wire>::shape(),
                     <ListAsChoicesAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = ListAsChoicesInput::decode(input, app.wire()) else {
@@ -6540,7 +6421,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_list_as_choices,
                             runtime::encode_answer,
@@ -6554,12 +6434,12 @@ mod generated_app {
                     &["BadInput"],
                     <ResolveAccountInput as Wire>::shape(),
                     <ResolveAccountAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = ResolveAccountInput::decode(input, app.wire()) else {
@@ -6567,7 +6447,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_resolve_account,
                             runtime::encode_answer,
@@ -6583,11 +6462,7 @@ mod generated_app {
                     <CreateAnnouncementAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = CreateAnnouncementInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6609,12 +6484,12 @@ mod generated_app {
                     &["BadInput"],
                     <AnnouncementsInput as Wire>::shape(),
                     <AnnouncementsAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = AnnouncementsInput::decode(input, app.wire()) else {
@@ -6622,7 +6497,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_announcements,
                             runtime::encode_answer,
@@ -6638,11 +6512,7 @@ mod generated_app {
                     <RenameAndRejectAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = RenameAndRejectInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6666,11 +6536,7 @@ mod generated_app {
                     <BeginSessionAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = BeginSessionInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6694,11 +6560,7 @@ mod generated_app {
                     <RejectAfterEnqueueAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = RejectAfterEnqueueInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6722,11 +6584,7 @@ mod generated_app {
                     <DiscardAfterEnqueueAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = DiscardAfterEnqueueInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6750,11 +6608,7 @@ mod generated_app {
                     <EditPostAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = EditPostInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6776,24 +6630,18 @@ mod generated_app {
                     &["BadInput", "PostNotFound"],
                     <BodyOfInput as Wire>::shape(),
                     <BodyOfAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = BodyOfInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
                         };
-                        app.run_read_request(
-                            now,
-                            seed,
-                            input,
-                            request_body_of,
-                            runtime::encode_answer,
-                        )
+                        app.run_read_request(now, input, request_body_of, runtime::encode_answer)
                     },
                 )
                 .with_committed_errors(&[]),
@@ -6803,12 +6651,12 @@ mod generated_app {
                     &["BadInput", "PostNotFound"],
                     <ReadBodyUsingCodeInput as Wire>::shape(),
                     <ReadBodyUsingCodeAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = ReadBodyUsingCodeInput::decode(input, app.wire()) else {
@@ -6816,7 +6664,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_read_body_using_code,
                             runtime::encode_answer,
@@ -6830,12 +6677,12 @@ mod generated_app {
                     &["BadInput"],
                     <BodyFromLookupInput as Wire>::shape(),
                     <BodyFromLookupAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = BodyFromLookupInput::decode(input, app.wire()) else {
@@ -6843,7 +6690,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_body_from_lookup,
                             runtime::encode_answer,
@@ -6857,12 +6703,12 @@ mod generated_app {
                     &["BadInput", "PostNotFound"],
                     <BodyWhenPresentInput as Wire>::shape(),
                     <BodyWhenPresentAnswer as Wire>::shape(),
-                    |app: &App, now, seed, input| {
+                    |app: &App, now, input| {
                         if let Some(fault) = app.stopped().cloned() {
                             return Reply::Faulted(app.traces.record(
                                 fault,
-                                now.max(app.store.committed_now()),
-                                seed,
+                                app.store.read_now(now),
+                                0,
                             ));
                         }
                         let Ok(input) = BodyWhenPresentInput::decode(input, app.wire()) else {
@@ -6870,7 +6716,6 @@ mod generated_app {
                         };
                         app.run_read_request(
                             now,
-                            seed,
                             input,
                             request_body_when_present,
                             runtime::encode_answer,
@@ -6886,11 +6731,7 @@ mod generated_app {
                     <RegisterOrNoneAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = RegisterOrNoneInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6914,11 +6755,7 @@ mod generated_app {
                     <RegisterAndIgnoreAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(
-                                fault,
-                                now.max(app.store.committed_now()),
-                                seed,
-                            ));
+                            return Reply::Faulted(app.traces.record(fault, now, seed));
                         }
                         let Ok(input) = RegisterAndIgnoreInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6971,12 +6808,10 @@ mod generated_app {
         fn run_read_request<I, A, B>(
             &self,
             now: u64,
-            seed: u64,
             input: I,
             run: ReadRequest<I, A>,
             answer: impl FnOnce(A, &WireCx, &Flow) -> B,
         ) -> Reply<B, Code> {
-            let now = now.max(self.store.committed_now());
             let cx = Cx {
                 states: &self.states,
                 concepts: &self.concepts,
@@ -6992,7 +6827,9 @@ mod generated_app {
                     RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
                 }
             });
-            Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
+            Reply::from_flow(result, |fault| {
+                self.traces.record(fault, self.store.read_now(now), 0)
+            })
         }
     }
     impl App {

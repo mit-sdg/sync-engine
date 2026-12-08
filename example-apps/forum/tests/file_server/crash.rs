@@ -109,11 +109,35 @@ impl Attempt {
 
 #[derive(Default)]
 struct ReadAnswers {
-    threads: Vec<Value>,
-    reactions: Vec<Value>,
+    threads: Vec<Response>,
+    reactions: Vec<Response>,
 }
 
 impl ReadAnswers {
+    fn observed_unanswered_write(&self, attempts: &[Attempt]) -> bool {
+        attempts.iter().any(|attempt| {
+            let (reads, field, key) = match attempt.write {
+                Write::Reply => (&self.threads, "thread", "content"),
+                Write::Reaction => (&self.reactions, "reactions", "kind"),
+                _ => return false,
+            };
+            reads.iter().any(|read| {
+                attempt
+                    .response
+                    .as_ref()
+                    .is_none_or(|answer| read.sent < answer.received)
+                    && read.json[field].as_array().unwrap().iter().any(|row| {
+                        let written = if matches!(attempt.write, Write::Reply) {
+                            &row["post"][key]
+                        } else {
+                            &row[key]
+                        };
+                        *written == attempt.input[key]
+                    })
+            })
+        })
+    }
+
     fn verify(&self, client: &Client, anchor: &Value) -> usize {
         let recovered_thread = client
             .post(
@@ -130,10 +154,10 @@ impl ReadAnswers {
             )
             .json;
         for answer in &self.threads {
-            let nodes = answer["thread"].as_array().unwrap();
+            let nodes = answer.json["thread"].as_array().unwrap();
             let recovered_nodes = recovered_thread["thread"].as_array().unwrap();
             assert_eq!(recovered_nodes.get(..nodes.len()), Some(nodes.as_slice()));
-            for context in answer["context"].as_array().unwrap() {
+            for context in answer.json["context"].as_array().unwrap() {
                 let restored = recovered_thread["context"]
                     .as_array()
                     .unwrap()
@@ -147,7 +171,7 @@ impl ReadAnswers {
             }
         }
         for answer in &self.reactions {
-            let observed = answer["reactions"].as_array().unwrap();
+            let observed = answer.json["reactions"].as_array().unwrap();
             let recovered = recovered_reactions["reactions"].as_array().unwrap();
             assert!(observed.iter().all(|reaction| recovered.contains(reaction)));
         }
@@ -170,12 +194,11 @@ fn read_under_load(
             ("/api/reactions/forTarget", &reactions, &mut reads.reactions),
         ] {
             match client.send(path, Some(cookie), Some(input)) {
-                Ok(response) => answers.push(response.ok().json),
+                Ok(response) => answers.push(response.ok()),
                 Err(_) if killing.load(Relaxed) => break 'read,
                 Err(error) => panic!("{path}: {error}"),
             }
         }
-        thread::sleep(Duration::from_millis(20));
     }
     reads
 }
@@ -190,7 +213,8 @@ fn kill_under_load(
     scratch: &Scratch,
 ) -> (Vec<Attempt>, ReadAnswers, (usize, usize)) {
     let writes = [Write::Thread, Write::Reply, Write::Reaction, Write::Login];
-    let ready = Barrier::new(writes.len() + 2);
+    const READERS: usize = 3;
+    let ready = Barrier::new(writes.len() + READERS + 1);
     let killing = AtomicBool::new(false);
     let (started, first_acks) = mpsc::channel();
     thread::scope(|scope| {
@@ -229,9 +253,11 @@ fn kill_under_load(
             })
         });
         drop(started);
-        let reader = scope.spawn(|| {
-            ready.wait();
-            read_under_load(&Client::new(addr), anchor, cookie, &killing)
+        let readers: [_; READERS] = std::array::from_fn(|_| {
+            scope.spawn(|| {
+                ready.wait();
+                read_under_load(&Client::new(addr), anchor, cookie, &killing)
+            })
         });
         let backup = scope.spawn(|| backup_during_load(scratch, anchor, &killing));
         ready.wait();
@@ -248,7 +274,13 @@ fn kill_under_load(
             .into_iter()
             .flat_map(|worker| worker.join().unwrap())
             .collect();
-        (attempts, reader.join().unwrap(), backup.join().unwrap())
+        let mut reads = ReadAnswers::default();
+        for reader in readers {
+            let reader = reader.join().unwrap();
+            reads.threads.extend(reader.threads);
+            reads.reactions.extend(reader.reactions);
+        }
+        (attempts, reads, backup.join().unwrap())
     })
 }
 
@@ -561,14 +593,7 @@ fn crash_rounds(rounds: usize, mut random: u64) {
         for attempt in &attempts {
             attempt.verify(&client, &anchor, &user);
         }
-        reads_saw_writes |= reads
-            .threads
-            .iter()
-            .any(|answer| answer["thread"].as_array().unwrap().len() > 1)
-            || reads
-                .reactions
-                .iter()
-                .any(|answer| !answer["reactions"].as_array().unwrap().is_empty());
+        reads_saw_writes |= reads.observed_unanswered_write(&attempts);
         read_answers += reads.verify(&client, &anchor);
         checked.push((anchor, attempts));
     }
@@ -594,7 +619,7 @@ fn crash_rounds(rounds: usize, mut random: u64) {
     );
     assert!(
         reads_saw_writes,
-        "read answers did not observe concurrent writes"
+        "no released read showed a write whose reply was outstanding when the read was sent"
     );
     eprintln!(
         "Verified {total} acknowledged writes and {read_answers} read answers over {rounds} SIGKILLs and {snapshots} snapshots. Restored {backups} live backups, {checkpoint_backups} from checkpoints"

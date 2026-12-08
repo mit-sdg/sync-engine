@@ -734,7 +734,7 @@ fn read_only_requests_never_report_committed() {
         });
         let server = Server::launch(
             Settings {
-                seed: Box::new(|| Ok(u64::MAX)),
+                clock: Box::new(|| (1 << 53) + 1),
                 ..settings()
             },
             contract,

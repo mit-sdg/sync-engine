@@ -407,32 +407,28 @@ impl Instance<'_> {
 impl App<'_> {
     fn render_entries(&self, out: &mut String) {
         let context = self.context();
-        for (path, receiver, flow, clock, execution) in [
+        for (path, receiver, flow, execution) in [
             (
                 "write",
                 "&mut self",
                 "&mut Flow<'static>",
-                "",
                 "self.store.named_flow(name, now, seed,",
             ),
-            (
-                "read",
-                "&self",
-                "&Flow<'_>",
-                "let now = now.max(self.store.committed_now());",
-                "self.store.read(now,",
-            ),
+            ("read", "&self", "&Flow<'_>", "self.store.read(now,"),
         ] {
             if !self.program.declarations.iter().any(|d| {
                 matches!(&d.body, c::Body::Request(request) if request.writes == (path == "write"))
             }) {
                 continue;
             }
-            let name = if path == "write" { "name: &str, " } else { "" };
+            let (name, seed, trace) = if path == "write" {
+                ("name: &str, ", "seed: u64, ", "now, seed")
+            } else {
+                ("", "", "self.store.read_now(now), 0")
+            };
             let _ = writeln!(out, "type {ty}Request<I, A> = fn(&Cx<'_>, {flow}, I) -> Result<RequestEnd<A, Code>, Exit>;
             impl App {{
-                fn run_{path}_request<I, A, B>({receiver}, {name}now: u64, seed: u64, input: I, run: {ty}Request<I, A>, answer: impl FnOnce(A, &WireCx, &Flow) -> B) -> Reply<B, Code> {{
-                    {clock}
+                fn run_{path}_request<I, A, B>({receiver}, {name}now: u64, {seed}input: I, run: {ty}Request<I, A>, answer: impl FnOnce(A, &WireCx, &Flow) -> B) -> Reply<B, Code> {{
                     let cx = {context};
                     let result = {execution} |flow| {{
                         let result = run(&cx, flow, input);
@@ -441,7 +437,7 @@ impl App<'_> {
                             RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
                         }}
                     }});
-                    Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
+                    Reply::from_flow(result, |fault| self.traces.record(fault, {trace}))
                 }}
             }}", ty = if path == "write" { "Write" } else { "Read" });
         }

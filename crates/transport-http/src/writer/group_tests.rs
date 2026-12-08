@@ -23,6 +23,7 @@ struct PausedJournal {
     appended: u64,
     syncing: mpsc::Sender<u64>,
     complete: mpsc::Receiver<bool>,
+    reject_after: bool,
 }
 
 impl Journal for PausedJournal {
@@ -37,6 +38,9 @@ impl Journal for PausedJournal {
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError> {
+        if self.reject_after && commit.request == "deferred" {
+            return Err(JournalError::Encoding);
+        }
         self.memory.append(sequence, schema, commit, checkpoint)?;
         self.appended = sequence;
         Ok(())
@@ -113,7 +117,7 @@ impl App {
 
 impl Served for App {
     fn requests() -> &'static [Request<Self>] {
-        static REQUESTS: LazyLock<[Request<App>; 5]> = LazyLock::new(|| {
+        static REQUESTS: LazyLock<[Request<App>; 7]> = LazyLock::new(|| {
             [
                 Request::write(
                     "put",
@@ -153,13 +157,37 @@ impl Served for App {
                     &[],
                     Shape::Row(vec![]),
                     Shape::Boolean,
-                    |app: &App, now, _, _| {
+                    |app: &App, now, _| {
                         let present = app
                             .store
                             .read(now, |flow| Ok::<_, Code>(app.row.get(flow).is_some()))
                             .unwrap();
                         app.observed.send(present).unwrap();
                         Reply::Answered(Value::Bool(present))
+                    },
+                ),
+                Request::read(
+                    "panic",
+                    "/panic",
+                    &[],
+                    Shape::Null,
+                    Shape::Null,
+                    |_, _, _| panic!("reader panicked"),
+                ),
+                Request::read(
+                    "reenter",
+                    "/reenter",
+                    &[],
+                    Shape::Null,
+                    Shape::Null,
+                    |_, _, _| {
+                        let handle = WriterHandle::<App>(Arc::new(Handles(Arc::new(Queue {
+                            senders: Mutex::new(None),
+                            started: AtomicBool::new(false),
+                        }))));
+                        assert_eq!(handle.run(|_, _, _| ()), Err(RunError::Reentrant));
+                        assert_eq!(handle.run_shared(|_, _, _| ()), Err(RunError::Reentrant));
+                        Reply::Answered(Value::Null)
                     },
                 ),
                 Request::write(
@@ -183,26 +211,31 @@ impl Served for App {
                 Request::write(
                     "defer",
                     "/defer",
-                    &[],
-                    Shape::Row(vec![]),
+                    &["Deferred"],
+                    Shape::Boolean,
                     Shape::Null,
-                    |app: &mut App, now, seed, _| {
+                    |app: &mut App, now, seed, input| {
                         app.store
                             .flow(now, seed, |flow| {
-                                for _ in 0..2 {
-                                    assert!(
-                                        app.after.enqueue(flow, after_envelope("deferred", 1, []))
-                                    );
-                                }
+                                assert!(app.after.enqueue(flow, after_envelope("deferred", 1, [])));
                                 Ok::<_, Code>(())
                             })
                             .unwrap();
-                        Reply::Answered(Value::Null)
+                        if *input == Value::Bool(true) {
+                            Reply::CommittedError("Deferred")
+                        } else {
+                            Reply::Answered(Value::Null)
+                        }
                     },
-                ),
+                )
+                .with_committed_errors(&["Deferred"]),
             ]
         });
         &*REQUESTS
+    }
+
+    fn has_pending_after(&self) -> bool {
+        self.after.has_pending(&self.store)
     }
 
     fn run_after_with(
@@ -215,7 +248,13 @@ impl Served for App {
             next,
             &self.wire,
             |_| "deferred",
-            |_, _| Ok(()),
+            |flow, _| {
+                if self.row.get(flow).is_none() {
+                    self.row.tx(flow).set(Value::Bool(true));
+                    assert!(self.after.enqueue(flow, after_envelope("deferred", 1, [])));
+                }
+                Ok(())
+            },
         )
     }
 
@@ -252,6 +291,17 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
+        Self::start_with(|_| {})
+    }
+
+    fn start_with(configure: impl FnOnce(&mut Settings<App>) + Send + 'static) -> Self {
+        Self::start_server(false, configure)
+    }
+
+    fn start_server(
+        reject_after: bool,
+        configure: impl FnOnce(&mut Settings<App>) + Send + 'static,
+    ) -> Self {
         let (listening, bound) = mpsc::channel();
         let (stop, shutdown) = oneshot::channel();
         let (observed, observations) = mpsc::channel();
@@ -259,7 +309,7 @@ impl Server {
         let (complete, flush) = mpsc::channel();
         let (finished, done) = mpsc::channel();
         thread::spawn(move || {
-            let settings = Settings {
+            let mut settings = Settings {
                 bind: ([127, 0, 0, 1], 0).into(),
                 queue_size: 128,
                 reader_threads: 2,
@@ -267,6 +317,7 @@ impl Server {
                 on_listening: Box::new(move |addr, writer| listening.send((addr, writer)).unwrap()),
                 ..Settings::default()
             };
+            configure(&mut settings);
             let result = serve(
                 move |_, _, _| {
                     Ok(App::start(
@@ -275,6 +326,7 @@ impl Server {
                             appended: 0,
                             syncing,
                             complete: flush,
+                            reject_after,
                         },
                         observed,
                     ))
@@ -329,6 +381,10 @@ impl Server {
     }
 
     fn submit(&self, name: &str) -> oneshot::Receiver<Option<Finished>> {
+        self.submit_input(name, Value::Null)
+    }
+
+    fn submit_input(&self, name: &str, input: Value) -> oneshot::Receiver<Option<Finished>> {
         let request = App::requests()
             .iter()
             .find(|request| request.name == name)
@@ -336,7 +392,7 @@ impl Server {
         let (reply, receive) = oneshot::channel();
         let work = HttpWork {
             request,
-            input: Value::Null,
+            input,
             reply,
             deadline: Instant::now() + WAIT,
             claimed: Arc::new(AtomicBool::new(false)),
@@ -504,24 +560,24 @@ fn a_backlog_syncs_at_64_writes_then_flushes_the_remainder() {
 }
 
 #[test]
-fn shutdown_syncs_every_after_run_before_exiting() {
+fn shutdown_syncs_after_runs_together_before_exiting() {
     let mut server = Server::start();
-    let answer = server.submit("defer");
-    assert_eq!(server.syncing.recv_timeout(WAIT).unwrap(), 2);
+    let mut answer = server.submit("defer");
+    assert_eq!(server.syncing.recv_timeout(WAIT).unwrap(), 4);
     server.shutdown();
+    assert!(matches!(
+        answer.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    assert!(matches!(
+        server.done.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
     server.complete.send(true).unwrap();
     assert_eq!(
         answer.blocking_recv().unwrap().unwrap().reply,
         Reply::Answered(Value::Null)
     );
-    for sequence in [3, 4] {
-        assert_eq!(server.syncing.recv_timeout(WAIT).unwrap(), sequence);
-        assert!(matches!(
-            server.done.try_recv(),
-            Err(mpsc::TryRecvError::Empty)
-        ));
-        server.complete.send(true).unwrap();
-    }
     server.done.recv_timeout(WAIT).unwrap().unwrap();
 }
 
@@ -546,4 +602,194 @@ fn failed_release_never_advances() {
     );
     assert!(pending.blocking_recv().is_err());
     assert!(later.blocking_recv().is_err());
+}
+
+#[test]
+fn callback_sync_advances_release_for_the_callback_and_reads() {
+    let mut server = Server::start();
+    thread::scope(|scope| {
+        let writer = server.writer.clone();
+        let caller = scope.spawn(move || {
+            writer.run(|app, now, seed| {
+                app.store
+                    .flow(now, seed, |flow| {
+                        app.row.tx(flow).set(Value::Bool(true));
+                        Ok::<_, Code>(())
+                    })
+                    .unwrap();
+                app.store.sync().unwrap()
+            })
+        });
+        assert_eq!(server.syncing.recv_timeout(WAIT), Ok(2));
+        let read = server.submit("get");
+        server.complete.send(true).unwrap();
+        assert_eq!(server.observed.recv_timeout(WAIT), Ok(true));
+        let barrier = server.hold_writer();
+        barrier.send(()).unwrap();
+        server.shutdown();
+        server.done.recv_timeout(WAIT).unwrap().unwrap();
+        assert_eq!(caller.join().unwrap(), Ok(2));
+        assert_eq!(
+            read.blocking_recv().unwrap().unwrap().reply,
+            Reply::Answered(Value::Bool(true))
+        );
+    });
+}
+
+#[test]
+fn shutdown_fails_if_an_after_run_cannot_record_its_failure() {
+    let server = Server::start_server(true, |_| {});
+    server.complete.send(true).unwrap();
+    let parent = server.submit("defer");
+    assert!(
+        parent.blocking_recv().is_err(),
+        "parent escaped an undrainable after run"
+    );
+    assert!(matches!(
+        server.done.recv_timeout(WAIT).unwrap(),
+        Err(ServeError::WriterStopped)
+    ));
+}
+
+#[test]
+fn reads_use_the_clock_without_calling_the_seed_source() {
+    let mut server = Server::start_with(|settings| {
+        let mut seeds = 0;
+        settings.seed = Box::new(move || {
+            seeds += 1;
+            if seeds == 1 {
+                Ok(123)
+            } else {
+                Err(io::Error::other("seed unavailable"))
+            }
+        });
+    });
+    let read = server.submit("get");
+    assert_eq!(
+        read.blocking_recv().unwrap().unwrap().reply,
+        Reply::Answered(Value::Bool(false))
+    );
+    server.shutdown();
+    server.done.recv_timeout(WAIT).unwrap().unwrap();
+}
+
+#[test]
+fn reader_panic_fails_pending_answers_and_stops_the_server() {
+    let server = Server::start();
+    let put = server.submit("put");
+    assert_eq!(server.syncing.recv_timeout(WAIT), Ok(2));
+    let read = server.submit("panic");
+    assert!(read.blocking_recv().is_err());
+    let deadline = Instant::now() + WAIT;
+    while server.writer.available().is_ok() && Instant::now() < deadline {
+        thread::yield_now();
+    }
+    server.complete.send(true).unwrap();
+    assert!(
+        put.blocking_recv().is_err(),
+        "a waiting answer escaped after the reader panicked"
+    );
+    assert!(matches!(
+        server.done.recv_timeout(WAIT).unwrap(),
+        Err(ServeError::WriterStopped)
+    ));
+}
+
+#[test]
+fn a_reader_cannot_wait_on_writer_handles() {
+    let mut server = Server::start();
+    let reply = server.submit("reenter").blocking_recv().unwrap().unwrap();
+    assert_eq!(reply.reply, Reply::Answered(Value::Null));
+    server.shutdown();
+    server.done.recv_timeout(WAIT).unwrap().unwrap();
+}
+
+#[test]
+fn a_reader_error_fails_pending_answers_and_stops_the_server() {
+    let server = Server::start();
+    let put = server.submit("put");
+    assert_eq!(server.syncing.recv_timeout(WAIT), Ok(2));
+    let (reply, receive) = oneshot::channel();
+    server
+        .writer
+        .0
+        .submit(
+            HttpWork {
+                request: &App::requests()[0],
+                input: Value::Null,
+                reply,
+                deadline: Instant::now() + WAIT,
+                claimed: Arc::new(AtomicBool::new(false)),
+            },
+            |senders| &senders.reads,
+        )
+        .unwrap();
+    assert!(receive.blocking_recv().is_err());
+    let deadline = Instant::now() + WAIT;
+    while server.writer.available().is_ok() && Instant::now() < deadline {
+        thread::yield_now();
+    }
+    server.complete.send(true).unwrap();
+    assert!(
+        put.blocking_recv().is_err(),
+        "a waiting answer escaped after a reader failed"
+    );
+    assert!(matches!(
+        server.done.recv_timeout(WAIT).unwrap(),
+        Err(ServeError::WriterStopped)
+    ));
+}
+
+#[test]
+fn committed_error_waits_until_transitive_after_runs_are_durable() {
+    let mut server = Server::start();
+    let mut parent = server.submit_input("defer", Value::Bool(true));
+    assert_eq!(server.syncing.recv_timeout(WAIT), Ok(4));
+    assert!(matches!(
+        parent.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    server.complete.send(true).unwrap();
+    assert_eq!(
+        parent.blocking_recv().unwrap().unwrap().reply,
+        Reply::CommittedError("Deferred")
+    );
+    assert_eq!(
+        server.submit("get").blocking_recv().unwrap().unwrap().reply,
+        Reply::Answered(Value::Bool(true))
+    );
+    server.shutdown();
+    server.done.recv_timeout(WAIT).unwrap().unwrap();
+}
+
+#[test]
+fn writer_callback_waits_until_transitive_after_runs_are_durable() {
+    let mut server = Server::start();
+    thread::scope(|scope| {
+        let writer = server.writer.clone();
+        let (finished, result) = mpsc::channel();
+        scope.spawn(move || {
+            let answer = writer.run(|app, now, seed| {
+                App::requests()
+                    .iter()
+                    .find(|route| route.name == "defer")
+                    .unwrap()
+                    .run(app, now, seed, &Value::Null)
+            });
+            finished.send(answer).unwrap();
+        });
+        assert_eq!(server.syncing.recv_timeout(WAIT), Ok(4));
+        assert!(matches!(result.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        server.complete.send(true).unwrap();
+        assert_eq!(
+            result.recv_timeout(WAIT).unwrap(),
+            Ok(Reply::Answered(Value::Null))
+        );
+        assert_eq!(
+            server.submit("get").blocking_recv().unwrap().unwrap().reply,
+            Reply::Answered(Value::Bool(true))
+        );
+    });
+    server.shutdown();
+    server.done.recv_timeout(WAIT).unwrap().unwrap();
 }

@@ -79,8 +79,8 @@ const _: fn() = || {
 /// use engine::{Reply, Request, wire::Shape};
 ///
 /// let _ = Request::<App>::read("wrong", "/wrong", &[], Shape::Null, Shape::Null,
-///     |app, now, seed, _| {
-///         let _ = app.register(now, seed, RegisterInput { name: codegen_tests::accounting::values::Name("ari".into()) });
+///     |app, now, _| {
+///         let _ = app.register(now, 0, RegisterInput { name: codegen_tests::accounting::values::Name("ari".into()) });
 ///         Reply::Answered(engine::wire::Value::Null)
 ///     });
 /// ```

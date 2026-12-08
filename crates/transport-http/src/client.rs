@@ -53,7 +53,7 @@ pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError
         let _ = writeln!(routes, "  [{address}]: {{");
         let _ = writeln!(routes, "    path: {path},");
         let _ = writeln!(routes, "    errors: {{ {} }},", join(statuses, ", "));
-        if request.writes {
+        if request.writes() {
             routes.push_str("    writes: true,\n");
         }
         if !request.committed_errors.is_empty() {

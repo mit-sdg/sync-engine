@@ -8,7 +8,13 @@ use engine::{
 
 use Value::{Bool, Integer, List, String as Text};
 
-const VERSION: i128 = 3;
+const VERSION: i128 = 4;
+pub(crate) const RECREATE_V3: &str =
+    "journal format v3 is incompatible; recreate the store in format v4";
+
+pub(crate) fn is_v3_header(value: &Value) -> bool {
+    field(value, "version") == Some(&Integer(3))
+}
 
 pub(crate) type StoreId = [u8; 16];
 

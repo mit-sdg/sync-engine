@@ -286,7 +286,7 @@ mod tests {
                             &[],
                             Shape::Null,
                             Shape::Null,
-                            |_, _, _, _| Reply::Answered(engine::wire::Value::Null),
+                            |_, _, _| Reply::Answered(engine::wire::Value::Null),
                         ),
                         Request::read(
                             "draft",
@@ -294,7 +294,7 @@ mod tests {
                             &[],
                             Shape::Null,
                             Shape::Null,
-                            |_, _, _, _| Reply::Answered(engine::wire::Value::Null),
+                            |_, _, _| Reply::Answered(engine::wire::Value::Null),
                         ),
                     ]
                 });

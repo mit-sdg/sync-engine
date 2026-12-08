@@ -12,11 +12,10 @@ pub struct Request<A> {
     pub committed_errors: &'static [Code],
     pub input: Shape,
     pub answer: Shape,
-    pub writes: bool,
     invoke: Invoke<A>,
 }
 
-pub type ReadRequest<A> = fn(&A, u64, u64, &Value) -> Reply<Value, Code>;
+pub type ReadRequest<A> = fn(&A, u64, &Value) -> Reply<Value, Code>;
 type WriteRequest<A> = fn(&mut A, u64, u64, &Value) -> Reply<Value, Code>;
 
 enum Invoke<A> {
@@ -40,7 +39,6 @@ impl<A> Request<A> {
             committed_errors: &[],
             input,
             answer,
-            writes: true,
             invoke: Invoke::Write(invoke),
         }
     }
@@ -60,9 +58,20 @@ impl<A> Request<A> {
             committed_errors: &[],
             input,
             answer,
-            writes: false,
             invoke: Invoke::Read(invoke),
         }
+    }
+
+    /// Whether the request uses the exclusive app path.
+    ///
+    /// ```compile_fail,E0615
+    /// use engine::Request;
+    /// fn change_access<A>(request: &mut Request<A>) {
+    ///     request.writes = false;
+    /// }
+    /// ```
+    pub fn writes(&self) -> bool {
+        matches!(self.invoke, Invoke::Write(_))
     }
 
     pub fn reader(&self) -> Option<ReadRequest<A>> {
@@ -80,7 +89,7 @@ impl<A> Request<A> {
 
     pub fn run(&self, app: &mut A, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {
         match self.invoke {
-            Invoke::Read(read) => read(app, now, seed, input),
+            Invoke::Read(read) => read(app, now, input),
             Invoke::Write(write) => write(app, now, seed, input),
         }
     }
@@ -102,8 +111,9 @@ pub struct CommitSequences {
 
 /// An application that can run wire requests for a transport.
 pub trait Served: Sized + Send + Sync + 'static {
+    /// Whether the application has any queued after runs.
     fn has_pending_after(&self) -> bool {
-        true
+        false
     }
     fn requests() -> &'static [Request<Self>];
     fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {

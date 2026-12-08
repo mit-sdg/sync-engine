@@ -107,13 +107,18 @@ impl App<'_> {
             } else {
                 ("&self", "&Flow<'_>", "read", String::new())
             };
+            let (seed_parameter, seed_argument, trace) = if request.writes {
+                ("seed", "seed, ", "now, seed")
+            } else {
+                ("_seed", "", "app.store.read_now(now), 0")
+            };
             let mutable = if normalize.is_empty() { "" } else { "mut " };
             let _ = writeln!(
                 out,
                 "impl App {{
-                    pub fn {name}({access}, now: u64, seed: u64, {mutable}input: {input}) -> Reply<{answer}, {error}> {{
+                    pub fn {name}({access}, now: u64, {seed_parameter}: u64, {mutable}input: {input}) -> Reply<{answer}, {error}> {{
                         {normalize}
-                        self.run_{path}_request({label}now, seed, input, request_{function}, |answer, _, _| answer)
+                        self.run_{path}_request({label}now, {seed_argument}input, request_{function}, |answer, _, _| answer)
                     }}
                 }}
                 fn request_{function}({cx}: &Cx<'_>, {flow}: {flow_type}, {input} {{ {destructure} }}: {input}) -> Result<RequestEnd<{answer}, Code>, Exit> {{"
@@ -141,12 +146,12 @@ impl App<'_> {
                 registry,
                 "::engine::Request::{path}(
                     {:?}, {address:?}, &{errors:?}, <{input} as Wire>::shape(), {answer_shape},
-                    |app: {app}, now, seed, input| {{
+                    |app: {app}, now, {seed_argument}input| {{
                         if let Some(fault) = app.stopped().cloned() {{
-                            return Reply::Faulted(app.traces.record(fault, now.max(app.store.committed_now()), seed));
+                            return Reply::Faulted(app.traces.record(fault, {trace}));
                         }}
                         let Ok(input) = {input}::decode(input, app.wire()) else {{ return Reply::Failed(\"BadInput\") }};
-                        app.run_{path}_request({label}now, seed, input, request_{function}, runtime::encode_answer)
+                        app.run_{path}_request({label}now, {seed_argument}input, request_{function}, runtime::encode_answer)
                     }},
                 ).with_committed_errors(&{committed_errors:?}),",
                 d.name,

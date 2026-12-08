@@ -421,7 +421,7 @@ impl Response {
                 "error" => true,
                 "committed" => {
                     value == &Json::Bool(true)
-                        && request.writes
+                        && request.writes()
                         && request.committed_errors.contains(&code)
                 }
                 "at" => {

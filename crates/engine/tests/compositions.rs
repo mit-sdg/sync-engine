@@ -303,9 +303,9 @@ fn shared_reads_have_independent_faults_and_respect_committed_time() {
     std::thread::scope(|scope| {
         let failed = scope.spawn(|| {
             store.read(50, |flow| {
-                assert_eq!(flow.now().0, 70);
                 flow.record_fault(Fault::execution("read fault"));
                 overlap.wait();
+                assert_eq!(flow.now().0, 70);
                 Ok::<_, ()>(())
             })
         });

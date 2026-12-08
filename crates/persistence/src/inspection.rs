@@ -70,7 +70,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("Warning: {warning}; damaged snapshot");
     }
     if let Some(warning) = &history.tail {
-        eprintln!("Warning: {warning}; damaged final record after the recoverable prefix");
+        eprintln!("Warning: {warning}; damaged log suffix after the recoverable prefix");
     }
 
     let mut output = io::stdout().lock();

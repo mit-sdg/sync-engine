@@ -19,20 +19,25 @@ With this contract, `POST /api/register` with JSON `{"name":"ari"}` returns
 To seed the app or run an admin operation, take the `WriterHandle` from
 `Settings::on_listening` and call `writer.run(|app, now, seed| ...)` after
 readiness. The call blocks for its result and uses the write queue. The callback starts
-at a durability barrier and its writes sync before its result is returned.
+at a durability barrier. Its after runs and their writes are durable before
+its result is returned.
 Use `writer.run_shared(|app, now, seed| ...)` for snapshots and other work
 that needs a durability barrier and can use shared app access. A full write
 queue returns `RunError::Full`. The writer drains
-`after` reactions before taking the next job. A callback must finish without
-waiting on other writer work, including work submitted through HTTP or
-through another thread.
+`after` reactions before registering the parent reply, including reactions
+queued by those reactions. The reply waits for their durability, including
+when the parent returns a committed error. An after run that can neither
+finish nor record its failure fails the waiting reply and stops the server.
+A callback must finish without waiting on other writer work, including work
+submitted through HTTP or through another thread.
 
 Read-only requests run on a pool of threads under shared access.
 `Settings::reader_threads` defaults to the process's available cores minus
 one, with a minimum of one. `Settings::queue_size` applies independently
 to the read and write queues. A full queue returns HTTP 503.
 
-With a journal, the writer syncs after a flow if no write is queued. Under load it syncs when the batch reaches
+With a journal, the writer syncs after a flow if no write is queued. A pending
+`after` run counts as a queued write. Under load it syncs when the batch reaches
 `Settings::commit_batch_writes` (64 by default) or its oldest write has
 waited for `Settings::commit_batch_age` (10 ms by default). The writer checks
 the age between flows. Replies wait until all writes they could have seen
@@ -108,8 +113,8 @@ JSON numbers use plain integer notation within ±(2⁵³−1), with no fractiona
 part or exponent. Send decimal values as plain decimal strings. A decimal input also accepts an integer. A generated
 request whose answer contains an out-of-range integer faults before commit.
 Faults carry an engine `trace` whose stored fault has the flow's `now` and
-`seed`. Generated apps retain their latest 256 faults and latest 256 failed
-`after` runs. Each failed reaction hands its replay inputs to the logger even
+`seed`. Read faults record the effective read time and a seed of zero.
+Generated apps retain their latest 256 faults and latest 256 failed `after` runs. Each failed reaction hands its replay inputs to the logger even
 if its stored fault has expired. Transport failure IDs start with `http-`.
 `InternalError` always carries a trace and uses status 500. If rendering or
 issuing a cookie fails after a request that may write succeeds, the 500

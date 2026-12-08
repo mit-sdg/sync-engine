@@ -257,7 +257,7 @@ const result = {
   } as Record<string, string>,
   config: side === "commons"
     ? { mode: "production", mongo: "standalone, default journaling and write concern", logLevel: "error" }
-    : { profile: "release", storeFormat: 3, createStore: 1, queueSize: 128, connectionLimit: 128 },
+    : { profile: "release", storeFormat: 4, createStore: 1, queueSize: 128, connectionLimit: 128 },
   baseline: { label: baselineArg ?? null, inventory: null as Dataset["inventory"] | null,
     disk: null as ReturnType<typeof disk> | null },
   levels: [] as Record<string, unknown>[],

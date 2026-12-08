@@ -117,7 +117,7 @@ impl Store {
             reaction_path: Vec::new(),
             #[cfg(debug_assertions)]
             watch_writes: false,
-            now: Time(now.max(self.committed_now)),
+            now: Time(self.read_now(now)),
             random: 0,
             entropy: None,
             _tail: [],
@@ -127,6 +127,10 @@ impl Store {
             return Err(Failure::Fault(fault));
         }
         result.map_err(Failure::Refused)
+    }
+
+    pub fn read_now(&self, now: u64) -> u64 {
+        now.max(self.committed_now)
     }
 
     pub fn committed_now(&self) -> u64 {

@@ -175,7 +175,7 @@ macro_rules! read_request {
             source.errors,
             source.input.clone(),
             source.answer.clone(),
-            |app, now, seed, input| (request($name).reader().unwrap())(&app.app, now, seed, input),
+            |app, now, input| (request($name).reader().unwrap())(&app.app, now, input),
         )
         .with_committed_errors(source.committed_errors)
     }};
@@ -192,8 +192,8 @@ fn begin_session(app: &mut Fixture, now: u64, seed: u64, input: &Value) -> Answe
     }
 }
 
-fn session_user(app: &Fixture, now: u64, seed: u64, input: &Value) -> Answer {
-    match (request("current").reader().unwrap())(&app.app, now, seed, input) {
+fn session_user(app: &Fixture, now: u64, input: &Value) -> Answer {
+    match (request("current").reader().unwrap())(&app.app, now, input) {
         Reply::Answered(value) if matches!(value.field("user"), Ok(None | Some(Value::Null))) => {
             Reply::Failed("Unauthorized")
         }
@@ -202,7 +202,7 @@ fn session_user(app: &Fixture, now: u64, seed: u64, input: &Value) -> Answer {
 }
 
 fn logout(app: &mut Fixture, now: u64, seed: u64, input: &Value) -> Answer {
-    if let Reply::Failed(code) = session_user(app, now, seed, input) {
+    if let Reply::Failed(code) = session_user(app, now, input) {
         return Reply::Failed(code);
     }
     let token = input
@@ -253,7 +253,7 @@ impl Served for Fixture {
                         ("label", Shape::Text),
                         ("count", Shape::Integer),
                     ]))),
-                    |_, _, _, _| Reply::Answered(Value::List(vec![])),
+                    |_, _, _| Reply::Answered(Value::List(vec![])),
                 ),
                 Request::<Fixture>::read(
                     "decimalSetAnswer",
@@ -270,7 +270,7 @@ impl Served for Fixture {
                             ]))),
                         ),
                     ]),
-                    |_, _, _, _| {
+                    |_, _, _| {
                         Reply::Answered(object_from([
                             ("counts", Value::List(vec![])),
                             ("items", Value::List(vec![])),
@@ -359,7 +359,7 @@ impl Served for Fixture {
                     &["Rejected"],
                     Shape::Text,
                     Shape::Row(vec![("session", Shape::Text), ("expiresAt", Shape::Time)]),
-                    |_, now, _, input| {
+                    |_, now, input| {
                         if input == &Value::String("reject".into()) {
                             return Reply::CommittedError("Rejected");
                         }
@@ -376,7 +376,7 @@ impl Served for Fixture {
                     &[],
                     Shape::Row(vec![("session", Shape::Optional(Box::new(Shape::Text)))]),
                     Shape::Text,
-                    |_, _, _, input| {
+                    |_, _, input| {
                         let result = match input.field("session") {
                             Ok(None) => "absent",
                             Ok(Some(Value::String(token))) => token,
@@ -391,10 +391,9 @@ impl Served for Fixture {
                     &[],
                     empty(),
                     Shape::Any,
-                    |app, now, seed, _| {
+                    |app, now, _| {
                         Reply::Answered(object_from([
                             ("now", Value::Integer(now.into())),
-                            ("seed", Value::Integer(seed.into())),
                             ("after", Value::List(app.after_inputs.clone())),
                         ]))
                     },
@@ -405,7 +404,7 @@ impl Served for Fixture {
                     &[],
                     Shape::Any,
                     Shape::Boolean,
-                    |app, _, _, input| {
+                    |app, _, input| {
                         let id = input
                             .required_field("id")
                             .ok()
@@ -420,7 +419,7 @@ impl Served for Fixture {
                     &[],
                     Shape::Decimal,
                     Shape::Decimal,
-                    |app, _, _, input| match engine::wire::Decimal::decode(input, app.wire()) {
+                    |app, _, input| match engine::wire::Decimal::decode(input, app.wire()) {
                         Ok(value) => Reply::Answered(value.encode(app.wire())),
                         Err(_) => Reply::Failed("BadInput"),
                     },
@@ -431,7 +430,7 @@ impl Served for Fixture {
                     &[],
                     empty(),
                     Shape::Text,
-                    |_, _, _, _| Reply::Answered(Value::String("a".repeat(16 * 1024 * 1024))),
+                    |_, _, _| Reply::Answered(Value::String("a".repeat(16 * 1024 * 1024))),
                 ),
                 Request::<Fixture>::read(
                     "applicationError",
@@ -439,7 +438,7 @@ impl Served for Fixture {
                     &["Forbidden", "NotFound", "BadInput", "InternalError"],
                     Shape::Text,
                     Shape::Null,
-                    |_, _, _, input| match input {
+                    |_, _, input| match input {
                         Value::String(code) if code == "Forbidden" => Reply::Failed("Forbidden"),
                         Value::String(code) if code == "NotFound" => Reply::Failed("NotFound"),
                         Value::String(code) if code == "InternalError" => {
@@ -454,7 +453,7 @@ impl Served for Fixture {
                     &[],
                     Shape::Any,
                     Shape::Any,
-                    |_, _, _, input| Reply::Answered(input.clone()),
+                    |_, _, input| Reply::Answered(input.clone()),
                 ),
                 Request::<Fixture>::write(
                     "panic",
@@ -475,7 +474,7 @@ impl Served for Fixture {
                     &[],
                     empty(),
                     Shape::Any,
-                    |app, now, _, _| {
+                    |app, now, _| {
                         Reply::Answered(app.app.topic_names(now).unwrap().encode(app.wire()))
                     },
                 ),
@@ -500,6 +499,10 @@ impl Served for Fixture {
 
     fn trace(&self, id: TraceId) -> Option<Fault> {
         self.app.trace(id)
+    }
+
+    fn has_pending_after(&self) -> bool {
+        self.app.has_pending_after()
     }
 
     fn run_after_with(

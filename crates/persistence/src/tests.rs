@@ -140,7 +140,7 @@ fn middle_checksum_and_length_damage_and_a_checksummed_gap_are_fatal() {
     }
     let mut gap = bytes[..middle].to_vec();
     let record = frame::read(&bytes[middle..]).unwrap();
-    gap.extend(frame::encode(3, record.payload).unwrap());
+    gap.extend(frame::encode(3, 1, record.payload).unwrap());
     fs::write(log, gap).unwrap();
     corrupt_at(&dir, "log-1", middle, 2);
 }
@@ -177,7 +177,7 @@ fn zero_filled_tail_is_truncated() {
     }
     bytes.truncate(good);
     let payload = codec::encode(&codec::commit_value(&commit(3), None)).unwrap();
-    let mut third = frame::encode(3, &payload).unwrap();
+    let mut third = frame::encode(3, 2, &payload).unwrap();
     third[..30].fill(0);
     bytes.extend(third);
     fs::write(&log, &bytes).unwrap();
@@ -197,7 +197,7 @@ fn bad_final_checksum_is_truncated_but_bad_checksummed_json_is_fatal() {
     fs::write(&log, &bytes).unwrap();
     assert_eq!(last(&dir), 1);
     bytes.truncate(second);
-    bytes.extend(frame::encode(2, b"{}").unwrap());
+    bytes.extend(frame::encode(2, 1, b"{}").unwrap());
     fs::write(log, &bytes).unwrap();
     corrupt_at(&dir, "log-1", second, 2);
 }
@@ -302,7 +302,10 @@ enum Unsynced {
     Prefix,
     Zeros,
     Garbage,
+    LostPages(u64),
 }
+
+const PAGE: usize = 4096;
 
 // Only synced contents and directory entries are guaranteed to survive.
 struct CrashDisk {
@@ -382,6 +385,13 @@ impl CrashDisk {
                     Unsynced::Discard => {}
                     Unsynced::Prefix => bytes.extend_from_slice(&tail[..tail.len() / 2]),
                     Unsynced::Zeros => bytes.resize(bytes.len() + tail.len(), 0),
+                    Unsynced::LostPages(mask) => {
+                        let synced = bytes.len();
+                        bytes.extend(tail.into_iter().enumerate().map(|(index, byte)| {
+                            let page = ((synced % PAGE) + index) / PAGE;
+                            if mask & (1 << page) == 0 { byte } else { 0 }
+                        }));
+                    }
                     Unsynced::Garbage => {
                         bytes.extend((0..tail.len()).map(|i| (i as u8).wrapping_mul(53)))
                     }
@@ -555,7 +565,7 @@ fn crash_can_persist_a_prefix_zeros_or_garbage_from_an_unsynced_append() {
             last: 4,
         });
         let payload = codec::encode(&codec::commit_value(&third, None)).unwrap();
-        let bytes = frame::encode(3, &payload).unwrap();
+        let bytes = frame::encode(3, 2, &payload).unwrap();
         layer.write(&mut file, &bytes).unwrap();
         drop(file);
         layer.crash(unsynced);
@@ -629,7 +639,7 @@ fn only_a_checksummed_successor_makes_recovery_refuse_a_damaged_tail() {
                 f.rotate_left(1);
             }
             b.truncate(three);
-            b.extend(frame::encode(3, &codec::encode(&v).unwrap()).unwrap());
+            b.extend(frame::encode(3, 2, &codec::encode(&v).unwrap()).unwrap());
             fs::write(&p, &b).unwrap();
             assert_eq!(last(&dir), 3);
         } else {
@@ -818,6 +828,7 @@ fn recovering_again_after_crashing_between_truncation_and_sync() {
     let good = fs::read(&path).unwrap();
     let frame = frame::encode(
         2,
+        1,
         &codec::encode(&codec::commit_value(&commit(2), None)).unwrap(),
     )
     .unwrap();
@@ -1090,4 +1101,141 @@ fn a_checkpoint_keeps_the_committed_time_after_older_logs_are_pruned() {
     let loaded = dir.journal().load_state().unwrap().unwrap();
     assert_eq!(loaded.last_sequence, 4);
     assert_eq!(loaded.committed_now, 900);
+}
+
+#[test]
+fn refuses_a_v3_journal_with_recreation_instructions() {
+    let dir = Directory::new();
+    let bytes = include_bytes!("../tests/fixtures/v3/log-1");
+    let path = dir.0.join("log-1");
+    fs::write(&path, bytes).unwrap();
+    let error = dir.journal().load_state().unwrap_err();
+    assert!(matches!(
+        error,
+        LoadError::Journal(JournalError::Corrupt {
+            detail: codec::RECREATE_V3,
+            ..
+        })
+    ));
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+fn append_named(journal: &mut dyn Journal, sequence: u64, name_length: usize) {
+    let mut changes = commit(sequence);
+    changes.request = "w".repeat(name_length);
+    journal.append(sequence, &schema(), &changes, None).unwrap();
+}
+
+#[test]
+fn torn_batch_drops_intact_successors_after_payload_or_length_damage() {
+    let dir = Directory::new();
+    let path = dir.0.join("log-1");
+    let mut journal = populated(&dir, 1);
+    let durable_len = fs::metadata(&path).unwrap().len() as usize;
+    append_named(&mut *journal, 2, PAGE * 2);
+    append_named(&mut *journal, 3, 1);
+    drop(journal);
+    let original = fs::read(&path).unwrap();
+
+    for corrupt_length in [false, true] {
+        let mut bytes = original.clone();
+        if corrupt_length {
+            // A self-consistent corrupted length still must not hide a successor.
+            bytes[durable_len + 2] ^= 1;
+            bytes[durable_len + 18] ^= 1;
+        } else {
+            let page = durable_len.div_ceil(PAGE) * PAGE;
+            bytes[page..page + PAGE].fill(0);
+        }
+        fs::write(&path, bytes).unwrap();
+        let history =
+            recovery::scan(&dir.0, &catalog(&dir.0).unwrap(), recovery::Scan::Log).unwrap();
+        assert!(
+            history
+                .tail
+                .unwrap()
+                .to_string()
+                .contains("dropped sequences 2 through 3")
+        );
+        let replay = dir.journal().load_state().unwrap().unwrap();
+        assert_eq!(replay.last_sequence, 1);
+        assert_eq!(fs::metadata(&path).unwrap().len(), durable_len as u64);
+    }
+}
+
+#[test]
+fn checks_every_later_frame_for_proof_that_the_damage_is_synced() {
+    let dir = Directory::new();
+    let path = dir.0.join("log-1");
+    let mut journal = populated(&dir, 1);
+    let offset = fs::metadata(&path).unwrap().len() as usize;
+    append_named(&mut *journal, 2, 100);
+    append_named(&mut *journal, 3, 100);
+    assert_eq!(journal.sync().unwrap(), 3);
+    append_named(&mut *journal, 4, 100);
+    drop(journal);
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[offset + 2] ^= 1;
+    bytes[offset + 18] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    corrupt_at(&dir, "log-1", offset, 2);
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn arbitrary_unsynced_page_loss_keeps_a_prefix_with_all_synced_records() {
+    for mask in 0..16 {
+        let dir = Directory::new();
+        drop(populated(&dir, 2));
+        let layer = CrashDisk::new(&dir.0, usize::MAX, false);
+        let mut journal = FileJournal::open(&dir.0, OpenMode::Existing, layer.clone()).unwrap();
+        journal.load_state().unwrap();
+        for sequence in 3..=5 {
+            append_named(&mut journal, sequence, PAGE - 256);
+        }
+        drop(journal);
+        layer.crash(Unsynced::LostPages(mask));
+        let replay = dir.journal().load_state().unwrap().unwrap();
+        assert!(
+            (2..=5).contains(&replay.last_sequence),
+            "lost pages {mask:b}"
+        );
+        assert_eq!(counter(&replay), replay.last_sequence);
+        let history =
+            recovery::scan(&dir.0, &catalog(&dir.0).unwrap(), recovery::Scan::Log).unwrap();
+        assert_eq!(
+            history
+                .records
+                .iter()
+                .map(|record| record.sequence)
+                .collect::<Vec<_>>(),
+            (1..=replay.last_sequence).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn checkpoint_and_schema_rotation_require_a_durability_barrier() {
+    let dir = Directory::new();
+    let mut journal = populated(&dir, 1);
+    append_named(&mut *journal, 2, 1);
+    assert_eq!(
+        journal.checkpoint(&snapshot(2)),
+        Err(JournalError::Unavailable)
+    );
+    assert!(!dir.0.join("snap-2").exists());
+    assert!(!dir.0.join("log-3").exists());
+    assert_eq!(journal.sync().unwrap(), 2);
+    journal.checkpoint(&snapshot(2)).unwrap();
+    assert!(dir.0.join("snap-2").exists());
+
+    append_named(&mut *journal, 3, 1);
+    let mut new = schema();
+    new.concepts.push(("New".into(), "New".into()));
+    assert_eq!(
+        journal.append(4, &new, &commit(4), Some(&snapshot(4))),
+        Err(JournalError::Unavailable)
+    );
+    assert!(!dir.0.join("log-4").exists());
+    assert!(!dir.0.join(".pending").exists());
 }

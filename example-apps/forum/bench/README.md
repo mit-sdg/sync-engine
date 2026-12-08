@@ -8,6 +8,7 @@ the measured host, versions, and the limits of the comparison.
 
 Use the `rust-engine-bench` worktree at
 `/mnt/dev-temporary/sync-engine/worktrees/bench` with the format-3 journal.
+For a server built with the format-4 journal, seed a fresh baseline.
 The launcher expects the read-only Commons checkout at `~/Dev/commons`,
 Cargo at `~/.cargo/bin/cargo`, Bun and Node in `~/.local/node-v24.19.0/bin`,
 and `~/.cache/mongodb-binaries/mongod-x64-ubuntu-8.2.6`. The launcher uses Linux

@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    fmt,
     path::{Path, PathBuf},
 };
 
@@ -65,8 +66,29 @@ pub(crate) struct History {
     pub last_trace: Option<TraceId>,
     pub committed_now: u64,
     pub log_growth: Option<LogGrowth>,
-    pub tail: Option<JournalError>,
+    pub tail: Option<DamagedTail>,
     pub damaged_snapshots: Vec<JournalError>,
+}
+
+pub(crate) struct DamagedTail {
+    pub at: JournalLocation,
+    detail: &'static str,
+    last: u64,
+}
+
+impl fmt::Display for DamagedTail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}; dropped sequences {} through {}",
+            JournalError::Corrupt {
+                at: self.at.clone(),
+                detail: self.detail
+            },
+            self.at.sequence,
+            self.last,
+        )
+    }
 }
 
 impl History {
@@ -179,13 +201,18 @@ pub(crate) fn scan(
         }
         let mut reader = Reader::open(file)?;
         let header = match reader.next(sequence)? {
-            ReadFrame::Complete(frame) if frame.sequence == sequence => {
+            ReadFrame::Complete(frame)
+                if frame.sequence == sequence && frame.synced_through == sequence =>
+            {
                 decode_header(&mut history, file, Kind::Snapshot, frame.payload)?
             }
             ReadFrame::Complete(_) => {
                 return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
             }
             ReadFrame::Damaged(detail) => {
+                if reader.v3_header()? {
+                    return Err(file.corrupt(0, sequence, codec::RECREATE_V3));
+                }
                 history
                     .damaged_snapshots
                     .push(file.corrupt(0, sequence, detail));
@@ -202,7 +229,11 @@ pub(crate) fn scan(
         };
         let offset = reader.offset;
         let data = match reader.next(sequence)? {
-            ReadFrame::Complete(frame) if frame.sequence == sequence => frame.payload,
+            ReadFrame::Complete(frame)
+                if frame.sequence == sequence && frame.synced_through == sequence =>
+            {
+                frame.payload
+            }
             ReadFrame::Complete(_) => {
                 return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
             }
@@ -317,13 +348,20 @@ fn read_log(
     let mut reader = Reader::open(file)?;
     let mut sequence = file.sequence;
     let schema = match reader.next(sequence)? {
-        ReadFrame::Complete(frame) if frame.sequence == sequence => {
+        ReadFrame::Complete(frame)
+            if frame.sequence == sequence && frame.synced_through == sequence - 1 =>
+        {
             decode_header(history, file, Kind::Log, frame.payload)?
         }
         ReadFrame::Complete(_) => {
             return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
         }
         ReadFrame::Damaged(detail) => {
+            let detail = if reader.v3_header()? {
+                codec::RECREATE_V3
+            } else {
+                detail
+            };
             return Err(file.corrupt(0, sequence, detail));
         }
         ReadFrame::End => return Err(file.corrupt(0, sequence, "missing log header")),
@@ -337,6 +375,7 @@ fn read_log(
         history.begin(file.at(0, 1), schema.clone(), scan);
     }
     let mut first = true;
+    let mut synced_through = sequence - 1;
     while sequence <= scan.until() {
         let offset = reader.offset;
         let frame = match reader.next(sequence)? {
@@ -346,17 +385,23 @@ fn read_log(
                 return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
             }
             ReadFrame::Damaged(detail) => {
-                let error = file.corrupt(offset, sequence, detail);
-                if !last
-                    || (first && (changed || sequence == 1))
-                    || reader.has_later_frame(sequence)?
-                {
-                    return Err(error);
+                let error = || file.corrupt(offset, sequence, detail);
+                if !last || (first && (changed || sequence == 1)) {
+                    return Err(error());
                 }
-                history.tail = Some(error);
+                let last = reader.torn_suffix_end(sequence)?.ok_or_else(error)?;
+                history.tail = Some(DamagedTail {
+                    at: file.at(offset, sequence),
+                    detail,
+                    last,
+                });
                 break;
             }
         };
+        if frame.synced_through < synced_through || frame.synced_through >= sequence {
+            return Err(file.corrupt(offset, sequence, "invalid synced-through sequence"));
+        }
+        synced_through = frame.synced_through;
         let (commit, checkpoint) = codec::decode(frame.payload)
             .and_then(codec::commit)
             .ok_or_else(|| file.corrupt(offset, sequence, "invalid change set payload"))?;

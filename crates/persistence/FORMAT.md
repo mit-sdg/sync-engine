@@ -1,11 +1,10 @@
-# Journal format version 3
+# Journal format version 4
 
 A store is a directory of log segments and checkpoints. Each numbered file
 starts with a header frame. All binary integers are unsigned and
 little-endian. The unpublished version 1 format used a different frame
 prefix and schema description. Version 2 lacked the identity source of
-parameter blocks and the declaring field paths of unique keys. The reader
-requires version 3.
+parameter blocks and the declaring field paths of unique keys. Version 4 adds the synced-through sequence to each frame. Recreate version 3 stores in version 4.
 
 ## Files and frames
 
@@ -24,16 +23,21 @@ Sequence numbers start at 1. File names use unpadded decimal.
 | 4–7 | CRC32C as a 32-bit integer |
 | 8–15 | Sequence as a 64-bit integer |
 | 16–19 | Bitwise complement of the payload size as a 32-bit integer |
-| 20 onward | Exactly the declared number of UTF-8 JSON bytes |
+| 20–27 | Synced-through sequence as a 64-bit integer |
+| 28 onward | Exactly the declared number of UTF-8 JSON bytes |
 
-CRC32C covers bytes 0–3, bytes 8–15, and the payload, in that order. Use
+CRC32C covers bytes 0–3, bytes 8–15, bytes 20–27, and the payload, in that order. Use
 reflected polynomial `0x82f63b78`, initial state `0xffffffff`, and final
 XOR `0xffffffff`. Check the complemented size before trusting the frame
 extent.
 
 The header frame uses the sequence in the file name. Its JSON object
-has `version` (3), `kind` (`"log"` or `"snapshot"`), `store` (16 random
-bytes rendered as 32 hexadecimal digits), and `schema`.
+has `version` (4), `kind` (`"log"` or `"snapshot"`), `store` (16 random
+bytes rendered as 32 hexadecimal digits), and `schema`. A log header at
+N records N−1 as synced through. Both frames in `snap-N` record N. Each
+appended commit records the sequence through which the journal was already
+durable. Within a log segment, that value is monotone and lower than the
+commit's own sequence.
 
 ## JSON and values
 
@@ -150,7 +154,8 @@ staged data, renames the file into place, and syncs the directory. The first
 log includes the complete creation and startup commit. For an ordinary
 checkpoint at N, the writer publishes `log-(N+1)` before `snap-N`. A
 schema transition has its own segment with a complete checkpoint in its
-first commit. It counts as a checkpoint for retention.
+first commit. It counts as a checkpoint for retention. The writer rotates a
+segment or saves a checkpoint only when the committed sequence is durable.
 
 Ordinary appends sync data before the app releases its answer. An encoding
 failure writes nothing and rolls back the flow. An I/O failure stops writes. A commit can survive even when the client received
@@ -166,15 +171,17 @@ Visible sequence gaps, missing snapshot successors, mixed store IDs, and
 checksummed records with invalid payloads cause recovery to fail.
 
 Recovery follows frame lengths while the prefixes and checksums are valid.
-At the first damaged frame in the final log segment, recovery scans the
-remaining bytes for a complete frame with a valid checksum and a later
-sequence. A later frame or damage in an earlier segment causes recovery to
-fail with the file name and offset. Otherwise, an incomplete, zero-filled,
-or garbled tail is truncated from the first damaged frame. A writable open
-reports the damage and syncs the truncation. Read-only inspection reports
-the damage and leaves the file intact. Recovery assumes that synced data
-survives a crash. CRC cannot distinguish damage to the last synced frame
-from a torn append.
+At the first damaged frame k in the final log segment, recovery scans the
+remaining bytes for checksummed frames. Any later frame that records
+synced through k or higher proves the damage reached synced data, and
+recovery refuses the store. Damage in an earlier segment also causes
+recovery to fail. Otherwise, a writable open truncates at k, syncs the
+truncation, and reports the dropped range through the last identifiable
+sequence. Read-only inspection reports the same recoverable prefix.
+
+A crash may damage any pages appended after the last completed sync. The
+fault model assumes synced data survives. Damage to the last synced batch
+can only be identified when later frames provide evidence of that sync.
 
 ## Byte fixture
 

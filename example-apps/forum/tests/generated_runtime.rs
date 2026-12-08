@@ -128,7 +128,7 @@ fn request_wire_shapes_match_the_snapshot() {
             request.errors,
             request.input,
             request.answer,
-            request.writes,
+            request.writes(),
         )
         .unwrap();
     }

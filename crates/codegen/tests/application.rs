@@ -81,13 +81,9 @@ fn a_request_declaration_connects_its_typed_method_to_the_registry() {
         |_| {},
     )
     .unwrap();
-    assert!(rust.contains("pub fn end(&self, now: u64, seed: u64, input: EndInput)"));
+    assert!(rust.contains("pub fn end(&self, now: u64, _seed: u64, input: EndInput)"));
     assert_eq!(rust.matches("fn request_end(").count(), 1);
-    assert!(
-        rust.contains(
-            "app.run_read_request(now, seed, input, request_end, runtime::encode_answer)"
-        )
-    );
+    assert!(rust.contains("app.run_read_request(now, input, request_end, runtime::encode_answer)"));
 }
 
 #[test]

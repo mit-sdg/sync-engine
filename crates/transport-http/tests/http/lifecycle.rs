@@ -158,7 +158,7 @@ fn flow_inputs_are_monotonic_and_each_after_reaction_gets_a_seed() {
         let inputs = post(addr, "flowInputs", json!({})).await;
         assert_eq!(
             inputs.body,
-            json!({"now":130,"seed":9,"after":[[110,4],[120,5],[120,6],[130,7]]})
+            json!({"now":130,"after":[[110,4],[120,5],[120,6],[130,7]]})
         );
         let names = post(addr, "topicNames", json!({})).await;
         assert!(
@@ -272,9 +272,17 @@ fn shutdown_stops_accepting_and_drains_queued_requests_and_after_runs() {
         let addr = server.addr;
         let author = register(addr, "ari").await;
         let stalled = stalled_response(addr).await;
-        let created = post(addr, "createPost", json!({"author":author,"body":"first"})).await;
-        assert_eq!(created.status, 200, "reply must be delivered before after");
+        let mut created = tokio::spawn(post(
+            addr,
+            "createPost",
+            json!({"author":author,"body":"first"}),
+        ));
         entered(&gate).await;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), &mut created)
+                .await
+                .is_err()
+        );
         let mut clients = JoinSet::new();
         for body in ["next", "also next"] {
             clients.spawn(post(
@@ -292,11 +300,52 @@ fn shutdown_stops_accepting_and_drains_queued_requests_and_after_runs() {
                 .is_err()
         );
         gate.release();
+        assert_eq!(created.await.unwrap().status, 200);
         assert_eq!(first(&mut clients).await.status, 200);
         // Keep the peer open until the server has enforced its shutdown grace.
         server.finish().unwrap();
         drop(stalled);
-        assert_eq!(seeds.load(Ordering::Relaxed), 13); // Startup, register, large reply, and two posts with four after runs each.
+        assert_eq!(seeds.load(Ordering::Relaxed), 12); // Startup, register, and two posts with four after runs each.
+    });
+}
+
+#[test]
+fn a_follow_up_read_sees_after_runs_when_the_parent_answers() {
+    run(async {
+        let gate = Arc::new(Gate::default());
+        let server = Server::start(
+            settings(),
+            Hooks {
+                after: Some(gate.clone()),
+                ..Hooks::default()
+            },
+        );
+        server.ready().await;
+        let addr = server.addr;
+        let author = register(addr, "ari").await;
+        let mut created = tokio::spawn(post(
+            addr,
+            "createPost",
+            json!({"author":author,"body":"fail after"}),
+        ));
+        entered(&gate).await;
+        let early = tokio::time::timeout(Duration::from_millis(50), &mut created).await;
+        gate.release();
+        assert!(
+            early.is_err(),
+            "parent answered while its after run was paused"
+        );
+        assert_eq!(created.await.unwrap().status, 200);
+        let names = post(addr, "topicNames", json!({})).await;
+        assert!(
+            names
+                .body
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["name"] == "After failure")
+        );
+        server.finish().unwrap();
     });
 }
 

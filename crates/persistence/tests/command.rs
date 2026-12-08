@@ -155,7 +155,7 @@ fn inspects_and_recovers_a_copy_taken_during_append() {
     assert!(
         warning.contains("log-2")
             && warning.contains("sequence 3")
-            && warning.contains("damaged final record")
+            && warning.contains("dropped sequences 3 through 3")
     );
     assert_eq!(
         fs::metadata(backup.0.join("log-2")).unwrap().len() as usize,
@@ -277,7 +277,7 @@ fn historical_dump_stops_before_the_next_frame_and_distinguishes_singleton_prese
 
     let log = dir.0.join("log-1");
     let mut bytes = fs::read(&log).unwrap();
-    let size = |bytes: &[u8]| 20 + u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    let size = |bytes: &[u8]| 28 + u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
     let first = size(&bytes);
     let second = first + size(&bytes[first..]);
     bytes[second + 4] ^= 1;
@@ -442,7 +442,7 @@ fn moving_out_the_damaged_generation_recovers_through_the_newer_snapshot() {
     let old_log = dir.0.join("log-3");
     let mut bytes = fs::read(&old_log).unwrap();
     let header_size = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
-    bytes[20 + header_size + 4] ^= 1;
+    bytes[28 + header_size + 4] ^= 1;
     fs::write(old_log, bytes).unwrap();
     let bad = cli("verify", &dir.0, &[]);
     assert!(!bad.status.success(), "{bad:?}");

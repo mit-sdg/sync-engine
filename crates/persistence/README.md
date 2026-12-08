@@ -51,7 +51,7 @@ promises at startup. Keep backups private because they contain application state
 
 ## Format and development
 
-- [Format version 3](FORMAT.md)
+- [Format version 4](FORMAT.md)
 - [Persistence design](../../notes/engine/08-persistence.md)
 - `cargo test -p persistence` runs the disk, crash, corruption, and command tests. Put Bun on `PATH` for the independent format reader.
 - `cargo test -p forum wire_replay` exercises the Commons fixtures with the file journal.

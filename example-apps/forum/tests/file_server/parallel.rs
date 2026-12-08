@@ -65,7 +65,7 @@ impl Served for Forum {
                     |app, now, seed, input| {
                         let (path, input) = fields(input);
                         let route = route(path);
-                        assert!(route.writes);
+                        assert!(route.writes());
                         route.run(&mut app.0, now, seed, input)
                     },
                 ),
@@ -75,15 +75,14 @@ impl Served for Forum {
                     &[],
                     Shape::Any,
                     Shape::Any,
-                    |app, now, seed, input| {
+                    |app, now, input| {
                         let (path, input) = fields(input);
                         let watermark = app.sequences().committed;
-                        let answer = (route(path).reader().unwrap())(&app.0, now, seed, input);
+                        let answer = (route(path).reader().unwrap())(&app.0, now, input);
                         match answer {
                             Reply::Answered(answer) => Reply::Answered(object_from([
                                 ("watermark", Wire::Integer(watermark.into())),
                                 ("now", Wire::Integer(now.into())),
-                                ("seed", Wire::Integer(seed.into())),
                                 ("answer", answer),
                             ])),
                             other => other,
@@ -278,14 +277,13 @@ fn concurrent_forum_reads_equal_journal_replay_and_both_queues_make_progress() {
     for read in reads {
         let watermark = read.record["watermark"].as_u64().unwrap();
         let now = read.record["now"].as_u64().unwrap();
-        let seed = read.record["seed"].as_u64().unwrap();
         let app = states
             .entry(watermark)
             .or_insert_with(|| at_watermark(&replay, watermark));
         assert_eq!(app.sequences().committed, watermark);
         assert!(now >= app.committed_now());
         let answer: Reply<Wire, Code> =
-            (route(read.path).reader().unwrap())(app, now, seed, &wire(&read.input));
+            (route(read.path).reader().unwrap())(app, now, &wire(&read.input));
         let Reply::Answered(answer) = answer else {
             panic!("{answer:?}")
         };

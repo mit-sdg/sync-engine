@@ -14,6 +14,7 @@ pub(super) fn with_pool<A: Served>(
                 thread::Builder::new()
                     .name("app-reader".into())
                     .spawn_scoped(scope, move || {
+                        APP_THREAD.set(true);
                         workers.log.route_panics();
                         let result = catch_unwind(AssertUnwindSafe(|| run(workers, queue)));
                         if !matches!(result, Ok(Ok(()))) {
@@ -60,24 +61,17 @@ fn run<A: Served>(
             let _ = work.reply.send(None);
             continue;
         }
-        let (now, seed) = workers.next()?;
-        drop(
-            workers
-                .turnstile
-                .lock()
-                .map_err(|_| ServeError::WriterStopped)?,
-        );
-        let app = workers.read()?;
+        let app = workers.read_request()?;
         if !work.claim() {
             let _ = work.reply.send(None);
             continue;
         }
         let watermark = app.sequences().committed;
-        let now = now.max(app.committed_now());
-        let reply = read(&app, now, seed, &work.input);
+        let now = workers.now()?;
+        let reply = read(&app, now, &work.input);
         drop(app);
         workers
             .release
-            .register(watermark, work.answer(reply, now, seed, workers.log));
+            .register(watermark, work.answer(reply, now, 0, workers.log));
     }
 }

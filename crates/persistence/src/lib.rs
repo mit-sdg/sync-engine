@@ -146,13 +146,13 @@ impl<L: FileLayer> FileJournal<L> {
             };
         };
         let file = append_file(&path)?;
-        if let Some(warning @ JournalError::Corrupt { at, .. }) = &history.tail {
-            file.set_len(at.offset)
+        if let Some(tail) = &history.tail {
+            file.set_len(tail.at.offset)
                 .map_err(|error| io_error(&path, "truncate", error))?;
             self.sync_file(&file, &path)?;
             let _ = writeln!(
                 io::stderr().lock(),
-                "Warning: {warning}; truncated damaged final record"
+                "Warning: {tail}; truncated damaged log suffix"
             );
         } else {
             self.sync_file(&file, &path)?;
@@ -257,7 +257,7 @@ impl<L: FileLayer> FileJournal<L> {
             active.trace,
             active.committed_now,
         ))?;
-        let data = frame::encode(sequence, &payload)?;
+        let data = frame::encode(sequence, sequence, &payload)?;
         let snapshot_header = header(active.id, Kind::Snapshot, &active.schema, sequence)?;
         let successor = self.segment(
             next,
@@ -318,8 +318,13 @@ fn header(
     schema: &SchemaDescription,
     sequence: u64,
 ) -> Result<Vec<u8>, JournalError> {
+    let synced_through = match kind {
+        Kind::Log => sequence.saturating_sub(1),
+        Kind::Snapshot => sequence,
+    };
     frame::encode(
         sequence,
+        synced_through,
         &codec::encode(&codec::header_value(id, kind, schema))?,
     )
 }
@@ -378,7 +383,11 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
             };
             successor(sequence)?;
             let payload = codec::encode(&codec::commit_value(commit, checkpoint))?;
-            let record = frame::encode(sequence, &payload)?;
+            let synced_through = match &self.state {
+                State::Loaded(active) => active.durable,
+                _ => 0,
+            };
+            let record = frame::encode(sequence, synced_through, &payload)?;
             let id = if let Some(id) = existing {
                 id
             } else {

@@ -13,13 +13,10 @@ fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
     runtime().block_on(async {
         let (writes, _write_queue) = mpsc::channel(1);
         let (reads, mut queued) = mpsc::channel(1);
-        let handle = WriterHandle(
-            Arc::new(Handles(Arc::new(Queue {
-                senders: Mutex::new(Some(Senders { writes, reads })),
-                started: AtomicBool::new(true),
-            }))),
-            thread::current().id(),
-        );
+        let handle = WriterHandle(Arc::new(Handles(Arc::new(Queue {
+            senders: Mutex::new(Some(Senders { writes, reads })),
+            started: AtomicBool::new(true),
+        }))));
         let expired = Instant::now() - Duration::from_secs(1);
         assert!(matches!(
             handle
@@ -93,7 +90,7 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
         Some(engine::FaultReplay {
             id: engine::TraceId(0),
             now: 123,
-            seed: 456
+            seed: 0
         })
     );
     handle.close();
@@ -116,6 +113,10 @@ fn a_drain_keeps_replay_inputs_for_the_latest_256_failures() {
     impl Served for FailingReactions {
         fn requests() -> &'static [Request<Self>] {
             &[]
+        }
+
+        fn has_pending_after(&self) -> bool {
+            self.queue.has_pending(&self.store)
         }
 
         fn run_after_with(
@@ -155,7 +156,7 @@ fn a_drain_keeps_replay_inputs_for_the_latest_256_failures() {
     let mut times = 1..;
     let mut seeds = 1000..;
     let log = Log::start(io::sink(), || {}).unwrap();
-    let (writes, queue) = mpsc::channel(1);
+    let (writes, _write_queue) = mpsc::channel(1);
     let (reads, _read_queue) = mpsc::channel(1);
     let admission = Queue {
         senders: Mutex::new(Some(Senders { writes, reads })),
@@ -180,7 +181,7 @@ fn a_drain_keeps_replay_inputs_for_the_latest_256_failures() {
         &workers.release,
         &log,
     );
-    workers.drain(&mut batch, &queue).unwrap();
+    workers.drain(&mut batch).unwrap();
     let app = workers.read().unwrap();
     assert!(app.queue.pending(&app.store).unwrap().is_empty());
     let failed = app.queue.failed(&app.store).unwrap();
@@ -281,4 +282,50 @@ fn dropping_the_last_handle_stops_an_idle_writer() {
     drop(handle);
     runtime().block_on(async { time::timeout(WAIT, done).await.unwrap().unwrap().unwrap() });
     thread.join().unwrap();
+}
+
+#[test]
+fn a_waiting_writer_closes_the_turnstile_to_overlapping_readers() {
+    let admission = Queue {
+        senders: Mutex::new(None),
+        started: AtomicBool::new(false),
+    };
+    let log = Log::start(io::sink(), || {}).unwrap();
+    let workers = Workers {
+        app: RwLock::new(App::default()),
+        turnstile: Mutex::new(()),
+        sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
+        release: Release::new(),
+        log: &log,
+        admission: &admission,
+    };
+    thread::scope(|scope| {
+        let first = workers.read_request().unwrap();
+        let overlapping = workers.read_request().unwrap();
+        let (entered, entries) = channel();
+        let writer = entered.clone();
+        let workers = &workers;
+        scope.spawn(move || {
+            let _app = workers.write().unwrap();
+            writer.send("writer").unwrap();
+        });
+
+        let deadline = Instant::now() + WAIT;
+        while workers.turnstile.try_lock().is_ok() {
+            assert!(
+                Instant::now() < deadline,
+                "waiting writer never closed the turnstile"
+            );
+            thread::yield_now();
+        }
+        scope.spawn(move || {
+            let _app = workers.read_request().unwrap();
+            entered.send("reader").unwrap();
+        });
+        drop(first);
+        assert!(entries.try_recv().is_err());
+        drop(overlapping);
+        assert_eq!(entries.recv_timeout(WAIT), Ok("writer"));
+        assert_eq!(entries.recv_timeout(WAIT), Ok("reader"));
+    });
 }

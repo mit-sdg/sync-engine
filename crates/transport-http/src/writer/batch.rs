@@ -38,8 +38,10 @@ impl<'a> Batch<'a> {
         writes_waiting: bool,
         sync: impl FnOnce() -> Result<u64, Fault>,
     ) -> Result<(), ServeError> {
+        self.release.advance(sequences.durable);
         let writes = sequences.committed - sequences.durable;
         if writes == 0 {
+            self.oldest = None;
             return Ok(());
         }
         let oldest = self.oldest.get_or_insert_with(Instant::now);

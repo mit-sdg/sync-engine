@@ -22,8 +22,8 @@ impl Served for App {
                 &[],
                 Shape::Null,
                 Shape::Null,
-                |app: &App, now, seed, _| {
-                    Reply::Faulted(app.traces.record(Fault::execution("test"), now, seed))
+                |app: &App, now, _| {
+                    Reply::Faulted(app.traces.record(Fault::execution("test"), now, 0))
                 },
             )]
         });
