@@ -39,6 +39,11 @@ only automatic repair is truncating a torn final record.
    file is followed by a directory sync.
 5. **Failure:** an append or sync error is returned to the engine, which
    stops the app (step 1); the journal never retries a failed sync.
+   **Typed errors:** step 1's `Journal` returns `String` errors; replace
+   them with a typed error in the engine (a stable kind for each case:
+   locked, input or output failed, corrupt with file, offset, and
+   sequence, another store's file, an incompatible schema with the
+   differences, a broken promise after loading) and use it throughout.
 6. **Inspection:** a small binary, `persistence` (or a subcommand the forum
    can call), reading a data directory without the app's code: `dump` (the
    state as JSON, now or `--until <seq>`), `log` (each flow's sequence,
