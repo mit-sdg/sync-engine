@@ -43,3 +43,28 @@ To refresh the Blog snapshot, run
 `UPDATE_EXPECTED=1 cargo test -p transport-http --test http generated_blog_client`.
 The [HTTP transport plan](../../notes/engine/07-http-transport.md) specifies
 the wire contract.
+
+The server accepts up to `Settings::connection_limit` connections at once
+(128 by default). Each occupies a slot through keep-alive and response
+delivery. Set the proxy's upstream connection and keep-alive limits with that
+budget in mind. Configure a downstream response-write timeout that closes the
+corresponding upstream connection when the client stalls. Also set an upstream
+response deadline suitable for the app's flows. The server enforces its own
+header and body read deadlines and starts the one-second response grace when
+the writer finishes draining.
+
+Use the browser's serialized origin for each origin setting, including any
+non-default port and omitting the trailing slash. Status overrides apply to
+application replies. Hyper handles malformed framing before it reaches the
+API service, so those responses can omit API headers and request logs.
+
+JSON numbers must represent integers within ±(2⁵³−1). Send decimal values as
+plain decimal strings. A decimal input also accepts an integer. A generated
+request whose answer contains an out-of-range integer faults before commit.
+Faults carry an engine `trace` whose stored fault has the flow's `now` and
+`seed`. Transport failure IDs start with `http-`. If rendering or issuing a
+cookie fails after commit, the 500 answer includes `"committed": true`.
+
+The logging thread writes to stderr. The server drops log lines when the
+256-line handoff fills and reports the count when the sink resumes. Shutdown
+allows up to 100 ms for a final log flush.

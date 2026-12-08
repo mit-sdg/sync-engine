@@ -15,9 +15,9 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 # Stream bounded request bodies and return JSON bodies.
 http-body-util = "0.1"
 # Drive connections, timers, shutdown signals and writer handoffs.
-tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "signal", "sync"] }
+tokio = { version = "1", features = ["rt", "net", "time", "signal", "sync"] }
 # Decode JSON scalars and write JSON strings and exact numbers.
-serde_json = { version = "1", features = ["arbitrary_precision"] }
+serde_json = "1"
 # Draw flow seeds and secret entropy from the OS.
 getrandom = "0.4"
 

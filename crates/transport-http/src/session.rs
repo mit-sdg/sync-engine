@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use engine::{
     Code,
-    wire::{Shape, Value},
+    wire::{MAX_SAFE_INTEGER, Shape, Value},
 };
 use hyper::{
     HeaderMap,
@@ -11,9 +11,52 @@ use hyper::{
 
 use crate::{SessionCookie, contract::required_shape};
 
+const MAX_COOKIE_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Token {
+    Text,
+    Bytes,
+}
+
+impl Token {
+    pub fn from_shape(shape: &Shape) -> Option<Self> {
+        match shape {
+            Shape::Text => Some(Self::Text),
+            Shape::List(inner) if **inner == Shape::Integer => Some(Self::Bytes),
+            _ => None,
+        }
+    }
+}
+
+enum Missing {
+    Reject,
+    Omit,
+    Null,
+}
+
+pub(crate) struct InputCookie {
+    token: Token,
+    missing: Missing,
+}
+
+impl InputCookie {
+    pub fn from_shape(shape: &Shape) -> Option<Self> {
+        let missing = match shape {
+            Shape::Optional(_) => Missing::Omit,
+            Shape::Nullable(_) => Missing::Null,
+            _ => Missing::Reject,
+        };
+        Some(Self {
+            token: Token::from_shape(required_shape(shape))?,
+            missing,
+        })
+    }
+}
+
 pub(crate) fn inject(
     binding: &SessionCookie,
-    shape: &Shape,
+    policy: &InputCookie,
     headers: &HeaderMap,
     value: &mut Value,
 ) -> Result<(), Code> {
@@ -36,12 +79,14 @@ pub(crate) fn inject(
         }
     }
     if let Some(token) = token {
-        let token = decode_token(token, required_shape(shape)).ok_or("Unauthorized")?;
+        let token = decode_token(token, policy.token).ok_or("Unauthorized")?;
         fields.push((binding.input.into(), token));
-    } else if !matches!(shape, Shape::Optional(_) | Shape::Nullable(_)) {
-        return Err("Unauthorized");
-    } else if matches!(shape, Shape::Nullable(_)) {
-        fields.push((binding.input.into(), Value::Null));
+    } else {
+        match policy.missing {
+            Missing::Reject => return Err("Unauthorized"),
+            Missing::Omit => {}
+            Missing::Null => fields.push((binding.input.into(), Value::Null)),
+        }
     }
     Ok(())
 }
@@ -55,6 +100,9 @@ pub(crate) fn issue(
     let Value::Integer(expiry) = answer.required_field(binding.expiry).ok()? else {
         return None;
     };
+    if *expiry > MAX_SAFE_INTEGER {
+        return None;
+    }
     let expiry = u64::try_from(*expiry).ok()?;
     let token = encode_token(answer.required_field(binding.token).ok()?)?;
     let max_age = expiry.saturating_sub(now).div_ceil(1000);
@@ -81,6 +129,9 @@ fn cookie(
         "{name}={token}; Max-Age={max_age}; Path=/; Secure; HttpOnly; SameSite={same_site}"
     ))
     .ok()?;
+    if value.as_bytes().len() > MAX_COOKIE_BYTES {
+        return None;
+    }
     value.set_sensitive(true);
     Some(value)
 }
@@ -94,9 +145,11 @@ fn cookie_token(token: &str) -> bool {
 
 fn encode_token(token: &Value) -> Option<String> {
     match token {
-        Value::String(token) if cookie_token(token) => Some(token.clone()),
-        Value::List(bytes) if !bytes.is_empty() => {
-            let mut token = String::new();
+        Value::String(token) if token.len() <= MAX_COOKIE_BYTES && cookie_token(token) => {
+            Some(token.clone())
+        }
+        Value::List(bytes) if !bytes.is_empty() && bytes.len() <= MAX_COOKIE_BYTES / 2 => {
+            let mut token = String::with_capacity(bytes.len() * 2);
             for byte in bytes {
                 let Value::Integer(byte) = byte else {
                     return None;
@@ -109,11 +162,11 @@ fn encode_token(token: &Value) -> Option<String> {
     }
 }
 
-fn decode_token(token: &str, shape: &Shape) -> Option<Value> {
+fn decode_token(token: &str, kind: Token) -> Option<Value> {
     if !cookie_token(token) {
         return None;
     }
-    if matches!(shape, Shape::Text) {
+    if kind == Token::Text {
         return Some(Value::String(token.into()));
     }
     let (pairs, remainder) = token.as_bytes().as_chunks::<2>();

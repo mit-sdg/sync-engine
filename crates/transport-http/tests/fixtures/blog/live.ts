@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createClient } from "./client";
+import { createClient, type Decimal } from "./client";
 
 const baseUrl = Bun.argv[2];
 const originalFetch = globalThis.fetch;
@@ -54,7 +54,10 @@ try {
   });
   assert.deepEqual(await client.requests.postCount({}), { ok: true, value: 2 });
 
-  const fault = await client.requests.unsafeInteger({});
+  assert.deepEqual(await client.requests.echoDecimal("9007199254740991.5" as Decimal), {
+    ok: true, value: "9007199254740991.5",
+  });
+  const fault = await client.requests.unsafeChoices({});
   assert(!fault.ok && fault.error === "InternalError" && fault.trace);
   assert.deepEqual(await client.requests.logout({}), { ok: true, value: { ok: true } });
   assert.equal(cookie, undefined);

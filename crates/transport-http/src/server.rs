@@ -1,5 +1,7 @@
 use std::{
     future::{Future, poll_fn},
+    io,
+    net::Ipv6Addr,
     pin::pin,
     sync::{
         Arc,
@@ -11,8 +13,8 @@ use std::{
 
 use engine::{Fault, Served};
 use hyper::{
-    Uri,
     header::{self, HeaderValue},
+    http::uri::Authority,
     server::conn::http1,
     service::service_fn,
 };
@@ -21,11 +23,13 @@ use tokio::{
     net::{TcpListener, TcpStream},
     sync::{Semaphore, watch},
     task::JoinSet,
+    time,
 };
 
 use crate::{
     Contract, ServeError, Settings,
     http::Http,
+    log::Log,
     writer::{self, Entropy},
 };
 
@@ -35,6 +39,16 @@ pub fn serve<A: Served>(
     contract: Contract,
     settings: Settings<A>,
     shutdown: impl Future<Output = ()>,
+) -> Result<(), ServeError> {
+    serve_with_log(start, contract, settings, shutdown, io::stderr())
+}
+
+fn serve_with_log<A: Served>(
+    start: impl FnOnce(u64, u64, Entropy) -> Result<A, Fault> + Send + 'static,
+    contract: Contract,
+    settings: Settings<A>,
+    shutdown: impl Future<Output = ()>,
+    sink: impl io::Write + Send + 'static,
 ) -> Result<(), ServeError> {
     let routes = contract.routes::<A>().map_err(ServeError::Contract)?;
     let origins = std::iter::once(&settings.public_origin)
@@ -46,6 +60,26 @@ pub fn serve<A: Served>(
             "Queue size is outside Tokio's supported range",
         ));
     }
+    if settings.connection_limit == 0 || settings.body_limit == 0 {
+        return Err(ServeError::Settings(
+            "Connection and body limits must be nonzero",
+        ));
+    }
+    let now = time::Instant::now();
+    for duration in [
+        settings.header_timeout,
+        settings.body_timeout,
+        settings.queue_timeout,
+    ] {
+        if duration.is_zero()
+            || duration.as_millis() >= u128::from(u64::MAX - 2)
+            || now.checked_add(duration).is_none()
+        {
+            return Err(ServeError::Settings(
+                "Timeout is outside the supported range",
+            ));
+        }
+    }
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -53,6 +87,7 @@ pub fn serve<A: Served>(
             let signals = signals()?;
             let listener = TcpListener::bind(settings.bind).await?;
             let bound = listener.local_addr()?;
+            let (log, log_done) = Log::start(sink)?;
             let writer::Writer {
                 handle,
                 mut done,
@@ -61,6 +96,7 @@ pub fn serve<A: Served>(
                 start,
                 settings.queue_size,
                 writer::Sources::new(settings.clock, settings.seed),
+                log.clone(),
             )?;
             let http = Arc::new(Http {
                 contract,
@@ -72,11 +108,14 @@ pub fn serve<A: Served>(
                 queue_timeout: settings.queue_timeout,
                 writer: handle.clone(),
                 trace: AtomicU64::new(0),
+                log,
+                connection_failed: AtomicBool::new(false),
             });
             let (closing, close) = watch::channel(false);
             let mut connections = JoinSet::new();
             let mut stop = pin!(race(shutdown, signals));
             let mut writer_result = None;
+            let mut accept_retry = pin!(time::sleep(Duration::ZERO));
             (settings.on_listening)(bound, handle.clone());
             let result = loop {
                 let event = poll_fn(|cx| {
@@ -90,10 +129,17 @@ pub fn serve<A: Served>(
                             result.unwrap_or(Err(ServeError::WriterStopped)),
                         ));
                     }
-                    if connections.poll_join_next(cx).is_ready() && !connections.is_empty() {
-                        cx.waker().wake_by_ref();
+                    if let Poll::Ready(Some(result)) = connections.poll_join_next(cx) {
+                        return Poll::Ready(Event::Connection(result));
                     }
-                    listener.poll_accept(cx).map(Event::Accepted)
+                    // Each task holds its admission slot until it is reaped.
+                    if connections.len() < settings.connection_limit
+                        && accept_retry.as_mut().poll(cx).is_ready()
+                    {
+                        listener.poll_accept(cx).map(Event::Accepted)
+                    } else {
+                        Poll::Pending
+                    }
                 })
                 .await;
                 match event {
@@ -112,9 +158,12 @@ pub fn serve<A: Served>(
                             settings.header_timeout,
                         ));
                     }
+                    Event::Connection(result) => observe_connection(&http, result),
                     Event::Accepted(Err(error)) => {
-                        writer::log(format_args!("HTTP accept failed: {error}"));
-                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        http.log.write(format_args!("HTTP accept failed: {error}"));
+                        accept_retry
+                            .as_mut()
+                            .reset(time::Instant::now() + Duration::from_millis(50));
                     }
                 }
             };
@@ -127,36 +176,73 @@ pub fn serve<A: Served>(
             };
             // A slow reader must not keep shutdown open after the writer has drained.
             let _ = tokio::time::timeout(Duration::from_secs(1), async {
-                while connections.join_next().await.is_some() {}
+                while let Some(result) = connections.join_next().await {
+                    observe_connection(&http, result);
+                }
             })
             .await;
-            connections.shutdown().await;
+            connections.abort_all();
+            while let Some(result) = connections.join_next().await {
+                observe_connection(&http, result);
+            }
+            let connection_failed = http.connection_failed.load(Ordering::Relaxed);
+            drop(http);
             let joined = thread.join().map_err(|_| ServeError::WriterStopped);
-            result.and(writer_result).and(joined)
+            // Flush ordinary sinks without letting a stalled sink hold shutdown.
+            let _ = time::timeout(Duration::from_millis(100), log_done).await;
+            result.and(writer_result).and(joined)?;
+            if connection_failed {
+                return Err(ServeError::ConnectionStopped);
+            }
+            Ok(())
         })
 }
 
 enum Event {
     Stop(std::io::Result<()>),
     Writer(Result<(), ServeError>),
-    Accepted(std::io::Result<(TcpStream, std::net::SocketAddr)>),
+    Accepted(io::Result<(TcpStream, std::net::SocketAddr)>),
+    Connection(Result<(), tokio::task::JoinError>),
+}
+
+fn observe_connection<A>(http: &Http<A>, result: Result<(), tokio::task::JoinError>) {
+    if let Err(error) = result
+        && !error.is_cancelled()
+    {
+        http.connection_failed.store(true, Ordering::Relaxed);
+        http.log
+            .write(format_args!("HTTP connection task failed: {error}"));
+    }
 }
 
 fn origin_header(origin: &str) -> Result<HeaderValue, ServeError> {
-    let error = ServeError::Settings("Origins must be exact HTTP or HTTPS origins");
-    let uri: Uri = origin.parse().map_err(|_| error)?;
-    if !matches!(uri.scheme_str(), Some("http" | "https"))
-        || !uri.authority().is_some_and(|authority| {
-            !authority.as_str().contains('@')
-                && origin.len()
-                    == uri.scheme_str().map_or(0, str::len) + 3 + authority.as_str().len()
-        })
-    {
-        return Err(ServeError::Settings(
-            "Origins must be exact HTTP or HTTPS origins",
-        ));
+    const ERROR: &str = "Origins must be exact HTTP or HTTPS origins";
+    let (scheme, authority) = origin
+        .split_once("://")
+        .ok_or(ServeError::Settings(ERROR))?;
+    let parsed: Authority = authority.parse().map_err(|_| ServeError::Settings(ERROR))?;
+    let host = parsed.host();
+    let valid_host = if let Some(ip) = host.strip_prefix('[').and_then(|ip| ip.strip_suffix(']')) {
+        ip.parse::<Ipv6Addr>().is_ok()
+    } else {
+        !host.is_empty()
+            && host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
+    };
+    let port = authority.strip_prefix(host).and_then(|suffix| {
+        if suffix.is_empty() {
+            Some(())
+        } else {
+            let digits = suffix.strip_prefix(':')?;
+            (digits.bytes().all(|byte| byte.is_ascii_digit()) && digits.parse::<u16>().is_ok())
+                .then_some(())
+        }
+    });
+    if !matches!(scheme, "http" | "https") || !valid_host || port.is_none() {
+        return Err(ServeError::Settings(ERROR));
     }
-    HeaderValue::from_str(origin).map_err(|_| ServeError::Settings("Invalid origin header"))
+    HeaderValue::from_str(origin).map_err(|_| ServeError::Settings(ERROR))
 }
 
 async fn connection<A: Served>(
@@ -233,3 +319,6 @@ fn signals() -> std::io::Result<impl Future<Output = std::io::Result<()>>> {
 fn signals() -> std::io::Result<impl Future<Output = std::io::Result<()>>> {
     Ok(tokio::signal::ctrl_c())
 }
+
+#[cfg(test)]
+mod tests;

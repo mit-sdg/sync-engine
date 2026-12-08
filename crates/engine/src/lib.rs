@@ -28,7 +28,7 @@ pub mod wire;
 
 pub use collection::{FieldRead, FieldTx, PairRow, RowSource};
 pub use dispatch::{Call, Code, DispatchTrace, Reply, RequestEnd, TraceId};
-pub use errors::{Fault, FaultKind, Promise};
+pub use errors::{Fault, FaultKind, FaultReplay, Promise};
 pub use flow::{EntropyUnavailable, Failure, Flow, Store, Time};
 pub use identity::{Origin, Ref};
 pub use keys::{Key, KeyPart};

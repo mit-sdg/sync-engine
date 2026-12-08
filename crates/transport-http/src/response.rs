@@ -9,15 +9,28 @@ use hyper::{
 };
 use serde_json::json;
 
-use crate::writer;
+use crate::log::Log;
 
 pub(crate) type Body = Full<Bytes>;
 
+pub(crate) enum Trace {
+    Engine(engine::TraceId),
+    Transport(u64),
+}
+
+impl Trace {
+    fn value(&self) -> String {
+        match self {
+            Self::Engine(id) => id.0.to_string(),
+            Self::Transport(id) => format!("http-{id}"),
+        }
+    }
+}
+
 pub(crate) struct Answer {
-    pub response: Response<Body>,
+    response: Response<Body>,
     code: Option<Code>,
-    trace: Option<String>,
-    inputs: Option<(u64, u64)>,
+    trace: Option<Trace>,
 }
 
 impl Answer {
@@ -28,7 +41,6 @@ impl Answer {
             response,
             code: None,
             trace: None,
-            inputs: None,
         }
     }
 
@@ -55,16 +67,32 @@ impl Answer {
         answer
     }
 
-    pub fn fault(trace: String, inputs: Option<(u64, u64)>) -> Self {
-        let value = json!({"error": "InternalError", "trace": trace});
+    pub fn fault(trace: Trace, committed: bool) -> Self {
+        let mut value = json!({"error": "InternalError", "trace": trace.value()});
+        if committed {
+            value["committed"] = json!(true);
+        }
         let mut answer = Self::json(
             StatusCode::INTERNAL_SERVER_ERROR,
             value.to_string().into_bytes(),
         );
         answer.code = Some("InternalError");
         answer.trace = Some(trace);
-        answer.inputs = inputs;
         answer
+    }
+
+    pub fn close(mut self) -> Self {
+        self.header(header::CONNECTION, "close");
+        self
+    }
+
+    pub fn cookie(mut self, cookie: Option<HeaderValue>) -> Self {
+        if let Some(cookie) = cookie {
+            self.response
+                .headers_mut()
+                .insert(header::SET_COOKIE, cookie);
+        }
+        self
     }
 
     pub fn preflight() -> Self {
@@ -77,12 +105,6 @@ impl Answer {
     pub fn headers(&mut self, origin: Option<&HeaderValue>, credentials: bool) {
         self.header(header::CACHE_CONTROL, "private, no-store");
         self.header(header::VARY, "Origin");
-        if matches!(
-            self.response.status(),
-            StatusCode::PAYLOAD_TOO_LARGE | StatusCode::REQUEST_TIMEOUT
-        ) {
-            self.header(header::CONNECTION, "close");
-        }
         if let Some(origin) = origin {
             self.response
                 .headers_mut()
@@ -95,49 +117,49 @@ impl Answer {
 }
 
 pub(crate) struct RequestLog<'a> {
+    log: &'a Log,
     method: &'a Method,
     path: &'a str,
     start: Instant,
     status: u16,
     code: Option<Code>,
-    trace: Option<String>,
-    inputs: Option<(u64, u64)>,
+    trace: Option<Trace>,
 }
 
 impl<'a> RequestLog<'a> {
-    pub fn new(method: &'a Method, path: &'a str) -> Self {
+    pub fn new(log: &'a Log, method: &'a Method, path: &'a str) -> Self {
         Self {
+            log,
             method,
             path,
             start: Instant::now(),
             status: 499,
             code: Some("ClientClosed"),
             trace: None,
-            inputs: None,
         }
     }
     pub fn finish(mut self, answer: Answer) -> Response<Body> {
         self.status = answer.response.status().as_u16();
         self.code = answer.code;
         self.trace = answer.trace;
-        self.inputs = answer.inputs;
         answer.response
     }
 }
 
 impl Drop for RequestLog<'_> {
     fn drop(&mut self) {
-        let replay = self
-            .inputs
-            .map_or_else(String::new, |(now, seed)| format!(" now={now} seed={seed}"));
-        writer::log(format_args!(
-            "method={} path={:?} status={} code={:?} duration_ms={} trace={}{replay}",
+        let trace = match &self.trace {
+            Some(trace @ Trace::Transport(_)) => format!("failure={}", trace.value()),
+            Some(trace @ Trace::Engine(_)) => format!("trace={}", trace.value()),
+            None => "trace=-".into(),
+        };
+        self.log.write(format_args!(
+            "method={} path={:?} status={} code={:?} duration_ms={} {trace}",
             self.method,
             self.path,
             self.status,
             self.code.unwrap_or("-"),
             self.start.elapsed().as_millis(),
-            self.trace.as_deref().unwrap_or("-"),
         ));
     }
 }

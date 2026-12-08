@@ -115,6 +115,7 @@ fn decimals_are_exact_and_accept_integers() {
     let cx = WireCx::default();
     for (value, normalized) in [
         (Value::Integer(-17), "-17"),
+        (text("1.0"), "1"),
         (Value::Decimal("-000.0100".into()), "-0.01"),
         (Value::Decimal("-00.000".into()), "0"),
         (
@@ -126,9 +127,8 @@ fn decimals_are_exact_and_accept_integers() {
         assert_eq!(decimal.as_str(), normalized);
         assert_eq!(decimal.encode(&cx), Value::Decimal(normalized.into()));
     }
-    assert!(Decimal::decode(&text("1.0"), &cx).is_err());
     for malformed in ["1.", ".5", "1.2.3", "1e2", "", "NaN", " 3"] {
-        assert!(Decimal::parse(malformed).is_err());
+        assert!(Decimal::decode(&text(malformed), &cx).is_err());
     }
 }
 

@@ -26,7 +26,10 @@ use serde_json::{Number, Value as Json};
 use tokio::{net::TcpStream, runtime::Runtime, sync::oneshot};
 use transport_http::{Settings, WriterHandle, serve};
 
-use super::{Operation, SEED, START, Step, direct, start_replay_app, support::wire_shaped};
+use super::{
+    Operation, SEED, START, Step, direct, start_replay_app,
+    support::{wire, wire_shaped},
+};
 use crate::generated::App;
 
 const COOKIE: &str = "__Host-forum";
@@ -187,8 +190,9 @@ impl Forum {
 
         if let Some(error) = fixture_error {
             response.body["error"] = Json::String(error.into());
+            return Ok(wire(&response.body));
         }
-        Ok(wire_shaped(&response.body, &request.answer))
+        Ok(wire_shaped(&response.body, &request.answer)?)
     }
 
     fn send(

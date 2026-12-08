@@ -333,18 +333,15 @@ fn sessions_issue_inject_and_clear() {
                 .split_once(';')
                 .unwrap()
                 .0;
+            let headers = [
+                ("cookie", live_cookie),
+                ("content-type", "application/json"),
+            ];
+            now.store(60_999, Ordering::Relaxed);
+            let still_valid = send(addr, Method::POST, "/api/sessionUser", &headers, "{}").await;
+            assert_eq!(still_valid.body, json!({"user": user}));
             now.store(61_000, Ordering::Relaxed);
-            let expired = send(
-                addr,
-                Method::POST,
-                "/api/sessionUser",
-                &[
-                    ("cookie", live_cookie),
-                    ("content-type", "application/json"),
-                ],
-                "{}",
-            )
-            .await;
+            let expired = send(addr, Method::POST, "/api/sessionUser", &headers, "{}").await;
             expired.error(401, "Unauthorized");
             assert_eq!(expired.headers["set-cookie"], empty_cookie);
             server.finish().unwrap();
@@ -380,6 +377,10 @@ fn input_rejects_malformed_duplicate_deep_and_unsafe_numbers() {
             "+1",
             "1.",
             "1e",
+            "1e+-2",
+            "1e--2",
+            "1.25e-1",
+            "9007199254740991.5",
             &deep,
         ] {
             send(
@@ -393,10 +394,10 @@ fn input_rejects_malformed_duplicate_deep_and_unsafe_numbers() {
             .error(400, "BadInput");
         }
         let answer = send(server.addr, Method::POST, "/api/echo", &headers,
-            r#"{"numbers":[9007199254740991,-9007199254740991,1.25e-1],"present":null,"text":"\u0041"}"#).await;
+            r#"{"numbers":[9007199254740991,-9007199254740991,1.25e2],"present":null,"text":"\u0041"}"#).await;
         assert_eq!(
             answer.body,
-            json!({"numbers":[9007199254740991i64,-9007199254740991i64,0.125],"present":null,"text":"A"})
+            json!({"numbers":[9007199254740991i64,-9007199254740991i64,125],"present":null,"text":"A"})
         );
         let depth_limit = format!("{}0{}", "[".repeat(64), "]".repeat(64));
         assert_eq!(
@@ -478,7 +479,11 @@ fn body_limits_and_deadlines_hold_on_the_http_stream() {
             slow_header.is_empty() || slow_header.contains("408"),
             "{slow_header}"
         );
-        assert!(start.elapsed() >= Duration::from_millis(130));
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed >= Duration::from_millis(130) && elapsed < Duration::from_secs(2),
+            "{elapsed:?}"
+        );
         assert_eq!(get(addr, "/health/live").await.status, 200);
         server.finish().unwrap();
     });
@@ -544,7 +549,12 @@ fn text_cookie_round_trips_and_never_issues_invalid_cookie_values() {
         });
         server.ready().await;
         let addr = server.addr;
-        let issued = post(addr, "issueText", json!("text-token")).await;
+        let issued = post(
+            addr,
+            "issueText",
+            json!({"name":"ari","cookieToken":"text-token"}),
+        )
+        .await;
         assert_eq!(issued.status, 200);
         assert_eq!(issued.body, json!({}));
         let cookie = issued.headers["set-cookie"].to_str().unwrap();
@@ -563,11 +573,29 @@ fn text_cookie_round_trips_and_never_issues_invalid_cookie_values() {
             "{}",
         )
         .await;
-        assert_eq!(injected.body, true);
-        assert_eq!(post(addr, "optionalSession", json!({})).await.body, false);
-        let invalid = post(addr, "issueText", json!("text-token; Domain=example")).await;
-        assert_eq!(invalid.status, 500);
-        assert!(!invalid.headers.contains_key("set-cookie"));
+        assert_eq!(injected.body, "text-token");
+        assert_eq!(
+            post(addr, "optionalSession", json!({})).await.body,
+            "absent"
+        );
+        for (name, token) in [
+            ("invalid", "text-token; Domain=example".to_owned()),
+            ("oversized", "a".repeat(4096)),
+        ] {
+            let invalid = post(addr, "issueText", json!({"name":name,"cookieToken":token})).await;
+            assert_eq!(invalid.status, 500);
+            assert_eq!(invalid.body["error"], "InternalError");
+            assert_eq!(invalid.body["committed"], true);
+            assert!(invalid.body["trace"].as_str().unwrap().starts_with("http-"));
+            assert!(!invalid.headers.contains_key("set-cookie"));
+            let lookup = post(addr, "auth/resolve", json!({"username":name})).await;
+            assert!(
+                lookup.body["user"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Accounting.Users~")
+            );
+        }
         server.finish().unwrap();
     });
 }
@@ -587,6 +615,213 @@ fn default_body_limit_accepts_one_mebibyte_and_rejects_larger_bodies() {
         let answer = send(addr, Method::POST, "/api/echo", &headers, payload).await;
         assert_eq!(answer.status, 200);
         assert_eq!(answer.body.as_str().unwrap().len(), 1024 * 1024 - 2);
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn settings_reject_invalid_origins_limits_and_deadlines_before_listening() {
+    let reject = |settings| {
+        assert!(matches!(
+            serve(
+                blog,
+                Contract::new("/api"),
+                settings,
+                std::future::ready(())
+            ),
+            Err(ServeError::Settings(_))
+        ));
+    };
+    for origin in [
+        "https://example.test:abc",
+        "https://example.test:99999",
+        "https://example.test:",
+        "https://example.test:+80",
+        "https://*.example",
+        "https://[bad]",
+        "https://user@example.test",
+        "https://",
+        "ftp://example.test",
+    ] {
+        reject(Settings {
+            allowed_origins: vec![origin.into()],
+            ..settings()
+        });
+    }
+    for invalid in [
+        Settings {
+            connection_limit: 0,
+            ..settings()
+        },
+        Settings {
+            body_limit: 0,
+            ..settings()
+        },
+        Settings {
+            queue_size: usize::MAX,
+            ..settings()
+        },
+        Settings {
+            header_timeout: Duration::MAX,
+            ..settings()
+        },
+        Settings {
+            body_timeout: Duration::MAX,
+            ..settings()
+        },
+        Settings {
+            queue_timeout: Duration::MAX,
+            ..settings()
+        },
+        Settings {
+            queue_timeout: Duration::ZERO,
+            ..settings()
+        },
+    ] {
+        reject(invalid);
+    }
+    run(async {
+        let configured = "http://[::1]:65535";
+        let server = Server::start(
+            Settings {
+                public_origin: configured.into(),
+                ..settings()
+            },
+            Hooks::default(),
+        );
+        server.ready().await;
+        let answer = send(
+            server.addr,
+            Method::GET,
+            "/health/live",
+            &[("origin", configured)],
+            "",
+        )
+        .await;
+        assert_eq!(answer.headers["access-control-allow-origin"], configured);
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn overrides_apply_only_to_application_error_codes() {
+    run(async {
+        let contract = contract()
+            .status("NotFound", 410)
+            .status("Forbidden", 451)
+            .status("BadInput", 422)
+            .status("Unauthorized", 418);
+        let server = Server::launch(settings(), contract, |now, seed, entropy| {
+            Fixture::start(Hooks::default(), now, seed, entropy)
+        });
+        server.ready().await;
+        let addr = server.addr;
+        for (code, status) in [("NotFound", 410), ("Forbidden", 451), ("BadInput", 422)] {
+            post(addr, "applicationError", json!(code))
+                .await
+                .error(status, code);
+        }
+        get(addr, "/api/missing").await.error(404, "NotFound");
+        send(
+            addr,
+            Method::GET,
+            "/health/live",
+            &[("origin", "https://evil.example")],
+            "",
+        )
+        .await
+        .error(403, "Forbidden");
+        send(
+            addr,
+            Method::POST,
+            "/api/echo",
+            &[("content-type", "application/json")],
+            "{",
+        )
+        .await
+        .error(400, "BadInput");
+        post(addr, "sessionUser", json!({}))
+            .await
+            .error(401, "Unauthorized");
+        send(
+            addr,
+            Method::POST,
+            "/api/sessionUser",
+            &[
+                ("content-type", "application/json"),
+                ("cookie", &format!("__Host-blog={}", "00".repeat(32))),
+            ],
+            "{}",
+        )
+        .await
+        .error(418, "Unauthorized");
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn exact_decimal_strings_round_trip_and_json_numbers_are_safe_integers() {
+    run(async {
+        let server = Server::start(settings(), Hooks::default());
+        server.ready().await;
+        let addr = server.addr;
+        let tiny = format!("0.{}1", "0".repeat(1024));
+        let large = format!("{}.5", "9".repeat(1024));
+        for (decimal, expected) in [
+            (json!(&tiny), tiny.as_str()),
+            (json!(&large), large.as_str()),
+            (json!("9007199254740991.5"), "9007199254740991.5"),
+            (json!("12.50"), "12.5"),
+            (json!(42), "42"),
+        ] {
+            let answer = post(addr, "echoDecimal", decimal).await;
+            assert_eq!(answer.status, 200);
+            assert_eq!(answer.body, expected);
+        }
+        post(addr, "echoDecimal", json!("1e-1000"))
+            .await
+            .error(400, "BadInput");
+        let object = json!({"$serde_json::private::Number": "123"});
+        assert_eq!(post(addr, "echo", object.clone()).await.body, object);
+        let answer = send(
+            addr,
+            Method::POST,
+            "/api/echo",
+            &[("content-type", "application/json")],
+            "900719925474099100000000000000e-14",
+        )
+        .await;
+        assert_eq!(answer.body, json!(9007199254740991i64));
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn noncredentialed_cors_reflects_origin_on_post_and_preflight() {
+    run(async {
+        let server = Server::start(settings(), Hooks::default());
+        server.ready().await;
+        for (method, status) in [(Method::OPTIONS, 204), (Method::POST, 200)] {
+            let answer = send(
+                server.addr,
+                method,
+                "/api/echo",
+                &[
+                    ("origin", FRONTEND),
+                    ("access-control-request-method", "POST"),
+                    ("content-type", "application/json"),
+                ],
+                "{}",
+            )
+            .await;
+            assert_eq!(answer.status, status);
+            assert_eq!(answer.headers["access-control-allow-origin"], FRONTEND);
+            assert!(
+                !answer
+                    .headers
+                    .contains_key("access-control-allow-credentials")
+            );
+        }
         server.finish().unwrap();
     });
 }

@@ -1,5 +1,5 @@
 use std::{
-    io::Write,
+    io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream},
     sync::{
         Arc,
@@ -193,15 +193,6 @@ fn errors_report_commit_conventions_and_app_fault_traces() {
                 .unwrap()
                 .contains(other)
         );
-        let unsafe_reply = post(addr, "unsafeInteger", json!({})).await;
-        assert_eq!(unsafe_reply.status, 500);
-        assert_eq!(unsafe_reply.body["error"], "InternalError");
-        assert!(
-            unsafe_reply.body["trace"]
-                .as_str()
-                .unwrap()
-                .starts_with("http-")
-        );
         server.finish().unwrap();
     });
 }
@@ -226,6 +217,7 @@ fn shutdown_stops_accepting_and_drains_queued_requests_and_after_runs() {
         server.ready().await;
         let addr = server.addr;
         let author = register(addr, "ari").await;
+        let stalled = stalled_response(addr).await;
         let created = post(addr, "createPost", json!({"author":author,"body":"first"})).await;
         assert_eq!(created.status, 200, "reply must be delivered before after");
         entered(&gate).await;
@@ -240,48 +232,17 @@ fn shutdown_stops_accepting_and_drains_queued_requests_and_after_runs() {
         first(&mut clients).await.error(503, "Unavailable");
         server.stop_accepting();
         wait_closed(addr).await;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1200), clients.join_next())
+                .await
+                .is_err()
+        );
         gate.release();
         assert_eq!(first(&mut clients).await.status, 200);
+        // Keep the peer open until the server has enforced its shutdown grace.
         server.finish().unwrap();
-        assert_eq!(seeds.load(Ordering::Relaxed), 12); // Startup, register, and two posts with four after runs each.
-    });
-}
-
-#[test]
-fn only_a_still_queued_request_can_time_out() {
-    run(async {
-        let gate = Arc::new(Gate::default());
-        let server = Server::start(
-            Settings {
-                queue_timeout: Duration::from_millis(100),
-                ..settings()
-            },
-            Hooks {
-                after_commit: Some(gate.clone()),
-                ..Hooks::default()
-            },
-        );
-        server.ready().await;
-        let addr = server.addr;
-        let author = register(addr, "ari").await;
-        let claimed = post_task(
-            addr,
-            "createPost",
-            json!({"author":author,"body":"claimed"}),
-        );
-        entered(&gate).await;
-        post(
-            addr,
-            "createPost",
-            json!({"author":author,"body":"must not run"}),
-        )
-        .await
-        .error(503, "Unavailable");
-        assert!(!claimed.is_finished());
-        gate.release();
-        assert_eq!(claimed.await.unwrap().status, 200);
-        assert_eq!(post(addr, "postCount", json!({})).await.body, 1);
-        server.finish().unwrap();
+        drop(stalled);
+        assert_eq!(seeds.load(Ordering::Relaxed), 13); // Startup, register, large reply, and two posts with four after runs each.
     });
 }
 
@@ -444,7 +405,6 @@ fn concurrent_mixed_requests_all_answer_and_agree_with_final_state() {
 fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
     use std::{
         future::pending,
-        io::{BufRead, BufReader},
         process::{Command, Stdio},
     };
     use transport_http::serve;
@@ -454,6 +414,8 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
         let settings = Settings {
             bind: ([127, 0, 0, 1], 0).into(),
             on_listening: Box::new(|addr, _| println!("listening {addr}")),
+            clock: Box::new(|| 2),
+            seed: Box::new(|| Ok(3)),
             ..settings()
         };
         let result = serve(
@@ -511,6 +473,8 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
         let trace = fault.body["trace"].as_str().unwrap().to_owned();
         let panic = post(addr, "panic", json!({})).await;
         assert_eq!(panic.status, 500);
+        let failure = panic.body["trace"].as_str().unwrap();
+        assert!(failure.starts_with("http-"));
         assert!(
             Command::new("kill")
                 .args(["-TERM", &child.id().to_string()])
@@ -524,6 +488,12 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
             .unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{stderr}");
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.ends_with(&format!("failure={failure}"))),
+            "{stderr}"
+        );
         for secret in ["cookie-secret", "query-secret", "body-secret"] {
             assert!(!stderr.contains(secret), "{stderr}");
         }
@@ -550,7 +520,11 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
             "{stderr}"
         );
         assert!(
-            lines[1].contains(&format!("trace={trace} now=")) && lines[1].contains(" seed="),
+            lines[1].ends_with(&format!("trace={trace}"))
+                && stderr.lines().any(|line| line
+                    == format!(
+                        "application fault trace={trace} request=\"register\" now=2 seed=3"
+                    )),
             "{stderr}"
         );
     });
@@ -670,6 +644,195 @@ fn in_process_work_shares_queue_capacity_and_drains_at_shutdown() {
         gate.release();
         assert_eq!(running.await.unwrap().status, 200);
         assert_eq!(first(&mut callers).await, Ok(42));
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn unsafe_wire_answer_faults_before_committing_generated_request() {
+    run(async {
+        let now = 123;
+        let server = Server::start(
+            Settings {
+                clock: Box::new(move || now),
+                seed: Box::new(|| Ok(42)),
+                ..settings()
+            },
+            Hooks::default(),
+        );
+        server.ready().await;
+        let addr = server.addr;
+        let before = post(addr, "topicNames", json!({})).await.body;
+        let fault = post(addr, "unsafeChoices", json!({})).await;
+        assert_eq!(fault.status, 500);
+        assert_eq!(fault.body["error"], "InternalError");
+        assert!(fault.body.get("committed").is_none());
+        let id = engine::TraceId(fault.body["trace"].as_str().unwrap().parse().unwrap());
+        let (kind, replay) = server
+            .writer
+            .run(move |app, _, _| {
+                let trace = engine::Served::trace(app, id).unwrap();
+                (trace.kind, trace.replay())
+            })
+            .unwrap();
+        assert_eq!(kind, engine::FaultKind::InvalidWireAnswer);
+        assert_eq!(replay, Some(engine::FaultReplay { id, now, seed: 42 }));
+        let after = post(addr, "topicNames", json!({})).await.body;
+        assert_eq!(after, before);
+        let safe = post(
+            addr,
+            "recordChoices",
+            json!({"choices":[9007199254740991i64]}),
+        )
+        .await;
+        assert_eq!(safe.status, 200);
+        assert!(
+            post(addr, "topicNames", json!({}))
+                .await
+                .body
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["name"] == "Recorded")
+        );
+        server.finish().unwrap();
+    });
+}
+
+fn raw_socket(addr: SocketAddr, request: &str) -> BufReader<TcpStream> {
+    let mut socket = TcpStream::connect(addr).unwrap();
+    socket.set_read_timeout(Some(WAIT)).unwrap();
+    socket.write_all(request.as_bytes()).unwrap();
+    BufReader::new(socket)
+}
+
+fn response_head(socket: &mut BufReader<TcpStream>) -> String {
+    let mut head = String::new();
+    loop {
+        let start = head.len();
+        assert!(socket.read_line(&mut head).unwrap() > 0, "{head}");
+        if &head[start..] == "\r\n" {
+            return head;
+        }
+    }
+}
+
+async fn stalled_response(addr: SocketAddr) -> BufReader<TcpStream> {
+    spawn_blocking(move || {
+        let mut socket = raw_socket(addr, "POST /api/largeReply HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}");
+        let head = response_head(&mut socket);
+        assert!(head.starts_with("HTTP/1.1 200") && head.contains("content-length: 16777218"), "{head}");
+        socket
+    }).await.unwrap()
+}
+
+#[test]
+fn admits_mixed_connections_only_when_a_slot_opens() {
+    run(async {
+        let server = Server::start(
+            Settings {
+                connection_limit: 3,
+                ..settings()
+            },
+            Hooks::default(),
+        );
+        server.ready().await;
+        let addr = server.addr;
+        let stalled = stalled_response(addr).await;
+        let upload = spawn_blocking(move || {
+            let mut socket = raw_socket(addr, "POST /api/echo HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n");
+            assert!(response_head(&mut socket).starts_with("HTTP/1.1 100"));
+            socket
+        }).await.unwrap();
+        let mut keep_alive = spawn_blocking(move || {
+            let mut socket = raw_socket(
+                addr,
+                "GET /health/ready HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            );
+            assert!(response_head(&mut socket).starts_with("HTTP/1.1 200"));
+            let mut body = [0; 2];
+            socket.read_exact(&mut body).unwrap();
+            assert_eq!(&body, b"{}");
+            socket
+        })
+        .await
+        .unwrap();
+        let mut extra = raw_socket(
+            addr,
+            "GET /health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        );
+        let mut extra = spawn_blocking(move || response_head(&mut extra));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut extra)
+                .await
+                .is_err()
+        );
+        // The admitted keep-alive connection can still dispatch a new request.
+        spawn_blocking(move || {
+            keep_alive.get_mut().write_all(b"POST /api/echo HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 1\r\nConnection: close\r\n\r\n7").unwrap();
+            assert!(response_head(&mut keep_alive).starts_with("HTTP/1.1 200"));
+            let mut body = String::new();
+            keep_alive.read_to_string(&mut body).unwrap();
+            assert_eq!(body, "7");
+        }).await.unwrap();
+        assert!(extra.await.unwrap().starts_with("HTTP/1.1 200"));
+        drop(upload);
+        drop(stalled);
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn malformed_framing_and_unsupported_codings_close_the_connection() {
+    run(async {
+        let server = Server::start(settings(), Hooks::default());
+        server.ready().await;
+        for framing in [
+            "Content-Length: 2\r\nContent-Length: 3",
+            "Transfer-Encoding: gzip",
+            "Transfer-Encoding: gzip, chunked",
+            "Transfer-Encoding: chunked, chunked",
+            "Transfer-Encoding: gzip\r\nTransfer-Encoding: chunked",
+        ] {
+            let addr = server.addr;
+            spawn_blocking(move || {
+                let mut socket = raw_socket(addr, &format!(
+                    "POST /api/echo HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n{framing}\r\n\r\n"
+                ));
+                let mut answer = String::new();
+                socket.read_to_string(&mut answer).unwrap();
+                assert!(answer.starts_with("HTTP/1.1 400"), "{framing}: {answer}");
+            }).await.unwrap();
+            assert_eq!(get(server.addr, "/health/ready").await.status, 200);
+        }
+        server.finish().unwrap();
+    });
+}
+
+#[test]
+fn rejected_uploads_deliver_403_and_415_and_close() {
+    run(async {
+        let server = Server::start(settings(), Hooks::default());
+        server.ready().await;
+        let addr = server.addr;
+        for (header, status, code) in [
+            ("Origin: https://evil.example", 403, "Forbidden"),
+            ("Content-Type: text/plain", 415, "UnsupportedMediaType"),
+        ] {
+            spawn_blocking(move || {
+                let mut socket = raw_socket(addr, &format!(
+                    "POST /api/echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n{header}\r\n\r\n{{"
+                ));
+                let head = response_head(&mut socket);
+                assert!(head.starts_with(&format!("HTTP/1.1 {status}")), "{head}");
+                assert!(head.contains("connection: close"), "{head}");
+                let mut body = String::new();
+                socket.read_to_string(&mut body).unwrap();
+                assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap(), json!({"error":code}));
+                // The server's FIN still leaves a bounded window to discard the upload.
+                socket.get_mut().write_all(&[b'x'; 8192]).unwrap();
+            }).await.unwrap();
+        }
         server.finish().unwrap();
     });
 }

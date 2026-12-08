@@ -3,11 +3,26 @@ use std::{collections::BTreeMap, error::Error, fmt};
 use engine::{Code, Request, Served, wire::Shape};
 use hyper::{StatusCode, Uri, header::HeaderName};
 
+use crate::session::{self, InputCookie, Token};
+
 /// The app's HTTP paths, session binding, and error status overrides.
 pub struct Contract {
     base: &'static str,
     pub(crate) session: Option<SessionCookie>,
     statuses: Vec<(Code, u16)>,
+}
+
+pub(crate) struct Route<A: 'static> {
+    pub request: &'static Request<A>,
+    pub session: Option<InputCookie>,
+    pub cookie: CookieAction,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum CookieAction {
+    None,
+    Issue,
+    Clear,
 }
 
 /// The request and wire fields that manage a session cookie.
@@ -63,6 +78,7 @@ impl Contract {
         self
     }
 
+    /// Overrides the status of an application error.
     pub fn status(mut self, code: Code, status: u16) -> Self {
         self.statuses.push((code, status));
         self
@@ -72,9 +88,7 @@ impl Contract {
         self.routes::<A>().map(|_| ())
     }
 
-    pub(crate) fn routes<A: Served>(
-        &self,
-    ) -> Result<BTreeMap<String, &'static Request<A>>, ContractError> {
+    pub(crate) fn routes<A: Served>(&self) -> Result<BTreeMap<String, Route<A>>, ContractError> {
         let mut issues = Vec::new();
         if !self.base.is_empty() && !valid_path(self.base) {
             issues.push(ContractIssue::BasePath(self.base));
@@ -87,8 +101,35 @@ impl Contract {
             if address.is_empty() || address.starts_with('/') || !valid_path(&format!("/{address}"))
             {
                 issues.push(ContractIssue::Address(request.address));
-            } else if matches!(path.as_str(), "/health/live" | "/health/ready")
-                || routes.insert(path.clone(), request).is_some()
+                continue;
+            }
+            let (session, cookie) =
+                self.session
+                    .as_ref()
+                    .map_or((None, CookieAction::None), |binding| {
+                        let cookie = if binding.issue == request.name {
+                            CookieAction::Issue
+                        } else if binding.clear.contains(&request.name) {
+                            CookieAction::Clear
+                        } else {
+                            CookieAction::None
+                        };
+                        (
+                            field(&request.input, binding.input).and_then(InputCookie::from_shape),
+                            cookie,
+                        )
+                    });
+            if matches!(path.as_str(), "/health/live" | "/health/ready")
+                || routes
+                    .insert(
+                        path.clone(),
+                        Route {
+                            request,
+                            session,
+                            cookie,
+                        },
+                    )
+                    .is_some()
             {
                 issues.push(ContractIssue::DuplicatePath(path));
             }
@@ -153,13 +194,15 @@ impl SessionCookie {
             .name
             .strip_prefix("__Host-")
             .is_some_and(|suffix| HeaderName::from_bytes(suffix.as_bytes()).is_ok())
+            || session::clear(self, false).is_none()
         {
             issues.push(ContractIssue::CookieName(self.name));
         }
         let issue = requests.iter().find(|request| request.name == self.issue);
-        let token = issue.and_then(|request| field(&request.answer, self.token));
+        let token =
+            issue.and_then(|request| Token::from_shape(field(&request.answer, self.token)?));
         if let Some(issue) = issue {
-            if !token.is_some_and(token_shape) {
+            if token.is_none() {
                 issues.push(ContractIssue::TokenField(self.token));
             }
             if !matches!(
@@ -176,9 +219,8 @@ impl SessionCookie {
         for request in requests {
             if let Some(shape) = field(&request.input, self.input) {
                 found = true;
-                if !token_shape(required_shape(shape))
-                    || token
-                        .is_some_and(|token| token_shape(token) && token != required_shape(shape))
+                if Token::from_shape(required_shape(shape))
+                    .is_none_or(|kind| token.is_some_and(|token| token != kind))
                 {
                     issues.push(ContractIssue::InputShape(request.name, self.input));
                 }
@@ -207,14 +249,9 @@ pub(crate) fn field<'a>(shape: &'a Shape, name: &str) -> Option<&'a Shape> {
         .find(|(field, _)| *field == name)
         .map(|(_, shape)| shape)
 }
-
-pub(crate) fn required_shape(shape: &Shape) -> &Shape {
-    match shape {
-        Shape::Optional(inner) | Shape::Nullable(inner) => required_shape(inner),
-        shape => shape,
+pub(crate) fn required_shape(mut shape: &Shape) -> &Shape {
+    while let Shape::Optional(inner) | Shape::Nullable(inner) = shape {
+        shape = inner;
     }
-}
-
-fn token_shape(shape: &Shape) -> bool {
-    matches!(shape, Shape::Text) || matches!(shape, Shape::List(inner) if **inner == Shape::Integer)
+    shape
 }

@@ -12,7 +12,7 @@ macro_rules! declare {
         impl App {
             $(
                 pub fn $method(&mut self, now: u64, seed: u64, input: $input) -> Reply<$answer, $error> {
-                    self.run_request(now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body)
+                    self.run_request(now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body, |answer, _, _| answer)
                 }
             )*
         }

@@ -16,6 +16,8 @@ pub use identities::WireCx;
 #[cfg(debug_assertions)]
 pub(crate) use identities::compare_value;
 
+pub const MAX_SAFE_INTEGER: i128 = (1 << 53) - 1;
+
 /// A transport-independent value, without floating-point numbers.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Value {
@@ -45,9 +47,8 @@ impl Value {
 
     /// Checks that all integers fit the JavaScript safe integer range.
     pub fn has_only_safe_integers(&self) -> bool {
-        const MAX_SAFE: i128 = (1 << 53) - 1;
         match self {
-            Self::Integer(number) => (-MAX_SAFE..=MAX_SAFE).contains(number),
+            Self::Integer(number) => (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(number),
             Self::List(items) => items.iter().all(Self::has_only_safe_integers),
             Self::Object(fields) => fields
                 .iter()

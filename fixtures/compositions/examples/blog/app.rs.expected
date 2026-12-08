@@ -5305,13 +5305,14 @@ mod generated_app {
     }
     type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
     impl App {
-        fn run_request<I, A>(
+        fn run_request<I, A, B>(
             &mut self,
             now: u64,
             seed: u64,
             input: I,
             run: RunRequest<I, A>,
-        ) -> Reply<A, Code> {
+            answer: impl FnOnce(A, &WireCx, &Flow) -> B,
+        ) -> Reply<B, Code> {
             let cx = Cx {
                 states: &self.states,
                 concepts: &self.concepts,
@@ -5320,10 +5321,15 @@ mod generated_app {
             };
             let result = self.store.flow(now, seed, |flow| {
                 let result = run(&cx, flow, input);
-                runtime::request_end(flow, result)
+                match runtime::request_end(flow, result)? {
+                    RequestEnd::Answer(value) => {
+                        Ok(RequestEnd::Answer(answer(value, cx.wire, flow)))
+                    }
+                    RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
+                }
             });
             Reply::from_flow(result, |fault| {
-                runtime::record_trace(&mut self.traces, fault)
+                runtime::record_trace(&mut self.traces, fault, now, seed)
             })
         }
     }
@@ -5339,12 +5345,7 @@ mod generated_app {
             let Ok(input) = I::decode(input, app.wire()) else {
                 return Reply::Failed("BadInput");
             };
-            match app.run_request(now, seed, input, run) {
-                Reply::Answered(answer) => Reply::Answered(answer.encode(app.wire())),
-                Reply::Failed(code) => Reply::Failed(code),
-                Reply::CommittedError(code) => Reply::CommittedError(code),
-                Reply::Faulted(trace) => Reply::Faulted(trace),
-            }
+            app.run_request(now, seed, input, run, runtime::encode_answer)
         }
         macro_rules! declare {
     ($(
@@ -5360,7 +5361,7 @@ mod generated_app {
         impl App {
             $(
                 pub fn $method(&mut self, now: u64, seed: u64, input: $input) -> Reply<$answer, $error> {
-                    self.run_request(now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body)
+                    self.run_request(now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body, |answer, _, _| answer)
                 }
             )*
         }

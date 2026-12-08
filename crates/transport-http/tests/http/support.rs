@@ -203,6 +203,7 @@ impl Served for Fixture {
             let session = || Shape::Row(vec![("token", token())]);
             vec![
                 request!("register"),
+                request!("resolveAccount"),
                 request!("createPost", |app: &mut Fixture, now, seed, input| {
                     let reply = request("createPost").run(&mut app.app, now, seed, input);
                     if let Some(gate) = app.hooks.after_commit.take() {
@@ -223,6 +224,22 @@ impl Served for Fixture {
                 request!("createAnnouncement"),
                 request!("current"),
                 request!("recordChoices"),
+                Request::<Fixture>::new(
+                    "unsafeChoices",
+                    "unsafeChoices",
+                    &[],
+                    empty(),
+                    request("recordChoices").answer.clone(),
+                    true,
+                    |app, now, seed, _| {
+                        request("recordChoices").run(
+                            &mut app.app,
+                            now,
+                            seed,
+                            &object_from([("choices", Value::List(vec![Value::Integer(1 << 53)]))]),
+                        )
+                    },
+                ),
                 Request::<Fixture>::new(
                     "beginSession",
                     "beginSession",
@@ -258,10 +275,26 @@ impl Served for Fixture {
                     "issueText",
                     "issueText",
                     &[],
-                    Shape::Text,
+                    Shape::Row(vec![("name", Shape::Text), ("cookieToken", Shape::Text)]),
                     Shape::Row(vec![("session", Shape::Text), ("expiresAt", Shape::Time)]),
-                    false,
-                    |_, now, _, token| {
+                    true,
+                    |app, now, seed, input| {
+                        let Ok(token @ Value::String(_)) = input.required_field("cookieToken")
+                        else {
+                            return Reply::Failed("BadInput");
+                        };
+                        let Ok(name) = input.required_field("name") else {
+                            return Reply::Failed("BadInput");
+                        };
+                        match request("register").run(
+                            &mut app.app,
+                            now,
+                            seed,
+                            &object_from([("name", name.clone())]),
+                        ) {
+                            Reply::Answered(_) => {}
+                            other => return other,
+                        }
                         Reply::Answered(object_from([
                             ("session", token.clone()),
                             ("expiresAt", Value::Integer((now + 1200).into())),
@@ -272,13 +305,16 @@ impl Served for Fixture {
                     "optionalSession",
                     "optionalSession",
                     &[],
-                    Shape::Row(vec![("session", Shape::Nullable(Box::new(Shape::Text)))]),
-                    Shape::Boolean,
+                    Shape::Row(vec![("session", Shape::Optional(Box::new(Shape::Text)))]),
+                    Shape::Text,
                     false,
                     |_, _, _, input| {
-                        Reply::Answered(Value::Bool(
-                            matches!(input.field("session"), Ok(Some(Value::String(token))) if token == "text-token"),
-                        ))
+                        let result = match input.field("session") {
+                            Ok(None) => "absent",
+                            Ok(Some(Value::String(token))) => token,
+                            _ => "unexpected",
+                        };
+                        Reply::Answered(Value::String(result.into()))
                     },
                 ),
                 Request::<Fixture>::new(
@@ -313,17 +349,37 @@ impl Served for Fixture {
                     },
                 ),
                 Request::<Fixture>::new(
-                    "unsafeInteger",
-                    "unsafeInteger",
+                    "echoDecimal",
+                    "echoDecimal",
+                    &[],
+                    Shape::Decimal,
+                    Shape::Decimal,
+                    false,
+                    |app, _, _, input| match engine::wire::Decimal::decode(input, app.wire()) {
+                        Ok(value) => Reply::Answered(value.encode(app.wire())),
+                        Err(_) => Reply::Failed("BadInput"),
+                    },
+                ),
+                Request::<Fixture>::new(
+                    "largeReply",
+                    "largeReply",
                     &[],
                     empty(),
-                    Shape::Any,
+                    Shape::Text,
                     false,
-                    |_, _, _, _| {
-                        Reply::Answered(Value::List(vec![object_from([(
-                            "integer",
-                            Value::Integer(1 << 53),
-                        )])]))
+                    |_, _, _, _| Reply::Answered(Value::String("a".repeat(16 * 1024 * 1024))),
+                ),
+                Request::<Fixture>::new(
+                    "applicationError",
+                    "applicationError",
+                    &["Forbidden", "NotFound", "BadInput"],
+                    Shape::Text,
+                    Shape::Null,
+                    false,
+                    |_, _, _, input| match input {
+                        Value::String(code) if code == "Forbidden" => Reply::Failed("Forbidden"),
+                        Value::String(code) if code == "NotFound" => Reply::Failed("NotFound"),
+                        _ => Reply::Failed("BadInput"),
                     },
                 ),
                 Request::<Fixture>::new(

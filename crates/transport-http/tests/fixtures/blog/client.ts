@@ -3,6 +3,9 @@
 declare const millis: unique symbol;
 export type Millis = number & { readonly [millis]: true };
 
+declare const decimal: unique symbol;
+export type Decimal = string & { readonly [decimal]: true };
+
 declare const identity: unique symbol;
 export type AccountingUsersId = string & { readonly [identity]: "Accounting.Users" };
 export type PostingPostsId = string & { readonly [identity]: "Posting.Posts" };
@@ -18,6 +21,15 @@ export type Requests = {
       user: AccountingUsersId;
     };
     error: (typeof routes)["register"]["errors"][number];
+  };
+  "/auth/resolve": {
+    input: {
+      username: string;
+    };
+    answer: {
+      user: AccountingUsersId | null;
+    };
+    error: (typeof routes)["/auth/resolve"]["errors"][number];
   };
   "createPost": {
     input: {
@@ -147,6 +159,14 @@ export type Requests = {
     };
     error: (typeof routes)["recordChoices"]["errors"][number];
   };
+  "unsafeChoices": {
+    input: Record<string, never>;
+    answer: {
+      size: number;
+      choices: Array<number>;
+    };
+    error: (typeof routes)["unsafeChoices"]["errors"][number];
+  };
   "beginSession": {
     input: {
       subject: AccountingUsersId;
@@ -171,7 +191,10 @@ export type Requests = {
     error: (typeof routes)["logout"]["errors"][number];
   };
   "issueText": {
-    input: string;
+    input: {
+      name: string;
+      cookieToken: string;
+    };
     answer: {
       session: string;
       expiresAt: Millis;
@@ -180,9 +203,9 @@ export type Requests = {
   };
   "optionalSession": {
     input: {
-      session: string | null;
+      session?: string;
     };
-    answer: boolean;
+    answer: string;
     error: (typeof routes)["optionalSession"]["errors"][number];
   };
   "flowInputs": {
@@ -195,10 +218,20 @@ export type Requests = {
     answer: boolean;
     error: (typeof routes)["traceExists"]["errors"][number];
   };
-  "unsafeInteger": {
+  "echoDecimal": {
+    input: Decimal | number;
+    answer: Decimal;
+    error: (typeof routes)["echoDecimal"]["errors"][number];
+  };
+  "largeReply": {
     input: Record<string, never>;
-    answer: unknown;
-    error: (typeof routes)["unsafeInteger"]["errors"][number];
+    answer: string;
+    error: (typeof routes)["largeReply"]["errors"][number];
+  };
+  "applicationError": {
+    input: string;
+    answer: null;
+    error: (typeof routes)["applicationError"]["errors"][number];
   };
   "echo": {
     input: unknown;
@@ -226,6 +259,10 @@ const routes = {
   ["register"]: {
     path: "/api/register",
     errors: ["BadInput", "RegistrationFailed", "InternalError"],
+  },
+  ["/auth/resolve"]: {
+    path: "/api/auth/resolve",
+    errors: ["BadInput", "InternalError"],
   },
   ["createPost"]: {
     path: "/api/createPost",
@@ -283,6 +320,10 @@ const routes = {
     path: "/api/recordChoices",
     errors: ["BadInput", "InternalError"],
   },
+  ["unsafeChoices"]: {
+    path: "/api/unsafeChoices",
+    errors: ["InternalError"],
+  },
   ["beginSession"]: {
     path: "/api/beginSession",
     errors: ["InternalError"],
@@ -311,9 +352,17 @@ const routes = {
     path: "/api/traceExists",
     errors: ["InternalError"],
   },
-  ["unsafeInteger"]: {
-    path: "/api/unsafeInteger",
+  ["echoDecimal"]: {
+    path: "/api/echoDecimal",
     errors: ["InternalError"],
+  },
+  ["largeReply"]: {
+    path: "/api/largeReply",
+    errors: ["InternalError"],
+  },
+  ["applicationError"]: {
+    path: "/api/applicationError",
+    errors: ["Forbidden", "NotFound", "BadInput", "InternalError"],
   },
   ["echo"]: {
     path: "/api/echo",
@@ -424,6 +473,8 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     requests: {
       ["register"]: (input: Requests["register"]["input"]) =>
         call("register", input),
+      ["/auth/resolve"]: (input: Requests["/auth/resolve"]["input"]) =>
+        call("/auth/resolve", input),
       ["createPost"]: (input: Requests["createPost"]["input"]) =>
         call("createPost", input),
       ["renameAndReject"]: (input: Requests["renameAndReject"]["input"]) =>
@@ -452,6 +503,8 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
         call("current", input),
       ["recordChoices"]: (input: Requests["recordChoices"]["input"]) =>
         call("recordChoices", input),
+      ["unsafeChoices"]: (input: Requests["unsafeChoices"]["input"]) =>
+        call("unsafeChoices", input),
       ["beginSession"]: (input: Requests["beginSession"]["input"]) =>
         call("beginSession", input),
       ["sessionUser"]: (input: Requests["sessionUser"]["input"]) =>
@@ -466,8 +519,12 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
         call("flowInputs", input),
       ["traceExists"]: (input: Requests["traceExists"]["input"]) =>
         call("traceExists", input),
-      ["unsafeInteger"]: (input: Requests["unsafeInteger"]["input"]) =>
-        call("unsafeInteger", input),
+      ["echoDecimal"]: (input: Requests["echoDecimal"]["input"]) =>
+        call("echoDecimal", input),
+      ["largeReply"]: (input: Requests["largeReply"]["input"]) =>
+        call("largeReply", input),
+      ["applicationError"]: (input: Requests["applicationError"]["input"]) =>
+        call("applicationError", input),
       ["echo"]: (input: Requests["echo"]["input"]) =>
         call("echo", input),
       ["panic"]: (input: Requests["panic"]["input"]) =>

@@ -4,7 +4,7 @@ mod after;
 pub use after::{AfterOutcome, AfterQueue, FailedAfter};
 
 use crate::{
-    Call, Code, Fault, Flow, TraceId,
+    Call, Code, Fault, FaultKind, FaultReplay, Flow, TraceId,
     wire::{Value, Wire, WireCx},
 };
 
@@ -61,11 +61,20 @@ pub fn literal<T: Wire>(value: Value, wire: &WireCx) -> Result<T, NotFound> {
 pub fn owned<T: Clone>(value: &T) -> T {
     value.clone()
 }
-pub fn record_trace(traces: &mut Vec<Fault>, fault: Fault) -> TraceId {
+pub fn record_trace(traces: &mut Vec<Fault>, mut fault: Fault, now: u64, seed: u64) -> TraceId {
     let id = TraceId(traces.len() as u64);
+    fault.replay = Some(Box::new(FaultReplay { id, now, seed }));
     traces.push(fault);
     id
 }
+pub fn encode_answer(answer: impl Wire, wire: &WireCx, flow: &Flow) -> Value {
+    let value = answer.encode(wire);
+    if !value.has_only_safe_integers() {
+        flow.record_fault(Fault::at(FaultKind::InvalidWireAnswer, "answer"));
+    }
+    value
+}
+
 pub fn call_end<T>(result: Result<(), Exit>, output: T) -> Call<T, Code> {
     match result {
         Ok(()) => Call::Done(output),

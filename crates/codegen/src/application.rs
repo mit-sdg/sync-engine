@@ -346,23 +346,21 @@ impl App<'_> {
         {
             let _ = writeln!(out, "type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
             impl App {{
-                fn run_request<I, A>(&mut self, now: u64, seed: u64, input: I, run: RunRequest<I, A>) -> Reply<A, Code> {{
+                fn run_request<I, A, B>(&mut self, now: u64, seed: u64, input: I, run: RunRequest<I, A>, answer: impl FnOnce(A, &WireCx, &Flow) -> B) -> Reply<B, Code> {{
                     let cx = {context};
                     let result = self.store.flow(now, seed, |flow| {{
                         let result = run(&cx, flow, input);
-                        runtime::request_end(flow, result)
+                        match runtime::request_end(flow, result)? {{
+                            RequestEnd::Answer(value) => Ok(RequestEnd::Answer(answer(value, cx.wire, flow))),
+                            RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
+                        }}
                     }});
-                    Reply::from_flow(result, |fault| runtime::record_trace(&mut self.traces, fault))
+                    Reply::from_flow(result, |fault| runtime::record_trace(&mut self.traces, fault, now, seed))
                 }}
             }}
             mod request_runtime {{ use super::*; pub(super) fn dispatch<I: Wire, A: Wire>(app: &mut App, now: u64, seed: u64, input: &Value, run: RunRequest<I, A>) -> Reply<Value, Code> {{
                 let Ok(input) = I::decode(input, app.wire()) else {{ return Reply::Failed(\"BadInput\") }};
-                match app.run_request(now, seed, input, run) {{
-                    Reply::Answered(answer) => Reply::Answered(answer.encode(app.wire())),
-                    Reply::Failed(code) => Reply::Failed(code),
-                    Reply::CommittedError(code) => Reply::CommittedError(code),
-                    Reply::Faulted(trace) => Reply::Faulted(trace),
-                }}
+                app.run_request(now, seed, input, run, runtime::encode_answer)
             }}");
             out.push_str(include_str!("application/request_methods.rs.txt"));
             out.push_str("}\n");

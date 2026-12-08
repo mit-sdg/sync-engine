@@ -114,7 +114,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
             match result {
                 Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
                 Err(error) => {
-                    let trace = record_trace(traces, flow_fault(error));
+                    let trace = record_trace(traces, flow_fault(error), now, seed);
                     let archived = store.flow(now, seed, |flow| {
                         self.failed.tx(flow).set(
                             id,
@@ -127,7 +127,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
                         Ok::<_, Code>(())
                     });
                     if let Err(error) = archived {
-                        record_trace(traces, flow_fault(error));
+                        record_trace(traces, flow_fault(error), now, seed);
                         break;
                     }
                     outcomes.push(AfterOutcome::Failed { reaction, trace });

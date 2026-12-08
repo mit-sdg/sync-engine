@@ -1,15 +1,13 @@
 use std::collections::HashSet;
 
-use engine::wire::Value;
-use serde_json::Number;
+use engine::wire::{MAX_SAFE_INTEGER, Value};
 
 const MAX_DEPTH: usize = 64;
-const MAX_EXPANSION: usize = 128;
 
 pub(crate) fn decode(bytes: &[u8]) -> Option<Value> {
     let mut input = std::str::from_utf8(bytes).ok()?;
     let value = read_value(&mut input, 0)?;
-    (whitespace(input).is_empty() && value.has_only_safe_integers()).then_some(value)
+    (whitespace(input).is_empty()).then_some(value)
 }
 
 fn read_value(input: &mut &str, depth: usize) -> Option<Value> {
@@ -56,15 +54,7 @@ fn read_value(input: &mut &str, depth: usize) -> Option<Value> {
         b't' if take(input, "true") => Some(Value::Bool(true)),
         b'f' if take(input, "false") => Some(Value::Bool(false)),
         b'n' if take(input, "null") => Some(Value::Null),
-        b'-' | b'0'..=b'9' => {
-            let end = input
-                .find(|c: char| !matches!(c, '0'..='9' | '-' | '+' | 'e' | 'E' | '.'))
-                .unwrap_or(input.len());
-            let (number, rest) = input.split_at(end);
-            number.parse::<Number>().ok()?;
-            *input = rest;
-            read_number(number)
-        }
+        b'-' | b'0'..=b'9' => read_integer(input).map(Value::Integer),
         _ => None,
     }
 }
@@ -90,66 +80,65 @@ fn read_string(input: &mut &str) -> Option<String> {
     Some(string)
 }
 
-fn read_number(number: &str) -> Option<Value> {
-    if !number.contains(['.', 'e', 'E']) {
-        return number.parse().ok().map(Value::Integer);
+fn read_integer(input: &mut &str) -> Option<i128> {
+    let negative = input.starts_with('-');
+    if negative {
+        *input = &input[1..];
     }
-    let (mantissa, exponent) = match number.split_once(['e', 'E']) {
-        Some((mantissa, exponent)) => (mantissa, exponent.parse::<isize>().ok()?),
-        None => (number, 0),
-    };
-    let mantissa = mantissa.strip_prefix('-').unwrap_or(mantissa);
-    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let mut digits = format!("{integer}{fraction}");
-    let significant = digits.trim_start_matches('0');
-    let point = isize::try_from(integer.len())
-        .ok()?
-        .checked_sub(isize::try_from(digits.len() - significant.len()).ok()?)?
-        .checked_add(exponent)?;
-    let length = significant.trim_end_matches('0').len();
-    if length == 0 {
-        return Some(Value::Integer(0));
+    let integer = digits(input)?;
+    if integer.starts_with('0') && integer.len() > 1 {
+        return None;
     }
-    digits.drain(..digits.len() - significant.len());
-    digits.truncate(length);
-    let mut plain = if number.starts_with('-') {
-        String::from("-")
+    let fraction = if let Some(rest) = input.strip_prefix('.') {
+        *input = rest;
+        digits(input)?
     } else {
-        String::new()
+        ""
     };
-    let length = isize::try_from(length).ok()?;
-    if point >= length {
-        // An integral value with more than 16 significant positions is unsafe.
-        if point > 16 {
+    let exponent = if let Some(rest) = input.strip_prefix(['e', 'E']) {
+        let negative = rest.starts_with('-');
+        *input = rest.strip_prefix(['+', '-']).unwrap_or(rest);
+        let exponent: i64 = digits(input)?.parse().ok()?;
+        if negative { -exponent } else { exponent }
+    } else {
+        0
+    };
+
+    let significant = integer
+        .bytes()
+        .chain(fraction.bytes())
+        .skip_while(|&b| b == b'0');
+    let length = significant.clone().count();
+    if length == 0 {
+        return Some(0);
+    }
+    let places = exponent.checked_sub(i64::try_from(fraction.len()).ok()?)?;
+    let length = i64::try_from(length).ok()?;
+    let expanded = length.checked_add(places)?;
+    if !(1..=16).contains(&expanded) {
+        return None;
+    }
+    // Check the integral value without expanding exponent notation.
+    let mut number = 0;
+    for (position, digit) in significant.enumerate() {
+        if i64::try_from(position).ok()? < expanded {
+            number = number * 10 + i128::from(digit - b'0');
+        } else if digit != b'0' {
             return None;
         }
-        plain.push_str(&digits);
-        plain.extend(std::iter::repeat_n(
-            '0',
-            usize::try_from(point - length).ok()?,
-        ));
-        plain.parse().ok().map(Value::Integer)
-    } else {
-        if point <= 0 {
-            let zeros = point.unsigned_abs();
-            if zeros > MAX_EXPANSION {
-                return None;
-            }
-            plain.push_str("0.");
-            plain.extend(std::iter::repeat_n('0', zeros));
-            plain.push_str(&digits);
-        } else {
-            digits.insert(usize::try_from(point).ok()?, '.');
-            plain.push_str(&digits);
-        }
-        Some(Value::Decimal(plain))
     }
+    number *= 10_i128.pow(u32::try_from(places.max(0)).ok()?);
+    (number <= MAX_SAFE_INTEGER).then_some(if negative { -number } else { number })
+}
+
+fn digits<'a>(input: &mut &'a str) -> Option<&'a str> {
+    let end = input.bytes().take_while(u8::is_ascii_digit).count();
+    let (digits, rest) = input.split_at(end);
+    *input = rest;
+    (!digits.is_empty()).then_some(digits)
 }
 
 pub(crate) fn encode(value: &Value) -> Option<Vec<u8>> {
-    if !value.has_only_safe_integers() {
-        return None;
-    }
     let mut bytes = Vec::new();
     write_value(&mut bytes, value)?;
     Some(bytes)
@@ -160,15 +149,11 @@ fn write_value(bytes: &mut Vec<u8>, value: &Value) -> Option<()> {
         Value::Null => bytes.extend(b"null"),
         Value::Bool(true) => bytes.extend(b"true"),
         Value::Bool(false) => bytes.extend(b"false"),
-        Value::Integer(number) => serde_json::to_writer(bytes, number).ok()?,
-        Value::Decimal(text) => {
-            let number = text.parse::<Number>().ok()?;
-            if !read_number(text)?.has_only_safe_integers() {
-                return None;
-            }
-            serde_json::to_writer(bytes, &number).ok()?;
+        Value::Integer(number) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(number) => {
+            serde_json::to_writer(bytes, number).ok()?;
         }
-        Value::String(text) => serde_json::to_writer(bytes, text).ok()?,
+        Value::Integer(_) => return None,
+        Value::Decimal(text) | Value::String(text) => serde_json::to_writer(bytes, text).ok()?,
         Value::List(items) => {
             bytes.push(b'[');
             for (index, item) in items.iter().enumerate() {

@@ -1,5 +1,5 @@
 use std::{
-    io::{self, Write},
+    io,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Mutex,
@@ -14,32 +14,31 @@ use engine::{
 };
 use tokio::{
     sync::{mpsc, oneshot},
-    time::Instant,
+    time::{self, Instant},
 };
 
-use crate::ServeError;
+use crate::{ServeError, log::Log};
 
 pub(crate) type Entropy = fn(&mut [u8]) -> Result<(), EntropyUnavailable>;
 
 type Local<A> = Box<dyn FnOnce(&mut A, u64, u64) + Send>;
 
-pub(crate) enum Work<A: 'static> {
+enum Work<A: 'static> {
     Http(HttpWork<A>),
     Local(Local<A>),
 }
 
-pub(crate) struct HttpWork<A: 'static> {
+struct HttpWork<A: 'static> {
     pub request: &'static Request<A>,
     pub input: Value,
     pub reply: oneshot::Sender<Option<Finished>>,
-    pub deadline: Option<Instant>,
+    pub deadline: Instant,
     pub claimed: Arc<AtomicBool>,
 }
 
 pub(crate) struct Finished {
     pub reply: Reply<Value, Code>,
     pub now: u64,
-    pub seed: u64,
 }
 
 pub(crate) struct Sources {
@@ -134,7 +133,25 @@ impl<A> WriterHandle<A> {
         self.available_sender(sender.as_ref()).map(|_| ())
     }
 
-    pub(crate) fn submit(&self, work: Work<A>) -> Result<(), RunError> {
+    pub(crate) async fn dispatch(
+        &self,
+        request: &'static Request<A>,
+        input: Value,
+        deadline: Instant,
+    ) -> Result<Finished, RunError> {
+        let (reply, receive) = oneshot::channel();
+        let claimed = Arc::new(AtomicBool::new(false));
+        self.submit(Work::Http(HttpWork {
+            request,
+            input,
+            reply,
+            deadline,
+            claimed: Arc::clone(&claimed),
+        }))?;
+        wait_for_reply(receive, &claimed, deadline).await
+    }
+
+    fn submit(&self, work: Work<A>) -> Result<(), RunError> {
         let result = {
             let sender = self.0.sender.lock().map_err(|_| RunError::Stopped)?;
             self.available_sender(sender.as_ref())?.try_send(work)
@@ -160,6 +177,21 @@ impl<A> WriterHandle<A> {
     }
 }
 
+async fn wait_for_reply(
+    mut receive: oneshot::Receiver<Option<Finished>>,
+    claimed: &AtomicBool,
+    deadline: Instant,
+) -> Result<Finished, RunError> {
+    let result = match time::timeout_at(deadline, &mut receive).await {
+        Ok(result) => result,
+        Err(_) if claimed.swap(true, Ordering::AcqRel) => receive.await,
+        Err(_) => return Err(RunError::Unavailable),
+    };
+    result
+        .map_err(|_| RunError::Stopped)?
+        .ok_or(RunError::Unavailable)
+}
+
 pub(crate) struct Writer<A: 'static> {
     pub handle: WriterHandle<A>,
     pub done: oneshot::Receiver<Result<(), ServeError>>,
@@ -170,6 +202,7 @@ pub(crate) fn spawn<A: Served>(
     start: impl FnOnce(u64, u64, Entropy) -> Result<A, Fault> + Send + 'static,
     queue_size: usize,
     sources: Sources,
+    log: Log,
 ) -> io::Result<Writer<A>> {
     let (sender, queue) = mpsc::channel(queue_size);
     let (finished, done) = oneshot::channel();
@@ -178,10 +211,12 @@ pub(crate) fn spawn<A: Served>(
     let thread = thread::Builder::new()
         .name("app-writer".into())
         .spawn(move || {
-            let result = catch_unwind(AssertUnwindSafe(|| run(start, &ready, queue, sources)))
-                .unwrap_or(Err(ServeError::WriterStopped));
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                run(start, &ready, queue, sources, &log)
+            }))
+            .unwrap_or(Err(ServeError::WriterStopped));
             if result.is_err() {
-                log(format_args!("application writer stopped"));
+                log.write(format_args!("application writer stopped"));
             }
             let _ = finished.send(result);
         })?;
@@ -202,13 +237,14 @@ fn run<A: Served>(
     ready: &AtomicBool,
     mut queue: mpsc::Receiver<Work<A>>,
     mut sources: Sources,
+    log: &Log,
 ) -> Result<(), ServeError> {
     let (now, seed) = sources.next()?;
     let mut app = start(now, seed, |bytes| {
         getrandom::fill(bytes).map_err(|_| EntropyUnavailable)
     })
     .map_err(|fault| ServeError::Startup(fault.to_string()))?;
-    after(&mut app, &mut sources)?;
+    after(&mut app, &mut sources, log)?;
     ready.store(true, Ordering::Release);
     while let Some(work) = queue.blocking_recv() {
         match work {
@@ -216,60 +252,56 @@ fn run<A: Served>(
                 if work.reply.is_closed() || work.claimed.swap(true, Ordering::AcqRel) {
                     continue;
                 }
-                if work
-                    .deadline
-                    .is_some_and(|deadline| Instant::now() >= deadline)
-                {
+                if Instant::now() >= work.deadline {
                     let _ = work.reply.send(None);
                     continue;
                 }
                 let (now, seed) = sources.next()?;
                 let reply = work.request.run(&mut app, now, seed, &work.input);
-                if let Err(Some(Finished {
-                    reply: Reply::Faulted(trace),
-                    ..
-                })) = work.reply.send(Some(Finished { reply, now, seed }))
-                {
-                    log(format_args!(
-                        "disconnected fault trace={} now={now} seed={seed}",
-                        trace.0
+                if let Reply::Faulted(trace) = reply {
+                    log.write(format_args!(
+                        "application fault trace={} request={:?} now={now} seed={seed}",
+                        trace.0, work.request.name,
                     ));
                 }
+                let _ = work.reply.send(Some(Finished { reply, now }));
             }
             Work::Local(work) => {
                 let (now, seed) = sources.next()?;
                 work(&mut app, now, seed);
             }
         }
-        after(&mut app, &mut sources)?;
+        after(&mut app, &mut sources, log)?;
     }
     Ok(())
 }
 
-fn after<A: Served>(app: &mut A, sources: &mut Sources) -> Result<(), ServeError> {
-    let mut inputs = Vec::new();
+fn after<A: Served>(app: &mut A, sources: &mut Sources, log: &Log) -> Result<(), ServeError> {
     let mut error = Ok(());
     let outcomes = app.run_after_with(|| match sources.next() {
-        Ok(input) => {
-            inputs.push(input);
-            Some(input)
-        }
+        Ok(input) => Some(input),
         Err(failure) => {
             error = Err(failure);
             None
         }
     });
-    for (outcome, (now, seed)) in outcomes.into_iter().zip(inputs) {
+    for outcome in outcomes {
         if let AfterOutcome::Failed { reaction, trace } = outcome {
-            log(format_args!(
-                "after reaction={reaction:?} trace={} now={now} seed={seed}",
-                trace.0
-            ));
+            if let Some(replay) = app.trace(trace).and_then(|fault| fault.replay()) {
+                log.write(format_args!(
+                    "after reaction={reaction:?} trace={} now={} seed={}",
+                    trace.0, replay.now, replay.seed,
+                ));
+            } else {
+                log.write(format_args!(
+                    "after reaction={reaction:?} trace={}",
+                    trace.0
+                ));
+            }
         }
     }
     error
 }
 
-pub(crate) fn log(message: std::fmt::Arguments<'_>) {
-    let _ = writeln!(io::stderr().lock(), "{message}");
-}
+#[cfg(test)]
+mod tests;

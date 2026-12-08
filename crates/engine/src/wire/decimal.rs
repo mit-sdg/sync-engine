@@ -56,7 +56,7 @@ impl Wire for Decimal {
 
     fn decode(value: &Value, _: &WireCx) -> Result<Self, BadInput> {
         match value {
-            Value::Decimal(text) => Self::parse(text),
+            Value::Decimal(text) | Value::String(text) => Self::parse(text),
             Value::Integer(number) => Ok(Self(number.to_string())),
             _ => Err(BadInput::Expected("decimal")),
         }

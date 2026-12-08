@@ -11,14 +11,6 @@ mod comparison;
 pub(super) use comparison::Comparison;
 
 pub(super) fn wire(json: &Json) -> Value {
-    wire_shaped(json, &Shape::Any)
-}
-
-pub(super) fn wire_shaped(json: &Json, shape: &Shape) -> Value {
-    let shape = match shape {
-        Shape::Nullable(inner) | Shape::Optional(inner) => return wire_shaped(json, inner),
-        shape => shape,
-    };
     match json {
         Json::Null => Value::Null,
         Json::Bool(value) => Value::Bool(*value),
@@ -27,36 +19,58 @@ pub(super) fn wire_shaped(json: &Json, shape: &Shape) -> Value {
             .map(i128::from)
             .or_else(|| value.as_u64().map(i128::from))
             .map_or_else(|| Value::Decimal(value.to_string()), Value::Integer),
-        Json::String(value) if *shape == Shape::Decimal => Value::Decimal(value.clone()),
         Json::String(value) => Value::String(value.clone()),
-        Json::Array(values) => {
-            let item_shape = match shape {
-                Shape::List(item) | Shape::Set(item) => item,
-                _ => &Shape::Any,
-            };
-            Value::List(
-                values
-                    .iter()
-                    .map(|value| wire_shaped(value, item_shape))
-                    .collect(),
-            )
-        }
+        Json::Array(values) => Value::List(values.iter().map(wire).collect()),
         Json::Object(values) => Value::Object(
             values
                 .iter()
-                .map(|(key, value)| {
-                    let field = match shape {
-                        Shape::Row(fields) => fields
-                            .iter()
-                            .find_map(|(name, shape)| (*name == key).then_some(shape))
-                            .unwrap_or(&Shape::Any),
-                        _ => &Shape::Any,
-                    };
-                    (key.clone(), wire_shaped(value, field))
-                })
+                .map(|(key, value)| (key.clone(), wire(value)))
                 .collect(),
         ),
     }
+}
+
+pub(super) fn wire_shaped(json: &Json, shape: &Shape) -> Result<Value, String> {
+    match (json, shape) {
+        (Json::Null, Shape::Nullable(_)) => Ok(Value::Null),
+        (_, Shape::Nullable(inner) | Shape::Optional(inner)) => wire_shaped(json, inner),
+        (Json::String(value), Shape::Decimal) => Ok(Value::Decimal(value.clone())),
+        (_, Shape::Decimal) => Err(format!(
+            "expected a JSON string for a decimal answer, got {json}"
+        )),
+        (Json::Array(values), Shape::List(item) | Shape::Set(item)) => values
+            .iter()
+            .map(|value| wire_shaped(value, item))
+            .collect::<Result<_, _>>()
+            .map(Value::List),
+        (Json::Object(values), Shape::Row(fields)) => values
+            .iter()
+            .map(|(key, value)| {
+                let field = fields
+                    .iter()
+                    .find_map(|(name, shape)| (*name == key).then_some(shape));
+                let value = wire_shaped(value, field.unwrap_or(&Shape::Any))
+                    .map_err(|error| format!("{key}: {error}"))?;
+                Ok((key.clone(), value))
+            })
+            .collect::<Result<_, _>>()
+            .map(Value::Object),
+        _ => Ok(wire(json)),
+    }
+}
+
+#[test]
+fn http_decimal_answers_require_strings() {
+    let shape = Shape::Row(vec![("priorities", Shape::List(Box::new(Shape::Decimal)))]);
+    assert!(wire_shaped(&serde_json::json!({"priorities": [0.5]}), &shape).is_err());
+    assert!(wire_shaped(&serde_json::json!({"priorities": [1]}), &shape).is_err());
+    assert_eq!(
+        wire_shaped(&serde_json::json!({"priorities": ["0.5"]}), &shape),
+        Ok(engine::wire::object_from([(
+            "priorities",
+            Value::List(vec![Value::Decimal("0.5".into())])
+        )])),
+    );
 }
 
 pub(super) fn resolve(value: &Value, responses: &BTreeMap<&str, Value>) -> Result<Value, String> {

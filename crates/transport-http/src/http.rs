@@ -1,34 +1,31 @@
 use std::{
     collections::BTreeMap,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::Duration,
 };
 
-use engine::{Code, Reply, Request, Served, wire::Value};
+use engine::{Code, Reply, Served};
 use http_body_util::BodyExt;
 use hyper::{
     HeaderMap, Method, Request as HttpRequest, Response, StatusCode,
-    body::Incoming,
+    body::{Body as _, Incoming},
     header::{self, HeaderValue},
 };
-use tokio::sync::oneshot;
 use tokio::time;
 
 use crate::{
     Contract, RunError, WriterHandle,
-    contract::field,
+    contract::{CookieAction, Route},
     json,
-    response::{Answer, Body, RequestLog},
+    log::Log,
+    response::{Answer, Body, RequestLog, Trace},
     session,
-    writer::{Finished, HttpWork, Work},
+    writer::Finished,
 };
 
 pub(crate) struct Http<A: 'static> {
     pub contract: Contract,
-    pub routes: BTreeMap<String, &'static Request<A>>,
+    pub routes: BTreeMap<String, Route<A>>,
     pub origins: Vec<HeaderValue>,
     pub credentials: bool,
     pub body_limit: usize,
@@ -36,6 +33,8 @@ pub(crate) struct Http<A: 'static> {
     pub queue_timeout: Duration,
     pub writer: WriterHandle<A>,
     pub trace: AtomicU64,
+    pub log: Log,
+    pub connection_failed: AtomicBool,
 }
 
 impl<A: Served> Http<A> {
@@ -46,16 +45,23 @@ impl<A: Served> Http<A> {
         let (parts, body) = request.into_parts();
         let method = &parts.method;
         let path = parts.uri.path();
-        let log = RequestLog::new(method, path);
+        let log = RequestLog::new(&self.log, method, path);
         let mut origins = parts.headers.get_all(header::ORIGIN).iter();
         let origin = origins.next();
         let allowed =
             origins.next().is_none() && origin.is_none_or(|origin| self.origins.contains(origin));
-        let mut answer = if allowed {
+        let mut codings = parts.headers.get_all(header::TRANSFER_ENCODING).iter();
+        let coding = codings.next();
+        let mut answer = if coding
+            .is_some_and(|coding| !coding.as_bytes().eq_ignore_ascii_case(b"chunked"))
+            || codings.next().is_some()
+        {
+            bad_input().close()
+        } else if allowed {
             self.route(method, path, &parts.headers, origin.is_some(), body)
                 .await
         } else {
-            Answer::error(StatusCode::FORBIDDEN, "Forbidden", false)
+            reject_upload(StatusCode::FORBIDDEN, "Forbidden", &body)
         };
         answer.headers(origin.filter(|_| allowed), self.credentials);
         Ok(log.finish(answer))
@@ -73,17 +79,16 @@ impl<A: Served> Http<A> {
             match path {
                 "/health/live" => return Answer::json(StatusCode::OK, b"{}".as_slice()),
                 "/health/ready" => {
-                    return match self.writer.available() {
-                        Ok(_) => Answer::json(StatusCode::OK, b"{}".as_slice()),
-                        Err(_) => {
-                            Answer::error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable", false)
-                        }
+                    return if self.ready() {
+                        Answer::json(StatusCode::OK, b"{}".as_slice())
+                    } else {
+                        Answer::error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable", false)
                     };
                 }
                 _ => {}
             }
         }
-        let Some(&request) = self.routes.get(path) else {
+        let Some(route) = self.routes.get(path) else {
             return Answer::error(StatusCode::NOT_FOUND, "NotFound", false);
         };
         if method == Method::OPTIONS
@@ -108,10 +113,10 @@ impl<A: Served> Http<A> {
                     .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
             })
         {
-            return Answer::error(
+            return reject_upload(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "UnsupportedMediaType",
-                false,
+                &body,
             );
         }
         if let Err(error) = self.writer.available() {
@@ -122,123 +127,105 @@ impl<A: Served> Http<A> {
         {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(BodyError::TooLarge)) => {
-                return Answer::error(StatusCode::PAYLOAD_TOO_LARGE, "PayloadTooLarge", false);
+                return Answer::error(StatusCode::PAYLOAD_TOO_LARGE, "PayloadTooLarge", false)
+                    .close();
             }
-            Ok(Err(BodyError::Read)) => return self.error("BadInput", false),
-            Err(_) => return Answer::error(StatusCode::REQUEST_TIMEOUT, "RequestTimeout", false),
+            Ok(Err(BodyError::Read)) => return bad_input().close(),
+            Err(_) => {
+                return Answer::error(StatusCode::REQUEST_TIMEOUT, "RequestTimeout", false).close();
+            }
         };
         let Some(mut input) = json::decode(&bytes) else {
-            return self.error("BadInput", false);
+            return bad_input();
         };
+        drop(bytes);
         if let Some(binding) = &self.contract.session
-            && let Some(shape) = field(&request.input, binding.input)
-            && let Err(code) = session::inject(binding, shape, headers, &mut input)
+            && let Some(policy) = &route.session
+            && let Err(code) = session::inject(binding, policy, headers, &mut input)
         {
-            return self.error(code, false);
+            return if code == "Unauthorized" {
+                Answer::error(StatusCode::UNAUTHORIZED, code, false)
+                    .cookie(session::clear(binding, self.credentials))
+            } else {
+                bad_input()
+            };
         }
-        let finished = match self.dispatch(request, input).await {
+        let Some(deadline) = time::Instant::now().checked_add(self.queue_timeout) else {
+            return self.transport_fault(false);
+        };
+        let finished = match self.writer.dispatch(route.request, input, deadline).await {
             Ok(finished) => finished,
             Err(error) => return self.unavailable(error),
         };
-        self.render(request, finished)
+        self.render(route, finished)
+    }
+
+    pub fn ready(&self) -> bool {
+        !self.connection_failed.load(Ordering::Relaxed) && self.writer.available().is_ok()
     }
 
     fn unavailable(&self, error: RunError) -> Answer {
         if error == RunError::Stopped {
-            self.fault(None)
+            self.transport_fault(false)
         } else {
             Answer::error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable", false)
         }
     }
 
-    async fn dispatch(
-        &self,
-        request: &'static Request<A>,
-        input: Value,
-    ) -> Result<Finished, RunError> {
-        let (reply, mut receive) = oneshot::channel();
-        let claimed = Arc::new(AtomicBool::new(false));
-        let deadline = time::Instant::now().checked_add(self.queue_timeout);
-        self.writer.submit(Work::Http(HttpWork {
-            request,
-            input,
-            reply,
-            deadline,
-            claimed: Arc::clone(&claimed),
-        }))?;
-        let result = if let Some(deadline) = deadline {
-            match time::timeout_at(deadline, &mut receive).await {
-                Ok(result) => result,
-                Err(_) if claimed.swap(true, Ordering::AcqRel) => receive.await,
-                Err(_) => return Err(RunError::Unavailable),
-            }
-        } else {
-            receive.await
-        };
-        result
-            .map_err(|_| RunError::Stopped)?
-            .ok_or(RunError::Unavailable)
-    }
-
-    fn render(&self, request: &Request<A>, finished: Finished) -> Answer {
-        let mut cookie = None;
+    fn render(&self, route: &Route<A>, finished: Finished) -> Answer {
         let binding = self.contract.session.as_ref();
-        let mut answer = match finished.reply {
+        let unauthorized = matches!(
+            finished.reply,
+            Reply::Failed("Unauthorized") | Reply::CommittedError("Unauthorized")
+        );
+        let (answer, issued) = match finished.reply {
             Reply::Answered(mut value) => {
-                let result = (|| {
-                    if let Some(binding) = binding.filter(|binding| binding.issue == request.name) {
-                        if !value.has_only_safe_integers() {
-                            return None;
-                        }
-                        cookie = Some(session::issue(
-                            binding,
-                            &mut value,
-                            finished.now,
-                            self.credentials,
-                        )?);
+                let mut cookie = None;
+                if let Some(binding) = binding
+                    && matches!(route.cookie, CookieAction::Issue)
+                {
+                    cookie = session::issue(binding, &mut value, finished.now, self.credentials);
+                    if cookie.is_none() {
+                        return self.transport_fault(true);
                     }
-                    json::encode(&value)
-                })();
-                let Some(bytes) = result else {
-                    return self.fault(Some((finished.now, finished.seed)));
+                }
+                let Some(bytes) = json::encode(&value) else {
+                    return self.transport_fault(true);
                 };
-                Answer::json(StatusCode::OK, bytes)
+                (Answer::json(StatusCode::OK, bytes), cookie)
             }
-            Reply::Failed(code) => self.error(code, false),
-            Reply::CommittedError(code) => self.error(code, true),
-            Reply::Faulted(trace) => {
-                Answer::fault(trace.0.to_string(), Some((finished.now, finished.seed)))
-            }
+            Reply::Failed(code) => (self.application_error(code, false), None),
+            Reply::CommittedError(code) => (self.application_error(code, true), None),
+            Reply::Faulted(trace) => (Answer::fault(Trace::Engine(trace), false), None),
         };
-        if let Some(binding) = binding.filter(|binding| binding.clear.contains(&request.name)) {
-            cookie = session::clear(binding, self.credentials);
-        }
-        if let Some(cookie) = cookie {
-            answer
-                .response
-                .headers_mut()
-                .insert(header::SET_COOKIE, cookie);
-        }
-        answer
+        let cookie = if matches!(route.cookie, CookieAction::Clear) || unauthorized {
+            binding.and_then(|binding| session::clear(binding, self.credentials))
+        } else {
+            issued
+        };
+        answer.cookie(cookie)
     }
 
-    fn error(&self, code: Code, committed: bool) -> Answer {
-        let mut answer = Answer::error(self.contract.error_status(code), code, committed);
-        if code == "Unauthorized"
-            && let Some(binding) = &self.contract.session
-            && let Some(cookie) = session::clear(binding, self.credentials)
-        {
-            answer
-                .response
-                .headers_mut()
-                .insert(header::SET_COOKIE, cookie);
-        }
-        answer
+    fn application_error(&self, code: Code, committed: bool) -> Answer {
+        Answer::error(self.contract.error_status(code), code, committed)
     }
 
-    fn fault(&self, inputs: Option<(u64, u64)>) -> Answer {
+    fn transport_fault(&self, committed: bool) -> Answer {
         let id = self.trace.fetch_add(1, Ordering::Relaxed);
-        Answer::fault(format!("http-{id}"), inputs)
+        Answer::fault(Trace::Transport(id), committed)
+    }
+}
+
+fn bad_input() -> Answer {
+    Answer::error(StatusCode::BAD_REQUEST, "BadInput", false)
+}
+
+fn reject_upload(status: StatusCode, code: Code, body: &Incoming) -> Answer {
+    let answer = Answer::error(status, code, false);
+    if body.is_end_stream() {
+        answer
+    } else {
+        answer.close()
     }
 }
 
@@ -253,7 +240,6 @@ enum BodyError {
 }
 
 async fn read_body(mut body: Incoming, limit: usize) -> Result<Vec<u8>, BodyError> {
-    use hyper::body::Body as _;
     if body.size_hint().lower() > limit as u64 {
         return Err(BodyError::TooLarge);
     }

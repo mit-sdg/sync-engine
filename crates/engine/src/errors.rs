@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use crate::{DispatchTrace, RowRef};
+use crate::{DispatchTrace, RowRef, TraceId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Promise {
@@ -25,13 +25,22 @@ pub enum FaultKind {
     SiblingWrite,
     UnsetAtStartup,
     InvalidOutput,
+    InvalidWireAnswer,
+}
+
+/// The id and flow inputs recorded for a fault.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FaultReplay {
+    pub id: TraceId,
+    pub now: u64,
+    pub seed: u64,
 }
 
 /// A fault that prevents a flow from committing.
 ///
 /// ```compile_fail,E0639
 /// use engine::{Fault, FaultKind};
-/// let _ = Fault { kind: FaultKind::MissingMember, declaration: "Items", members: vec![], dispatch: None };
+/// let _ = Fault { kind: FaultKind::MissingMember, declaration: "Items", members: vec![], dispatch: None, replay: None };
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,9 +49,15 @@ pub struct Fault {
     pub declaration: &'static str,
     pub members: Vec<RowRef>,
     pub dispatch: Option<DispatchTrace>,
+    pub(crate) replay: Option<Box<FaultReplay>>,
 }
 
 impl Fault {
+    /// The inputs saved with this fault's trace.
+    pub fn replay(&self) -> Option<FaultReplay> {
+        self.replay.as_deref().copied()
+    }
+
     /// An execution failure in an application composition.
     pub fn execution(declaration: &'static str) -> Self {
         Self::at(FaultKind::Execution, declaration)
@@ -68,6 +83,7 @@ impl Fault {
             declaration,
             members: named,
             dispatch: None,
+            replay: None,
         }
     }
 
@@ -94,6 +110,7 @@ impl fmt::Display for Fault {
             FaultKind::EntropyUnavailable => "Secure entropy unavailable",
             FaultKind::UnhandledRefusal => "Unhandled action refusal",
             FaultKind::Execution => "Composition execution failed",
+            FaultKind::InvalidWireAnswer => "Answer contains an integer outside the wire range",
             FaultKind::InvalidOutput => "Concept returned a non-member",
             FaultKind::UnsetAtStartup => "Identity singleton not yet set by startup",
             FaultKind::SiblingWrite => "Sibling reactions wrote different values",

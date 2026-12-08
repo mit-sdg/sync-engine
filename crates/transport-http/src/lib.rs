@@ -1,15 +1,22 @@
 //! Serve an engine app's request registry over HTTP/1.1.
 
-#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 mod client;
 mod contract;
 mod http;
 mod json;
+mod log;
 mod response;
 mod server;
 mod session;
 mod writer;
+
+#[cfg(test)]
+mod tests;
 
 use std::{
     error::Error,
@@ -29,6 +36,7 @@ pub struct Settings<A: 'static> {
     pub public_origin: String,
     pub allowed_origins: Vec<String>,
     pub cross_origin_credentials: bool,
+    pub connection_limit: usize,
     pub body_limit: usize,
     pub queue_size: usize,
     pub queue_timeout: Duration,
@@ -47,6 +55,7 @@ impl<A> Default for Settings<A> {
             public_origin: "http://localhost:8080".into(),
             allowed_origins: Vec::new(),
             cross_origin_credentials: false,
+            connection_limit: 128,
             body_limit: 1024 * 1024,
             queue_size: 64,
             queue_timeout: Duration::from_secs(30),
@@ -73,6 +82,7 @@ pub enum ServeError {
     Io(io::Error),
     Startup(String),
     WriterStopped,
+    ConnectionStopped,
 }
 
 impl fmt::Display for ServeError {
@@ -83,6 +93,7 @@ impl fmt::Display for ServeError {
             Self::Io(error) => error.fmt(f),
             Self::Startup(fault) => write!(f, "Application startup failed: {fault}"),
             Self::WriterStopped => f.write_str("Application writer stopped"),
+            Self::ConnectionStopped => f.write_str("HTTP connection task stopped unexpectedly"),
         }
     }
 }
