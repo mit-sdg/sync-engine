@@ -250,3 +250,11 @@ equality and the stored form (each alone let a value type through): fixed
 (combined renames, swapped parameter sources) are covered by refusals and
 declared migrations later. 3, the forum with a data
 directory (kill tests under load, scale). Then fresh reviews until happy.
+
+## Fifth milestone: group commit and parallel reads (started 2026-12-08)
+
+Approved by the lead designer to build overnight; parallel writes are for a
+later discussion. Plan: [09-group-commit-and-parallel-reads.md](09-group-commit-and-parallel-reads.md)
+(advisor round 27 running). Steps: 1, group commit; 2, parallel reads; 3, a
+fresh review round of both; 4, the benchmark rerun (one core, and four
+cores against commons on four); 5, the slides updated with the new numbers.
