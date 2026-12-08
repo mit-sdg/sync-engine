@@ -17,7 +17,7 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
             move |flow, wire, selection, out| {
                 let writes = selection.writes(self.rows.index);
                 let rows = match selection {
-                    Selection::All | Selection::Create(_) => {
+                    Selection::All | Selection::Create => {
                         flow.slot(self.rows).map_or_else(Vec::new, super::Rows::ids)
                     }
                     Selection::Written(_) => writes
@@ -25,8 +25,10 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                         .flat_map(|writes| writes.rows.keys().copied())
                         .collect(),
                 };
-                if let (Selection::Create(_), Some(order)) = (selection, self.order) {
-                    check_permutation(order.iter(flow), rows.iter().copied())?;
+                if let (Selection::Create, Some(order)) = (selection, self.order) {
+                    check_permutation(order.iter(flow), rows.iter().copied()).map_err(|_| {
+                        BadInput::Expected("sequence order containing every member exactly once")
+                    })?;
                 }
                 for id in rows {
                     out.push(Change::Row {
@@ -48,7 +50,21 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                                 .collect::<Result<_, _>>()?,
                         });
                     } else if writes.is_some() || selection.selected(order.index()) {
-                        let edits = self.order_edits(flow, wire, selection, order)?;
+                        let edits = if matches!(selection, Selection::Create) {
+                            order
+                                .iter(flow)
+                                .enumerate()
+                                .map(|(to, id)| {
+                                    Ok(OrderEdit {
+                                        id: self.stored_id(flow, wire, id)?,
+                                        from: None,
+                                        to: Some(to),
+                                    })
+                                })
+                                .collect::<Result<_, BadInput>>()?
+                        } else {
+                            self.order_edits(flow, wire, selection, order)?
+                        };
                         if !edits.is_empty() {
                             out.push(Change::OrderEdits {
                                 block: block.clone(),
@@ -118,18 +134,12 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
         for edit in edits {
             membership.edit(edit, || self.get(flow, edit.id).is_some())?;
         }
-        membership.finish(|&id| self.get(flow, id).is_some())?;
-        let mut stored = Vec::new();
-        if matches!(selection, Selection::Create(_)) {
-            // Rows already in memory when the journal opened have no undo entries.
-            for (to, id) in order.initial(flow, edits)?.into_iter().enumerate() {
-                stored.push(OrderEdit {
-                    id: self.stored_id(flow, wire, id)?,
-                    from: None,
-                    to: Some(to),
-                });
-            }
-        }
+        membership
+            .finish(|&id| self.get(flow, id).is_some())
+            .map_err(|_| {
+                BadInput::Expected("sequence edits matching the changed row membership")
+            })?;
+        let mut stored = Vec::with_capacity(edits.len());
         for edit in edits {
             stored.push(OrderEdit {
                 id: self.stored_id(flow, wire, edit.id)?,

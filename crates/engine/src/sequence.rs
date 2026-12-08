@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use crate::{
     Fault, FaultKind, Flow, Key, Ref, Relations, Store, flow::Slot, persistence::OrderEdit,
-    savepoint::Write, wire::BadInput,
+    savepoint::Write,
 };
 
 /// A seq field with positional edits.
@@ -96,24 +96,6 @@ impl Order {
 
     fn position(self, flow: &Flow, id: Ref) -> Option<usize> {
         flow.slot(self.0)?.iter().position(|&entry| entry == id)
-    }
-
-    pub(crate) fn initial(
-        self,
-        flow: &Flow,
-        edits: &[OrderEdit<Ref>],
-    ) -> Result<VecDeque<Ref>, BadInput> {
-        let order = flow.slot(self.0).ok_or(BadInput::Expected("a sequence"))?;
-        let inserts = edits.iter().filter(|edit| edit.from.is_none()).count();
-        let removals = edits.iter().filter(|edit| edit.to.is_none()).count();
-        if order.len().checked_add(removals) == Some(inserts) {
-            return Ok(VecDeque::new());
-        }
-        let mut initial = order.clone();
-        for edit in edits.iter().rev() {
-            edit.reversed().apply(&mut initial)?;
-        }
-        Ok(initial)
     }
 
     fn put(self, flow: &mut Flow<'static>, id: Ref, (from, to): (Option<usize>, Option<usize>)) {

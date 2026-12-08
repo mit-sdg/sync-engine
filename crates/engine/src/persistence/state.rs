@@ -188,7 +188,7 @@ impl StateBuilder {
                         membership
                             .edit(&edit, || block.rows.contains_key(&edit.id))
                             .and_then(|()| edit.apply(order))
-                            .map_err(|error| state_error(name, error.to_string()))?;
+                            .map_err(|error| state_error(name, format!("{}: {error}", edit.id)))?;
                         identities.push((name, kind, edit.id));
                     }
                 }
@@ -224,7 +224,14 @@ impl StateBuilder {
             if let Some(block) = self.blocks.get(name) {
                 membership
                     .finish(|id| block.rows.contains_key(id))
-                    .map_err(|error| state_error(name, error.to_string()))?;
+                    .map_err(|id| {
+                        state_error(
+                            name,
+                            format!(
+                                "{id}: Expected sequence edits matching the changed row membership"
+                            ),
+                        )
+                    })?;
             }
         }
         Ok(())
@@ -282,8 +289,14 @@ impl StateBuilder {
                     .order
                     .as_ref()
                     .ok_or_else(|| state_error(name, "Missing sequence order"))?;
-                check_permutation(order, block.rows.keys())
-                    .map_err(|error| state_error(name, error.to_string()))?;
+                check_permutation(order, block.rows.keys()).map_err(|id| {
+                    state_error(
+                        name,
+                        format!(
+                            "{id}: Expected sequence order containing every member exactly once"
+                        ),
+                    )
+                })?;
             }
         }
         Ok(())

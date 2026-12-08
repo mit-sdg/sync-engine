@@ -34,22 +34,22 @@ pub(crate) struct Storage {
 
 pub(crate) enum Selection {
     All,
-    Create(BTreeMap<usize, SlotWrites>),
+    Create,
     Written(BTreeMap<usize, SlotWrites>),
 }
 
 impl Selection {
     pub(crate) fn selected(&self, slot: usize) -> bool {
         match self {
-            Self::All | Self::Create(_) => true,
+            Self::All | Self::Create => true,
             Self::Written(slots) => slots.contains_key(&slot),
         }
     }
 
     pub(crate) fn writes(&self, slot: usize) -> Option<&SlotWrites> {
         match self {
-            Self::All => None,
-            Self::Create(slots) | Self::Written(slots) => slots.get(&slot),
+            Self::All | Self::Create => None,
+            Self::Written(slots) => slots.get(&slot),
         }
     }
 }
@@ -202,10 +202,10 @@ impl Persistence {
         request: &str,
     ) -> Result<(), Fault> {
         let startup = &self.startup;
-        let mut slots = flow.journal.written();
         let selection = if matches!(startup, Startup::Create) {
-            Selection::Create(slots)
+            Selection::Create
         } else {
+            let mut slots = flow.journal.written();
             for origin in storage.iter().filter_map(|entry| entry.owned) {
                 let slot = origin.counter.index;
                 if flow.slot(origin.counter) != self.counters.get(&slot) {

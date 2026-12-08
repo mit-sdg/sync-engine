@@ -134,10 +134,12 @@ the edit moves a member. Positions start at zero. The member must be at `from`
 when it is present, and `to` is an insertion index after any removal, including
 the resulting length for an append. Commits keep the committed edits of each
 sequence in execution order, including insertions later removed in the same
-flow. Edits undone to a savepoint are discarded. At creation, each sequence
-starts empty. The loader checks each touched identity against row membership
-before and after the commit, and checks each complete order against its rows
-after replay.
+flow. Edits undone to a savepoint are discarded. The creation record starts
+each sequence empty and inserts its final members at successive positions
+starting at zero. The loader checks each touched identity against row
+membership before and after the commit. It checks the complete orders in the
+selected checkpoint before applying later edits and checks the resulting
+orders after replay.
 
 A row or singleton change may have `value`. Omission removes the row or
 clears the singleton. JSON `null` is the value of a **present** fieldless

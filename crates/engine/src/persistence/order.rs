@@ -77,32 +77,30 @@ impl<I: Eq + Hash> OrderMembership<I> {
         Ok(())
     }
 
-    pub(crate) fn finish(self, row_exists: impl Fn(&I) -> bool) -> Result<(), BadInput> {
-        if self
-            .0
+    pub(crate) fn finish(self, row_exists: impl Fn(&I) -> bool) -> Result<(), I>
+    where
+        I: Ord,
+    {
+        self.0
             .into_iter()
-            .any(|(id, present)| present != row_exists(&id))
-        {
-            return Err(BadInput::Expected(
-                "sequence edits matching the changed row membership",
-            ));
-        }
-        Ok(())
+            .filter_map(|(id, present)| (present != row_exists(&id)).then_some(id))
+            .min()
+            .map_or(Ok(()), Err)
     }
 }
 
-pub(crate) fn check_permutation<I: Eq + Hash>(
+pub(crate) fn check_permutation<I: Copy + Ord + Hash>(
     order: impl IntoIterator<Item = I>,
     rows: impl IntoIterator<Item = I>,
-) -> Result<(), BadInput> {
+) -> Result<(), I> {
     let mut members = HashSet::new();
-    if !order.into_iter().all(|id| members.insert(id))
-        || !rows.into_iter().all(|id| members.remove(&id))
-        || !members.is_empty()
-    {
-        return Err(BadInput::Expected(
-            "sequence order containing every member exactly once",
-        ));
+    for id in order {
+        if !members.insert(id) {
+            return Err(id);
+        }
     }
-    Ok(())
+    let missing = rows.into_iter().filter(|id| !members.remove(id)).min();
+    missing
+        .or_else(|| members.into_iter().min())
+        .map_or(Ok(()), Err)
 }

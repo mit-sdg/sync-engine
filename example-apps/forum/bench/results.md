@@ -507,3 +507,69 @@ respectively.
 
 - Rust · 1 core. [Run 1](concurrency-unrestricted-one-1-rust.json.gz) · [Run 2](concurrency-unrestricted-one-2-rust.json.gz)
 - Rust · 4 cores. [Run 1](concurrency-unrestricted-four-1-rust.json.gz) · [Run 2](concurrency-unrestricted-four-2-rust.json.gz)
+
+## 2026-12-08 · Journal order edits (format 5)
+
+At 100 users, the Rust forum completed **501.24 requests/s on one core**
+and **490.72 on four cores**. The earlier format-4 Rust runs completed
+343.76 and 380.14 requests/s. The Commons main rows below reuse the
+100-user results from [Group commit and parallel reads](#2026-12-08--group-commit-and-parallel-reads).
+
+Two Rust trials per CPU budget ran on the same 16-vCPU Xeon E5-2699 v4
+host with ext4 on `/dev/vdb`. The format-5 release build used
+`cd3cc544` plus the creation-record and replay
+diagnostic changes. Each trial copied the stopped format-5 seed with
+the same logical inventory as the earlier comparison. The server used CPU 0
+or CPUs 0–3, and the load generator used CPUs 4–7. The warm-up lasted 5 s,
+and the load generator admitted requests for 15 s with one latest-feed
+request in flight. All sign-ins, warm-ups, and measured requests succeeded.
+The reserved-core idle checks passed before each launch. Activity on
+reserved cores outside the sampled processes ranged from 0.09 to
+0.15 cores during measurement.
+
+### Throughput and latency
+
+Rates include in-flight drain. The after-2-s window selects samples by
+dispatch offset and subtracts 2 s from measured elapsed time. Percentiles
+pool requests across both trials for each configuration.
+
+| Configuration | Req/s whole | Req/s after 2 s | Read whole (ms) | Write whole (ms) | Read after 2 s (ms) | Write after 2 s (ms) |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| Rust v5 · 1 | 501.24 | 485.94 | 12.03 / 24.63 / 40.41 | 14.82 / 33.56 / 53.77 | 11.74 / 20.89 / 27.15 | 14.40 / 25.55 / 35.23 |
+| Rust v5 · 4 | 490.72 | 475.14 | 8.59 / 21.49 / 31.23 | 13.74 / 29.62 / 49.79 | 7.78 / 17.35 / 23.72 | 13.36 / 23.73 / 35.45 |
+| Commons main · 1 | 16.97 | 12.12 | 3468.62 / 8990.97 / 16975.70 | 1794.03 / 6499.42 / 8411.10 | 2807.31 / 7104.58 / 9257.16 | 1293.38 / 4210.26 / 4909.05 |
+| Commons main · 4 | 23.65 | 18.96 | 2016.17 / 6049.35 / 15238.39 | 1297.01 / 3517.70 / 4301.86 | 1742.97 / 4955.79 / 6578.42 | 1052.39 / 2515.26 / 3067.74 |
+
+| Rust v5 server cores | Run | Req/s | Read p50 / p95 / p99 (ms) | Write p50 / p95 / p99 (ms) | Server CPU (cores) |
+| ---: | ---: | ---: | --- | --- | ---: |
+| 1 | 1 | 499.64 | 11.96 / 26.57 / 41.02 | 14.65 / 33.95 / 60.43 | 0.85 |
+| 1 | 2 | 502.84 | 12.10 / 23.90 / 40.41 | 15.02 / 32.19 / 52.19 | 0.86 |
+| 4 | 1 | 475.68 | 8.92 / 22.66 / 34.26 | 14.31 / 36.93 / 80.95 | 1.06 |
+| 4 | 2 | 505.76 | 8.30 / 20.64 / 30.28 | 13.34 / 25.09 / 47.22 | 1.11 |
+
+### Journal growth and sync
+
+Frame sizes include the 28-byte prefix. Growth uses commits timestamped
+inside the measurement window. Writes per sync divides journal records by
+commit-batch `fdatasync` calls. Checkpoint rates project sustained growth
+at the default 64,000,000-byte threshold. The four measured Rust trials
+recorded zero checkpoints.
+
+| Server cores | Growth whole (MB/s) | Growth after 2 s (MB/s) | Projected checkpoints/hour at whole-window rate | Writes/sync whole | Writes/sync after 2 s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.248 | 0.239 | 13.95 | 1.64 | 1.56 |
+| 4 | 0.243 | 0.233 | 13.65 | 1.64 | 1.55 |
+
+Frame sizes by request pool the whole measurement windows on both CPU
+budgets. The raw archives include each measured commit's `frameBytes`.
+
+| Request | Change sets | Mean bytes per change set | Smallest–largest (B) |
+| --- | ---: | ---: | ---: |
+| `replyToThread` | 2,999 | 4,594.09 | 2,804–10,284 |
+| `addReaction` | 1,495 | 326.94 | 326–328 |
+| `removeReaction` | 4 | 165.00 | 165–165 |
+| `saveBookmark` | 1,468 | 310.94 | 310–312 |
+| `unsaveBookmark` | 12 | 170.00 | 170–170 |
+
+- Rust v5 · 1 core. [Run 1](order-edits-one-1-rust.json.gz) · [Run 2](order-edits-one-2-rust.json.gz)
+- Rust v5 · 4 cores. [Run 1](order-edits-four-1-rust.json.gz) · [Run 2](order-edits-four-2-rust.json.gz)

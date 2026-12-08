@@ -94,10 +94,9 @@ fn order_edits_replay_across_creation_checkpoint_and_nested_savepoints() {
     let creation = frame::read(&creation[header.size..]).unwrap();
     let (creation, _) = codec::commit(codec::decode(creation.payload).unwrap()).unwrap();
     assert!(creation.changes.contains(&edits(vec![
-        edit(1, None, Some(0)),
-        edit(2, None, Some(1)),
-        edit(3, None, Some(2)),
-        edit(3, Some(2), Some(0)),
+        edit(3, None, Some(0)),
+        edit(1, None, Some(1)),
+        edit(2, None, Some(2)),
     ])));
     store.checkpoint().unwrap();
     store
@@ -148,24 +147,28 @@ fn order_edits_replay_across_creation_checkpoint_and_nested_savepoints() {
 
 #[test]
 fn replay_refuses_inconsistent_order_edits_at_their_record() {
-    for (changes, detail) in [
+    for (changes, identity, detail) in [
         (
             vec![
                 row(3, Some(Value::Null)),
                 edits(vec![edit(1, None, Some(2))]),
             ],
+            id(1),
             "absent member",
         ),
         (
             vec![row(3, Some(Value::Null)), row(2, None)],
+            id(2),
             "row membership",
         ),
         (
             vec![edits(vec![edit(1, Some(1), Some(0))])],
+            id(1),
             "source position",
         ),
         (
             vec![edits(vec![edit(1, Some(0), Some(2))])],
+            id(1),
             "destination in bounds",
         ),
     ] {
@@ -201,7 +204,7 @@ fn replay_refuses_inconsistent_order_edits_at_their_record() {
             }
         );
         assert!(matches!(*error, LoadError::State { block, detail: message }
-            if block == ITEMS && message.contains(detail)));
+            if block == ITEMS && message.contains(&identity) && message.contains(detail)));
     }
 }
 
