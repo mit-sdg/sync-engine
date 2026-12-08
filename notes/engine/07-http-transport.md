@@ -221,9 +221,13 @@ Two fresh reviewers read the whole transport; these follow from them:
   not only the body's bytes; a missing or repeated `Host` header is 400;
   a contract path that a browser would rewrite (dot segments, encoded dots,
   backslashes) is a contract error.
-- **Cookie clearing** happens on a clearing request's success (or committed
-  error) and on any `Unauthorized`, never on a failed attempt (a wrong old
-  password keeps the session).
+- **Cookie clearing** happens only on a clearing request's success (or
+  committed error): logout, a password change. Not on `Unauthorized`
+  (revised after the third review: a late 401 from another tab deleted a
+  fresh login's cookie; the cookie's `Max-Age` already ends with the
+  session), and never on a failed attempt (a wrong old password keeps the
+  session). The `Cookie` header is read as bytes; unrelated or malformed
+  pairs are ignored.
 - **Outcomes:** `"committed": true` when a write is known kept; otherwise
   nothing was committed (the engine commits a flow at its end, so a flow
   interrupted by a fault or a dead writer did not commit). Only the client
@@ -237,12 +241,30 @@ Two fresh reviewers read the whole transport; these follow from them:
 - **Faults kept by the app are capped** (the most recent ones), so a
   request that faults again and again cannot grow memory.
 
+## After the third review (decided 2026-12-08)
+
+- **Integers use plain spellings only** on the wire, both ways
+  (`-?(0|[1-9][0-9]*)` within ±(2^53−1)); the client checks number tokens
+  on the raw text, before `JSON.parse` can round them.
+- **The client checks the declared fields of an answer and ignores unknown
+  ones,** so a deploy that adds a field does not break open tabs; a reply
+  that is not the server's envelope (a proxy's error page) is
+  `InvalidResponse` with its HTTP status.
+- **A panic in a connection task is logged and the server keeps serving**
+  (the writer owns the app, so it cannot corrupt state); only a dead writer
+  stops the server.
+- **Configured origins must be canonical** (lowercase scheme and host, no
+  default port); a non-canonical one is a startup error.
+- `committed` appears only for requests that can write; failed `after` runs
+  are kept like faults (the most recent ones); a 503 carries
+  `Retry-After`.
+
 ## Dependencies (each with its reason)
 
 | Crate | Where | Why |
 |---|---|---|
 | `hyper`, `hyper-util`, `http-body-util` | `transport-http` | Correct HTTP/1.1 parsing, keep-alive, and body limits; the server glue |
-| `tokio` (rt-multi-thread, net, time, signal, sync) | `transport-http` | The runtime `hyper` needs; confined to this crate |
+| `tokio` (rt, macros, net, time, signal, sync) | `transport-http` | The runtime `hyper` needs (a current-thread runtime); confined to this crate |
 | `serde_json` | `transport-http` | JSON text to the engine's `Value` and back |
 | `getrandom` | `transport-http` | OS randomness for entropy and seeds (std has none public) |
 
