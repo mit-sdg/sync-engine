@@ -388,7 +388,7 @@ pub(super) fn counted(count: c::RowCount, ty: &str) -> String {
     }
 }
 
-pub(super) fn identity_result(program: &c::Composition, shape: &c::ResultShape) -> bool {
+pub(super) fn computation_needs_wire(program: &c::Composition, signature: &c::Signature) -> bool {
     fn holds(program: &c::Composition, value: c::Value) -> bool {
         match &program.types[value.ty.0] {
             c::Type::Identity(_) => true,
@@ -397,7 +397,11 @@ pub(super) fn identity_result(program: &c::Composition, shape: &c::ResultShape) 
             _ => false,
         }
     }
-    matches!(shape, c::ResultShape::Row { fields, .. } if fields.iter().any(|field| holds(program, field.value)))
+    signature
+        .inputs
+        .iter()
+        .any(|field| holds(program, field.value))
+        || matches!(&signature.result, c::ResultShape::Row { fields, .. } if fields.iter().any(|field| holds(program, field.value)))
 }
 
 impl App<'_> {

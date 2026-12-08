@@ -37,14 +37,22 @@ impl crate::generated::Computations for Computing {
         Username(handle.0)
     }
 
-    fn notification_mail_text(&self, _: crate::generated::NotifyingNotificationId) -> String {
+    fn notification_mail_text(
+        &self,
+        _: &engine::wire::WireCx,
+        _: crate::generated::NotifyingNotificationId,
+    ) -> String {
         format!(
             "You have a new Commons notification. Sign in to view it.\n\n{}/notifications",
             self.public_origin
         )
     }
 
-    fn notification_mail_html(&self, _: crate::generated::NotifyingNotificationId) -> Html {
+    fn notification_mail_html(
+        &self,
+        _: &engine::wire::WireCx,
+        _: crate::generated::NotifyingNotificationId,
+    ) -> Html {
         let origin = self
             .public_origin
             .replace('&', "&amp;")

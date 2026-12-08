@@ -112,7 +112,7 @@ impl App<'_> {
                         .zip(names)
                         .map(|(f, name)| (name, self.types.value(f.value)))
                         .collect();
-                    let wire = if super::types::identity_result(self.program, &signature.result) {
+                    let wire = if super::types::computation_needs_wire(self.program, signature) {
                         ", wire: &WireCx"
                     } else {
                         ""

@@ -1,2 +1,7 @@
 request literalWithAfterText()
   answer (text: "before, after: &self.after")
+
+computation postLink(post: Posting.Post) : (link: Text)
+
+request linkToPost(post)
+  answer (link: postLink(post))

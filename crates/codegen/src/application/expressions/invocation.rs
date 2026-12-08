@@ -168,9 +168,9 @@ impl Body<'_, '_> {
                 }
             ),
             Computation(id) => {
-                let wire = if crate::application::types::identity_result(
+                let wire = if crate::application::types::computation_needs_wire(
                     self.app.program,
-                    &call.signature.result,
+                    &call.signature,
                 ) {
                     ", cx.wire"
                 } else {
