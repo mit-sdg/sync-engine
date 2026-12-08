@@ -419,7 +419,7 @@ mod generated_app {
         concepts: Concepts,
         wire: WireCx,
         after: AfterQueue,
-        traces: Vec<Fault>,
+        traces: runtime::Traces,
     }
     #[doc = "Implement crate::accounting::Actions and crate::accounting::Queries for crate::accounting::Accounting."]
     const _: fn() = || {
@@ -621,16 +621,14 @@ mod generated_app {
                 concepts,
                 wire,
                 after,
-                traces: Vec::new(),
+                traces: runtime::Traces::default(),
             })
         }
         pub fn wire(&self) -> &WireCx {
             &self.wire
         }
         pub fn trace(&self, id: TraceId) -> Option<&Fault> {
-            usize::try_from(id.0)
-                .ok()
-                .and_then(|index| self.traces.get(index))
+            self.traces.get(id)
         }
     }
     pub struct Direct<'a, 'flow> {
@@ -3888,9 +3886,6 @@ mod generated_app {
         fn requests() -> &'static [::engine::Request<Self>] {
             &REQUESTS
         }
-        fn wire(&self) -> &WireCx {
-            self.wire()
-        }
         fn trace(&self, id: TraceId) -> Option<&Fault> {
             self.trace(id)
         }
@@ -5328,9 +5323,7 @@ mod generated_app {
                     RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
                 }
             });
-            Reply::from_flow(result, |fault| {
-                runtime::record_trace(&mut self.traces, fault, now, seed)
-            })
+            Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
         }
     }
     mod request_runtime {

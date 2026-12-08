@@ -9,7 +9,7 @@ use hyper::{
     header::{COOKIE, HeaderValue},
 };
 
-use crate::{SessionCookie, contract::required_shape};
+use crate::SessionCookie;
 
 const MAX_COOKIE_BYTES: usize = 4096;
 
@@ -41,17 +41,24 @@ pub(crate) struct InputCookie {
 }
 
 impl InputCookie {
-    pub fn from_shape(shape: &Shape) -> Option<Self> {
+    pub fn from_shape(shape: &Shape, issuer: Option<Token>) -> Option<Self> {
         let missing = match shape {
             Shape::Optional(_) => Missing::Omit,
             Shape::Nullable(_) => Missing::Null,
             _ => Missing::Reject,
         };
-        Some(Self {
-            token: Token::from_shape(required_shape(shape))?,
-            missing,
-        })
+        let token = Token::from_shape(required_shape(shape))?;
+        issuer
+            .is_none_or(|issuer| issuer == token)
+            .then_some(Self { token, missing })
     }
+}
+
+fn required_shape(mut shape: &Shape) -> &Shape {
+    while let Shape::Optional(inner) | Shape::Nullable(inner) = shape {
+        shape = inner;
+    }
+    shape
 }
 
 pub(crate) fn inject(

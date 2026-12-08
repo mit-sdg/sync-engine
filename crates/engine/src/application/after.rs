@@ -4,7 +4,7 @@ use crate::{
     Code, Failure, Fault, Flow, Key, Relations, Store, Table, TableOrder, TableSource, TraceId,
 };
 
-use super::{Exit, record_trace, request_end};
+use super::{Exit, Traces, request_end};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FailedAfter<T> {
@@ -70,7 +70,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
     pub fn drain(
         &self,
         store: &mut Store,
-        traces: &mut Vec<Fault>,
+        traces: &mut Traces,
         now: u64,
         seed: u64,
         name: fn(&T) -> &'static str,
@@ -82,7 +82,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
     pub fn drain_with(
         &self,
         store: &mut Store,
-        traces: &mut Vec<Fault>,
+        traces: &mut Traces,
         mut next: impl FnMut() -> Option<(u64, u64)>,
         name: fn(&T) -> &'static str,
         mut run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
@@ -114,7 +114,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
             match result {
                 Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
                 Err(error) => {
-                    let trace = record_trace(traces, flow_fault(error), now, seed);
+                    let trace = traces.record(flow_fault(error), now, seed);
                     let archived = store.flow(now, seed, |flow| {
                         self.failed.tx(flow).set(
                             id,
@@ -127,7 +127,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
                         Ok::<_, Code>(())
                     });
                     if let Err(error) = archived {
-                        record_trace(traces, flow_fault(error), now, seed);
+                        traces.record(flow_fault(error), now, seed);
                         break;
                     }
                     outcomes.push(AfterOutcome::Failed { reaction, trace });

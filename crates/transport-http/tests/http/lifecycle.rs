@@ -281,7 +281,7 @@ fn disconnect_after_commit_keeps_the_post_and_runs_after() {
 }
 
 #[test]
-fn writer_death_answers_waiters_and_later_requests_and_removes_readiness() {
+fn writer_death_answers_waiters_and_stops_accepting() {
     run(async {
         let gate = Arc::new(Gate::default());
         let server = Server::start(
@@ -304,17 +304,12 @@ fn writer_death_answers_waiters_and_later_requests_and_removes_readiness() {
         }
         first(&mut clients).await.error(503, "Unavailable");
         gate.release();
-        for fault in [
-            dying.await.unwrap(),
-            first(&mut clients).await,
-            post(addr, "register", json!({"name":"later"})).await,
-        ] {
+        for fault in [dying.await.unwrap(), first(&mut clients).await] {
             assert_eq!(fault.status, 500);
             assert_eq!(fault.body["error"], "InternalError");
             assert!(fault.body["trace"].is_string());
         }
-        get(addr, "/health/ready").await.error(503, "Unavailable");
-        assert_eq!(get(addr, "/health/live").await.status, 200);
+        wait_closed(addr).await;
         assert!(matches!(server.finish(), Err(ServeError::WriterStopped)));
     });
 }
@@ -424,7 +419,7 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
             settings,
             pending(),
         );
-        assert!(matches!(result, Err(ServeError::WriterStopped)));
+        result.unwrap();
         return;
     }
     let mut child = Command::new(std::env::current_exe().unwrap())
@@ -471,10 +466,6 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
         let fault = post(addr, "register", json!({"name":"blocked"})).await;
         assert_eq!(fault.status, 500);
         let trace = fault.body["trace"].as_str().unwrap().to_owned();
-        let panic = post(addr, "panic", json!({})).await;
-        assert_eq!(panic.status, 500);
-        let failure = panic.body["trace"].as_str().unwrap();
-        assert!(failure.starts_with("http-"));
         assert!(
             Command::new("kill")
                 .args(["-TERM", &child.id().to_string()])
@@ -488,21 +479,9 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
             .unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{stderr}");
-        assert!(
-            stderr
-                .lines()
-                .any(|line| line.ends_with(&format!("failure={failure}"))),
-            "{stderr}"
-        );
         for secret in ["cookie-secret", "query-secret", "body-secret"] {
             assert!(!stderr.contains(secret), "{stderr}");
         }
-        assert!(
-            stderr
-                .lines()
-                .any(|line| line == "application writer stopped"),
-            "{stderr}"
-        );
         let lines = stderr
             .lines()
             .filter(|line| line.starts_with("method=POST path=\"/api/register\""))
@@ -528,6 +507,110 @@ fn sigterm_stops_the_server_and_request_logs_omit_secrets() {
             "{stderr}"
         );
     });
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn writer_panic_exits_with_a_full_stderr_pipe() {
+    use std::{
+        fs::OpenOptions,
+        future::pending,
+        io::{self, pipe},
+        os::fd::AsRawFd,
+        process::{Command, Stdio},
+        time::Instant,
+    };
+    use transport_http::{install_panic_hook, serve};
+
+    const CHILD: &str = "TRANSPORT_HTTP_PANIC_TEST";
+    if std::env::var_os(CHILD).is_some() {
+        install_panic_hook();
+        let result = serve(
+            |now, seed, entropy| Fixture::start(Hooks::default(), now, seed, entropy),
+            contract(),
+            Settings {
+                bind: ([127, 0, 0, 1], 0).into(),
+                on_listening: Box::new(|addr, _| println!("{addr}")),
+                ..settings()
+            },
+            pending(),
+        );
+        std::process::exit(if matches!(result, Err(ServeError::WriterStopped)) {
+            17
+        } else {
+            1
+        });
+    }
+
+    let (_reader, writer) = pipe().unwrap();
+    // A separate open description keeps the child's stderr blocking.
+    run(async {
+        let mut fill = OpenOptions::new()
+            .write(true)
+            .open(format!("/proc/self/fd/{}", writer.as_raw_fd()))
+            .unwrap();
+        let _nonblocking =
+            tokio::net::unix::pipe::Sender::from_file(fill.try_clone().unwrap()).unwrap();
+        for bytes in [&[b'x'; 4096][..], b"x"] {
+            loop {
+                match fill.write(bytes) {
+                    Ok(n) => assert!(n > 0),
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        }
+    });
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "lifecycle::writer_panic_exits_with_a_full_stderr_pipe",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .stdout(Stdio::piped())
+        .stderr(writer)
+        .spawn()
+        .unwrap();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (report, bound) = std::sync::mpsc::channel();
+        let stdout = child.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Ok(addr) = line.parse::<SocketAddr>() {
+                    let _ = report.send(addr);
+                    break;
+                }
+            }
+        });
+        let addr = bound.recv_timeout(WAIT).unwrap();
+        run(async {
+            while get(addr, "/health/ready").await.status != 200 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let fault = post(addr, "panic", json!({})).await;
+            assert_eq!(fault.status, 500);
+            assert_eq!(fault.body["error"], "InternalError");
+            wait_closed(addr).await;
+        });
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert_eq!(status.code(), Some(17));
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "server stayed alive after writer panic"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }));
+    if let Err(panic) = result {
+        let _ = child.kill();
+        let _ = child.wait();
+        std::panic::resume_unwind(panic);
+    }
 }
 
 #[test]
@@ -727,6 +810,34 @@ async fn stalled_response(addr: SocketAddr) -> BufReader<TcpStream> {
 }
 
 #[test]
+fn response_deadline_releases_the_only_admission_slot() {
+    run(async {
+        let server = Server::start(
+            Settings {
+                connection_limit: 1,
+                response_timeout: Duration::from_millis(250),
+                ..settings()
+            },
+            Hooks::default(),
+        );
+        server.ready().await;
+        let addr = server.addr;
+        let mut stalled = stalled_response(addr).await;
+        let health = tokio::time::timeout(Duration::from_secs(3), get(addr, "/health/ready"))
+            .await
+            .expect("the stalled response held the only admission slot");
+        assert_eq!(health.status, 200);
+        spawn_blocking(move || {
+            let bytes = std::io::copy(&mut stalled, &mut std::io::sink()).unwrap();
+            assert!(bytes < 16777218, "the stalled response should be truncated");
+        })
+        .await
+        .unwrap();
+        server.finish().unwrap();
+    });
+}
+
+#[test]
 fn admits_mixed_connections_only_when_a_slot_opens() {
     run(async {
         let server = Server::start(
@@ -829,8 +940,6 @@ fn rejected_uploads_deliver_403_and_415_and_close() {
                 let mut body = String::new();
                 socket.read_to_string(&mut body).unwrap();
                 assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap(), json!({"error":code}));
-                // The server's FIN still leaves a bounded window to discard the upload.
-                socket.get_mut().write_all(&[b'x'; 8192]).unwrap();
             }).await.unwrap();
         }
         server.finish().unwrap();

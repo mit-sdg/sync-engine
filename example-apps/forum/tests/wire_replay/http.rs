@@ -10,10 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use engine::{
-    Request as AppRequest,
-    wire::{Shape, Value},
-};
+use engine::{Request as AppRequest, wire::Value};
 use http_body_util::{BodyExt, Full};
 use hyper::{
     Method, Request,
@@ -37,6 +34,12 @@ const READY_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) fn replay(steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
+    with_forum(|forum| forum.replay(steps))
+}
+
+fn with_forum<T>(
+    test: impl FnOnce(&Forum) -> Result<T, Box<dyn Error>>,
+) -> Result<T, Box<dyn Error>> {
     thread::scope(|scope| {
         let (listening, bound) = sync_channel(1);
         let (stop, shutdown) = oneshot::channel::<()>();
@@ -72,7 +75,8 @@ pub(super) fn replay(steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> 
                 client,
                 now,
             };
-            forum.replay(steps)
+            forum.wait_ready()?;
+            test(&forum)
         })();
         drop(stop);
         server.join().map_err(|_| "forum server panicked")??;
@@ -88,16 +92,19 @@ struct Forum {
 }
 
 impl Forum {
-    fn replay(&self, steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
+    fn wait_ready(&self) -> Result<(), Box<dyn Error>> {
         let deadline = Instant::now() + READY_TIMEOUT;
         loop {
             let ready = self.send(Method::GET, "/health/ready", None, String::new())?;
             match ready.status {
-                200 => break,
+                200 => return Ok(()),
                 503 if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
                 status => return Err(format!("forum readiness returned HTTP {status}").into()),
             }
         }
+    }
+
+    fn replay(&self, steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
         let answer = self.send(Method::POST, "/api/forum", None, "{}".into())?;
         let forum = answer
             .body
@@ -111,15 +118,21 @@ impl Forum {
                 )
             })?;
         Ok(super::replay(steps, forum, &[], |step, now, _, input| {
-            self.now.store(now, Relaxed);
+            let clock = Arc::clone(&self.now);
             if let Operation::Request(request) = step.operation {
-                self.step(request, input, step.response, now)
+                self.writer
+                    .run(move |_, _, _| clock.store(now, Relaxed))
+                    .map_err(|error| error.to_string())?;
+                self.step(request, input, step, now)
                     .map_err(|error| error.to_string())
             } else {
                 let target = step.target().to_owned();
                 let input = input.clone();
                 self.writer
-                    .run(move |app, now, seed| direct::execute(app, &target, now, seed, &input))
+                    .run(move |app, _, seed| {
+                        clock.store(now, Relaxed);
+                        direct::execute(app, &target, now, seed, &input)
+                    })
                     .map_err(|error| error.to_string())?
             }
         }))
@@ -129,7 +142,7 @@ impl Forum {
         &self,
         request: &AppRequest<App>,
         input: &Value,
-        expected: &Json,
+        step: &Step<'_>,
         now: u64,
     ) -> Result<Value, Box<dyn Error>> {
         let mut body = json(input)?;
@@ -148,13 +161,31 @@ impl Forum {
             session.as_deref(),
             body.to_string(),
         )?;
-        let fixture_error = expected.get("error").and_then(Json::as_str);
-        let error = if fixture_error == Some("INVALID_INPUT")
-            && session.is_none()
-            && matches!(&request.input, Shape::Row(fields) if fields.iter().any(|(name, shape)|
-                *name == "session" && !matches!(shape, Shape::Optional(_) | Shape::Nullable(_))))
-        {
-            // Commons passes sessions as required input fields. HTTP treats absence as unauthenticated.
+        let fixture_error = step.response.get("error").and_then(Json::as_str);
+        let error = if matches!(
+            step.id,
+            "reactNoSession"
+                | "profileGetMara"
+                | "profileGetMara2"
+                | "profileGetNoah"
+                | "profileGetGhost"
+                | "setBioNoSession"
+                | "searchNoSession"
+                | "pageProfile"
+                | "editNoSession"
+                | "unreadNoSession"
+                | "isTrashedTrue"
+                | "isTrashedFalse"
+                | "isTrashedPurged"
+                | "trashList1"
+                | "trashListFinal"
+                | "flagsForTarget"
+                | "flagsForTargetAfter"
+                | "tagCreateNoSession"
+        ) {
+            if fixture_error != Some("INVALID_INPUT") || session.is_some() {
+                return Err("fixture no longer expects a missing-session translation".into());
+            }
             Some("UNAUTHORIZED")
         } else {
             fixture_error
@@ -327,4 +358,53 @@ fn json(value: &Value) -> Result<Json, &'static str> {
                 .collect::<Result<_, &str>>()?,
         ),
     })
+}
+
+#[test]
+fn password_change_preserves_the_browser_session_until_it_succeeds() {
+    use serde_json::json;
+
+    with_forum(|forum| {
+        forum.writer.run(|app, now, seed| {
+            let input = wire(&json!({
+                "username": "alice", "password": "password123",
+                "email": "alice@example.com", "displayName": "Alice"
+            }));
+            direct::execute(app, "register-user", now, seed, &input)
+        })??;
+
+        // This jar models the forum's single cookie on one origin.
+        let mut cookie = None;
+        let mut post = |path: &str, body: Json| -> Result<Response, Box<dyn Error>> {
+            let response = forum.send(Method::POST, path, cookie.as_deref(), body.to_string())?;
+            if response.headers.contains_key(header::SET_COOKIE) {
+                let (token, age) = response.session()?;
+                cookie = (age != 0).then(|| format!("{COOKIE}={token}"));
+            }
+            Ok(response)
+        };
+        post(
+            "/api/auth/login",
+            json!({"username": "alice", "password": "password123"}),
+        )?
+        .check_status(None)?;
+        post(
+            "/api/auth/changePassword",
+            json!({
+                "oldPassword": "wrongpassword", "newPassword": "newpass456"
+            }),
+        )?
+        .check_status(Some("INVALID_CREDENTIALS"))?;
+        post("/api/auth/me", json!({}))?.check_status(None)?;
+        let changed = post(
+            "/api/auth/changePassword",
+            json!({
+                "oldPassword": "password123", "newPassword": "newpass456"
+            }),
+        )?;
+        changed.check_status(None)?;
+        assert_eq!(cookie, None);
+        Ok(())
+    })
+    .unwrap();
 }

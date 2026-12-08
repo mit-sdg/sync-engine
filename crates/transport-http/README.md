@@ -20,10 +20,17 @@ To seed the app or run an admin operation, take the `WriterHandle` from
 `Settings::on_listening` and call `writer.run(|app, now, seed| ...)` after
 readiness. The call blocks for its result and shares the HTTP queue.
 It returns `RunError::Full` if that queue is full. The writer drains
-`after` reactions before taking the next job.
+`after` reactions before taking the next job. A callback must finish without
+waiting on other writer work, including work submitted through HTTP or
+through another thread.
 
 An explicit shutdown future or SIGINT/SIGTERM stops accepting connections
-and drains the writer. Deploy behind a TLS-terminating proxy. Set
+and drains the writer. If the writer stops unexpectedly, admitted requests
+waiting for it receive 500. The listener closes and `serve` returns an error
+after a short reply grace. A server executable can call `install_panic_hook()`
+at startup to route panic locations on the server and writer threads through
+the bounded logger. This replaces the process-wide panic hook.
+Deploy behind a TLS-terminating proxy. Set
 `public_origin` to the browser-facing origin and list any additional
 frontend origins in `allowed_origins`.
 
@@ -31,8 +38,13 @@ Use `client_ts::<App>(&contract)` to generate `client.ts` from the same
 contract. In TypeScript, `createClient()` uses the page's origin and sends
 same-origin credentials by default. Pass `baseUrl` for a different server
 origin or proxy prefix, and `credentials: "include"` for cross-origin
-cookies. Call a request with `client.call(address, input)` or
-`client.requests[address](input)`. Both return a result with an `ok` tag.
+cookies. Call a request with `client.call(address, input, signal?)` or
+`client.requests[address](input, signal?)`. Both accept an optional
+`AbortSignal` and return a result with an `ok` tag. A successful payload
+must match its declared answer shape. A malformed payload or error envelope
+returns `InvalidResponse`. After sending a write, a `NetworkError` or
+`InvalidResponse` can leave its outcome unknown. Check the outcome before
+retrying.
 Integers use safe JSON numbers. Decimal answers use branded strings, and
 decimal inputs also accept safe integers.
 
@@ -49,20 +61,25 @@ The server accepts up to `Settings::connection_limit` connections at once
 delivery. Set the proxy's upstream connection and keep-alive limits with that
 budget in mind. Configure a downstream response-write timeout that closes the
 corresponding upstream connection when the client stalls. Also set an upstream
-response deadline suitable for the app's flows. The server enforces its own
-header and body read deadlines and starts the one-second response grace when
-the writer finishes draining.
+response deadline suitable for the app's flows. The server enforces separate
+header and body read deadlines. `Settings::response_timeout` (30 seconds by
+default) closes a connection when a response cannot be written to the socket
+in time. The one-second shutdown reply grace starts when the writer stops.
 
 Use the browser's serialized origin for each origin setting, including any
 non-default port and omitting the trailing slash. Status overrides apply to
-application replies. Hyper handles malformed framing before it reaches the
-API service, so those responses can omit API headers and request logs.
+application replies. HTTP/1.1 requests require a single `Host` header. Hyper handles malformed
+framing before it reaches the API service, so those responses can omit API
+headers and request logs. `Settings::json_value_limit` (16,384 by default)
+counts the root and each nested JSON value. Requests over that limit receive
+`400 BadInput`. Contract paths must retain their spelling when resolved by
+a browser.
 
 JSON numbers must represent integers within ±(2⁵³−1). Send decimal values as
 plain decimal strings. A decimal input also accepts an integer. A generated
 request whose answer contains an out-of-range integer faults before commit.
 Faults carry an engine `trace` whose stored fault has the flow's `now` and
-`seed`. Transport failure IDs start with `http-`. If rendering or issuing a
+`seed`. Generated apps retain their latest 256 faults. Transport failure IDs start with `http-`. If rendering or issuing a
 cookie fails after commit, the 500 answer includes `"committed": true`.
 
 The logging thread writes to stderr. The server drops log lines when the

@@ -1,10 +1,12 @@
 //! Runtime operations shared by generated applications.
 
 mod after;
+mod traces;
 pub use after::{AfterOutcome, AfterQueue, FailedAfter};
+pub use traces::Traces;
 
 use crate::{
-    Call, Code, Fault, FaultKind, FaultReplay, Flow, TraceId,
+    Call, Code, Fault, FaultKind, Flow,
     wire::{Value, Wire, WireCx},
 };
 
@@ -60,12 +62,6 @@ pub fn literal<T: Wire>(value: Value, wire: &WireCx) -> Result<T, NotFound> {
 }
 pub fn owned<T: Clone>(value: &T) -> T {
     value.clone()
-}
-pub fn record_trace(traces: &mut Vec<Fault>, mut fault: Fault, now: u64, seed: u64) -> TraceId {
-    let id = TraceId(traces.len() as u64);
-    fault.replay = Some(Box::new(FaultReplay { id, now, seed }));
-    traces.push(fault);
-    id
 }
 pub fn encode_answer(answer: impl Wire, wire: &WireCx, flow: &Flow) -> Value {
     let value = answer.encode(wire);

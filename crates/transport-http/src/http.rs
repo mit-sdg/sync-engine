@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeMap,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::Duration,
 };
@@ -7,15 +6,15 @@ use std::{
 use engine::{Code, Reply, Served};
 use http_body_util::BodyExt;
 use hyper::{
-    HeaderMap, Method, Request as HttpRequest, Response, StatusCode,
+    HeaderMap, Method, Request as HttpRequest, Response, StatusCode, Version,
     body::{Body as _, Incoming},
     header::{self, HeaderValue},
 };
 use tokio::time;
 
 use crate::{
-    Contract, RunError, WriterHandle,
-    contract::{CookieAction, Route},
+    RunError, SessionCookie, WriterHandle,
+    contract::{Checked, CookieAction, Route},
     json,
     log::Log,
     response::{Answer, Body, RequestLog, Trace},
@@ -24,11 +23,12 @@ use crate::{
 };
 
 pub(crate) struct Http<A: 'static> {
-    pub contract: Contract,
-    pub routes: BTreeMap<String, Route<A>>,
+    pub contract: Checked<A>,
+    pub session: Option<SessionCookie>,
     pub origins: Vec<HeaderValue>,
     pub credentials: bool,
     pub body_limit: usize,
+    pub json_value_limit: usize,
     pub body_timeout: Duration,
     pub queue_timeout: Duration,
     pub writer: WriterHandle<A>,
@@ -52,8 +52,11 @@ impl<A: Served> Http<A> {
             origins.next().is_none() && origin.is_none_or(|origin| self.origins.contains(origin));
         let mut codings = parts.headers.get_all(header::TRANSFER_ENCODING).iter();
         let coding = codings.next();
-        let mut answer = if coding
-            .is_some_and(|coding| !coding.as_bytes().eq_ignore_ascii_case(b"chunked"))
+        let invalid_host = parts.version == Version::HTTP_11
+            && one_header(&parts.headers, header::HOST)
+                .is_none_or(|host| host.is_empty() || host.as_bytes().contains(&b','));
+        let mut answer = if invalid_host
+            || coding.is_some_and(|coding| !coding.as_bytes().eq_ignore_ascii_case(b"chunked"))
             || codings.next().is_some()
         {
             bad_input().close()
@@ -88,7 +91,7 @@ impl<A: Served> Http<A> {
                 _ => {}
             }
         }
-        let Some(route) = self.routes.get(path) else {
+        let Some(route) = self.contract.route(path) else {
             return Answer::error(StatusCode::NOT_FOUND, "NotFound", false);
         };
         if method == Method::OPTIONS
@@ -135,11 +138,11 @@ impl<A: Served> Http<A> {
                 return Answer::error(StatusCode::REQUEST_TIMEOUT, "RequestTimeout", false).close();
             }
         };
-        let Some(mut input) = json::decode(&bytes) else {
+        let Some(mut input) = json::decode(&bytes, self.json_value_limit) else {
             return bad_input();
         };
         drop(bytes);
-        if let Some(binding) = &self.contract.session
+        if let Some(binding) = &self.session
             && let Some(policy) = &route.session
             && let Err(code) = session::inject(binding, policy, headers, &mut input)
         {
@@ -173,11 +176,18 @@ impl<A: Served> Http<A> {
     }
 
     fn render(&self, route: &Route<A>, finished: Finished) -> Answer {
-        let binding = self.contract.session.as_ref();
-        let unauthorized = matches!(
+        let binding = self.session.as_ref();
+        let clear = matches!(
             finished.reply,
             Reply::Failed("Unauthorized") | Reply::CommittedError("Unauthorized")
-        );
+        ) || (matches!(route.cookie, CookieAction::Clear)
+            && matches!(
+                finished.reply,
+                Reply::Answered(_) | Reply::CommittedError(_)
+            ));
+        let cleared = binding
+            .filter(|_| clear)
+            .and_then(|binding| session::clear(binding, self.credentials));
         let (answer, issued) = match finished.reply {
             Reply::Answered(mut value) => {
                 let mut cookie = None;
@@ -186,11 +196,11 @@ impl<A: Served> Http<A> {
                 {
                     cookie = session::issue(binding, &mut value, finished.now, self.credentials);
                     if cookie.is_none() {
-                        return self.transport_fault(true);
+                        return self.transport_fault(true).cookie(cleared);
                     }
                 }
                 let Some(bytes) = json::encode(&value) else {
-                    return self.transport_fault(true);
+                    return self.transport_fault(true).cookie(cleared);
                 };
                 (Answer::json(StatusCode::OK, bytes), cookie)
             }
@@ -198,12 +208,7 @@ impl<A: Served> Http<A> {
             Reply::CommittedError(code) => (self.application_error(code, true), None),
             Reply::Faulted(trace) => (Answer::fault(Trace::Engine(trace), false), None),
         };
-        let cookie = if matches!(route.cookie, CookieAction::Clear) || unauthorized {
-            binding.and_then(|binding| session::clear(binding, self.credentials))
-        } else {
-            issued
-        };
-        answer.cookie(cookie)
+        answer.cookie(cleared.or(issued))
     }
 
     fn application_error(&self, code: Code, committed: bool) -> Answer {

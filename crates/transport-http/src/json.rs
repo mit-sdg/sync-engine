@@ -4,13 +4,14 @@ use engine::wire::{MAX_SAFE_INTEGER, Value};
 
 const MAX_DEPTH: usize = 64;
 
-pub(crate) fn decode(bytes: &[u8]) -> Option<Value> {
+pub(crate) fn decode(bytes: &[u8], mut remaining: usize) -> Option<Value> {
     let mut input = std::str::from_utf8(bytes).ok()?;
-    let value = read_value(&mut input, 0)?;
+    let value = read_value(&mut input, 0, &mut remaining)?;
     (whitespace(input).is_empty()).then_some(value)
 }
 
-fn read_value(input: &mut &str, depth: usize) -> Option<Value> {
+fn read_value(input: &mut &str, depth: usize, remaining: &mut usize) -> Option<Value> {
+    *remaining = remaining.checked_sub(1)?;
     *input = whitespace(input);
     match input.as_bytes().first()? {
         b'{' if depth < MAX_DEPTH => {
@@ -23,7 +24,7 @@ fn read_value(input: &mut &str, depth: usize) -> Option<Value> {
                     if !keys.insert(key.clone()) || !take(input, ":") {
                         return None;
                     }
-                    fields.push((key, read_value(input, depth + 1)?));
+                    fields.push((key, read_value(input, depth + 1, remaining)?));
                     if take(input, "}") {
                         break;
                     }
@@ -39,7 +40,7 @@ fn read_value(input: &mut &str, depth: usize) -> Option<Value> {
             let mut values = Vec::new();
             if !take(input, "]") {
                 loop {
-                    values.push(read_value(input, depth + 1)?);
+                    values.push(read_value(input, depth + 1, remaining)?);
                     if take(input, "]") {
                         break;
                     }

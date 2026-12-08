@@ -2,16 +2,15 @@ use std::time::Duration;
 
 use engine::{
     Fault, Reply, Request, Served, TraceId,
-    application::{AfterOutcome, record_trace},
-    wire::{Shape, WireCx},
+    application::{AfterOutcome, Traces},
+    wire::Shape,
 };
 
 pub const WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct App {
-    traces: Vec<Fault>,
-    wire: WireCx,
+    traces: Traces,
 }
 
 impl Served for App {
@@ -25,12 +24,7 @@ impl Served for App {
                 Shape::Null,
                 false,
                 |app: &mut App, now, seed, _| {
-                    Reply::Faulted(record_trace(
-                        &mut app.traces,
-                        Fault::execution("test"),
-                        now,
-                        seed,
-                    ))
+                    Reply::Faulted(app.traces.record(Fault::execution("test"), now, seed))
                 },
             )]
         });
@@ -41,12 +35,8 @@ impl Served for App {
         Vec::new()
     }
 
-    fn wire(&self) -> &WireCx {
-        &self.wire
-    }
-
     fn trace(&self, id: TraceId) -> Option<&Fault> {
-        self.traces.get(id.0 as usize)
+        self.traces.get(id)
     }
 }
 

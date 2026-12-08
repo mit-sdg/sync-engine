@@ -80,6 +80,64 @@ try {
     ok: false, error: "InternalError", committed: true, trace: "http-1",
   });
 
+  const invalid = { ok: false, error: "InvalidResponse" };
+  for (const body of [null, [], {}, { user: post }, { user: "Accounting.Users~0" },
+    { user: "Accounting.Users~18446744073709551616" }]) {
+    globalThis.fetch = async () => Response.json(body);
+    assert.deepEqual(await client.requests.register({ name: "ari" }), invalid);
+  }
+
+  for (const body of [9007199254740992, 1.5, "1"]) {
+    globalThis.fetch = async () => Response.json(body);
+    assert.deepEqual(await client.requests.postCount({}), invalid);
+  }
+  for (const body of [1, "1e2", "1.", "1\n"]) {
+    globalThis.fetch = async () => Response.json(body);
+    assert.deepEqual(await client.requests.echoDecimal(1), invalid);
+  }
+
+  const row = { post, body: "Valid", status: null, topics: [] };
+  globalThis.fetch = async () => Response.json([row]);
+  assert.deepEqual(await client.requests.feed({}), { ok: true, value: [row] });
+  for (const body of [row, [{ ...row, body: null }], [{ ...row, status: "Other" }],
+    [{ ...row, topics: [{ category: post }] }]]) {
+    globalThis.fetch = async () => Response.json(body);
+    assert.deepEqual(await client.requests.feed({}), invalid);
+  }
+
+  for (const value of [{ active: true }, { active: true, note: null },
+    { active: true, note: "hello" }]) {
+    globalThis.fetch = async () => Response.json(value);
+    assert.deepEqual(await client.requests.beginSession({ subject: user }), { ok: true, value });
+  }
+  for (const body of [{ active: true, note: 1 }, { active: true, token: [] }]) {
+    globalThis.fetch = async () => Response.json(body);
+    assert.deepEqual(await client.requests.beginSession({ subject: user }), invalid);
+  }
+
+  for (const metadata of [{ committed: "true" }, { committed: false }, { trace: 5 }, { at: null }]) {
+    globalThis.fetch = async () => Response.json(
+      { error: "PostMissing", ...metadata }, { status: 404 },
+    );
+    assert.deepEqual(await client.requests.readPost({ post }), invalid);
+  }
+
+  const controller = new AbortController();
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(init?.signal, controller.signal);
+    return new Promise((_resolve, reject) => {
+      controller.signal.addEventListener("abort", () => reject(controller.signal.reason));
+    });
+  };
+  const pending = [
+    client.call("readPost", { post }, controller.signal),
+    client.requests.readPost({ post }, controller.signal),
+  ];
+  controller.abort();
+  for (const outcome of await Promise.all(pending)) {
+    assert.deepEqual(outcome, { ok: false, error: "NetworkError" });
+  }
+
   let attempts = 0;
   globalThis.fetch = async () => {
     attempts++;

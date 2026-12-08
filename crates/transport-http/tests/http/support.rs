@@ -121,6 +121,10 @@ impl Fixture {
         &mut self.app
     }
 
+    pub fn wire(&self) -> &WireCx {
+        self.app.wire()
+    }
+
     pub fn start(hooks: Hooks, now: u64, seed: u64, entropy: Entropy) -> Result<Self, Fault> {
         if let Some(gate) = &hooks.startup {
             gate.hold();
@@ -249,6 +253,10 @@ impl Served for Fixture {
                         ("token", token()),
                         ("expiresAt", Shape::Time),
                         ("active", Shape::Boolean),
+                        (
+                            "note",
+                            Shape::Optional(Box::new(Shape::Nullable(Box::new(Shape::Text)))),
+                        ),
                     ]),
                     true,
                     begin_session,
@@ -434,10 +442,6 @@ impl Served for Fixture {
             ]
         });
         &REQUESTS
-    }
-
-    fn wire(&self) -> &WireCx {
-        self.app.wire()
     }
 
     fn trace(&self, id: TraceId) -> Option<&Fault> {

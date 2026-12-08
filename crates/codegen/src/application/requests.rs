@@ -18,7 +18,6 @@ impl App<'_> {
         );
         out.push_str("
             fn requests() -> &'static [::engine::Request<Self>] { &REQUESTS }
-            fn wire(&self) -> &WireCx { self.wire() }
             fn trace(&self, id: TraceId) -> Option<&Fault> { self.trace(id) }
         }
         impl App {

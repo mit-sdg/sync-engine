@@ -251,7 +251,7 @@ impl App<'_> {
             ""
         };
         let _ = writeln!(out, "}}\nstruct Cx<'a> {{ states: &'a States, concepts: &'a Concepts, wire: &'a WireCx{cx_after} }}
-            pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx{app_after}, traces: Vec<Fault> }}");
+            pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx{app_after}, traces: runtime::Traces }}");
         for i in &self.instances {
             let _ = writeln!(
                 out,
@@ -319,9 +319,9 @@ impl App<'_> {
         self.dispatch_reactions("startup", &self.program.graph.started, None, out);
         out.push_str("Ok(())\n}).map_err(|error| match error { Failure::Fault(fault) => fault, Failure::Refused(code) => Fault::execution(code) })?;\n");
         let after = if self.has_after { ", after" } else { "" };
-        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire{after}, traces: Vec::new() }})\n}}
+        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire{after}, traces: runtime::Traces::default() }})\n}}
             pub fn wire(&self) -> &WireCx {{ &self.wire }}
-            pub fn trace(&self, id: TraceId) -> Option<&Fault> {{ usize::try_from(id.0).ok().and_then(|index| self.traces.get(index)) }}
+            pub fn trace(&self, id: TraceId) -> Option<&Fault> {{ self.traces.get(id) }}
         }}");
     }
 }
@@ -355,7 +355,7 @@ impl App<'_> {
                             RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
                         }}
                     }});
-                    Reply::from_flow(result, |fault| runtime::record_trace(&mut self.traces, fault, now, seed))
+                    Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
                 }}
             }}
             mod request_runtime {{ use super::*; pub(super) fn dispatch<I: Wire, A: Wire>(app: &mut App, now: u64, seed: u64, input: &Value, run: RunRequest<I, A>) -> Reply<Value, Code> {{

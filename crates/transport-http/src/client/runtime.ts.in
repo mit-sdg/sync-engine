@@ -3,6 +3,8 @@ const httpErrors = [
   "UnsupportedMediaType", "PayloadTooLarge", "RequestTimeout", "Unavailable",
 ] as const;
 
+/** After sending a write, NetworkError or InvalidResponse can leave its outcome
+ * unknown. Check what happened before retrying. */
 export type ClientError = (typeof httpErrors)[number]
   | "InvalidInput" | "NetworkError" | "InvalidResponse";
 
@@ -17,23 +19,77 @@ export type ClientOptions = {
 };
 
 type CallArgs = {
-  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"]];
+  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined];
 }[keyof Requests];
 
 function hasCode<Code extends string>(codes: readonly Code[], value: unknown): value is Code {
   return codes.some((code) => code === value);
 }
 
+type Shape =
+  | "any" | "null" | "boolean" | "integer" | "time" | "decimal" | "text"
+  | readonly ["identity" | "classification", readonly string[]]
+  | readonly ["list" | "nullable" | "optional", Shape]
+  | readonly ["row", readonly (readonly [string, Shape])[]]
+  | readonly ["tuple" | "oneOf", readonly Shape[]];
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function matchesShape(value: unknown, shape: Shape): boolean {
+  switch (shape) {
+    case "any": return true;
+    case "null": return value === null;
+    case "boolean": return typeof value === "boolean";
+    case "integer": return Number.isSafeInteger(value);
+    case "time": return typeof value === "number" && value >= 0 && Number.isSafeInteger(value);
+    case "text": return typeof value === "string";
+    case "decimal": return typeof value === "string" && /^-?[0-9]+(?:\.[0-9]+)?$/.test(value);
+  }
+
+  switch (shape[0]) {
+    case "identity": {
+      if (typeof value !== "string") return false;
+      const identity = /^([^\p{White_Space}\p{Cc}/~]+)~([1-9][0-9]{0,19})$/u.exec(value);
+      return identity !== null
+        && (identity[2].length < 20 || identity[2] <= "18446744073709551615")
+        && (shape[1].length === 0 || shape[1].includes(identity[1]));
+    }
+    case "classification": return typeof value === "string" && shape[1].includes(value);
+    case "list": return Array.isArray(value) && value.every((item) => matchesShape(item, shape[1]));
+    case "optional": return matchesShape(value, shape[1]);
+    case "nullable": return value === null || matchesShape(value, shape[1]);
+    case "tuple": return Array.isArray(value) && value.length === shape[1].length
+      && shape[1].every((item, index) => matchesShape(value[index], item));
+    case "oneOf": return shape[1].some((item) => matchesShape(value, item));
+    case "row": {
+      if (!isObject(value)) return false;
+      let present = 0;
+      for (const [name, field] of shape[1]) {
+        if (!Object.hasOwn(value, name)) {
+          if (typeof field === "string" || field[0] !== "optional") return false;
+        } else {
+          present++;
+          if (!matchesShape(value[name], field)) return false;
+        }
+      }
+      return present === Object.keys(value).length;
+    }
+  }
+}
+
 export function createClient({ baseUrl = "", credentials = "same-origin" }: ClientOptions = {}) {
   const base = baseUrl.replace(/\/+$/, "");
 
   async function call<Address extends keyof Requests>(
-    ...args: [address: Address, input: unknown] & Extract<CallArgs, [NoInfer<Address>, unknown]>
+    ...args: [address: Address, input: unknown, signal?: AbortSignal | undefined]
+      & Extract<CallArgs, [NoInfer<Address>, unknown, (AbortSignal | undefined)?]>
   ): Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>> {
     const address = args[0];
     if (!Object.hasOwn(routes, address)) return { ok: false, error: "InvalidInput" };
 
-    const route: { path: string; errors: readonly Requests[Address]["error"][] } = routes[address];
+    const route: { path: string; errors: readonly Requests[Address]["error"][]; answer: Shape } = routes[address];
     let body: string | undefined;
     try {
       body = JSON.stringify(args[1], (_key, value: unknown) => {
@@ -55,6 +111,7 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
         credentials,
         headers: { "Content-Type": "application/json" },
         redirect: "error",
+        signal: args[2] ?? null,
         body,
       });
       text = await response.text();
@@ -68,9 +125,16 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     } catch {
       return { ok: false, error: "InvalidResponse" };
     }
-    if (response.ok) return { ok: true, value: data as Requests[Address]["answer"] };
+    if (response.ok) {
+      return matchesShape(data, route.answer)
+        ? { ok: true, value: data as Requests[Address]["answer"] }
+        : { ok: false, error: "InvalidResponse" };
+    }
 
-    if (typeof data !== "object" || data === null || !("error" in data)) {
+    if (!isObject(data) || typeof data.error !== "string" || data.error.length === 0
+      || (Object.hasOwn(data, "committed") && data.committed !== true)
+      || (Object.hasOwn(data, "trace") && typeof data.trace !== "string")
+      || (Object.hasOwn(data, "at") && typeof data.at !== "string")) {
       return { ok: false, error: "InvalidResponse" };
     }
     const error = hasCode(route.errors, data.error) || hasCode(httpErrors, data.error)

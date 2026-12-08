@@ -138,11 +138,12 @@ fn a_connection_task_panic_is_observed_as_a_server_failure() {
         )
         .unwrap();
         let http = Http {
-            contract: Contract::new("/api"),
-            routes: Default::default(),
+            contract: Contract::new("/api").checked::<App>().unwrap(),
+            session: None,
             origins: Vec::new(),
             credentials: false,
             body_limit: 100,
+            json_value_limit: 20,
             body_timeout: WAIT,
             queue_timeout: WAIT,
             writer: writer.handle,

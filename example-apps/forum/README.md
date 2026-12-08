@@ -120,7 +120,7 @@ curl --json '{}' http://localhost:8080/api/forum
 
 On a fresh server this returns `{"forum":"Hosting.Forums~1"}`. The forum
 keeps its state in memory. SIGINT and SIGTERM stop the listener and drain
-the writer. Deploy behind a TLS-terminating reverse proxy.
+the writer.
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
@@ -128,6 +128,11 @@ the writer. Deploy behind a TLS-terminating reverse proxy.
 | `FORUM_PUBLIC_ORIGIN` | `http://localhost:8080` | Browser-facing origin used for origin checks and notification links |
 | `FORUM_ALLOWED_ORIGINS` | Empty | Comma-separated additional browser origins. A distinct origin enables cross-origin credentials and `SameSite=None` cookies |
 | `FORUM_BODY_LIMIT` | `1048576` | Maximum request body in bytes |
+| `FORUM_CONNECTION_LIMIT` | `128` | Maximum admitted HTTP connections, including idle keep-alive connections |
+| `FORUM_HEADER_TIMEOUT_MS` | `5000` | Deadline to read request headers in milliseconds |
+| `FORUM_BODY_TIMEOUT_MS` | `10000` | Deadline to read the body in milliseconds |
+| `FORUM_QUEUE_TIMEOUT_MS` | `30000` | Deadline for the writer to claim a queued request in milliseconds |
+| `FORUM_RESPONSE_TIMEOUT_MS` | `30000` | Deadline to write a response to the socket in milliseconds |
 | `FORUM_QUEUE_SIZE` | `64` | Maximum number of queued requests |
 | `FORUM_SETUP_VERIFIER` | Unset | Optional scrypt PHC verifier for the setup secret. Omit it to disable initial admin registration |
 
@@ -139,8 +144,9 @@ origin. With a setup verifier configured, send the matching `setupSecret`,
 scrypt `ln=14,r=8,p=1`, a 16-byte salt, and a 32-byte output.
 
 `POST /api/auth/login` sets the `__Host-forum` cookie using the issued
-session and expiry. Use that cookie on authenticated requests. Logout,
-password changes, and `Unauthorized` responses clear it.
+session and expiry. Use that cookie on authenticated requests. A successful or committed
+logout or password change clears it. Any `Unauthorized` response clears
+it as well.
 
 The forum uses the transport's status convention with these overrides.
 
@@ -154,6 +160,23 @@ The forum uses the transport's status convention with these overrides.
 | `InvalidCredentials` | 401 | The credentials supplied for login or a password change failed verification |
 | `VerifierUnavailable` | 500 | The server failed to create a password verifier |
 
+### Deployment
+
+Deploy behind a TLS-terminating reverse proxy and keep the forum upstream
+private. Preserve the incoming `Origin` header and set
+`FORUM_PUBLIC_ORIGIN` to the exact browser-facing HTTPS origin, including
+any non-default port and omitting the trailing slash.
+
+Set deadlines in both directions. Bound client uploads and response writes,
+and bound the wait for the upstream response. Close the upstream connection
+if the downstream reader stalls. Keep the proxy's total upstream connection
+budget, including keep-alive connections, below `FORUM_CONNECTION_LIMIT`.
+Disable automatic POST retries. Rate-limit sign-in at the proxy since password
+verification runs on the same writer as other requests.
+
+Feed and thread response sizes are currently unbounded. Bounding their size
+requires changes to the forum compositions.
+
 ## TypeScript client
 
 [client.ts](client.ts) is generated from the forum's request registry and
@@ -165,9 +188,12 @@ Refresh it with `UPDATE_EXPECTED=1 cargo test -p forum --test client`.
 
 ## Test
 
-Run `cargo test -p forum` to exercise the concepts through their generated
-traits and replay the 411 Commons fixture steps with a live loopback server.
-Every send step checks its HTTP status and response. If a fixture omits a
-required session, the HTTP replay expects `401 Unauthorized` for the missing
-cookie where Commons recorded `INVALID_INPUT` for the missing field. See the [engine README](../../crates/engine/README.md) for flows
-and the [forum port plan](../../notes/engine/forum-port.md) for scope.
+Run `cargo test -p forum` to exercise the concepts and replay the 411 Commons
+fixture steps. The replay sends 370 requests over HTTP and runs 23 setup
+steps and 18 direct concept steps on the same writer. It checks HTTP statuses
+and bodies and retains one known Commons fixture discrepancy. Named
+missing-session steps expect `401 Unauthorized` where Commons recorded
+`INVALID_INPUT`. A separate session test carries the cookie across a failed
+password change, an authenticated read, and a successful password change.
+See the [engine README](../../crates/engine/README.md) for flows and the
+[forum port plan](../../notes/engine/forum-port.md) for scope.

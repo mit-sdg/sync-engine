@@ -211,6 +211,7 @@ pub(crate) fn spawn<A: Served>(
     let thread = thread::Builder::new()
         .name("app-writer".into())
         .spawn(move || {
+            log.route_panics();
             let result = catch_unwind(AssertUnwindSafe(|| {
                 run(start, &ready, queue, sources, &log)
             }))

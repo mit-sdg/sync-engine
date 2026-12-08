@@ -1,7 +1,7 @@
 use crate::{
     Code, Fault, Reply, TraceId,
     application::AfterOutcome,
-    wire::{Shape, Value, WireCx},
+    wire::{Shape, Value},
 };
 
 /// A request in an application's wire registry.
@@ -49,6 +49,5 @@ pub trait Served: Sized + 'static {
     }
     /// Drains pending reactions with fresh flow inputs until the source stops.
     fn run_after_with(&mut self, next: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome>;
-    fn wire(&self) -> &WireCx;
     fn trace(&self, id: TraceId) -> Option<&Fault>;
 }

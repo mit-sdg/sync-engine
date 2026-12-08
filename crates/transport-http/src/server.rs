@@ -1,5 +1,5 @@
 use std::{
-    future::{Future, poll_fn},
+    future::Future,
     io,
     net::Ipv6Addr,
     pin::pin,
@@ -7,7 +7,6 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    task::Poll,
     time::Duration,
 };
 
@@ -30,6 +29,7 @@ use crate::{
     Contract, ServeError, Settings,
     http::Http,
     log::Log,
+    write_deadline::WriteDeadline,
     writer::{self, Entropy},
 };
 
@@ -50,7 +50,10 @@ fn serve_with_log<A: Served>(
     shutdown: impl Future<Output = ()>,
     sink: impl io::Write + Send + 'static,
 ) -> Result<(), ServeError> {
-    let routes = contract.routes::<A>().map_err(ServeError::Contract)?;
+    let mut checked = contract.checked::<A>().map_err(ServeError::Contract)?;
+    checked
+        .routes
+        .sort_unstable_by(|left, right| left.path.cmp(&right.path));
     let origins = std::iter::once(&settings.public_origin)
         .chain(&settings.allowed_origins)
         .map(|origin| origin_header(origin))
@@ -60,9 +63,10 @@ fn serve_with_log<A: Served>(
             "Queue size is outside Tokio's supported range",
         ));
     }
-    if settings.connection_limit == 0 || settings.body_limit == 0 {
+    if settings.connection_limit == 0 || settings.body_limit == 0 || settings.json_value_limit == 0
+    {
         return Err(ServeError::Settings(
-            "Connection and body limits must be nonzero",
+            "Connection, body and JSON value limits must be nonzero",
         ));
     }
     let now = time::Instant::now();
@@ -70,6 +74,7 @@ fn serve_with_log<A: Served>(
         settings.header_timeout,
         settings.body_timeout,
         settings.queue_timeout,
+        settings.response_timeout,
     ] {
         if duration.is_zero()
             || duration.as_millis() >= u128::from(u64::MAX - 2)
@@ -88,6 +93,7 @@ fn serve_with_log<A: Served>(
             let listener = TcpListener::bind(settings.bind).await?;
             let bound = listener.local_addr()?;
             let (log, log_done) = Log::start(sink)?;
+            log.route_panics();
             let writer::Writer {
                 handle,
                 mut done,
@@ -99,11 +105,12 @@ fn serve_with_log<A: Served>(
                 log.clone(),
             )?;
             let http = Arc::new(Http {
-                contract,
-                routes,
+                contract: checked,
+                session: contract.session,
                 origins,
                 credentials: settings.cross_origin_credentials,
                 body_limit: settings.body_limit,
+                json_value_limit: settings.json_value_limit,
                 body_timeout: settings.body_timeout,
                 queue_timeout: settings.queue_timeout,
                 writer: handle.clone(),
@@ -113,61 +120,46 @@ fn serve_with_log<A: Served>(
             });
             let (closing, close) = watch::channel(false);
             let mut connections = JoinSet::new();
-            let mut stop = pin!(race(shutdown, signals));
-            let mut writer_result = None;
+            let mut shutdown = pin!(shutdown);
+            let mut signals = pin!(signals);
             let mut accept_retry = pin!(time::sleep(Duration::ZERO));
             (settings.on_listening)(bound, handle.clone());
-            let result = loop {
-                let event = poll_fn(|cx| {
-                    if let Poll::Ready(result) = stop.as_mut().poll(cx) {
-                        return Poll::Ready(Event::Stop(result.err().unwrap_or(Ok(()))));
+            let (result, writer_result) = loop {
+                tokio::select! {
+                    biased;
+                    () = &mut shutdown => break (Ok(()), None),
+                    result = &mut signals => break (result.map_err(ServeError::Io), None),
+                    result = &mut done => {
+                        break (Ok(()), Some(result.unwrap_or(Err(ServeError::WriterStopped))));
                     }
-                    if writer_result.is_none()
-                        && let Poll::Ready(result) = pin!(&mut done).poll(cx)
-                    {
-                        return Poll::Ready(Event::Writer(
-                            result.unwrap_or(Err(ServeError::WriterStopped)),
-                        ));
-                    }
-                    if let Poll::Ready(Some(result)) = connections.poll_join_next(cx) {
-                        return Poll::Ready(Event::Connection(result));
-                    }
-                    // Each task holds its admission slot until it is reaped.
-                    if connections.len() < settings.connection_limit
-                        && accept_retry.as_mut().poll(cx).is_ready()
-                    {
-                        listener.poll_accept(cx).map(Event::Accepted)
-                    } else {
-                        Poll::Pending
-                    }
-                })
-                .await;
-                match event {
-                    Event::Stop(result) => break result.map_err(ServeError::Io),
-                    Event::Writer(result) => {
-                        writer_result = Some(result);
-                        if !handle.started() {
-                            break Ok(());
+                    Some(result) = connections.join_next() => observe_connection(&http, result),
+                    accepted = async {
+                        accept_retry.as_mut().await;
+                        listener.accept().await
+                    }, if connections.len() < settings.connection_limit => {
+                        match accepted {
+                            Ok((stream, _)) => {
+                                connections.spawn(connection(
+                                    stream,
+                                    Arc::clone(&http),
+                                    close.clone(),
+                                    settings.header_timeout,
+                                    settings.response_timeout,
+                                ));
+                            }
+                            Err(error) => {
+                                http.log.write(format_args!("HTTP accept failed: {error}"));
+                                accept_retry.as_mut().reset(
+                                    time::Instant::now() + Duration::from_millis(50),
+                                );
+                            }
                         }
-                    }
-                    Event::Accepted(Ok((stream, _))) => {
-                        connections.spawn(connection(
-                            stream,
-                            Arc::clone(&http),
-                            close.clone(),
-                            settings.header_timeout,
-                        ));
-                    }
-                    Event::Connection(result) => observe_connection(&http, result),
-                    Event::Accepted(Err(error)) => {
-                        http.log.write(format_args!("HTTP accept failed: {error}"));
-                        accept_retry
-                            .as_mut()
-                            .reset(time::Instant::now() + Duration::from_millis(50));
                     }
                 }
             };
-            handle.close();
+            if writer_result.is_none() {
+                handle.close();
+            }
             drop(listener);
             let _ = closing.send(true);
             let writer_result = match writer_result {
@@ -196,13 +188,6 @@ fn serve_with_log<A: Served>(
             }
             Ok(())
         })
-}
-
-enum Event {
-    Stop(std::io::Result<()>),
-    Writer(Result<(), ServeError>),
-    Accepted(io::Result<(TcpStream, std::net::SocketAddr)>),
-    Connection(Result<(), tokio::task::JoinError>),
 }
 
 fn observe_connection<A>(http: &Http<A>, result: Result<(), tokio::task::JoinError>) {
@@ -250,6 +235,7 @@ async fn connection<A: Served>(
     http: Arc<Http<A>>,
     mut close: watch::Receiver<bool>,
     header_timeout: Duration,
+    response_timeout: Duration,
 ) {
     let mut builder = http1::Builder::new();
     builder
@@ -268,10 +254,28 @@ async fn connection<A: Served>(
             }
             Ok::<_, std::convert::Infallible>(response)
         });
-        let mut conn = pin!(builder.serve_connection(TokioIo::new(&mut stream), service));
-        if *close.borrow() || race(close.changed(), conn.as_mut()).await.is_ok() {
-            conn.as_mut().graceful_shutdown();
-            let _ = conn.await;
+        let mut timer = pin!(time::sleep(Duration::ZERO));
+        let io = WriteDeadline::new(TokioIo::new(&mut stream), timer.as_mut(), response_timeout);
+        let mut conn = pin!(builder.serve_connection(io, service));
+        let already_closing = *close.borrow();
+        let finished = if already_closing {
+            None
+        } else {
+            tokio::select! {
+                biased;
+                _ = close.changed() => None,
+                result = conn.as_mut() => Some(result),
+            }
+        };
+        let result = match finished {
+            Some(result) => result,
+            None => {
+                conn.as_mut().graceful_shutdown();
+                conn.await
+            }
+        };
+        if result.is_err() {
+            return;
         }
     }
     if close_after_reply.into_inner() {
@@ -291,26 +295,16 @@ async fn connection<A: Served>(
     }
 }
 
-async fn race<A, B>(
-    first: impl Future<Output = A>,
-    second: impl Future<Output = B>,
-) -> Result<A, B> {
-    let mut first = pin!(first);
-    let mut second = pin!(second);
-    poll_fn(|cx| match first.as_mut().poll(cx) {
-        Poll::Ready(result) => Poll::Ready(Ok(result)),
-        Poll::Pending => second.as_mut().poll(cx).map(Err),
-    })
-    .await
-}
-
 #[cfg(unix)]
 fn signals() -> std::io::Result<impl Future<Output = std::io::Result<()>>> {
     use tokio::signal::unix::{SignalKind, signal};
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     Ok(async move {
-        let _ = race(interrupt.recv(), terminate.recv()).await;
+        tokio::select! {
+            _ = interrupt.recv() => {},
+            _ = terminate.recv() => {},
+        }
         Ok(())
     })
 }

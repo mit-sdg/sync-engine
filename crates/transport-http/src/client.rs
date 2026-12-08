@@ -2,41 +2,43 @@ use std::fmt::Write;
 
 use engine::{Served, wire::Shape};
 
-use crate::{Contract, ContractError};
+use crate::{Contract, ContractError, contract::CookieAction};
 
 /// Generates a self-contained TypeScript fetch client for a checked HTTP contract.
 pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError> {
-    contract.check::<A>()?;
+    let checked = contract.checked::<A>()?;
 
     let mut types = Types::default();
     let mut requests = String::from("export type Requests = {\n");
     let mut routes = String::from("const routes = {\n");
     let mut methods = String::new();
-    for request in A::requests() {
+    for route in checked.routes {
+        let request = route.request;
         let address = literal(request.address);
         let binding = contract.session.as_ref();
-        let hidden_input = binding.map(|binding| std::slice::from_ref(&binding.input));
+        let hidden_input = binding
+            .filter(|_| route.session.is_some())
+            .map(|binding| std::slice::from_ref(&binding.input));
         let input = types.render(
             &request.input,
             Position::Input,
             "    ",
             hidden_input.unwrap_or_default(),
         );
-        let answer = match binding.filter(|binding| binding.issue == request.name) {
-            Some(binding) => types.render(
-                &request.answer,
-                Position::Answer,
-                "    ",
-                &[binding.token, binding.expiry],
-            ),
-            None => types.render(&request.answer, Position::Answer, "    ", &[]),
-        };
+        let hidden_answer = binding
+            .filter(|_| matches!(route.cookie, CookieAction::Issue))
+            .map(|binding| [binding.token, binding.expiry]);
+        let hidden_answer = hidden_answer
+            .as_ref()
+            .map_or(&[][..], |fields| fields.as_slice());
+        let answer = types.render(&request.answer, Position::Answer, "    ", hidden_answer);
+        let shape = answer_shape(&request.answer, hidden_answer);
         let _ = writeln!(
             requests,
             "  {address}: {{\n    input: {input};\n    answer: {answer};\n    error: (typeof routes)[{address}][\"errors\"][number];\n  }};"
         );
 
-        let path = literal(&contract.path(request.address));
+        let path = literal(&route.path);
         let mut codes = request.errors.to_vec();
         if !codes.contains(&"InternalError") {
             codes.push("InternalError");
@@ -48,10 +50,11 @@ pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError
             "    errors: [{}],",
             join(codes.into_iter().map(literal), ", ")
         );
+        let _ = writeln!(routes, "    answer: {shape},");
         routes.push_str("  },\n");
         let _ = writeln!(
             methods,
-            "      [{address}]: (input: Requests[{address}][\"input\"]) =>\n        call({address}, input),"
+            "      [{address}]: (input: Requests[{address}][\"input\"], signal?: AbortSignal) =>\n        call({address}, input, signal),"
         );
     }
     requests.push_str("};\n\n");
@@ -221,6 +224,59 @@ impl Types {
             "Record<string, never>".into()
         } else {
             format!("{{\n{out}{indent}}}")
+        }
+    }
+}
+
+fn answer_shape(shape: &Shape, hidden: &[&str]) -> String {
+    match shape {
+        Shape::Any => literal("any"),
+        Shape::Null => literal("null"),
+        Shape::Boolean => literal("boolean"),
+        Shape::Integer => literal("integer"),
+        Shape::Time => literal("time"),
+        Shape::Decimal => literal("decimal"),
+        Shape::Text => literal("text"),
+        Shape::Identity(origins) | Shape::Classification(origins) => {
+            let tag = if matches!(shape, Shape::Identity(_)) {
+                "identity"
+            } else {
+                "classification"
+            };
+            let values = join(origins.iter().copied().map(literal), ", ");
+            format!("[{tag:?}, [{values}]]")
+        }
+        Shape::List(inner)
+        | Shape::Set(inner)
+        | Shape::Nullable(inner)
+        | Shape::Optional(inner) => {
+            let tag = match shape {
+                Shape::Nullable(_) => "nullable",
+                Shape::Optional(_) => "optional",
+                _ => "list",
+            };
+            format!("[{tag:?}, {}]", answer_shape(inner, &[]))
+        }
+        Shape::Row(fields) => {
+            let values = join(
+                fields
+                    .iter()
+                    .filter(|(name, _)| !hidden.contains(name))
+                    .map(|(name, shape)| {
+                        format!("[{}, {}]", literal(name), answer_shape(shape, &[]))
+                    }),
+                ", ",
+            );
+            format!(r#"["row", [{values}]]"#)
+        }
+        Shape::Tuple(items) | Shape::OneOf(items) => {
+            let tag = if matches!(shape, Shape::Tuple(_)) {
+                "tuple"
+            } else {
+                "oneOf"
+            };
+            let values = join(items.iter().map(|item| answer_shape(item, &[])), ", ");
+            format!("[{tag:?}, [{values}]]")
         }
     }
 }

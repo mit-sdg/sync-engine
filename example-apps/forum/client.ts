@@ -1130,390 +1130,487 @@ const routes = {
   ["/setup/register-admin"]: {
     path: "/api/setup/register-admin",
     errors: ["BadInput", "Unauthorized", "Conflict", "InvalidBody", "UsernameInvalidLength", "UsernameInvalidChars", "PasswordInvalidLength", "UsernameTaken", "VerifierUnavailable", "ProfileAlreadyExists", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/auth/login"]: {
     path: "/api/auth/login",
     errors: ["BadInput", "InvalidCredentials", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/auth/logout"]: {
     path: "/api/auth/logout",
     errors: ["BadInput", "Unauthorized", "SessionNotFound", "InternalError"],
+    answer: ["row", [["ok", "boolean"]]],
   },
   ["/auth/me"]: {
     path: "/api/auth/me",
     errors: ["BadInput", "Unauthorized", "UserNotFound", "ProfileNotFound", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]], ["username", "text"], ["email", "text"], ["profile", ["row", [["displayName", "text"], ["bio", "text"], ["avatar", "text"], ["email", "text"]]]]]],
   },
   ["/auth/resolve"]: {
     path: "/api/auth/resolve",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["user", ["nullable", ["identity", ["Authenticating.Users"]]]]]],
   },
   ["/auth/changePassword"]: {
     path: "/api/auth/changePassword",
     errors: ["BadInput", "Unauthorized", "UserNotFound", "InvalidCredentials", "PasswordInvalidLength", "VerifierUnavailable", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/bookmarks/save"]: {
     path: "/api/bookmarks/save",
     errors: ["BadInput", "Unauthorized", "NotFound", "BookmarkAlreadyExists", "InternalError"],
+    answer: ["row", [["bookmark", ["identity", ["Bookmarking.Bookmarks"]]]]],
   },
   ["/bookmarks/unsave"]: {
     path: "/api/bookmarks/unsave",
     errors: ["BadInput", "Unauthorized", "NotFound", "BookmarkNotFound", "InternalError"],
+    answer: ["row", [["bookmark", ["identity", ["Bookmarking.Bookmarks"]]]]],
   },
   ["/bookmarks/list"]: {
     path: "/api/bookmarks/list",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["bookmarks", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["savedAt", "time"]]]]]]],
   },
   ["/bookmarks/isSaved"]: {
     path: "/api/bookmarks/isSaved",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["saved", "boolean"]]],
   },
   ["/categories/create"]: {
     path: "/api/categories/create",
     errors: ["BadInput", "Unauthorized", "Forbidden", "CategoryAlreadyExists", "InternalError"],
+    answer: ["row", [["category", ["identity", ["Categorizing.Categories"]]]]],
   },
   ["/categories/delete"]: {
     path: "/api/categories/delete",
     errors: ["BadInput", "Unauthorized", "Forbidden", "CategoryNotFound", "InternalError"],
+    answer: ["row", [["category", ["identity", ["Categorizing.Categories"]]]]],
   },
   ["/categories/assign"]: {
     path: "/api/categories/assign",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "CategoryNotFound", "InternalError"],
+    answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/categories/unassign"]: {
     path: "/api/categories/unassign",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemNotCategorized", "InternalError"],
+    answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/categories/list"]: {
     path: "/api/categories/list",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["categories", ["list", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]]]],
   },
   ["/categories/items"]: {
     path: "/api/categories/items",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["items", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/categories/forItem"]: {
     path: "/api/categories/forItem",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["category", ["list", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]]]],
   },
   ["/threads/get"]: {
     path: "/api/threads/get",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["thread", ["list", ["row", [["node", ["identity", ["Conversing.Nodes"]]], ["item", ["identity", ["Posting.Posts"]]], ["parent", ["nullable", ["identity", ["Conversing.Nodes"]]]], ["depth", "integer"], ["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]], ["rendered", "text"]]]]], ["context", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["category", ["nullable", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]], ["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]], ["locked", "boolean"], ["acceptedAnswer", ["nullable", ["identity", ["Posting.Posts"]]]], ["replyCount", "integer"], ["lastActivityAt", ["nullable", "time"]], ["participants", ["list", ["identity", ["Authenticating.Users"]]]]]]]]]],
   },
   ["/threads/latest"]: {
     path: "/api/threads/latest",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["conversations", ["list", ["row", [["conversation", ["identity", ["Conversing.Conversations"]]], ["root", ["identity", ["Conversing.Nodes"]]], ["item", ["identity", ["Posting.Posts"]]], ["createdAt", "time"], ["category", ["nullable", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]], ["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]], ["locked", "boolean"], ["resolved", "boolean"], ["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]], ["replyCount", "integer"], ["lastActivityAt", ["nullable", "time"]], ["participants", ["list", ["identity", ["Authenticating.Users"]]]]]]]]]],
   },
   ["/threads/activity"]: {
     path: "/api/threads/activity",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["conversations", ["list", ["row", [["conversation", ["identity", ["Conversing.Conversations"]]], ["root", ["identity", ["Conversing.Nodes"]]], ["item", ["identity", ["Posting.Posts"]]], ["createdAt", "time"], ["category", ["nullable", ["row", [["category", ["identity", ["Categorizing.Categories"]]], ["name", "text"], ["description", "text"]]]]], ["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]], ["locked", "boolean"], ["resolved", "boolean"], ["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]], ["replyCount", "integer"], ["lastActivityAt", ["nullable", "time"]], ["participants", ["list", ["identity", ["Authenticating.Users"]]]]]]]]]],
   },
   ["/forum"]: {
     path: "/api/forum",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["forum", ["identity", ["Hosting.Forums"]]]]],
   },
   ["/links/backlinks"]: {
     path: "/api/links/backlinks",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["sources", ["list", ["row", [["source", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/links/forward"]: {
     path: "/api/links/forward",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/trash/trash"]: {
     path: "/api/trash/trash",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemAlreadyTrashed", "InternalError"],
+    answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/restore"]: {
     path: "/api/trash/restore",
     errors: ["BadInput", "Unauthorized", "Forbidden", "ItemNotTrashed", "InternalError"],
+    answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/purge"]: {
     path: "/api/trash/purge",
     errors: ["BadInput", "Unauthorized", "Forbidden", "ItemNotTrashed", "InternalError"],
+    answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/list"]: {
     path: "/api/trash/list",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["trashed", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["trashedBy", ["identity", ["Authenticating.Users"]]], ["trashedAt", "time"]]]]]]],
   },
   ["/trash/isTrashed"]: {
     path: "/api/trash/isTrashed",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["trashed", "boolean"]]],
   },
   ["/moderation/posts/get"]: {
     path: "/api/moderation/posts/get",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]], ["rendered", "text"]]]]]],
   },
   ["/locks/lock"]: {
     path: "/api/locks/lock",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "TargetAlreadyLocked", "InternalError"],
+    answer: ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]],
   },
   ["/locks/unlock"]: {
     path: "/api/locks/unlock",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "TargetNotLocked", "InternalError"],
+    answer: ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]],
   },
   ["/locks/list"]: {
     path: "/api/locks/list",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["locked", ["list", ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]], ["lockedAt", "time"]]]]]]],
   },
   ["/locks/isLocked"]: {
     path: "/api/locks/isLocked",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["locked", "boolean"]]],
   },
   ["/flags/raise"]: {
     path: "/api/flags/raise",
     errors: ["BadInput", "Unauthorized", "NotFound", "FlagAlreadyExists", "InternalError"],
+    answer: ["row", [["flag", ["identity", ["Flagging.Flags"]]]]],
   },
   ["/flags/resolve"]: {
     path: "/api/flags/resolve",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ValidationFailed", "FlagNotFound", "InternalError"],
+    answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/flags/open"]: {
     path: "/api/flags/open",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]], ["count", "integer"]]]]]]],
   },
   ["/flags/forTarget"]: {
     path: "/api/flags/forTarget",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["flags", ["list", ["row", [["flag", ["identity", ["Flagging.Flags"]]], ["reporter", ["identity", ["Authenticating.Users"]]], ["reason", "text"], ["status", ["classification", ["Open", "Upheld", "Dismissed"]]], ["createdAt", "time"]]]]]]],
   },
   ["/notifications/list"]: {
     path: "/api/notifications/list",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["notifications", ["list", ["row", [["notification", ["identity", ["Notifying.Notifications"]]], ["kind", "text"], ["subject", ["identity", ["Posting.Posts"]]], ["link", ["nullable", ["identity", ["Posting.Posts"]]]], ["createdAt", "time"], ["read", "boolean"]]]]]]],
   },
   ["/notifications/inbox"]: {
     path: "/api/notifications/inbox",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["notifications", ["list", ["row", [["notification", ["identity", ["Notifying.Notifications"]]], ["kind", "text"], ["link", ["nullable", ["identity", ["Posting.Posts"]]]], ["createdAt", "time"], ["read", "boolean"], ["post", ["nullable", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]]]]]], ["actor", ["nullable", ["row", [["user", ["identity", ["Authenticating.Users"]]], ["username", "text"], ["displayName", ["nullable", "text"]], ["avatar", ["nullable", "text"]]]]]]]]]]]],
   },
   ["/notifications/unreadCount"]: {
     path: "/api/notifications/unreadCount",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["count", "integer"]]],
   },
   ["/notifications/markRead"]: {
     path: "/api/notifications/markRead",
     errors: ["BadInput", "Unauthorized", "NotificationNotFound", "InternalError"],
+    answer: ["row", [["notification", ["identity", ["Notifying.Notifications"]]]]],
   },
   ["/notifications/markAllRead"]: {
     path: "/api/notifications/markAllRead",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["recipient", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/notifications/dismiss"]: {
     path: "/api/notifications/dismiss",
     errors: ["BadInput", "Unauthorized", "NotificationNotFound", "InternalError"],
+    answer: ["row", [["notification", ["identity", ["Notifying.Notifications"]]]]],
   },
   ["/pins/pin"]: {
     path: "/api/pins/pin",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemAlreadyPinned", "InternalError"],
+    answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/unpin"]: {
     path: "/api/pins/unpin",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemNotPinned", "InternalError"],
+    answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/setPriority"]: {
     path: "/api/pins/setPriority",
     errors: ["BadInput", "Unauthorized", "Forbidden", "NotFound", "ItemNotPinned", "InternalError"],
+    answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/forScope"]: {
     path: "/api/pins/forScope",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["pinned", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]], ["priority", "decimal"]]]]]]],
   },
   ["/pins/isPinned"]: {
     path: "/api/pins/isPinned",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["pinned", "boolean"]]],
   },
   ["/posts/get"]: {
     path: "/api/posts/get",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["post", ["row", [["author", ["identity", ["Authenticating.Users"]]], ["content", "text"], ["createdAt", "time"], ["editedAt", ["nullable", "time"]], ["rendered", "text"]]]]]],
   },
   ["/posts/byAuthor"]: {
     path: "/api/posts/byAuthor",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["posts", ["list", ["row", [["post", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/posts/edit"]: {
     path: "/api/posts/edit",
     errors: ["BadInput", "Unauthorized", "PostNotFound", "NotFound", "Forbidden", "InternalError"],
+    answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["/posts/delete"]: {
     path: "/api/posts/delete",
     errors: ["BadInput", "Unauthorized", "PostNotFound", "NotFound", "Forbidden", "PostHasReplies", "InternalError"],
+    answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["/profiles/get"]: {
     path: "/api/profiles/get",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["profile", ["row", [["displayName", "text"], ["bio", "text"], ["avatar", "text"], ["email", "text"]]]]]],
   },
   ["/profiles/setDisplayName"]: {
     path: "/api/profiles/setDisplayName",
     errors: ["BadInput", "Unauthorized", "ProfileNotFound", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/profiles/setBio"]: {
     path: "/api/profiles/setBio",
     errors: ["BadInput", "Unauthorized", "ProfileNotFound", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/profiles/setAvatar"]: {
     path: "/api/profiles/setAvatar",
     errors: ["BadInput", "Unauthorized", "ProfileNotFound", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/users/search"]: {
     path: "/api/users/search",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: "null",
   },
   ["/users/resolve"]: {
     path: "/api/users/resolve",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["user", ["nullable", ["identity", ["Authenticating.Users"]]]], ["username", ["nullable", "text"]]]],
   },
   ["/reactions/add"]: {
     path: "/api/reactions/add",
     errors: ["BadInput", "Unauthorized", "NotFound", "ReactionAlreadyExists", "InternalError"],
+    answer: ["row", [["reaction", ["identity", ["Reacting.Reactions"]]]]],
   },
   ["/reactions/remove"]: {
     path: "/api/reactions/remove",
     errors: ["BadInput", "Unauthorized", "NotFound", "ReactionNotFound", "InternalError"],
+    answer: ["row", [["ok", "boolean"]]],
   },
   ["/reactions/forTarget"]: {
     path: "/api/reactions/forTarget",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["reactions", ["list", ["row", [["reaction", ["identity", ["Reacting.Reactions"]]], ["user", ["identity", ["Authenticating.Users"]]], ["kind", "text"]]]]]]],
   },
   ["/resolutions/accept"]: {
     path: "/api/resolutions/accept",
     errors: ["BadInput", "Unauthorized", "NotFound", "Forbidden", "InternalError"],
+    answer: ["row", [["resolution", ["identity", ["Posting.Posts"]]]]],
   },
   ["/resolutions/clear"]: {
     path: "/api/resolutions/clear",
     errors: ["BadInput", "Unauthorized", "NotFound", "Forbidden", "ResolutionNotFound", "InternalError"],
+    answer: ["row", [["question", ["identity", ["Posting.Posts"]]]]],
   },
   ["/resolutions/get"]: {
     path: "/api/resolutions/get",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["resolution", ["list", ["row", [["answer", ["identity", ["Posting.Posts"]]], ["resolvedBy", ["identity", ["Authenticating.Users"]]], ["resolvedAt", "time"]]]]]]],
   },
   ["/resolutions/isResolved"]: {
     path: "/api/resolutions/isResolved",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["resolved", "boolean"]]],
   },
   ["/revisions/list"]: {
     path: "/api/revisions/list",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["revisions", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/revisions/get"]: {
     path: "/api/revisions/get",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["revision", ["list", ["row", [["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/revisions/latest"]: {
     path: "/api/revisions/latest",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["revision", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/moderation/revisions/list"]: {
     path: "/api/moderation/revisions/list",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["revisions", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/moderation/revisions/get"]: {
     path: "/api/moderation/revisions/get",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["revision", ["list", ["row", [["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/moderation/revisions/latest"]: {
     path: "/api/moderation/revisions/latest",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["revision", ["list", ["row", [["revision", ["identity", ["Revising.Revisions"]]], ["number", "integer"], ["content", "text"], ["savedAt", "time"]]]]]]],
   },
   ["/roles/define"]: {
     path: "/api/roles/define",
     errors: ["BadInput", "Unauthorized", "Forbidden", "RoleAlreadyExists", "InternalError"],
+    answer: ["row", [["role", ["identity", ["Roling.Roles"]]]]],
   },
   ["/roles/grant"]: {
     path: "/api/roles/grant",
     errors: ["BadInput", "Unauthorized", "Forbidden", "RoleNotFound", "GrantAlreadyExists", "InternalError"],
+    answer: ["row", [["grant", ["identity", ["Roling.Grants"]]]]],
   },
   ["/roles/revoke"]: {
     path: "/api/roles/revoke",
     errors: ["BadInput", "Unauthorized", "Forbidden", "GrantNotFound", "InternalError"],
+    answer: ["row", [["grant", ["identity", ["Roling.Grants"]]]]],
   },
   ["/roles/forUser"]: {
     path: "/api/roles/forUser",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["roles", ["list", ["row", [["role", ["identity", ["Roling.Roles"]]]]]]]]],
   },
   ["/roles/can"]: {
     path: "/api/roles/can",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["allowed", "boolean"]]],
   },
   ["/roles/get"]: {
     path: "/api/roles/get",
     errors: ["BadInput", "RoleNotFound", "InternalError"],
+    answer: ["row", [["name", "text"], ["capabilities", ["list", "text"]]]],
   },
   ["/roles/list"]: {
     path: "/api/roles/list",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["roles", ["list", ["row", [["role", ["identity", ["Roling.Roles"]]], ["name", "text"], ["capabilities", ["list", "text"]]]]]]]],
   },
   ["/subscriptions/subscribe"]: {
     path: "/api/subscriptions/subscribe",
     errors: ["BadInput", "Unauthorized", "NotFound", "AlreadySubscribed", "InternalError"],
+    answer: ["row", [["subscription", ["identity", ["Subscribing.Subscriptions"]]]]],
   },
   ["/subscriptions/unsubscribe"]: {
     path: "/api/subscriptions/unsubscribe",
     errors: ["BadInput", "Unauthorized", "NotFound", "NotSubscribed", "InternalError"],
+    answer: ["row", [["subscription", ["identity", ["Subscribing.Subscriptions"]]]]],
   },
   ["/subscriptions/mine"]: {
     path: "/api/subscriptions/mine",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["subscriptions", ["list", ["row", [["target", ["identity", ["Conversing.Conversations"]]], ["subscribedAt", "time"]]]]]]],
   },
   ["/subscriptions/isSubscribed"]: {
     path: "/api/subscriptions/isSubscribed",
     errors: ["BadInput", "Unauthorized", "NotFound", "InternalError"],
+    answer: ["row", [["subscribed", "boolean"]]],
   },
   ["/subscriptions/subscribers"]: {
     path: "/api/subscriptions/subscribers",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["subscribers", ["list", ["row", [["user", ["identity", ["Authenticating.Users"]]]]]]]]],
   },
   ["/tags/create"]: {
     path: "/api/tags/create",
     errors: ["BadInput", "Unauthorized", "TagAlreadyExists", "InternalError"],
+    answer: ["row", [["tag", ["identity", ["Tagging.Tags"]]]]],
   },
   ["/tags/add"]: {
     path: "/api/tags/add",
     errors: ["BadInput", "Unauthorized", "NotFound", "TagNotFound", "TagAlreadyApplied", "InternalError"],
+    answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/tags/remove"]: {
     path: "/api/tags/remove",
     errors: ["BadInput", "Unauthorized", "NotFound", "TagNotApplied", "InternalError"],
+    answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/tags/targets"]: {
     path: "/api/tags/targets",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/tags/targetsByName"]: {
     path: "/api/tags/targetsByName",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["targets", ["list", ["row", [["target", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/tags/forTarget"]: {
     path: "/api/tags/forTarget",
     errors: ["BadInput", "NotFound", "InternalError"],
+    answer: ["row", [["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]]]],
   },
   ["/tags/list"]: {
     path: "/api/tags/list",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["tags", ["list", ["row", [["tag", ["identity", ["Tagging.Tags"]]], ["name", "text"]]]]]]],
   },
   ["/threads/create"]: {
     path: "/api/threads/create",
     errors: ["BadInput", "Unauthorized", "ItemAlreadyInConversation", "InternalError"],
+    answer: ["row", [["post", ["identity", ["Posting.Posts"]]], ["conversation", ["identity", ["Conversing.Conversations"]]], ["node", ["identity", ["Conversing.Nodes"]]]]],
   },
   ["/threads/reply"]: {
     path: "/api/threads/reply",
     errors: ["BadInput", "Unauthorized", "ParentNodeNotFound", "Forbidden", "ItemAlreadyInConversation", "InternalError"],
+    answer: ["row", [["post", ["identity", ["Posting.Posts"]]], ["node", ["identity", ["Conversing.Nodes"]]]]],
   },
   ["/threads/forItem"]: {
     path: "/api/threads/forItem",
     errors: ["BadInput", "InternalError"],
+    answer: ["row", [["conversation", ["nullable", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]]],
   },
   ["/unread/list"]: {
     path: "/api/unread/list",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["items", ["list", ["row", [["item", ["identity", ["Posting.Posts"]]]]]]]]],
   },
   ["/unread/count"]: {
     path: "/api/unread/count",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["count", "integer"]]],
   },
   ["/unread/markSeen"]: {
     path: "/api/unread/markSeen",
     errors: ["BadInput", "Unauthorized", "ItemNotRegistered", "ItemAlreadySeen", "InternalError"],
+    answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/unread/markAllSeen"]: {
     path: "/api/unread/markAllSeen",
     errors: ["BadInput", "Unauthorized", "InternalError"],
+    answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
 } as const;
 
@@ -1522,6 +1619,8 @@ const httpErrors = [
   "UnsupportedMediaType", "PayloadTooLarge", "RequestTimeout", "Unavailable",
 ] as const;
 
+/** After sending a write, NetworkError or InvalidResponse can leave its outcome
+ * unknown. Check what happened before retrying. */
 export type ClientError = (typeof httpErrors)[number]
   | "InvalidInput" | "NetworkError" | "InvalidResponse";
 
@@ -1536,23 +1635,77 @@ export type ClientOptions = {
 };
 
 type CallArgs = {
-  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"]];
+  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined];
 }[keyof Requests];
 
 function hasCode<Code extends string>(codes: readonly Code[], value: unknown): value is Code {
   return codes.some((code) => code === value);
 }
 
+type Shape =
+  | "any" | "null" | "boolean" | "integer" | "time" | "decimal" | "text"
+  | readonly ["identity" | "classification", readonly string[]]
+  | readonly ["list" | "nullable" | "optional", Shape]
+  | readonly ["row", readonly (readonly [string, Shape])[]]
+  | readonly ["tuple" | "oneOf", readonly Shape[]];
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function matchesShape(value: unknown, shape: Shape): boolean {
+  switch (shape) {
+    case "any": return true;
+    case "null": return value === null;
+    case "boolean": return typeof value === "boolean";
+    case "integer": return Number.isSafeInteger(value);
+    case "time": return typeof value === "number" && value >= 0 && Number.isSafeInteger(value);
+    case "text": return typeof value === "string";
+    case "decimal": return typeof value === "string" && /^-?[0-9]+(?:\.[0-9]+)?$/.test(value);
+  }
+
+  switch (shape[0]) {
+    case "identity": {
+      if (typeof value !== "string") return false;
+      const identity = /^([^\p{White_Space}\p{Cc}/~]+)~([1-9][0-9]{0,19})$/u.exec(value);
+      return identity !== null
+        && (identity[2].length < 20 || identity[2] <= "18446744073709551615")
+        && (shape[1].length === 0 || shape[1].includes(identity[1]));
+    }
+    case "classification": return typeof value === "string" && shape[1].includes(value);
+    case "list": return Array.isArray(value) && value.every((item) => matchesShape(item, shape[1]));
+    case "optional": return matchesShape(value, shape[1]);
+    case "nullable": return value === null || matchesShape(value, shape[1]);
+    case "tuple": return Array.isArray(value) && value.length === shape[1].length
+      && shape[1].every((item, index) => matchesShape(value[index], item));
+    case "oneOf": return shape[1].some((item) => matchesShape(value, item));
+    case "row": {
+      if (!isObject(value)) return false;
+      let present = 0;
+      for (const [name, field] of shape[1]) {
+        if (!Object.hasOwn(value, name)) {
+          if (typeof field === "string" || field[0] !== "optional") return false;
+        } else {
+          present++;
+          if (!matchesShape(value[name], field)) return false;
+        }
+      }
+      return present === Object.keys(value).length;
+    }
+  }
+}
+
 export function createClient({ baseUrl = "", credentials = "same-origin" }: ClientOptions = {}) {
   const base = baseUrl.replace(/\/+$/, "");
 
   async function call<Address extends keyof Requests>(
-    ...args: [address: Address, input: unknown] & Extract<CallArgs, [NoInfer<Address>, unknown]>
+    ...args: [address: Address, input: unknown, signal?: AbortSignal | undefined]
+      & Extract<CallArgs, [NoInfer<Address>, unknown, (AbortSignal | undefined)?]>
   ): Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>> {
     const address = args[0];
     if (!Object.hasOwn(routes, address)) return { ok: false, error: "InvalidInput" };
 
-    const route: { path: string; errors: readonly Requests[Address]["error"][] } = routes[address];
+    const route: { path: string; errors: readonly Requests[Address]["error"][]; answer: Shape } = routes[address];
     let body: string | undefined;
     try {
       body = JSON.stringify(args[1], (_key, value: unknown) => {
@@ -1574,6 +1727,7 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
         credentials,
         headers: { "Content-Type": "application/json" },
         redirect: "error",
+        signal: args[2] ?? null,
         body,
       });
       text = await response.text();
@@ -1587,9 +1741,16 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     } catch {
       return { ok: false, error: "InvalidResponse" };
     }
-    if (response.ok) return { ok: true, value: data as Requests[Address]["answer"] };
+    if (response.ok) {
+      return matchesShape(data, route.answer)
+        ? { ok: true, value: data as Requests[Address]["answer"] }
+        : { ok: false, error: "InvalidResponse" };
+    }
 
-    if (typeof data !== "object" || data === null || !("error" in data)) {
+    if (!isObject(data) || typeof data.error !== "string" || data.error.length === 0
+      || (Object.hasOwn(data, "committed") && data.committed !== true)
+      || (Object.hasOwn(data, "trace") && typeof data.trace !== "string")
+      || (Object.hasOwn(data, "at") && typeof data.at !== "string")) {
       return { ok: false, error: "InvalidResponse" };
     }
     const error = hasCode(route.errors, data.error) || hasCode(httpErrors, data.error)
@@ -1606,200 +1767,200 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
   return {
     call,
     requests: {
-      ["/setup/register-admin"]: (input: Requests["/setup/register-admin"]["input"]) =>
-        call("/setup/register-admin", input),
-      ["/auth/login"]: (input: Requests["/auth/login"]["input"]) =>
-        call("/auth/login", input),
-      ["/auth/logout"]: (input: Requests["/auth/logout"]["input"]) =>
-        call("/auth/logout", input),
-      ["/auth/me"]: (input: Requests["/auth/me"]["input"]) =>
-        call("/auth/me", input),
-      ["/auth/resolve"]: (input: Requests["/auth/resolve"]["input"]) =>
-        call("/auth/resolve", input),
-      ["/auth/changePassword"]: (input: Requests["/auth/changePassword"]["input"]) =>
-        call("/auth/changePassword", input),
-      ["/bookmarks/save"]: (input: Requests["/bookmarks/save"]["input"]) =>
-        call("/bookmarks/save", input),
-      ["/bookmarks/unsave"]: (input: Requests["/bookmarks/unsave"]["input"]) =>
-        call("/bookmarks/unsave", input),
-      ["/bookmarks/list"]: (input: Requests["/bookmarks/list"]["input"]) =>
-        call("/bookmarks/list", input),
-      ["/bookmarks/isSaved"]: (input: Requests["/bookmarks/isSaved"]["input"]) =>
-        call("/bookmarks/isSaved", input),
-      ["/categories/create"]: (input: Requests["/categories/create"]["input"]) =>
-        call("/categories/create", input),
-      ["/categories/delete"]: (input: Requests["/categories/delete"]["input"]) =>
-        call("/categories/delete", input),
-      ["/categories/assign"]: (input: Requests["/categories/assign"]["input"]) =>
-        call("/categories/assign", input),
-      ["/categories/unassign"]: (input: Requests["/categories/unassign"]["input"]) =>
-        call("/categories/unassign", input),
-      ["/categories/list"]: (input: Requests["/categories/list"]["input"]) =>
-        call("/categories/list", input),
-      ["/categories/items"]: (input: Requests["/categories/items"]["input"]) =>
-        call("/categories/items", input),
-      ["/categories/forItem"]: (input: Requests["/categories/forItem"]["input"]) =>
-        call("/categories/forItem", input),
-      ["/threads/get"]: (input: Requests["/threads/get"]["input"]) =>
-        call("/threads/get", input),
-      ["/threads/latest"]: (input: Requests["/threads/latest"]["input"]) =>
-        call("/threads/latest", input),
-      ["/threads/activity"]: (input: Requests["/threads/activity"]["input"]) =>
-        call("/threads/activity", input),
-      ["/forum"]: (input: Requests["/forum"]["input"]) =>
-        call("/forum", input),
-      ["/links/backlinks"]: (input: Requests["/links/backlinks"]["input"]) =>
-        call("/links/backlinks", input),
-      ["/links/forward"]: (input: Requests["/links/forward"]["input"]) =>
-        call("/links/forward", input),
-      ["/trash/trash"]: (input: Requests["/trash/trash"]["input"]) =>
-        call("/trash/trash", input),
-      ["/trash/restore"]: (input: Requests["/trash/restore"]["input"]) =>
-        call("/trash/restore", input),
-      ["/trash/purge"]: (input: Requests["/trash/purge"]["input"]) =>
-        call("/trash/purge", input),
-      ["/trash/list"]: (input: Requests["/trash/list"]["input"]) =>
-        call("/trash/list", input),
-      ["/trash/isTrashed"]: (input: Requests["/trash/isTrashed"]["input"]) =>
-        call("/trash/isTrashed", input),
-      ["/moderation/posts/get"]: (input: Requests["/moderation/posts/get"]["input"]) =>
-        call("/moderation/posts/get", input),
-      ["/locks/lock"]: (input: Requests["/locks/lock"]["input"]) =>
-        call("/locks/lock", input),
-      ["/locks/unlock"]: (input: Requests["/locks/unlock"]["input"]) =>
-        call("/locks/unlock", input),
-      ["/locks/list"]: (input: Requests["/locks/list"]["input"]) =>
-        call("/locks/list", input),
-      ["/locks/isLocked"]: (input: Requests["/locks/isLocked"]["input"]) =>
-        call("/locks/isLocked", input),
-      ["/flags/raise"]: (input: Requests["/flags/raise"]["input"]) =>
-        call("/flags/raise", input),
-      ["/flags/resolve"]: (input: Requests["/flags/resolve"]["input"]) =>
-        call("/flags/resolve", input),
-      ["/flags/open"]: (input: Requests["/flags/open"]["input"]) =>
-        call("/flags/open", input),
-      ["/flags/forTarget"]: (input: Requests["/flags/forTarget"]["input"]) =>
-        call("/flags/forTarget", input),
-      ["/notifications/list"]: (input: Requests["/notifications/list"]["input"]) =>
-        call("/notifications/list", input),
-      ["/notifications/inbox"]: (input: Requests["/notifications/inbox"]["input"]) =>
-        call("/notifications/inbox", input),
-      ["/notifications/unreadCount"]: (input: Requests["/notifications/unreadCount"]["input"]) =>
-        call("/notifications/unreadCount", input),
-      ["/notifications/markRead"]: (input: Requests["/notifications/markRead"]["input"]) =>
-        call("/notifications/markRead", input),
-      ["/notifications/markAllRead"]: (input: Requests["/notifications/markAllRead"]["input"]) =>
-        call("/notifications/markAllRead", input),
-      ["/notifications/dismiss"]: (input: Requests["/notifications/dismiss"]["input"]) =>
-        call("/notifications/dismiss", input),
-      ["/pins/pin"]: (input: Requests["/pins/pin"]["input"]) =>
-        call("/pins/pin", input),
-      ["/pins/unpin"]: (input: Requests["/pins/unpin"]["input"]) =>
-        call("/pins/unpin", input),
-      ["/pins/setPriority"]: (input: Requests["/pins/setPriority"]["input"]) =>
-        call("/pins/setPriority", input),
-      ["/pins/forScope"]: (input: Requests["/pins/forScope"]["input"]) =>
-        call("/pins/forScope", input),
-      ["/pins/isPinned"]: (input: Requests["/pins/isPinned"]["input"]) =>
-        call("/pins/isPinned", input),
-      ["/posts/get"]: (input: Requests["/posts/get"]["input"]) =>
-        call("/posts/get", input),
-      ["/posts/byAuthor"]: (input: Requests["/posts/byAuthor"]["input"]) =>
-        call("/posts/byAuthor", input),
-      ["/posts/edit"]: (input: Requests["/posts/edit"]["input"]) =>
-        call("/posts/edit", input),
-      ["/posts/delete"]: (input: Requests["/posts/delete"]["input"]) =>
-        call("/posts/delete", input),
-      ["/profiles/get"]: (input: Requests["/profiles/get"]["input"]) =>
-        call("/profiles/get", input),
-      ["/profiles/setDisplayName"]: (input: Requests["/profiles/setDisplayName"]["input"]) =>
-        call("/profiles/setDisplayName", input),
-      ["/profiles/setBio"]: (input: Requests["/profiles/setBio"]["input"]) =>
-        call("/profiles/setBio", input),
-      ["/profiles/setAvatar"]: (input: Requests["/profiles/setAvatar"]["input"]) =>
-        call("/profiles/setAvatar", input),
-      ["/users/search"]: (input: Requests["/users/search"]["input"]) =>
-        call("/users/search", input),
-      ["/users/resolve"]: (input: Requests["/users/resolve"]["input"]) =>
-        call("/users/resolve", input),
-      ["/reactions/add"]: (input: Requests["/reactions/add"]["input"]) =>
-        call("/reactions/add", input),
-      ["/reactions/remove"]: (input: Requests["/reactions/remove"]["input"]) =>
-        call("/reactions/remove", input),
-      ["/reactions/forTarget"]: (input: Requests["/reactions/forTarget"]["input"]) =>
-        call("/reactions/forTarget", input),
-      ["/resolutions/accept"]: (input: Requests["/resolutions/accept"]["input"]) =>
-        call("/resolutions/accept", input),
-      ["/resolutions/clear"]: (input: Requests["/resolutions/clear"]["input"]) =>
-        call("/resolutions/clear", input),
-      ["/resolutions/get"]: (input: Requests["/resolutions/get"]["input"]) =>
-        call("/resolutions/get", input),
-      ["/resolutions/isResolved"]: (input: Requests["/resolutions/isResolved"]["input"]) =>
-        call("/resolutions/isResolved", input),
-      ["/revisions/list"]: (input: Requests["/revisions/list"]["input"]) =>
-        call("/revisions/list", input),
-      ["/revisions/get"]: (input: Requests["/revisions/get"]["input"]) =>
-        call("/revisions/get", input),
-      ["/revisions/latest"]: (input: Requests["/revisions/latest"]["input"]) =>
-        call("/revisions/latest", input),
-      ["/moderation/revisions/list"]: (input: Requests["/moderation/revisions/list"]["input"]) =>
-        call("/moderation/revisions/list", input),
-      ["/moderation/revisions/get"]: (input: Requests["/moderation/revisions/get"]["input"]) =>
-        call("/moderation/revisions/get", input),
-      ["/moderation/revisions/latest"]: (input: Requests["/moderation/revisions/latest"]["input"]) =>
-        call("/moderation/revisions/latest", input),
-      ["/roles/define"]: (input: Requests["/roles/define"]["input"]) =>
-        call("/roles/define", input),
-      ["/roles/grant"]: (input: Requests["/roles/grant"]["input"]) =>
-        call("/roles/grant", input),
-      ["/roles/revoke"]: (input: Requests["/roles/revoke"]["input"]) =>
-        call("/roles/revoke", input),
-      ["/roles/forUser"]: (input: Requests["/roles/forUser"]["input"]) =>
-        call("/roles/forUser", input),
-      ["/roles/can"]: (input: Requests["/roles/can"]["input"]) =>
-        call("/roles/can", input),
-      ["/roles/get"]: (input: Requests["/roles/get"]["input"]) =>
-        call("/roles/get", input),
-      ["/roles/list"]: (input: Requests["/roles/list"]["input"]) =>
-        call("/roles/list", input),
-      ["/subscriptions/subscribe"]: (input: Requests["/subscriptions/subscribe"]["input"]) =>
-        call("/subscriptions/subscribe", input),
-      ["/subscriptions/unsubscribe"]: (input: Requests["/subscriptions/unsubscribe"]["input"]) =>
-        call("/subscriptions/unsubscribe", input),
-      ["/subscriptions/mine"]: (input: Requests["/subscriptions/mine"]["input"]) =>
-        call("/subscriptions/mine", input),
-      ["/subscriptions/isSubscribed"]: (input: Requests["/subscriptions/isSubscribed"]["input"]) =>
-        call("/subscriptions/isSubscribed", input),
-      ["/subscriptions/subscribers"]: (input: Requests["/subscriptions/subscribers"]["input"]) =>
-        call("/subscriptions/subscribers", input),
-      ["/tags/create"]: (input: Requests["/tags/create"]["input"]) =>
-        call("/tags/create", input),
-      ["/tags/add"]: (input: Requests["/tags/add"]["input"]) =>
-        call("/tags/add", input),
-      ["/tags/remove"]: (input: Requests["/tags/remove"]["input"]) =>
-        call("/tags/remove", input),
-      ["/tags/targets"]: (input: Requests["/tags/targets"]["input"]) =>
-        call("/tags/targets", input),
-      ["/tags/targetsByName"]: (input: Requests["/tags/targetsByName"]["input"]) =>
-        call("/tags/targetsByName", input),
-      ["/tags/forTarget"]: (input: Requests["/tags/forTarget"]["input"]) =>
-        call("/tags/forTarget", input),
-      ["/tags/list"]: (input: Requests["/tags/list"]["input"]) =>
-        call("/tags/list", input),
-      ["/threads/create"]: (input: Requests["/threads/create"]["input"]) =>
-        call("/threads/create", input),
-      ["/threads/reply"]: (input: Requests["/threads/reply"]["input"]) =>
-        call("/threads/reply", input),
-      ["/threads/forItem"]: (input: Requests["/threads/forItem"]["input"]) =>
-        call("/threads/forItem", input),
-      ["/unread/list"]: (input: Requests["/unread/list"]["input"]) =>
-        call("/unread/list", input),
-      ["/unread/count"]: (input: Requests["/unread/count"]["input"]) =>
-        call("/unread/count", input),
-      ["/unread/markSeen"]: (input: Requests["/unread/markSeen"]["input"]) =>
-        call("/unread/markSeen", input),
-      ["/unread/markAllSeen"]: (input: Requests["/unread/markAllSeen"]["input"]) =>
-        call("/unread/markAllSeen", input),
+      ["/setup/register-admin"]: (input: Requests["/setup/register-admin"]["input"], signal?: AbortSignal) =>
+        call("/setup/register-admin", input, signal),
+      ["/auth/login"]: (input: Requests["/auth/login"]["input"], signal?: AbortSignal) =>
+        call("/auth/login", input, signal),
+      ["/auth/logout"]: (input: Requests["/auth/logout"]["input"], signal?: AbortSignal) =>
+        call("/auth/logout", input, signal),
+      ["/auth/me"]: (input: Requests["/auth/me"]["input"], signal?: AbortSignal) =>
+        call("/auth/me", input, signal),
+      ["/auth/resolve"]: (input: Requests["/auth/resolve"]["input"], signal?: AbortSignal) =>
+        call("/auth/resolve", input, signal),
+      ["/auth/changePassword"]: (input: Requests["/auth/changePassword"]["input"], signal?: AbortSignal) =>
+        call("/auth/changePassword", input, signal),
+      ["/bookmarks/save"]: (input: Requests["/bookmarks/save"]["input"], signal?: AbortSignal) =>
+        call("/bookmarks/save", input, signal),
+      ["/bookmarks/unsave"]: (input: Requests["/bookmarks/unsave"]["input"], signal?: AbortSignal) =>
+        call("/bookmarks/unsave", input, signal),
+      ["/bookmarks/list"]: (input: Requests["/bookmarks/list"]["input"], signal?: AbortSignal) =>
+        call("/bookmarks/list", input, signal),
+      ["/bookmarks/isSaved"]: (input: Requests["/bookmarks/isSaved"]["input"], signal?: AbortSignal) =>
+        call("/bookmarks/isSaved", input, signal),
+      ["/categories/create"]: (input: Requests["/categories/create"]["input"], signal?: AbortSignal) =>
+        call("/categories/create", input, signal),
+      ["/categories/delete"]: (input: Requests["/categories/delete"]["input"], signal?: AbortSignal) =>
+        call("/categories/delete", input, signal),
+      ["/categories/assign"]: (input: Requests["/categories/assign"]["input"], signal?: AbortSignal) =>
+        call("/categories/assign", input, signal),
+      ["/categories/unassign"]: (input: Requests["/categories/unassign"]["input"], signal?: AbortSignal) =>
+        call("/categories/unassign", input, signal),
+      ["/categories/list"]: (input: Requests["/categories/list"]["input"], signal?: AbortSignal) =>
+        call("/categories/list", input, signal),
+      ["/categories/items"]: (input: Requests["/categories/items"]["input"], signal?: AbortSignal) =>
+        call("/categories/items", input, signal),
+      ["/categories/forItem"]: (input: Requests["/categories/forItem"]["input"], signal?: AbortSignal) =>
+        call("/categories/forItem", input, signal),
+      ["/threads/get"]: (input: Requests["/threads/get"]["input"], signal?: AbortSignal) =>
+        call("/threads/get", input, signal),
+      ["/threads/latest"]: (input: Requests["/threads/latest"]["input"], signal?: AbortSignal) =>
+        call("/threads/latest", input, signal),
+      ["/threads/activity"]: (input: Requests["/threads/activity"]["input"], signal?: AbortSignal) =>
+        call("/threads/activity", input, signal),
+      ["/forum"]: (input: Requests["/forum"]["input"], signal?: AbortSignal) =>
+        call("/forum", input, signal),
+      ["/links/backlinks"]: (input: Requests["/links/backlinks"]["input"], signal?: AbortSignal) =>
+        call("/links/backlinks", input, signal),
+      ["/links/forward"]: (input: Requests["/links/forward"]["input"], signal?: AbortSignal) =>
+        call("/links/forward", input, signal),
+      ["/trash/trash"]: (input: Requests["/trash/trash"]["input"], signal?: AbortSignal) =>
+        call("/trash/trash", input, signal),
+      ["/trash/restore"]: (input: Requests["/trash/restore"]["input"], signal?: AbortSignal) =>
+        call("/trash/restore", input, signal),
+      ["/trash/purge"]: (input: Requests["/trash/purge"]["input"], signal?: AbortSignal) =>
+        call("/trash/purge", input, signal),
+      ["/trash/list"]: (input: Requests["/trash/list"]["input"], signal?: AbortSignal) =>
+        call("/trash/list", input, signal),
+      ["/trash/isTrashed"]: (input: Requests["/trash/isTrashed"]["input"], signal?: AbortSignal) =>
+        call("/trash/isTrashed", input, signal),
+      ["/moderation/posts/get"]: (input: Requests["/moderation/posts/get"]["input"], signal?: AbortSignal) =>
+        call("/moderation/posts/get", input, signal),
+      ["/locks/lock"]: (input: Requests["/locks/lock"]["input"], signal?: AbortSignal) =>
+        call("/locks/lock", input, signal),
+      ["/locks/unlock"]: (input: Requests["/locks/unlock"]["input"], signal?: AbortSignal) =>
+        call("/locks/unlock", input, signal),
+      ["/locks/list"]: (input: Requests["/locks/list"]["input"], signal?: AbortSignal) =>
+        call("/locks/list", input, signal),
+      ["/locks/isLocked"]: (input: Requests["/locks/isLocked"]["input"], signal?: AbortSignal) =>
+        call("/locks/isLocked", input, signal),
+      ["/flags/raise"]: (input: Requests["/flags/raise"]["input"], signal?: AbortSignal) =>
+        call("/flags/raise", input, signal),
+      ["/flags/resolve"]: (input: Requests["/flags/resolve"]["input"], signal?: AbortSignal) =>
+        call("/flags/resolve", input, signal),
+      ["/flags/open"]: (input: Requests["/flags/open"]["input"], signal?: AbortSignal) =>
+        call("/flags/open", input, signal),
+      ["/flags/forTarget"]: (input: Requests["/flags/forTarget"]["input"], signal?: AbortSignal) =>
+        call("/flags/forTarget", input, signal),
+      ["/notifications/list"]: (input: Requests["/notifications/list"]["input"], signal?: AbortSignal) =>
+        call("/notifications/list", input, signal),
+      ["/notifications/inbox"]: (input: Requests["/notifications/inbox"]["input"], signal?: AbortSignal) =>
+        call("/notifications/inbox", input, signal),
+      ["/notifications/unreadCount"]: (input: Requests["/notifications/unreadCount"]["input"], signal?: AbortSignal) =>
+        call("/notifications/unreadCount", input, signal),
+      ["/notifications/markRead"]: (input: Requests["/notifications/markRead"]["input"], signal?: AbortSignal) =>
+        call("/notifications/markRead", input, signal),
+      ["/notifications/markAllRead"]: (input: Requests["/notifications/markAllRead"]["input"], signal?: AbortSignal) =>
+        call("/notifications/markAllRead", input, signal),
+      ["/notifications/dismiss"]: (input: Requests["/notifications/dismiss"]["input"], signal?: AbortSignal) =>
+        call("/notifications/dismiss", input, signal),
+      ["/pins/pin"]: (input: Requests["/pins/pin"]["input"], signal?: AbortSignal) =>
+        call("/pins/pin", input, signal),
+      ["/pins/unpin"]: (input: Requests["/pins/unpin"]["input"], signal?: AbortSignal) =>
+        call("/pins/unpin", input, signal),
+      ["/pins/setPriority"]: (input: Requests["/pins/setPriority"]["input"], signal?: AbortSignal) =>
+        call("/pins/setPriority", input, signal),
+      ["/pins/forScope"]: (input: Requests["/pins/forScope"]["input"], signal?: AbortSignal) =>
+        call("/pins/forScope", input, signal),
+      ["/pins/isPinned"]: (input: Requests["/pins/isPinned"]["input"], signal?: AbortSignal) =>
+        call("/pins/isPinned", input, signal),
+      ["/posts/get"]: (input: Requests["/posts/get"]["input"], signal?: AbortSignal) =>
+        call("/posts/get", input, signal),
+      ["/posts/byAuthor"]: (input: Requests["/posts/byAuthor"]["input"], signal?: AbortSignal) =>
+        call("/posts/byAuthor", input, signal),
+      ["/posts/edit"]: (input: Requests["/posts/edit"]["input"], signal?: AbortSignal) =>
+        call("/posts/edit", input, signal),
+      ["/posts/delete"]: (input: Requests["/posts/delete"]["input"], signal?: AbortSignal) =>
+        call("/posts/delete", input, signal),
+      ["/profiles/get"]: (input: Requests["/profiles/get"]["input"], signal?: AbortSignal) =>
+        call("/profiles/get", input, signal),
+      ["/profiles/setDisplayName"]: (input: Requests["/profiles/setDisplayName"]["input"], signal?: AbortSignal) =>
+        call("/profiles/setDisplayName", input, signal),
+      ["/profiles/setBio"]: (input: Requests["/profiles/setBio"]["input"], signal?: AbortSignal) =>
+        call("/profiles/setBio", input, signal),
+      ["/profiles/setAvatar"]: (input: Requests["/profiles/setAvatar"]["input"], signal?: AbortSignal) =>
+        call("/profiles/setAvatar", input, signal),
+      ["/users/search"]: (input: Requests["/users/search"]["input"], signal?: AbortSignal) =>
+        call("/users/search", input, signal),
+      ["/users/resolve"]: (input: Requests["/users/resolve"]["input"], signal?: AbortSignal) =>
+        call("/users/resolve", input, signal),
+      ["/reactions/add"]: (input: Requests["/reactions/add"]["input"], signal?: AbortSignal) =>
+        call("/reactions/add", input, signal),
+      ["/reactions/remove"]: (input: Requests["/reactions/remove"]["input"], signal?: AbortSignal) =>
+        call("/reactions/remove", input, signal),
+      ["/reactions/forTarget"]: (input: Requests["/reactions/forTarget"]["input"], signal?: AbortSignal) =>
+        call("/reactions/forTarget", input, signal),
+      ["/resolutions/accept"]: (input: Requests["/resolutions/accept"]["input"], signal?: AbortSignal) =>
+        call("/resolutions/accept", input, signal),
+      ["/resolutions/clear"]: (input: Requests["/resolutions/clear"]["input"], signal?: AbortSignal) =>
+        call("/resolutions/clear", input, signal),
+      ["/resolutions/get"]: (input: Requests["/resolutions/get"]["input"], signal?: AbortSignal) =>
+        call("/resolutions/get", input, signal),
+      ["/resolutions/isResolved"]: (input: Requests["/resolutions/isResolved"]["input"], signal?: AbortSignal) =>
+        call("/resolutions/isResolved", input, signal),
+      ["/revisions/list"]: (input: Requests["/revisions/list"]["input"], signal?: AbortSignal) =>
+        call("/revisions/list", input, signal),
+      ["/revisions/get"]: (input: Requests["/revisions/get"]["input"], signal?: AbortSignal) =>
+        call("/revisions/get", input, signal),
+      ["/revisions/latest"]: (input: Requests["/revisions/latest"]["input"], signal?: AbortSignal) =>
+        call("/revisions/latest", input, signal),
+      ["/moderation/revisions/list"]: (input: Requests["/moderation/revisions/list"]["input"], signal?: AbortSignal) =>
+        call("/moderation/revisions/list", input, signal),
+      ["/moderation/revisions/get"]: (input: Requests["/moderation/revisions/get"]["input"], signal?: AbortSignal) =>
+        call("/moderation/revisions/get", input, signal),
+      ["/moderation/revisions/latest"]: (input: Requests["/moderation/revisions/latest"]["input"], signal?: AbortSignal) =>
+        call("/moderation/revisions/latest", input, signal),
+      ["/roles/define"]: (input: Requests["/roles/define"]["input"], signal?: AbortSignal) =>
+        call("/roles/define", input, signal),
+      ["/roles/grant"]: (input: Requests["/roles/grant"]["input"], signal?: AbortSignal) =>
+        call("/roles/grant", input, signal),
+      ["/roles/revoke"]: (input: Requests["/roles/revoke"]["input"], signal?: AbortSignal) =>
+        call("/roles/revoke", input, signal),
+      ["/roles/forUser"]: (input: Requests["/roles/forUser"]["input"], signal?: AbortSignal) =>
+        call("/roles/forUser", input, signal),
+      ["/roles/can"]: (input: Requests["/roles/can"]["input"], signal?: AbortSignal) =>
+        call("/roles/can", input, signal),
+      ["/roles/get"]: (input: Requests["/roles/get"]["input"], signal?: AbortSignal) =>
+        call("/roles/get", input, signal),
+      ["/roles/list"]: (input: Requests["/roles/list"]["input"], signal?: AbortSignal) =>
+        call("/roles/list", input, signal),
+      ["/subscriptions/subscribe"]: (input: Requests["/subscriptions/subscribe"]["input"], signal?: AbortSignal) =>
+        call("/subscriptions/subscribe", input, signal),
+      ["/subscriptions/unsubscribe"]: (input: Requests["/subscriptions/unsubscribe"]["input"], signal?: AbortSignal) =>
+        call("/subscriptions/unsubscribe", input, signal),
+      ["/subscriptions/mine"]: (input: Requests["/subscriptions/mine"]["input"], signal?: AbortSignal) =>
+        call("/subscriptions/mine", input, signal),
+      ["/subscriptions/isSubscribed"]: (input: Requests["/subscriptions/isSubscribed"]["input"], signal?: AbortSignal) =>
+        call("/subscriptions/isSubscribed", input, signal),
+      ["/subscriptions/subscribers"]: (input: Requests["/subscriptions/subscribers"]["input"], signal?: AbortSignal) =>
+        call("/subscriptions/subscribers", input, signal),
+      ["/tags/create"]: (input: Requests["/tags/create"]["input"], signal?: AbortSignal) =>
+        call("/tags/create", input, signal),
+      ["/tags/add"]: (input: Requests["/tags/add"]["input"], signal?: AbortSignal) =>
+        call("/tags/add", input, signal),
+      ["/tags/remove"]: (input: Requests["/tags/remove"]["input"], signal?: AbortSignal) =>
+        call("/tags/remove", input, signal),
+      ["/tags/targets"]: (input: Requests["/tags/targets"]["input"], signal?: AbortSignal) =>
+        call("/tags/targets", input, signal),
+      ["/tags/targetsByName"]: (input: Requests["/tags/targetsByName"]["input"], signal?: AbortSignal) =>
+        call("/tags/targetsByName", input, signal),
+      ["/tags/forTarget"]: (input: Requests["/tags/forTarget"]["input"], signal?: AbortSignal) =>
+        call("/tags/forTarget", input, signal),
+      ["/tags/list"]: (input: Requests["/tags/list"]["input"], signal?: AbortSignal) =>
+        call("/tags/list", input, signal),
+      ["/threads/create"]: (input: Requests["/threads/create"]["input"], signal?: AbortSignal) =>
+        call("/threads/create", input, signal),
+      ["/threads/reply"]: (input: Requests["/threads/reply"]["input"], signal?: AbortSignal) =>
+        call("/threads/reply", input, signal),
+      ["/threads/forItem"]: (input: Requests["/threads/forItem"]["input"], signal?: AbortSignal) =>
+        call("/threads/forItem", input, signal),
+      ["/unread/list"]: (input: Requests["/unread/list"]["input"], signal?: AbortSignal) =>
+        call("/unread/list", input, signal),
+      ["/unread/count"]: (input: Requests["/unread/count"]["input"], signal?: AbortSignal) =>
+        call("/unread/count", input, signal),
+      ["/unread/markSeen"]: (input: Requests["/unread/markSeen"]["input"], signal?: AbortSignal) =>
+        call("/unread/markSeen", input, signal),
+      ["/unread/markAllSeen"]: (input: Requests["/unread/markAllSeen"]["input"], signal?: AbortSignal) =>
+        call("/unread/markAllSeen", input, signal),
     },
   };
 }

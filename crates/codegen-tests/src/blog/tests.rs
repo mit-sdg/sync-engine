@@ -243,6 +243,34 @@ fn a_failed_after_run_is_archived_and_the_next_run_commits() {
 }
 
 #[test]
+fn generated_app_retains_only_the_latest_faults_with_stable_trace_ids() {
+    let mut app = app();
+    let ids = (0..260)
+        .map(|now| {
+            let Reply::Faulted(id) = app.register(
+                now,
+                3,
+                RegisterInput {
+                    name: accounting::values::Name("blocked".into()),
+                },
+            ) else {
+                panic!("expected an unhandled reaction refusal");
+            };
+            id
+        })
+        .collect::<Vec<_>>();
+
+    for (index, id) in ids.into_iter().enumerate() {
+        assert_eq!(id.0, index as u64);
+        let replay = app.trace(id).and_then(|fault| fault.replay());
+        assert_eq!(
+            replay.map(|replay| (replay.id, replay.now, replay.seed)),
+            (index >= 4).then_some((id, index as u64, 3))
+        );
+    }
+}
+
+#[test]
 fn an_outer_handler_cannot_catch_a_reactions_refusal_with_the_same_code() {
     let mut app = app();
     let Reply::Faulted(trace) = app.register(
@@ -926,14 +954,13 @@ fn the_engine_serves_an_app_through_the_registry() {
     fn serve<A: Served>(
         app: &mut A,
         address: &str,
-        input: &impl Wire,
+        input: &Value,
     ) -> (Reply<Value, Code>, Vec<AfterOutcome>) {
         let request = A::requests()
             .iter()
             .find(|request| request.address == address)
             .unwrap();
-        let input = input.encode(app.wire());
-        let reply = request.run(app, 12, 3, &input);
+        let reply = request.run(app, 12, 3, input);
         let outcomes = app.run_after(13, 4);
         for outcome in &outcomes {
             if let AfterOutcome::Failed { trace, .. } = outcome {

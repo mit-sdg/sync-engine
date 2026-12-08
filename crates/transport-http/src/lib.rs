@@ -13,6 +13,7 @@ mod log;
 mod response;
 mod server;
 mod session;
+mod write_deadline;
 mod writer;
 
 #[cfg(test)]
@@ -27,6 +28,7 @@ use std::{
 
 pub use client::client_ts;
 pub use contract::{Contract, ContractError, ContractIssue, SessionCookie};
+pub use log::install_panic_hook;
 pub use server::serve;
 pub use writer::{RunError, WriterHandle};
 
@@ -38,10 +40,12 @@ pub struct Settings<A: 'static> {
     pub cross_origin_credentials: bool,
     pub connection_limit: usize,
     pub body_limit: usize,
+    pub json_value_limit: usize,
     pub queue_size: usize,
     pub queue_timeout: Duration,
     pub header_timeout: Duration,
     pub body_timeout: Duration,
+    pub response_timeout: Duration,
     pub clock: Box<dyn FnMut() -> u64 + Send>,
     pub seed: Box<dyn FnMut() -> Result<u64, io::Error> + Send>,
     /// Receives the bound address and writer handle when the listener opens.
@@ -57,10 +61,12 @@ impl<A> Default for Settings<A> {
             cross_origin_credentials: false,
             connection_limit: 128,
             body_limit: 1024 * 1024,
+            json_value_limit: 16_384,
             queue_size: 64,
             queue_timeout: Duration::from_secs(30),
             header_timeout: Duration::from_secs(5),
             body_timeout: Duration::from_secs(10),
+            response_timeout: Duration::from_secs(30),
             clock: Box::new(|| {
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)

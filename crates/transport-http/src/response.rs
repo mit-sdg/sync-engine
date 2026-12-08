@@ -148,13 +148,9 @@ impl<'a> RequestLog<'a> {
 
 impl Drop for RequestLog<'_> {
     fn drop(&mut self) {
-        let trace = match &self.trace {
-            Some(trace @ Trace::Transport(_)) => format!("failure={}", trace.value()),
-            Some(trace @ Trace::Engine(_)) => format!("trace={}", trace.value()),
-            None => "trace=-".into(),
-        };
+        let trace = self.trace.as_ref().map_or_else(|| "-".into(), Trace::value);
         self.log.write(format_args!(
-            "method={} path={:?} status={} code={:?} duration_ms={} {trace}",
+            "method={} path={:?} status={} code={:?} duration_ms={} trace={trace}",
             self.method,
             self.path,
             self.status,
