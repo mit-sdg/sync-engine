@@ -235,6 +235,31 @@ Opus's (one fewer file to keep consistent), unless you prefer the manifest.
   budget (say 2 seconds); snapshot pause and size, and sync latency under
   load, measured.
 
+## After the first review (decided 2026-12-08)
+
+Two fresh reviewers reproduced two ways to break the guarantee; the rules
+now say exactly:
+
+- **The tail rule.** Frames are walked by their lengths. The first bad frame
+  is a torn tail only if its declared extent reaches the end of the last
+  segment; then it alone is truncated. A bad frame with bytes after it, or
+  two bad frames, refuses to start.
+- **Every acknowledged change set reloads.** A committed row's identity is
+  always within the durable counter: the change set carries the counter it
+  needs, or the write faults before acknowledgement (an identity never
+  allocated).
+- **Every stored value round-trips exactly** (present-but-null apart from
+  absent; a decimal apart from a string), or the build refuses the field.
+- **The compatibility check is exactly the additive rule:** a removed
+  unique key, a changed parameter binding, another concept under the same
+  instance name, or changed containment is refused; normalization versions
+  are scoped per concept.
+- **Failed `after` runs are history:** kept as a self-contained summary
+  (reaction, payload, error, `now`, `seed`), not decoded against the
+  current reactions; pending runs still must decode.
+- `verify --expect <seq>` checks a backup against an independently recorded
+  sequence.
+
 ## Not in this version
 
 Declared migrations (Rust functions over old rows), running more than one
