@@ -255,9 +255,14 @@ directory (kill tests under load, scale). Then fresh reviews until happy.
 
 Approved by the lead designer to build overnight; parallel writes are for a
 later discussion. Plan: [09-group-commit-and-parallel-reads.md](09-group-commit-and-parallel-reads.md)
-(advisor round 27 running). Steps: 1, group commit: done (634 tests; 1,650 kills verified 70,249
+(advisor round 27). Steps: 1, group commit: done (634 tests; 1,650 kills verified 70,249
 acknowledged writes and 16,966 released reads; alone it gave only 5.5% more
 throughput at 1.44 writes per sync, because reads still ran one at a time
-on the writer between writes). 2, parallel reads: running. 3, a fresh
-review round of both; 4, the benchmark rerun (one core, and four cores
+on the writer between writes). 2, parallel reads: done (641 tests; a
+300-kill soak verified 14,681 acknowledged writes and 16,305 released reads;
+at 100 users, 245 to 351 req/s on one core and 247 to 382 on four, read p99
+214 to 49 ms and 203 to 40 ms; write p99 rose, 230 to 533 ms and 219 to 783
+ms, all from one burst at the start of the window while writes are synced
+about two at a time; the batching rule is being measured). 3, a fresh
+review round of both: running; 4, the benchmark rerun (one core, and four cores
 against commons on four); 5, the slides updated with the new numbers.
