@@ -43,6 +43,9 @@ queries
   getThread(Conversation) : many (Node, Item, parent: optional Node, Depth)
     Answers nodes by ascending creation time, breaking ties by earlier record.
 
+  getRoot(Conversation) : optional (Item)
+    Answers the conversation's root item, or no row when the conversation does not exist.
+
   getConversation(Node) : optional (Conversation)
     Answers the conversation containing the node.
 

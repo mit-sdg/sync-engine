@@ -100,6 +100,11 @@ impl Queries for Conversing {
         rows.into_iter().map(|(_, row)| row).collect()
     }
 
+    fn get_root(&self, tx: &ReadTx<'_>, conversation: ConversationId) -> Option<Item> {
+        let root = *tx.conversations().get(conversation)?.root();
+        self.get_item(tx, root)
+    }
+
     fn get_conversation(&self, tx: &ReadTx<'_>, node: NodeId) -> Option<ConversationId> {
         Some(*tx.nodes().get(node)?.conversation())
     }

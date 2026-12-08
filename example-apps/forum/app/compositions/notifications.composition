@@ -2,19 +2,33 @@ computation mailRecipient(email: Authenticating.Email) : (recipient: Mailing.Rec
 computation mentionHandle(username: Authenticating.Username) : (handle: Posting.Handle)
 computation mentionedUsername(handle: Posting.Handle) : (username: Authenticating.Username)
 
-computation notificationMailText(notification: Notifying.Notification) : (text: Mailing.Text)
-computation notificationMailHtml(notification: Notifying.Notification) : (html: Mailing.Html)
+computation notificationDiscussionTitle(optional opening: Posting.Content) : (title: Text)
+computation forumNotificationUrl(conversation: Conversing.Conversation, post: Posting.Post) : (url: Text)
+computation notificationMailSubject(kind: Notifying.Kind, title: Text) : (subject: Mailing.Subject)
+computation notificationMailText(kind: Notifying.Kind, title: Text, url: Text) : (text: Mailing.Text)
+computation notificationMailHtml(kind: Notifying.Kind, title: Text, url: Text) : (html: Mailing.Html)
+
+view notificationOpening(conversation) : optional (content)
+  root = Conversing.getRoot(conversation)
+  readable(root)
+  content = Posting.getPost(root).content
 
 reaction PurgeClearsNotifications
   when Trashing.purge() : (item)
   then Notifying.clearSubject(item)
 
 reaction NotificationQueuesEmail
-  when Notifying.notify(recipient, at) : (notification)
-  where email = Authenticating.getById(recipient).email
+  when Notifying.notify(recipient, kind, subject, at) : (notification)
+  where
+    email = Authenticating.getById(recipient).email
+    readable(subject)
+    conversation = conversationOf(subject)
   then
-    Mailing.enqueue(key: notification, recipient: mailRecipient(email), subject: "New Commons notification",
-        text: notificationMailText(notification), html: notificationMailHtml(notification), at)
+    opening = notificationOpening(conversation) otherwise none
+    title = notificationDiscussionTitle(opening)
+    url = forumNotificationUrl(conversation, post: subject)
+    Mailing.enqueue(key: notification, recipient: mailRecipient(email), subject: notificationMailSubject(kind, title),
+        text: notificationMailText(kind, title, url), html: notificationMailHtml(kind, title, url), at)
       on MailRecipientInvalid: ignore
 
 view isNotMentionedIn(user, post)

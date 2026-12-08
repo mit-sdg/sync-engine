@@ -1,7 +1,11 @@
+use engine::wire::{Value, Wire, WireCx};
+
 use crate::{
     authenticating::values::{Email, Password, PasswordVerifier, Username},
     formatting::values::Source,
-    mailing::values::{Html, Recipient},
+    generated::{ConversingConversationId, PostingPostId},
+    mailing::values::{Html, Recipient, Subject},
+    notifying::values::Kind,
     posting::values::{Content, Handle},
 };
 
@@ -37,37 +41,75 @@ impl crate::generated::Computations for Computing {
         Username(handle.0)
     }
 
-    fn notification_mail_text(
+    fn notification_discussion_title(&self, opening: Option<Content>) -> String {
+        let Some(opening) = opening else {
+            return "Discussion".into();
+        };
+        let line = opening
+            .0
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty());
+        let title = line
+            .unwrap_or_default()
+            .replace(['#', '>', '*', '_', '`'], "");
+        if title.trim().is_empty() {
+            return "(untitled)".into();
+        }
+        let title = title.replace(char::is_control, " ").replace('~', "");
+        let title = title_link_labels(&title);
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if title.is_empty() {
+            return "Discussion".into();
+        }
+        let mut length = 0;
+        for (index, character) in title.char_indices() {
+            length += character.len_utf16();
+            if length > 159 {
+                return format!("{}…", title[..index].trim_end());
+            }
+        }
+        title
+    }
+
+    fn forum_notification_url(
         &self,
-        _: &engine::wire::WireCx,
-        _: crate::generated::NotifyingNotificationId,
+        wire: &WireCx,
+        conversation: ConversingConversationId,
+        post: PostingPostId,
     ) -> String {
+        let origin = &self.public_origin;
+        match (conversation.encode(wire), post.encode(wire)) {
+            (Value::String(conversation), Value::String(post)) => {
+                format!("{origin}/t/{conversation}#post-{post}")
+            }
+            _ => format!("{origin}/notifications"),
+        }
+    }
+
+    fn notification_mail_subject(&self, kind: Kind, title: String) -> Subject {
+        Subject(format!("{}: {title}", notification_event(&kind)))
+    }
+
+    fn notification_mail_text(&self, kind: Kind, title: String, url: String) -> String {
         format!(
-            "You have a new Commons notification. Sign in to view it.\n\n{}/notifications",
-            self.public_origin
+            "{}.\n\nDiscussion: {title}\n\nSign in to view the details:\n{url}",
+            notification_event(&kind)
         )
     }
 
-    fn notification_mail_html(
-        &self,
-        _: &engine::wire::WireCx,
-        _: crate::generated::NotifyingNotificationId,
-    ) -> Html {
-        let origin = self
-            .public_origin
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-            .replace('\'', "&#39;");
+    fn notification_mail_html(&self, kind: Kind, title: String, url: String) -> Html {
+        let event = notification_event(&kind);
+        let title = escape_html(&title);
+        let url = escape_html(&url);
         Html(format!(
-            "<p>You have a new Commons notification. Sign in to view it.</p><p><a href=\"{origin}/notifications\">View notifications</a></p>"
+            "<p>{event}.</p><p>Discussion: <strong>{title}</strong></p><p><a href=\"{url}\">Sign in to view the details</a></p>"
         ))
     }
 
     fn linked_posts(
         &self,
-        wire: &engine::wire::WireCx,
+        wire: &WireCx,
         content: Content,
     ) -> Vec<crate::generated::PostingPostId> {
         references(&content.0)
@@ -77,7 +119,7 @@ impl crate::generated::Computations for Computing {
 
     fn user_reference(
         &self,
-        wire: &engine::wire::WireCx,
+        wire: &WireCx,
         reference: crate::authenticating::values::Ref,
     ) -> Vec<crate::generated::AuthenticatingUserId> {
         decode_identity(wire, &reference.0).into_iter().collect()
@@ -85,7 +127,7 @@ impl crate::generated::Computations for Computing {
 
     fn role_reference(
         &self,
-        wire: &engine::wire::WireCx,
+        wire: &WireCx,
         reference: crate::roling::values::Name,
     ) -> Vec<crate::generated::RolingRoleId> {
         decode_identity(wire, &reference.0).into_iter().collect()
@@ -98,8 +140,63 @@ impl crate::generated::Computations for Computing {
 
 impl crate::generated::CodeViews for Computing {}
 
-fn decode_identity<T: engine::wire::Wire>(wire: &engine::wire::WireCx, text: &str) -> Option<T> {
-    T::decode(&engine::wire::Value::String(text.into()), wire).ok()
+fn notification_event(kind: &Kind) -> &'static str {
+    match kind.0.as_str() {
+        "reply" => "New reply to your post",
+        "followed_reply" => "New reply in a discussion you follow",
+        "mention" => "You were mentioned in a discussion",
+        "accepted" => "Your answer was accepted",
+        _ => "New Commons notification",
+    }
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn title_link_labels(mut line: &str) -> String {
+    let mut title = String::new();
+    let mut link_destination_can_end = true;
+    while let Some((before, rest)) = line.split_once('[') {
+        title.push_str(before);
+        let Some((label, after)) = rest.split_once(']') else {
+            title.push('[');
+            line = rest;
+            break;
+        };
+        if let Some(label) = label.strip_prefix('[').filter(|label| !label.is_empty())
+            && let Some(rest) = after.strip_prefix(']')
+        {
+            title.push_str(label);
+            line = rest;
+            continue;
+        }
+        if link_destination_can_end
+            && !label.is_empty()
+            && let Some(destination) = after.strip_prefix('(')
+        {
+            if let Some((_, rest)) = destination.split_once(')') {
+                title.push_str(label);
+                line = rest;
+                continue;
+            }
+            link_destination_can_end = false;
+        }
+        title.push('[');
+        title.push_str(label);
+        title.push(']');
+        line = after;
+    }
+    title.push_str(line);
+    title
+}
+
+fn decode_identity<T: Wire>(wire: &WireCx, text: &str) -> Option<T> {
+    T::decode(&Value::String(text.into()), wire).ok()
 }
 
 fn references(mut text: &str) -> impl Iterator<Item = &str> {
