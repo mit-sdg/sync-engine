@@ -1082,7 +1082,7 @@ export type Requests = {
       "item": PostingPostsId;
     };
     answer: {
-      "conversation": ConversingConversationsId | PostingPostsId | null;
+      "conversation": ConversingConversationsId | null;
     };
     error: keyof (typeof routes)["/threads/forItem"]["errors"] | "InternalError";
   };
@@ -1632,7 +1632,7 @@ const routes = {
   ["/threads/forItem"]: {
     path: "/api/threads/forItem",
     errors: { ["BadInput"]: 400 },
-    answer: ["row", [["conversation", ["nullable", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]]],
+    answer: ["row", [["conversation", ["nullable", ["identity", ["Conversing.Conversations"]]]]]],
   },
   ["/unread/list"]: {
     path: "/api/unread/list",

@@ -6,5 +6,5 @@ editPost at /posts/edit
 forItem at /threads/forItem
   errors: ["BadInput"]
   input: Row([("item", Identity(["Posting.Posts"]))])
-  answer: Row([("conversation", Nullable(Identity(["Conversing.Conversations", "Posting.Posts"])))])
+  answer: Row([("conversation", Nullable(Identity(["Conversing.Conversations"])))])
   writes: false

@@ -110,3 +110,17 @@ fn recent_posts_streams_input_rows_and_moves_its_own_fields() {
     assert!(rust.contains("name: \"register\",\n            address: \"register\""));
     assert!(!rust.contains("#[allow(unused_variables)]"));
 }
+
+#[test]
+fn a_computation_with_an_identity_input_receives_the_app_wire_context() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let rust = codegen::app_file(
+        &fixtures.join("concepts/examples"),
+        &fixtures.join("apps/examples/Blog.app"),
+        &fixtures.join("compositions/examples/blog-no-after"),
+        |_| {},
+    )
+    .unwrap();
+    assert!(rust.contains("fn post_link(&self, wire: &WireCx, post: PostingPostId) -> String;"));
+    assert!(rust.contains("Computations::post_link(&cx.concepts.computing, cx.wire,"));
+}
