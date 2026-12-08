@@ -227,5 +227,7 @@ the forum on a data directory: done (kill tests, the HTTP replay across 49
 restarts, a million change sets in 2.87 s; numbers in the plan). The first review of steps 1 and 2 (Astra, Sol)
 found two release blockers (a damaged middle frame truncated with the
 frames after it; an acknowledged write that made the store refuse to
-reopen) and lossy round trips: fixes running. 3, the forum with a data
+reopen) and lossy round trips: fixed (format v2; 583 tests; the 300-kill
+soak verified 1,443 acknowledged writes). Running: a second review of the
+whole milestone (Astra, Sol). 3, the forum with a data
 directory (kill tests under load, scale). Then fresh reviews until happy.
