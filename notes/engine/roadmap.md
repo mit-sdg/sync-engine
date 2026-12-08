@@ -208,3 +208,16 @@ required sign-in for all but login, setup, and accepting an invitation;
 the language has no app-wide guard, so each request would check it: a
 decision for the lead designer); feed and thread reads need paging and a
 post size bound; disabled setup should not run password hashing.
+
+## Fourth milestone: persistence (started 2026-12-08)
+
+Plan: [08-persistence.md](08-persistence.md) (advisor round 26; approved
+with every recommendation: additive changes between runs, backups while
+running, one sync per writing flow, the newest valid snapshot; persistence
+belongs to the app through the engine's `Journal` trait, not to any
+transport). Steps: 1, the engine side (change sets, rows as `Value`,
+snapshots and loading with a full promise check, schema descriptions and
+compatibility, the `Journal` trait, an in-memory journal, the shared JSON
+codec): running. 2, the `persistence` crate (files, frames, lock, recovery,
+snapshots, inspection, crash-point tests). 3, the forum with a data
+directory (kill tests under load, scale). Then fresh reviews until happy.
