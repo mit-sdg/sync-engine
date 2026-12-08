@@ -44,6 +44,16 @@ the latest threads, open a thread, the unread count and inbox, a profile; and
 about 20% writes (a reply, a reaction, a bookmark). Concurrency 1, 10, 50,
 and 100 virtual users, a warm-up, then a fixed duration per level.
 
+## Cores (decided by the lead designer, 2026-12-08)
+
+The new forum has no parallel flow execution yet (one writer thread, one
+async I/O thread). Commons runs JavaScript on one Bun event loop and overlaps
+requests while waiting on a multi-threaded `mongod`. Runs, pinned with
+`taskset`: (1) the new forum, the whole process on one core; (2) commons,
+Bun and `mongod` together on that one core; (3) commons, multi-core, as it
+runs in practice. The load generator runs on cores the server never uses.
+Record each server's CPU use. Lead with 1 against 2, then 3 beside them.
+
 ## What to measure and report
 
 - Per request kind and concurrency: throughput, and latency p50, p95, p99
