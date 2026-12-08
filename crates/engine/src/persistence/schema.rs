@@ -89,12 +89,10 @@ impl SchemaDescription {
         }
         for (instance, concept) in &stored.concepts {
             let name = renamed(instance, aliases);
-            if !self
-                .concepts
-                .iter()
-                .any(|(current, source)| *current == name && source == concept)
-            {
-                issues.push(SchemaIssue::ChangedConcept(name));
+            match self.concepts.iter().find(|(current, _)| *current == name) {
+                Some((_, source)) if source == concept => {}
+                Some(_) => issues.push(SchemaIssue::ChangedConcept(name)),
+                None => issues.push(SchemaIssue::RemovedConcept(name)),
             }
         }
         let mut matched = std::collections::BTreeSet::new();
@@ -109,7 +107,7 @@ impl SchemaDescription {
                 continue;
             }
             if old.kind != new.kind {
-                issues.push(SchemaIssue::ChangedBlock(name));
+                issues.push(changed_block(name, &old.kind, &new.kind));
                 continue;
             }
             compare_row(&old.row, &new.row, &old.name, &name, aliases, &mut issues);
@@ -118,7 +116,6 @@ impl SchemaDescription {
             let name = renamed(parameter, aliases);
             if !self.parameters.iter().any(|(candidate, current)| {
                 *candidate == name
-                    && origins.len() == current.len()
                     && origins
                         .iter()
                         .all(|origin| current.contains(&renamed(origin, aliases)))
@@ -152,12 +149,28 @@ impl SchemaDescription {
                 });
             }
         }
+        let old_stages = stored
+            .blocks
+            .iter()
+            .flat_map(|block| {
+                block
+                    .row
+                    .fields
+                    .iter()
+                    .filter_map(|field| match &field.atom {
+                        Atom::Classification { values, .. } => Some(values),
+                        _ => None,
+                    })
+                    .flatten()
+                    .map(|value| renamed(&format!("{}.{value}", block.name), aliases))
+            })
+            .collect::<std::collections::BTreeSet<_>>();
         for (subject, target) in &self.containments {
-            if stored.concepts.iter().any(|(instance, _)| {
-                subject
-                    .strip_prefix(&renamed(instance, aliases))
-                    .is_some_and(|suffix| suffix.starts_with('.'))
-            }) && !old_rules.contains(&(subject.clone(), target.clone()))
+            if (matched.contains(subject)
+                || matched.contains(target)
+                || old_stages.contains(subject)
+                || old_stages.contains(target))
+                && !old_rules.contains(&(subject.clone(), target.clone()))
             {
                 issues.push(SchemaIssue::ChangedContainment {
                     subject: subject.clone(),
@@ -180,6 +193,19 @@ impl SchemaDescription {
 
     pub(super) fn block(&self, name: &str) -> Option<&Block> {
         self.blocks.iter().find(|block| block.name == name)
+    }
+}
+
+fn changed_block(name: String, old: &BlockKind, new: &BlockKind) -> SchemaIssue {
+    match (old, new) {
+        (BlockKind::Owned(_), BlockKind::Owned(_))
+        | (BlockKind::Parameter(_), BlockKind::Parameter(_))
+        | (BlockKind::Subset(_), BlockKind::Subset(_)) => SchemaIssue::ChangedCollection(name),
+        (BlockKind::Singleton { .. }, BlockKind::Singleton { .. })
+        | (BlockKind::SingletonSubset { .. }, BlockKind::SingletonSubset { .. }) => {
+            SchemaIssue::ChangedOptionality(name)
+        }
+        _ => SchemaIssue::ChangedBlock(name),
     }
 }
 
@@ -237,11 +263,12 @@ fn compare_row(
         compare_field(previous, current, &original, &path, aliases, issues);
     }
     for field in &new.fields {
-        if !field.optional && !matched.contains(&field.name) {
-            issues.push(SchemaIssue::RequiredField(format!(
-                "{new_path}.{}",
-                field.name
-            )));
+        let path = format!("{new_path}.{}", field.name);
+        let target = renamed(&path, aliases);
+        if path != target {
+            issues.push(invalid_alias(&path, &target));
+        } else if !field.optional && !matched.contains(&field.name) {
+            issues.push(SchemaIssue::RequiredField(path));
         }
     }
     for key in &old.unique {
@@ -270,12 +297,19 @@ fn compare_field(
     aliases: &[Alias<'_>],
     issues: &mut Vec<SchemaIssue>,
 ) {
-    if old.collection != new.collection || old.optional != new.optional {
-        issues.push(SchemaIssue::ChangedType(new_path.into()));
-        return;
+    if old.optional != new.optional {
+        issues.push(SchemaIssue::ChangedOptionality(new_path.into()));
+    }
+    if old.collection != new.collection {
+        issues.push(SchemaIssue::ChangedCollection(new_path.into()));
     }
     match (&old.atom, &new.atom) {
-        (Atom::Identity(before), Atom::Identity(after)) if renamed(before, aliases) == *after => {}
+        (Atom::Identity(before), Atom::Identity(after)) => {
+            if renamed(before, aliases) != *after {
+                issues.push(SchemaIssue::ChangedIdentityKinds(new_path.into()));
+                return;
+            }
+        }
         (
             Atom::Classification {
                 name: before,
@@ -285,9 +319,12 @@ fn compare_field(
                 name: after,
                 values: right,
             },
-        ) if before == after
-            && left.len() == right.len()
-            && left.iter().all(|value| right.contains(value)) => {}
+        ) if before == after => {
+            if !left.iter().all(|value| right.contains(value)) {
+                issues.push(SchemaIssue::ChangedClassificationValues(new_path.into()));
+                return;
+            }
+        }
         (before, after) if before == after => {}
         _ => {
             issues.push(SchemaIssue::ChangedType(new_path.into()));
@@ -310,6 +347,11 @@ fn compare_field(
         _ => {}
     }
     for stage in &new.stages {
+        if let Atom::Classification { values, .. } = &old.atom
+            && !values.contains(&stage.name)
+        {
+            continue;
+        }
         let before = stage_row(old, &stage.name).unwrap_or(&empty);
         compare_row(
             before,

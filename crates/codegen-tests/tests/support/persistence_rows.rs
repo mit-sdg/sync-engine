@@ -1,47 +1,69 @@
 use engine::{
-    Key, Origin, Relations, Single, Store,
-    persistence::{Block, BlockKind, Change, ChangeSet, Journal, MemoryJournal, SchemaDescription},
+    Key, Origin, Relations, Single, Store, Table, TableOrder, TableSource,
+    persistence::{
+        Block, BlockKind, Change, ChangeSet, Collection, Journal, MemoryJournal, SchemaDescription,
+    },
     wire::{Shape, Value, Wire, WireCx, json},
 };
 
 pub fn round_trip<T: Wire + 'static>(kinds: impl Fn(&mut WireCx, Origin)) {
     const ROW: Key = Key::new("Row");
+    const IDENTITIES: Key = Key::new("Identities");
     let schema = SchemaDescription {
-        blocks: vec![Block {
-            name: "Row".into(),
-            kind: BlockKind::Singleton { required: false },
-            row: Default::default(),
-        }],
+        blocks: vec![
+            Block {
+                name: "Fixture.Rows".into(),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Default::default(),
+            },
+            Block {
+                name: "Row".into(),
+                kind: BlockKind::Singleton { required: false },
+                row: Default::default(),
+            },
+        ],
         ..Default::default()
     };
     let install = || {
         let mut store = Store::new().unwrap();
-        let origin = Origin::new(&mut store).unwrap();
-        let relations = Relations::new(&mut store, &[ROW]);
+        let relations = Relations::new(&mut store, &[ROW, IDENTITIES]);
+        let identities = Table::<()>::new(
+            &mut store,
+            relations,
+            IDENTITIES,
+            TableOrder::Set,
+            TableSource::Owned,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let origin = identities.origin().unwrap();
+        identities.persist(&mut store, "Fixture.Rows");
         let single = Single::<T>::new(&mut store, relations, ROW, |_, _| {});
         let mut wire = WireCx::default();
         wire.register_origin("Fixture.Rows", origin).unwrap();
         kinds(&mut wire, origin);
         single.persist(&mut store, "Row");
-        (store, single, wire)
+        (store, single, wire, origin)
     };
     let shape = T::shape();
     for variant in 0..samples(&shape) {
-        let (mut store, single, wire) = install();
+        let (mut store, single, wire, origin) = install();
         let sample = sample(&shape, variant, "");
         let row = T::decode(&sample, &wire).unwrap_or_else(|error| {
             panic!("{}: {error} for {sample:?}", std::any::type_name::<T>())
         });
         store
             .startup(1, 0, |flow| {
+                origin.allocate(flow)?;
                 single.tx(flow).set(row);
-                Ok::<_, ()>(())
+                Ok::<_, engine::Fault>(())
             })
             .unwrap();
         let snapshot = store.snapshot(&wire).unwrap();
         let mut journal = MemoryJournal::default();
         let mut state = snapshot.state.clone();
         let [
+            Change::Counter { .. },
             Change::Singleton {
                 value: Some(value), ..
             },
@@ -63,7 +85,7 @@ pub fn round_trip<T: Wire + 'static>(kinds: impl Fn(&mut WireCx, Origin)) {
                 None,
             )
             .unwrap();
-        let (restored, _, wire) = install();
+        let (restored, _, wire, _) = install();
         let restored = restored
             .open_journal(Box::new(journal), &wire, schema.clone(), &[])
             .unwrap();

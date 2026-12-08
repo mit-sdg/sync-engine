@@ -4,7 +4,14 @@
 mod snapshots;
 
 use std::{
-    env, error::Error, future, io, path::PathBuf, process::ExitCode, str::FromStr, time::Duration,
+    env,
+    error::Error,
+    future,
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+    str::FromStr,
+    time::Duration,
 };
 
 use engine::wire::{Value, Wire, WireCx};
@@ -69,6 +76,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         ));
         (None, None)
     };
+    let on_listening = settings.on_listening;
+    settings.on_listening = Box::new(move |address, writer| {
+        let _ = writeln!(io::stdout().lock(), "Forum listening on {address}");
+        on_listening(address, writer);
+    });
     serve(
         move |now, seed, entropy| {
             forum::start_with_journal(

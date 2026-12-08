@@ -6,7 +6,7 @@ use crate::{
 };
 
 use super::{
-    Alias, BlockKind, Change, LoadError, Replay, SchemaDescription, schema,
+    Alias, BlockKind, Change, LoadError, SchemaDescription, StoredState, schema,
     storage::{Storage, state_error},
 };
 
@@ -15,16 +15,12 @@ pub(crate) fn restore(
     flow: &mut Flow,
     wire: &WireCx,
     current: &SchemaDescription,
-    replay: Replay,
+    state: StoredState,
     aliases: &[Alias<'_>],
 ) -> Result<(), LoadError> {
     current
-        .compatibility(&replay.schema, aliases)
+        .compatibility(&state.schema, aliases)
         .map_err(LoadError::Schema)?;
-    let state = replay.fold(|id| {
-        wire.persisted_identity(&id)
-            .and_then(|id| wire.persisted_name(id))
-    })?;
     let mut blocks = BTreeMap::new();
     let mut stored = BTreeMap::new();
     let mut raw = state.blocks;

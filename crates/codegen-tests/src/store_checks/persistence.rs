@@ -54,7 +54,31 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
     });
     assert_eq!(refused, Err(Failure::Refused("refused")));
     assert_eq!(journal.load().unwrap(), Some(creation.clone()));
+    let (fresh, _, fresh_wire, schema) = installed();
+    let before_commit = fresh
+        .restore(&fresh_wire, &schema, creation.clone(), &[])
+        .unwrap()
+        .snapshot(&fresh_wire)
+        .unwrap();
+    let live = store.snapshot(&wire).unwrap();
+    assert_ne!(before_commit, live);
+    assert_eq!(
+        live.state[0],
+        Change::Counter {
+            block: "Work.Tasks".into(),
+            last: 3
+        }
+    );
+
     store.flow(2, 0, |_| Ok::<_, Fault>(())).unwrap();
+    let counter_commit = journal.load().unwrap().unwrap();
+    assert_eq!(counter_commit.changes[1].changes, [live.state[0].clone()]);
+    let (fresh, _, fresh_wire, schema) = installed();
+    let rebuilt = fresh
+        .restore(&fresh_wire, &schema, counter_commit.clone(), &[])
+        .unwrap();
+    assert_eq!(rebuilt.snapshot(&fresh_wire).unwrap(), live);
+
     let broken = store.flow(2, 0, |flow| {
         state.tx(flow)?.tasks().reserve();
         Ok::<_, Fault>(())
@@ -62,7 +86,7 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
     assert!(
         matches!(broken, Err(Failure::Fault(fault)) if fault.kind == FaultKind::Promise(Promise::Required))
     );
-    assert_eq!(journal.load().unwrap(), Some(creation));
+    assert_eq!(journal.load().unwrap(), Some(counter_commit));
 
     let four = store
         .named_flow("Move tasks", 3, 0, |flow| {
@@ -88,10 +112,10 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
         .unwrap();
 
     let replay = journal.load().unwrap().unwrap();
-    let update = &replay.changes[1];
+    let update = &replay.changes[2];
     assert_eq!(
         (&*update.request, update.now, update.trace.0),
-        ("Move tasks", 3, 1)
+        ("Move tasks", 3, 2)
     );
     assert!(update.changes.contains(&Change::Counter {
         block: "Work.Tasks".into(),
@@ -300,6 +324,21 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
     for block in &mut old_schema.blocks {
         old_references(&mut block.row);
     }
+    fn old_identity(id: &mut String) {
+        if let Some(number) = id.strip_prefix("Work.Tasks~") {
+            *id = format!("Work.Jobs~{number}");
+        }
+    }
+    fn old_identities(value: &mut Value) {
+        match value {
+            Value::String(id) => old_identity(id),
+            Value::List(items) => items.iter_mut().for_each(old_identities),
+            Value::Object(fields) => fields
+                .iter_mut()
+                .for_each(|(_, value)| old_identities(value)),
+            _ => {}
+        }
+    }
     for change in &mut snapshot.state {
         let block = match change {
             Change::Counter { block, .. }
@@ -309,6 +348,15 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
         };
         if let Some(suffix) = block.strip_prefix("Work.Tasks") {
             *block = format!("Work.Jobs{suffix}");
+        }
+        match change {
+            Change::Row { id, value, .. } => {
+                old_identity(id);
+                value.iter_mut().for_each(old_identities);
+            }
+            Change::Singleton { value, .. } => value.iter_mut().for_each(old_identities),
+            Change::Order { members, .. } => members.iter_mut().for_each(old_identity),
+            Change::Counter { .. } => {}
         }
         if let Change::Row {
             block,
@@ -354,7 +402,13 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
             current: "Work.Tasks.status.Done.notes",
         },
     ];
-    let (fresh, _, fresh_wire, _) = installed();
+    let (fresh, state, mut fresh_wire, _) = installed();
+    let (_, origin) = state
+        .wire_origins()
+        .into_iter()
+        .find(|(name, _)| *name == "Tasks")
+        .unwrap();
+    fresh_wire.register_origin("Work.Jobs", origin).unwrap();
     let mut fresh = fresh
         .open_journal(
             Box::new(journal.clone()),

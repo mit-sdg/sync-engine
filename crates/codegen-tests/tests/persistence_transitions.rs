@@ -75,6 +75,13 @@ fn write_old_build(labels: &[&str]) -> MemoryJournal {
 }
 
 fn open_new_build(journal: MemoryJournal) -> Result<(Store, new::State, WireCx), LoadError> {
+    open_new_build_with_aliases(journal, ALIASES)
+}
+
+fn open_new_build_with_aliases(
+    journal: MemoryJournal,
+    aliases: &[Alias<'_>],
+) -> Result<(Store, new::State, WireCx), LoadError> {
     let mut store = Store::new().unwrap();
     let state = new::State::new(&mut store).unwrap();
     let audit = audit::State::new(&mut store).unwrap();
@@ -86,11 +93,16 @@ fn open_new_build(journal: MemoryJournal) -> Result<(Store, new::State, WireCx),
         ("Audit", audit.wire_origins().collect()),
     ] {
         for (name, origin) in sets {
-            wire.register_origin(&format!("{instance}.{name}"), origin)
-                .unwrap();
-            if name == "Entries" {
-                wire.register_origin("Review.Items", origin).unwrap();
-            }
+            engine::application::register_origin(
+                &mut wire,
+                &format!("{instance}.{name}"),
+                origin,
+                &engine::application::Aliases {
+                    origins: &[],
+                    stored: aliases,
+                },
+            )
+            .unwrap();
         }
     }
     wire.set_named_kind::<new::EntryId>(&["Review.Entries"])
@@ -99,7 +111,7 @@ fn open_new_build(journal: MemoryJournal) -> Result<(Store, new::State, WireCx),
     let mut schema = SchemaDescription::default();
     new::State::describe(&mut schema, "Review");
     audit::State::describe(&mut schema, "Audit");
-    let store = store.open_journal(Box::new(journal), &wire, schema, ALIASES)?;
+    let store = store.open_journal(Box::new(journal), &wire, schema, aliases)?;
     Ok((store, state, wire))
 }
 
@@ -128,6 +140,12 @@ fn a_new_generated_build_opens_and_checkpoints_additive_changes_and_aliases() {
             tx.extras().add();
             tx.marker().set();
             tx.featured_entries().add(id);
+            tx.entries().set_status(
+                id,
+                new::EntryStatus::Archived {
+                    archive_note: "Filed".into(),
+                },
+            );
             Ok::<_, Fault>(())
         })
         .unwrap();
@@ -158,4 +176,41 @@ fn the_new_generated_unique_key_checks_rows_written_by_the_old_build() {
             .iter()
             .any(|fault| fault.kind == FaultKind::Promise(Promise::Unique))
     );
+}
+
+#[test]
+fn reopening_an_unchanged_schema_uses_its_current_names() {
+    let journal = MemoryJournal::default();
+    let (mut store, state, _) = open_new_build(journal.clone()).unwrap();
+    store
+        .startup(0, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            tx.entries().add(new::Entry {
+                label: "First".into(),
+                note: None,
+                status: new::EntryStatus::Open,
+                tags: Default::default(),
+            });
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+    drop(store);
+    let use_only_for_a_rename = engine::persistence::Alias {
+        original: "Review.Entries.label",
+        current: "Review.Entries.note",
+    };
+    let (mut store, state, _) =
+        open_new_build_with_aliases(journal, &[use_only_for_a_rename]).unwrap();
+    store
+        .flow(1, 0, |flow| {
+            assert!(
+                state
+                    .tx(flow)?
+                    .entries()
+                    .find_by_label(&"First".into())
+                    .is_some()
+            );
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
 }

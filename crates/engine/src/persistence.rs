@@ -11,8 +11,8 @@ use std::{error::Error, fmt};
 pub use error::{JournalError, JournalLocation};
 pub(crate) use replay::restore;
 pub use schema::{Alias, Atom, Block, BlockKind, Collection, Field, Row, SchemaDescription, Stage};
-pub use state::{BlockState, StoredState};
-pub(crate) use storage::{Persistence, Selection, Storage, collect};
+pub use state::{BlockState, LoadedState, StateBuilder, StoredState};
+pub(crate) use storage::{Persistence, Selection, Storage, collect, stored_wire};
 
 use crate::{Fault, TraceId, wire::Value};
 
@@ -89,15 +89,18 @@ pub trait Journal {
     /// Loads an existing store, or returns `None` for a new store.
     fn load(&mut self) -> Result<Option<Replay>, JournalError>;
 
-    /// Loads the state for startup. The journal may omit overwritten row values.
-    fn load_for_startup(&mut self) -> Result<Option<Replay>, JournalError> {
+    /// Loads the latest stored state for startup.
+    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         self.load()
+            .map_err(LoadError::Journal)?
+            .map(Replay::into_loaded)
+            .transpose()
     }
 
     /// Publishes a commit durably.
     ///
     /// A checkpoint already includes this commit and starts the current schema's replay.
-    /// Failure stops the application.
+    /// Encoding failure writes nothing and faults only the flow. Other failures stop the application.
     fn append(
         &mut self,
         schema: &SchemaDescription,
@@ -180,9 +183,14 @@ pub enum SchemaIssue {
     RemovedField(String),
     RequiredField(String),
     ChangedType(String),
+    ChangedOptionality(String),
+    ChangedCollection(String),
+    ChangedClassificationValues(String),
+    ChangedIdentityKinds(String),
     ChangedValueNormalization(String),
     ChangedParameter(String),
     ChangedConcept(String),
+    RemovedConcept(String),
     ChangedContainment { subject: String, target: String },
     RemovedUnique { block: String, fields: Vec<String> },
     InvalidAlias { original: String, current: String },
@@ -196,12 +204,21 @@ impl fmt::Display for SchemaIssue {
             Self::RemovedField(name) => write!(f, "Removed stored field {name}"),
             Self::RequiredField(name) => write!(f, "New required field {name}"),
             Self::ChangedType(name) => write!(f, "Changed type of stored field {name}"),
+            Self::ChangedOptionality(name) => write!(f, "Changed optionality of {name}"),
+            Self::ChangedCollection(name) => write!(f, "Changed collection of {name}"),
+            Self::ChangedClassificationValues(name) => {
+                write!(f, "Changed classification values of stored field {name}")
+            }
+            Self::ChangedIdentityKinds(name) => {
+                write!(f, "Changed identity kinds of stored field {name}")
+            }
             Self::ChangedValueNormalization(name) => {
                 write!(f, "Changed normalization of value type {name}")
             }
             Self::ChangedParameter(name) => {
                 write!(f, "Changed identity origins of parameter {name}")
             }
+            Self::RemovedConcept(name) => write!(f, "Removed stored instance {name}"),
             Self::ChangedConcept(name) => write!(f, "Changed concept of stored instance {name}"),
             Self::ChangedContainment { subject, target } => {
                 write!(f, "Changed containment of {subject} in {target}")
@@ -212,6 +229,18 @@ impl fmt::Display for SchemaIssue {
             Self::InvalidAlias { original, current } => {
                 write!(f, "Invalid stored name alias {original} to {current}")
             }
+        }
+    }
+}
+
+impl LoadError {
+    pub fn at(self, location: Option<JournalLocation>) -> Self {
+        match location {
+            Some(location) => Self::At {
+                location,
+                error: Box::new(self),
+            },
+            None => self,
         }
     }
 }

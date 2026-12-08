@@ -3,7 +3,7 @@ mod schema;
 use engine::{
     TraceId,
     persistence::{Change, ChangeSet, JournalError, SchemaDescription, Snapshot},
-    wire::{MAX_SAFE_INTEGER, Value, json, object_from},
+    wire::{Value, json, object_from},
 };
 
 use Value::{Bool, Integer, List, String as Text};
@@ -206,23 +206,14 @@ fn into_text(value: Value) -> Option<String> {
 }
 
 pub(crate) fn number(value: u64) -> Value {
-    if i128::from(value) <= MAX_SAFE_INTEGER {
-        Integer(value.into())
-    } else {
-        Text(value.to_string())
-    }
+    Integer(value.into())
 }
 
 fn unsigned(value: &Value) -> Option<u64> {
-    match value {
-        Integer(value) if *value <= MAX_SAFE_INTEGER => (*value).try_into().ok(),
-        Text(value) => {
-            let integer: u64 = value.parse().ok()?;
-            (i128::from(integer) > MAX_SAFE_INTEGER && integer.to_string() == *value)
-                .then_some(integer)
-        }
-        _ => None,
-    }
+    let Integer(value) = value else {
+        return None;
+    };
+    (*value).try_into().ok()
 }
 
 fn text(value: &Value) -> Option<&str> {

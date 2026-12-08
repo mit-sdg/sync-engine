@@ -26,7 +26,7 @@ enum Command {
     Verify(Option<u64>),
 }
 
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
+pub fn run() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     let [command, directory, rest @ ..] = arguments.as_slice() else {
         return Err(USAGE.into());
@@ -45,8 +45,8 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     };
     let mode = match command {
         Command::Log => Scan::Log,
-        Command::Dump(Some(until)) => Scan::Replay { until },
-        _ => Scan::Replay { until: u64::MAX },
+        Command::Dump(Some(until)) => Scan::State { until },
+        _ => Scan::State { until: u64::MAX },
     };
     let directory = Path::new(directory);
     let history = scan(directory, &catalog(directory)?, mode)?;
@@ -71,10 +71,10 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
                 )
                 .into());
             }
-            let replay = history
-                .replay()
+            let loaded = history
+                .into_state()?
                 .ok_or_else(|| format!("Sequence {until} precedes the retained store history"))?;
-            write_json(&mut output, &state(replay.into_state()?, until))?;
+            write_json(&mut output, &state(loaded.state, until))?;
         }
         Command::Log => {
             for record in history.records {
@@ -91,11 +91,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         }
         Command::Verify(expect) => {
             let last = history.last;
-            history
-                .replay()
-                .ok_or("missing recoverable state")?
-                .into_state()?
-                .verify_identities()?;
+            history.into_state()?.ok_or("missing recoverable state")?;
             if let Some(expected) = expect
                 && last < expected
             {

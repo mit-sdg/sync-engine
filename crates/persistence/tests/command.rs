@@ -397,3 +397,218 @@ fn verifies_the_target_sequence_of_a_copy_interleaved_with_pruning() {
             .contains("Expected sequence 4; last recoverable sequence is 3")
     );
 }
+
+#[test]
+fn verify_and_startup_agree_on_a_parameter_rows_origin_counter() {
+    use engine::{Key, Relations, Store, Table, TableOrder, TableSource, wire::WireCx};
+    let dir = Directory::new();
+    let install = |dir: &Directory| {
+        let mut store = Store::new().unwrap();
+        const ITEMS: Key = Key::new("Items");
+        const CACHE: Key = Key::new("Cache");
+        let relations = Relations::new(&mut store, &[ITEMS, CACHE]);
+        let owner = Table::<()>::new(
+            &mut store,
+            relations,
+            ITEMS,
+            TableOrder::Set,
+            TableSource::Owned,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let cache = Table::<()>::new(
+            &mut store,
+            relations,
+            CACHE,
+            TableOrder::Set,
+            TableSource::Parameter,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let mut wire = WireCx::default();
+        wire.register_origin("Example.Items", owner.origin().unwrap())
+            .unwrap();
+        owner.persist(&mut store, "Example.Items");
+        cache.persist(&mut store, "Example.Cache");
+        let mut description = SchemaDescription {
+            blocks: vec![Block {
+                name: "Example.Items".into(),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Default::default(),
+            }],
+            ..Default::default()
+        };
+        description.blocks.push(Block {
+            name: "Example.Cache".into(),
+            kind: BlockKind::Parameter(Collection::Set),
+            row: Default::default(),
+        });
+        (
+            store.open_journal(persistence::open(&dir.0).unwrap(), &wire, description, &[]),
+            owner,
+            cache,
+            wire,
+        )
+    };
+    let (store, owner, cache, _) = install(&dir);
+    let mut store = store.unwrap();
+    store.startup(1, 0, |_| Ok::<_, ()>(())).unwrap();
+    let mut leaked = None;
+    assert!(
+        store
+            .flow(2, 0, |f| {
+                leaked = Some(owner.tx(f).add(()));
+                Err::<(), ()>(())
+            })
+            .is_err()
+    );
+    store
+        .flow(3, 0, |f| {
+            cache.tx(f).set(leaked.unwrap(), ());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    drop(store);
+    let report = cli("verify", &dir.0, &["--expect", "2"]);
+    assert!(report.status.success(), "{report:?}");
+    let (store, owner, cache, wire) = install(&dir);
+    let mut store = store.unwrap();
+    let first = wire
+        .decode_identity(
+            &Value::String("Example.Items~1".into()),
+            &[owner.origin().unwrap()],
+        )
+        .unwrap();
+    store
+        .flow(4, 0, |f| {
+            assert!(cache.get(f, first).is_some());
+            let new = owner.tx(f).add(());
+            assert_ne!(new, first);
+            assert!(cache.get(f, new).is_none());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    drop(store);
+
+    let invalid = Directory::new();
+    let mut original = persistence::open(&dir.0).unwrap();
+    let replay = original.load().unwrap().unwrap();
+    let mut invalid_journal = persistence::open(&invalid.0).unwrap();
+    invalid_journal.load().unwrap();
+    for mut commit in replay.changes.into_iter().take(2) {
+        commit
+            .changes
+            .retain(|change| commit.trace.0 == 0 || !matches!(change, Change::Counter { .. }));
+        invalid_journal
+            .append(&replay.schema, &commit, None)
+            .unwrap();
+    }
+    drop(invalid_journal);
+    let report = cli("verify", &invalid.0, &[]);
+    assert!(!report.status.success(), "{report:?}");
+    let reason = "Row identity Example.Items~1 is outside its origin counter";
+    assert!(String::from_utf8_lossy(&report.stderr).contains(reason));
+    let error = install(&invalid).0.err().unwrap();
+    assert!(error.to_string().contains(reason), "{error}");
+}
+
+#[test]
+fn origin_alias_keeps_the_stored_row_and_counter_under_the_same_name() {
+    use engine::{
+        Key, Relations, Store, Table, TableOrder, TableSource,
+        application::{Aliases, register_origin},
+        persistence::Alias,
+        wire::WireCx,
+    };
+    let dir = Directory::new();
+    let aliases = [Alias {
+        original: "Old.Items",
+        current: "Example.Items",
+    }];
+    let install = |name: &str, aliases: &[Alias<'_>]| {
+        let mut store = Store::new().unwrap();
+        const ITEMS: Key = Key::new("Items");
+        let relations = Relations::new(&mut store, &[ITEMS]);
+        let items = Table::<()>::new(
+            &mut store,
+            relations,
+            ITEMS,
+            TableOrder::Set,
+            TableSource::Owned,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let mut wire = WireCx::default();
+        let origin = items.origin().unwrap();
+        register_origin(
+            &mut wire,
+            name,
+            origin,
+            &Aliases {
+                origins: &[],
+                stored: aliases,
+            },
+        )
+        .unwrap();
+        items.persist(&mut store, name);
+        let schema = SchemaDescription {
+            blocks: vec![Block {
+                name: name.into(),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Default::default(),
+            }],
+            ..Default::default()
+        };
+        let store = store
+            .open_journal(persistence::open(&dir.0).unwrap(), &wire, schema, aliases)
+            .unwrap();
+        (store, items, wire)
+    };
+    let (mut old, items, _) = install("Old.Items", &[]);
+    old.startup(1, 0, |flow| {
+        items.tx(flow).add(());
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    drop(old);
+    let (mut new, items, wire) = install("Example.Items", &aliases);
+    let origin = items.origin().unwrap();
+    let old_id = wire
+        .decode_identity(&Value::String("Old.Items~1".into()), &[origin])
+        .unwrap();
+    new.startup(2, 0, |flow| {
+        assert!(items.get(flow, old_id).is_some());
+        let id = items.tx(flow).add(());
+        assert_eq!(
+            wire.encode_identity(id),
+            Value::String("Old.Items~2".into())
+        );
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    new.flow(3, 0, |flow| {
+        assert!(items.tx(flow).remove(old_id));
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let expected = new.snapshot(&wire).unwrap();
+    drop(new);
+    let report = cli("verify", &dir.0, &["--expect", "3"]);
+    assert!(report.status.success(), "{report:?}");
+    let (new, _, wire) = install("Example.Items", &aliases);
+    assert_eq!(new.snapshot(&wire).unwrap(), expected);
+    assert_eq!(
+        expected.state,
+        [
+            Change::Counter {
+                block: "Example.Items".into(),
+                last: 2
+            },
+            Change::Row {
+                block: "Example.Items".into(),
+                id: "Example.Items~2".into(),
+                value: Some(Value::Null)
+            },
+        ]
+    );
+}

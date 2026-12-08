@@ -138,6 +138,46 @@ fn middle_checksum_and_length_damage_and_a_checksummed_gap_are_fatal() {
 }
 
 #[test]
+fn damaged_length_cannot_hide_a_later_frame() {
+    let dir = Directory::new();
+    drop(populated(&dir, 3));
+    let log = dir.0.join("log-1");
+    let mut bytes = fs::read(&log).unwrap();
+    let first = frame::read(&bytes).unwrap().size;
+    let middle = first + frame::read(&bytes[first..]).unwrap().size;
+    let end = middle + frame::read(&bytes[middle..]).unwrap().size;
+    assert_eq!(frame::read(&bytes[end..]).unwrap().sequence, 3);
+    bytes[middle + 2] ^= 1;
+    bytes[middle + 18] ^= 1;
+    fs::write(&log, &bytes).unwrap();
+    corrupt_at(&dir, "log-1", middle, 2);
+    assert_eq!(fs::read(log).unwrap(), bytes);
+}
+
+#[test]
+fn zero_filled_tail_is_truncated() {
+    let dir = Directory::new();
+    drop(populated(&dir, 2));
+    let log = dir.0.join("log-1");
+    let mut bytes = fs::read(&log).unwrap();
+    let good = bytes.len();
+    for zeros in [20, 512, 4096] {
+        bytes.resize(good + zeros, 0);
+        fs::write(&log, &bytes).unwrap();
+        assert_eq!(last(&dir), 2, "{zeros} zero bytes");
+        assert_eq!(fs::metadata(&log).unwrap().len(), good as u64);
+    }
+    bytes.truncate(good);
+    let payload = codec::encode(&codec::commit_value(&commit(3), None)).unwrap();
+    let mut third = frame::encode(3, &payload).unwrap();
+    third[..30].fill(0);
+    bytes.extend(third);
+    fs::write(&log, &bytes).unwrap();
+    assert_eq!(last(&dir), 2);
+    assert_eq!(fs::metadata(log).unwrap().len(), good as u64);
+}
+
+#[test]
 fn bad_final_checksum_is_truncated_but_bad_checksummed_json_is_fatal() {
     let dir = Directory::new();
     drop(populated(&dir, 2));
@@ -244,7 +284,15 @@ struct Durable {
     data: BTreeMap<u64, Vec<u8>>,
 }
 
-// File contents survive only a data sync; directory entries survive only a directory sync.
+#[derive(Clone, Copy)]
+enum Unsynced {
+    Discard,
+    Prefix,
+    Zeros,
+    Garbage,
+}
+
+// Only synced contents and directory entries are guaranteed to survive.
 struct CrashDisk {
     dir: PathBuf,
     fail_at: usize,
@@ -296,13 +344,37 @@ impl CrashDisk {
         }
     }
 
-    fn crash(&self) {
+    fn crash(&self, unsynced: Unsynced) {
         let durable = self.durable.borrow();
+        let mut tails = BTreeMap::new();
+        if !matches!(unsynced, Unsynced::Discard) {
+            for entry in fs::read_dir(&self.dir).unwrap() {
+                let entry = entry.unwrap();
+                let inode = entry.metadata().unwrap().ino();
+                if let Some(saved) = durable.data.get(&inode) {
+                    let bytes = fs::read(entry.path()).unwrap();
+                    if let Some(tail) = bytes.get(saved.len()..) {
+                        tails.insert(inode, tail.to_vec());
+                    }
+                }
+            }
+        }
         for entry in fs::read_dir(&self.dir).unwrap() {
             fs::remove_file(entry.unwrap().path()).unwrap();
         }
         for (path, inode) in &durable.names {
             let bytes = durable.data.get(inode).map_or(&[][..], Vec::as_slice);
+            let mut bytes = bytes.to_vec();
+            if let Some(tail) = tails.remove(inode) {
+                match unsynced {
+                    Unsynced::Discard => {}
+                    Unsynced::Prefix => bytes.extend_from_slice(&tail[..tail.len() / 2]),
+                    Unsynced::Zeros => bytes.resize(bytes.len() + tail.len(), 0),
+                    Unsynced::Garbage => {
+                        bytes.extend((0..tail.len()).map(|i| (i as u8).wrapping_mul(53)))
+                    }
+                }
+            }
             fs::write(path, bytes).unwrap();
         }
     }
@@ -375,7 +447,7 @@ fn crash_points(
                 result
             })()
             .is_ok();
-            layer.crash();
+            layer.crash(Unsynced::Discard);
             check(&dir, written);
             if written {
                 break;
@@ -413,6 +485,32 @@ fn crash_at_every_append_boundary() {
             assert_eq!(replay.changes, (1..=count).map(commit).collect::<Vec<_>>());
         },
     );
+}
+
+#[test]
+fn crash_can_persist_a_prefix_zeros_or_garbage_from_an_unsynced_append() {
+    for unsynced in [Unsynced::Prefix, Unsynced::Zeros, Unsynced::Garbage] {
+        let dir = Directory::new();
+        drop(populated(&dir, 2));
+        let layer = CrashDisk::new(&dir.0, usize::MAX, false);
+        let path = dir.0.join("log-1");
+        let good = fs::metadata(&path).unwrap().len();
+        let mut file = append_file(&path).unwrap();
+        let mut third = commit(3);
+        third.changes.push(Change::Counter {
+            block: "Example.Items".into(),
+            last: 4,
+        });
+        let payload = codec::encode(&codec::commit_value(&third, None)).unwrap();
+        let bytes = frame::encode(3, &payload).unwrap();
+        layer.write(&mut file, &bytes).unwrap();
+        drop(file);
+        layer.crash(unsynced);
+        assert!(fs::metadata(&path).unwrap().len() > good);
+        let replay = dir.journal().load().unwrap().unwrap();
+        assert_eq!(replay.changes, [commit(1), commit(2)]);
+        assert_eq!(fs::metadata(path).unwrap().len(), good);
+    }
 }
 
 #[test]
@@ -470,7 +568,7 @@ fn crash_at_every_schema_transition_boundary() {
 }
 
 #[test]
-fn damaged_interior_frame_is_fatal_with_reordered_or_damaged_successor() {
+fn only_a_checksummed_successor_makes_recovery_refuse_a_damaged_tail() {
     for reordered in [true, false] {
         let dir = Directory::new();
         drop(populated(&dir, 3));
@@ -493,8 +591,13 @@ fn damaged_interior_frame_is_fatal_with_reordered_or_damaged_successor() {
         }
         b[two + 4] ^= 1;
         fs::write(&p, &b).unwrap();
-        corrupt_at(&dir, "log-1", two, 2);
-        assert_eq!(fs::read(p).unwrap(), b);
+        if reordered {
+            corrupt_at(&dir, "log-1", two, 2);
+            assert_eq!(fs::read(&p).unwrap(), b);
+        } else {
+            assert_eq!(last(&dir), 1);
+            assert_eq!(fs::read(&p).unwrap(), b[..two]);
+        }
     }
 }
 
@@ -687,7 +790,7 @@ fn recovering_again_after_crashing_between_truncation_and_sync() {
     ));
     assert_eq!(fs::read(&path).unwrap(), good);
     drop(journal);
-    layer.crash();
+    layer.crash(Unsynced::Discard);
     assert_eq!(fs::read(&path).unwrap(), partial);
     assert_eq!(last(&dir), 1);
     assert_eq!(fs::read(path).unwrap(), good);
@@ -716,9 +819,194 @@ fn transition_checkpoint_survives_pruning_and_falls_back_after_snapshot_damage()
     *damaged.last_mut().unwrap() ^= 1;
     fs::write(snapshot_path, damaged).unwrap();
     let mut journal = dir.journal();
-    let replay = journal.load_for_startup().unwrap().unwrap();
-    assert_eq!(replay.schema, new);
-    assert_eq!(replay.snapshot, Some(snapshot(2)));
-    assert_eq!(replay.changes, [commit(3)]);
+    let loaded = journal.load_state().unwrap().unwrap();
+    assert_eq!(loaded.state.schema, new);
+    assert_eq!(loaded.state.blocks["Example.Items"].counter, Some(3));
+    assert_eq!(loaded.last_trace, commit(3).trace);
     assert_eq!(journal.log_growth().unwrap().since, 3);
+}
+
+#[test]
+fn an_unregistered_raw_identity_kind_faults_before_append() {
+    use engine::{
+        Key, Ref, Relations, Single, Store, Table, TableOrder, TableSource, wire::WireCx,
+    };
+    engine::wire_fields! { #[derive(Clone)] struct ReviewRef { item: Ref => required("item") } }
+    let dir = Directory::new();
+    let install = || {
+        let mut store = Store::new().unwrap();
+        const ITEMS: Key = Key::new("Items");
+        const POINTER: Key = Key::new("Ref");
+        let relations = Relations::new(&mut store, &[ITEMS, POINTER]);
+        let items = Table::<()>::new(
+            &mut store,
+            relations,
+            ITEMS,
+            TableOrder::Set,
+            TableSource::Owned,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let pointer = Single::<ReviewRef>::new(&mut store, relations, POINTER, |_, _| {});
+        let mut wire = WireCx::default();
+        wire.register_origin("Example.Items", items.origin().unwrap())
+            .unwrap();
+        items.persist(&mut store, "Example.Items");
+        pointer.persist(&mut store, "Example.Ref");
+        let mut description = schema();
+        description.blocks.push(engine::persistence::Block {
+            name: "Example.Ref".into(),
+            kind: engine::persistence::BlockKind::Singleton { required: false },
+            row: engine::persistence::Row {
+                fields: vec![engine::persistence::Field {
+                    name: "item".into(),
+                    optional: false,
+                    atom: engine::persistence::Atom::Identity("Example.Items".into()),
+                    collection: None,
+                    pair: None,
+                    stages: vec![],
+                }],
+                unique: vec![],
+            },
+        });
+        (
+            store.open_journal(dir.journal(), &wire, description, &[]),
+            items,
+            pointer,
+        )
+    };
+    let (store, items, pointer) = install();
+    let mut store = store.unwrap();
+    let Err(engine::Failure::Fault(fault)) = store.startup(1, 0, |f| {
+        let id = items.tx(f).add(());
+        pointer.tx(f).set(ReviewRef { item: id });
+        Ok::<_, ()>(())
+    }) else {
+        panic!("expected an identity kind fault");
+    };
+    assert!(fault.to_string().contains("Identity is of the wrong kind"));
+    assert!(!dir.0.join("log-1").exists());
+    assert!(store.stopped().is_none());
+    store
+        .startup(2, 0, |f| {
+            assert!(pointer.get(f).is_none());
+            items.tx(f).add(());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    drop(store);
+    assert!(install().0.is_ok());
+}
+
+#[test]
+fn an_unencodable_commit_rolls_back_and_leaves_the_journal_writable() {
+    use engine::{
+        Failure, Key, Relations, Single, Store,
+        persistence::{Block, BlockKind, LoadError},
+        wire::{Value, WireCx},
+    };
+    for existing in [false, true] {
+        let dir = Directory::new();
+        let install = || {
+            let mut store = Store::new().unwrap();
+            const ROW: Key = Key::new("Row");
+            let relations = Relations::new(&mut store, &[ROW]);
+            let row = Single::<Value>::new(&mut store, relations, ROW, |_, _| {});
+            row.persist(&mut store, "Example.Row");
+            let schema = SchemaDescription {
+                blocks: vec![Block {
+                    name: "Example.Row".into(),
+                    kind: BlockKind::Singleton { required: false },
+                    row: Default::default(),
+                }],
+                ..Default::default()
+            };
+            (
+                store
+                    .open_journal(dir.journal(), &WireCx::default(), schema, &[])
+                    .unwrap(),
+                row,
+            )
+        };
+        let (mut store, row) = install();
+        let log = dir.0.join("log-1");
+        if existing {
+            store.startup(1, 0, |_| Ok::<_, ()>(())).unwrap();
+        }
+        let before = fs::read(&log).ok();
+        let nested = (0..65).fold(Value::Null, |value, _| Value::List(vec![value]));
+        let Err(Failure::Fault(fault)) = store.flow(2, 0, |flow| {
+            row.tx(flow).set(nested);
+            Ok::<_, ()>(())
+        }) else {
+            panic!("expected an encoding fault");
+        };
+        assert_eq!(
+            fault.persistence_error(),
+            Some(&LoadError::Journal(JournalError::Encoding))
+        );
+        assert!(store.stopped().is_none());
+        assert_eq!(fs::read(&log).ok(), before);
+        store
+            .flow(3, 0, |flow| {
+                assert!(row.get(flow).is_none());
+                row.tx(flow).set(Value::Bool(true));
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        drop(store);
+        let (mut store, row) = install();
+        store
+            .read(4, |flow| {
+                assert_eq!(row.get(flow), Some(&Value::Bool(true)));
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        drop(store);
+        assert_eq!(last(&dir), if existing { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn snapshot_age_uses_the_earliest_commit_time_after_a_clock_correction() {
+    let dir = Directory::new();
+    let day = 86_400_000;
+    let mut journal = dir.journal();
+    journal.load().unwrap();
+    for (number, now) in [(1, day * 7), (2, 0)] {
+        let mut change = commit(number);
+        change.now = now;
+        journal.append(&schema(), &change, None).unwrap();
+    }
+    let live = journal.log_growth().unwrap();
+    assert_eq!(live.since, 0);
+    assert_eq!(day.saturating_sub(live.since), day);
+    drop(journal);
+
+    let mut journal = dir.journal();
+    journal.load_state().unwrap();
+    let recovered = journal.log_growth().unwrap();
+    assert_eq!(recovered.since, live.since);
+    assert_eq!(recovered.bytes, live.bytes);
+    assert_eq!(day.saturating_sub(recovered.since), day);
+}
+
+#[test]
+fn metadata_uses_the_exact_integer_encoding() {
+    let dir = Directory::new();
+    let mut journal = dir.journal();
+    journal.load().unwrap();
+    let mut change = commit(1);
+    change.now = u64::MAX;
+    change.trace = TraceId(u64::MAX - 1);
+    let encoded = codec::encode(&codec::commit_value(&change, None)).unwrap();
+    assert!(
+        std::str::from_utf8(&encoded)
+            .unwrap()
+            .contains(r#""time":{"$integer":"18446744073709551615"}"#)
+    );
+    journal.append(&schema(), &change, None).unwrap();
+    drop(journal);
+    let mut journal = dir.journal();
+    assert_eq!(journal.load().unwrap().unwrap().changes, [change]);
 }

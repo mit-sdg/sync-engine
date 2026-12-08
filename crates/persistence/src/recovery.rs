@@ -1,5 +1,3 @@
-mod startup;
-
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -8,7 +6,8 @@ use std::{
 use engine::{
     TraceId,
     persistence::{
-        ChangeSet, JournalError, JournalLocation, LogGrowth, Replay, SchemaDescription, Snapshot,
+        ChangeSet, JournalError, JournalLocation, LoadError, LoadedState, LogGrowth, Replay,
+        SchemaDescription, Snapshot, StateBuilder,
     },
 };
 
@@ -17,8 +16,6 @@ use crate::{
     files::{self, Catalog, Entry},
     frame::{ReadFrame, Reader},
 };
-
-use startup::StartupLog;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Boundary {
@@ -40,16 +37,16 @@ pub(crate) struct Record {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Scan {
-    Replay { until: u64 },
+    Replay,
+    State { until: u64 },
     Log,
-    Startup,
 }
 
 impl Scan {
     fn until(self) -> u64 {
         match self {
-            Self::Replay { until } => until,
-            Self::Log | Self::Startup => u64::MAX,
+            Self::State { until } => until,
+            Self::Log | Self::Replay => u64::MAX,
         }
     }
 }
@@ -58,45 +55,72 @@ impl Scan {
 pub(crate) struct History {
     pub id: Option<StoreId>,
     pub records: Vec<Record>,
-    checkpoint: Option<Checkpoint>,
-    startup: Option<StartupLog>,
+    snapshot: Option<Snapshot>,
+    state: Option<Result<StateBuilder, LoadError>>,
     pub retained: Option<Boundary>,
-    genesis: Option<(JournalLocation, SchemaDescription)>,
+    base: Option<(JournalLocation, SchemaDescription)>,
     pub active: Option<PathBuf>,
     pub last: u64,
+    pub last_trace: Option<TraceId>,
     pub log_growth: Option<LogGrowth>,
     pub tail: Option<JournalError>,
     pub damaged_snapshots: Vec<JournalError>,
 }
 
 impl History {
+    pub fn schema(&self) -> Option<&SchemaDescription> {
+        self.base.as_ref().map(|(_, schema)| schema)
+    }
+
     pub fn replay(self) -> Option<Replay> {
-        let (mut source, schema, snapshot, trace) = match self.checkpoint {
-            Some(base) => (base.at, base.schema, Some(base.snapshot), base.trace),
-            None => {
-                let (at, schema) = self.genesis?;
-                (at, schema, None, TraceId(0))
-            }
-        };
-        source.offset = 0;
-        let changes = match self.startup {
-            Some(startup) => startup.finish(),
-            None => self
+        let (source, schema) = self.base?;
+        Some(Replay {
+            schema,
+            snapshot: self.snapshot,
+            last_trace: self.last_trace?,
+            changes: self
                 .records
                 .into_iter()
                 .map(|record| record.commit)
                 .collect(),
-        };
-        if snapshot.is_none() && changes.is_empty() {
-            return None;
-        }
-        Some(Replay {
-            schema,
-            snapshot,
-            last_trace: changes.last().map_or(trace, |commit| commit.trace),
-            changes,
             source: Some(source),
         })
+    }
+
+    pub fn into_state(self) -> Result<Option<LoadedState>, LoadError> {
+        let (Some((source, _)), Some(state), Some(last_trace)) =
+            (self.base, self.state, self.last_trace)
+        else {
+            return Ok(None);
+        };
+        let state = state?
+            .finish()
+            .map_err(|error| error.at(Some(source.clone())))?;
+        Ok(Some(LoadedState {
+            state,
+            last_trace,
+            source: Some(source),
+        }))
+    }
+
+    fn begin(&mut self, mut at: JournalLocation, schema: SchemaDescription, scan: Scan) {
+        if matches!(scan, Scan::State { .. }) {
+            self.state = Some(Ok(StateBuilder::new(schema.clone())));
+        }
+        at.offset = 0;
+        self.base = Some((at, schema));
+    }
+
+    fn apply(
+        &mut self,
+        changes: Vec<engine::persistence::Change>,
+        at: impl FnOnce() -> JournalLocation,
+    ) {
+        if let Some(Ok(state)) = &mut self.state
+            && let Err(error) = state.apply(changes)
+        {
+            self.state = Some(Err(error.at(Some(at()))));
+        }
     }
 
     fn identify(&mut self, id: StoreId, at: JournalLocation) -> Result<(), JournalError> {
@@ -117,13 +141,22 @@ impl History {
                 sequence,
                 log_start,
             });
-            self.checkpoint = Some(checkpoint);
+            let Checkpoint {
+                at,
+                schema,
+                snapshot,
+                trace,
+            } = checkpoint;
+            self.begin(at.clone(), schema, scan);
+            self.last_trace = Some(trace);
             self.log_growth = None;
-            if !matches!(scan, Scan::Log) {
-                self.records.clear();
-            }
-            if let Some(startup) = &mut self.startup {
-                *startup = StartupLog::default();
+            match scan {
+                Scan::Replay => {
+                    self.records.clear();
+                    self.snapshot = Some(snapshot);
+                }
+                Scan::State { .. } => self.apply(snapshot.state, || at),
+                Scan::Log => {}
             }
         }
     }
@@ -134,10 +167,7 @@ pub(crate) fn scan(
     catalog: &Catalog,
     scan: Scan,
 ) -> Result<History, JournalError> {
-    let mut history = History {
-        startup: matches!(scan, Scan::Startup).then(StartupLog::default),
-        ..History::default()
-    };
+    let mut history = History::default();
     let until = scan.until();
     let mut snapshots = BTreeMap::new();
     for file in catalog
@@ -169,7 +199,7 @@ pub(crate) fn scan(
             ReadFrame::Complete(_) => {
                 return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
             }
-            ReadFrame::Torn(detail) | ReadFrame::Invalid(detail) => {
+            ReadFrame::Damaged(detail) => {
                 history
                     .damaged_snapshots
                     .push(file.corrupt(0, sequence, detail));
@@ -190,7 +220,7 @@ pub(crate) fn scan(
             ReadFrame::Complete(_) => {
                 return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
             }
-            ReadFrame::Torn(detail) | ReadFrame::Invalid(detail) => {
+            ReadFrame::Damaged(detail) => {
                 history
                     .damaged_snapshots
                     .push(file.corrupt(offset, sequence, detail));
@@ -249,8 +279,7 @@ pub(crate) fn scan(
             scan,
         )?);
     }
-    if history.genesis.is_none()
-        && history.checkpoint.is_none()
+    if history.base.is_none()
         && let Some(first) = catalog.logs.first().filter(|file| file.sequence <= until)
     {
         return Err(first.corrupt(
@@ -307,7 +336,7 @@ fn read_log(
         ReadFrame::Complete(_) => {
             return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
         }
-        ReadFrame::Torn(detail) | ReadFrame::Invalid(detail) => {
+        ReadFrame::Damaged(detail) => {
             return Err(file.corrupt(0, sequence, detail));
         }
         ReadFrame::End => return Err(file.corrupt(0, sequence, "missing log header")),
@@ -317,6 +346,9 @@ fn read_log(
         .map(|(_, schema)| schema)
         .or_else(|| snapshots.get(&(sequence - 1)).map(|(schema, _)| schema));
     let changed = preceding_schema.is_some_and(|previous| previous != &schema);
+    if file.sequence == 1 && history.base.is_none() {
+        history.begin(file.at(0, 1), schema.clone(), scan);
+    }
     let mut first = true;
     while sequence <= scan.until() {
         let offset = reader.offset;
@@ -326,10 +358,12 @@ fn read_log(
             ReadFrame::Complete(_) => {
                 return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
             }
-            ReadFrame::Invalid(detail) => return Err(file.corrupt(offset, sequence, detail)),
-            ReadFrame::Torn(detail) => {
+            ReadFrame::Damaged(detail) => {
                 let error = file.corrupt(offset, sequence, detail);
-                if !last || (first && (changed || sequence == 1)) {
+                if !last
+                    || (first && (changed || sequence == 1))
+                    || reader.has_later_frame(sequence)?
+                {
                     return Err(error);
                 }
                 history.tail = Some(error);
@@ -372,6 +406,7 @@ fn read_log(
         }
         let after_checkpoint = history.retained.is_none_or(|base| sequence > base.sequence);
         if after_checkpoint {
+            history.last_trace = Some(commit.trace);
             record_growth(&mut history.log_growth, commit.now, frame.size);
         }
         match scan {
@@ -379,15 +414,13 @@ fn read_log(
                 commit.changes.clear();
                 history.records.push(Record { sequence, commit });
             }
-            Scan::Startup if after_checkpoint => {
-                if let Some(startup) = &mut history.startup {
-                    startup.push(sequence, commit);
-                }
+            Scan::State { .. } if after_checkpoint => {
+                history.apply(commit.changes, || file.at(offset, sequence));
             }
-            Scan::Replay { .. } if after_checkpoint => {
+            Scan::Replay if after_checkpoint => {
                 history.records.push(Record { sequence, commit });
             }
-            Scan::Startup | Scan::Replay { .. } => {}
+            Scan::State { .. } | Scan::Replay => {}
         }
         first = false;
         sequence = sequence
@@ -401,9 +434,6 @@ fn read_log(
             "missing first record in log segment",
         ));
     }
-    if file.sequence == 1 {
-        history.genesis = Some((file.at(0, 1), schema.clone()));
-    }
     history.active = Some(file.path.clone());
     history.last = sequence - 1;
     Ok((sequence, schema))
@@ -415,4 +445,5 @@ pub(crate) fn record_growth(growth: &mut Option<LogGrowth>, now: u64, size: usiz
         since: now,
     });
     growth.bytes = growth.bytes.saturating_add(size as u64);
+    growth.since = growth.since.min(now);
 }

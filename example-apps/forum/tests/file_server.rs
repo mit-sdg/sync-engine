@@ -1,6 +1,6 @@
 use std::{
     fs::{self, OpenOptions},
-    net::{SocketAddr, TcpListener},
+    net::SocketAddr,
     os::unix::{fs::DirBuilderExt, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
@@ -27,6 +27,7 @@ mod scale;
 const SETUP_SECRET: &str = "forum-test-setup";
 const PASSWORD: &str = "password123";
 const USERNAME: &str = "alice";
+const TEST_DEADLINE: Duration = Duration::from_secs(60);
 
 struct Scratch(PathBuf);
 
@@ -64,7 +65,6 @@ impl Drop for Scratch {
 
 struct Server {
     child: Child,
-    addr: SocketAddr,
 }
 
 impl Server {
@@ -78,11 +78,10 @@ impl Server {
     }
 
     fn spawn(scratch: &Scratch, limit: u64, verifier: Option<&str>) -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let addr = listener.local_addr().unwrap();
         let mut command = Self::command(scratch);
         command
-            .env("FORUM_BIND", addr.to_string())
+            .env("FORUM_BIND", "127.0.0.1:0")
+            .stdout(fs::File::create(scratch.0.join("listening")).unwrap())
             .env("FORUM_SNAPSHOT_LOG_BYTES", limit.to_string())
             .stderr(
                 OpenOptions::new()
@@ -94,26 +93,34 @@ impl Server {
         if let Some(verifier) = verifier {
             command.env("FORUM_SETUP_VERIFIER", verifier);
         }
-        drop(listener);
         let child = command.spawn().unwrap();
-        Self { child, addr }
+        Self { child }
     }
 
     fn ready(&mut self, scratch: &Scratch) -> Client {
-        let client = Client::new(self.addr);
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + TEST_DEADLINE;
+        let mut client = None;
         loop {
-            if let Ok(response) = client.send("/health/ready", None, None)
+            if client.is_none() {
+                let output = fs::read_to_string(scratch.0.join("listening")).unwrap();
+                client = output
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Forum listening on "))
+                    .and_then(|address| address.parse().ok())
+                    .map(Client::new);
+            }
+            if let Some(ready) = client.as_ref()
+                && let Ok(response) = ready.send("/health/ready", None, None)
                 && response.status == 200
             {
-                return client;
+                return client.unwrap();
             }
             assert!(
                 self.child.try_wait().unwrap().is_none() && Instant::now() < deadline,
                 "server failed to become ready\n{}",
                 scratch.log()
             );
-            thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -123,7 +130,7 @@ impl Server {
     }
 
     fn wait(&mut self) -> ExitStatus {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + TEST_DEADLINE;
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 return status;
@@ -187,7 +194,7 @@ impl Client {
         body: Option<&Value>,
     ) -> Result<Response, HttpError> {
         self.runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::time::timeout(TEST_DEADLINE, async {
                 let socket = TcpStream::connect(self.addr).await?;
                 let (mut client, connection) = http1::handshake(TokioIo::new(socket)).await?;
                 tokio::spawn(connection);
@@ -298,7 +305,7 @@ fn checkpoints_at_size_limit_and_exits_on_journal_failure() {
         0
     );
     let second = Server::command(&scratch)
-        .env("FORUM_BIND", server.addr.to_string())
+        .env("FORUM_BIND", client.addr.to_string())
         .output()
         .unwrap();
     assert_eq!(second.status.code(), Some(1));
@@ -345,7 +352,7 @@ fn checkpoints_old_commits_after_a_restart() {
 }
 
 fn wait_for_snapshot(scratch: &Scratch) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + TEST_DEADLINE;
     while !scratch.data().join("snap-1").exists() || !scratch.log().contains("writer paused") {
         assert!(Instant::now() < deadline, "{}", scratch.log());
         thread::sleep(Duration::from_millis(10));

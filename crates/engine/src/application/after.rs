@@ -172,7 +172,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
                     if store.stopped().is_some() {
                         break;
                     }
-                    let stored = wire.for_persistence();
+                    let stored = store.stored_wire(wire);
                     let encoded = payload.encode(&stored);
                     let payload = encoded
                         .field("payload")
@@ -180,7 +180,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
                         .flatten()
                         .cloned()
                         .unwrap_or(encoded);
-                    if stored.invalid_encoding() {
+                    if stored.invalid_encoding().is_some() {
                         traces.record(Fault::execution(reaction), now, seed);
                         break;
                     }

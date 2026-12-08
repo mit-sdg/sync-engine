@@ -14,7 +14,8 @@ pub struct WireCx {
     kinds: Kinds,
     stored_kinds: BTreeMap<String, Kinds>,
     stored_scope: Option<String>,
-    invalid: Option<std::cell::Cell<bool>>,
+    counter_limits: Option<BTreeMap<Ref, u64>>,
+    invalid: Option<std::cell::RefCell<Option<BadInput>>>,
     #[cfg(debug_assertions)]
     compare: bool,
 }
@@ -126,9 +127,9 @@ impl WireCx {
         if self.invalid.is_some()
             && self
                 .allowed::<T>()
-                .is_some_and(|kinds| !kinds.contains(&Ref::unissued(id.namespace, id.origin)))
+                .is_none_or(|kinds| !kinds.contains(&Ref::unissued(id.namespace, id.origin)))
         {
-            self.note_invalid();
+            self.note_invalid(BadInput::WrongIdentityKind);
         }
         self.encode_identity(id)
     }
@@ -136,7 +137,7 @@ impl WireCx {
     /// Encodes a named identity, or returns null if it is unissued or unregistered.
     pub fn encode_identity(&self, id: Ref) -> Value {
         if id.is_unissued() {
-            self.note_invalid();
+            self.note_invalid(BadInput::InvalidIdentity);
             return Value::Null;
         }
         #[cfg(debug_assertions)]
@@ -144,9 +145,15 @@ impl WireCx {
             return Value::String(format!("{}.{}~{}", id.namespace, id.origin, id.number));
         }
         let origin = Ref::unissued(id.namespace, id.origin);
+        if let Some(limits) = &self.counter_limits
+            && limits.get(&origin).is_none_or(|last| id.number > *last)
+        {
+            self.note_invalid(BadInput::InvalidIdentity);
+            return Value::Null;
+        }
         self.canonical.get(&origin).map_or_else(
             || {
-                self.note_invalid();
+                self.note_invalid(BadInput::InvalidIdentity);
                 Value::Null
             },
             |name| Value::String(format!("{name}~{}", id.number)),
@@ -189,7 +196,7 @@ impl Wire for Ref {
     }
 
     fn encode(&self, cx: &WireCx) -> Value {
-        cx.encode_identity(*self)
+        cx.encode_kind::<Self>(*self)
     }
 
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
@@ -208,25 +215,36 @@ pub(crate) fn compare_value(value: &impl Wire) -> Value {
 impl WireCx {
     pub(crate) fn for_persistence(&self) -> Self {
         Self {
-            invalid: Some(std::cell::Cell::new(false)),
+            invalid: Some(std::cell::RefCell::new(None)),
             ..self.clone()
         }
+    }
+
+    pub(crate) fn use_stored_name(&mut self, origin: Origin, name: &str) {
+        let origin = origin.unissued();
+        if self.names.get(name) == Some(&origin) {
+            self.canonical.insert(origin, name.into());
+        } else {
+            self.canonical.remove(&origin);
+        }
+    }
+
+    pub(crate) fn set_counter_limits(&mut self, limits: impl Iterator<Item = (Ref, u64)>) {
+        self.counter_limits = Some(limits.collect());
     }
 
     pub(crate) fn is_persistence(&self) -> bool {
         self.invalid.is_some()
     }
 
-    fn note_invalid(&self) {
+    fn note_invalid(&self, error: BadInput) {
         if let Some(invalid) = &self.invalid {
-            invalid.set(true);
+            invalid.borrow_mut().get_or_insert(error);
         }
     }
 
-    pub(crate) fn invalid_encoding(&self) -> bool {
-        self.invalid
-            .as_ref()
-            .is_some_and(|invalid| invalid.replace(false))
+    pub(crate) fn invalid_encoding(&self) -> Option<BadInput> {
+        self.invalid.as_ref().and_then(|invalid| invalid.take())
     }
 
     pub(crate) fn persisted_name(&self, id: Ref) -> Result<String, BadInput> {

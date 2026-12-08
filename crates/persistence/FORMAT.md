@@ -43,9 +43,8 @@ syntax are signed base-10 integers in the range
 −9,007,199,254,740,991 through 9,007,199,254,740,991, without a fractional
 part, exponent, plus sign, or leading zeroes.
 
-Journal metadata integers are unsigned 64-bit values. Through the safe
-integer limit they are JSON integers. Above it they are decimal strings in
-canonical form, without leading zeroes or a sign.
+Journal metadata integers are unsigned 64-bit values. They use the same
+plain and tagged integer forms as stored values.
 
 In stored values a singleton-key object `{"$decimal":"1.25"}` represents a
 decimal variant with the given text. A singleton-key object
@@ -148,8 +147,8 @@ checkpoint at N, the writer publishes `log-(N+1)` before `snap-N`. A
 schema transition has its own segment with a complete checkpoint in its
 first commit. It counts as a checkpoint for retention.
 
-Ordinary appends sync data before the app releases its answer. An I/O
-failure stops writes. A commit can survive even when the client received
+Ordinary appends sync data before the app releases its answer. An encoding
+failure writes nothing and rolls back the flow. An I/O failure stops writes. A commit can survive even when the client received
 no answer. Crash durability requires the local filesystem and device to
 honor sync requests.
 
@@ -161,13 +160,16 @@ fallback to the preceding generation when its history is available.
 Visible sequence gaps, missing snapshot successors, mixed store IDs, and
 checksummed records with invalid payloads cause recovery to fail.
 
-Recovery follows frame lengths. Incomplete prefixes, incomplete payloads
-with a valid length check, or checksum failures may be repaired only at
-the end of the final log segment. Interior damage and a mismatched length
-check cause recovery to fail. A writable open truncates the torn frame and
-syncs the result. A read-only inspection leaves the file intact. CRC
-cannot distinguish a torn append from corruption of a fully written final
-frame.
+Recovery follows frame lengths while the prefixes and checksums are valid.
+At the first damaged frame in the final log segment, recovery scans the
+remaining bytes for a complete frame with a valid checksum and a later
+sequence. A later frame or damage in an earlier segment causes recovery to
+fail with the file name and offset. Otherwise, an incomplete, zero-filled,
+or garbled tail is truncated from the first damaged frame. A writable open
+reports the damage and syncs the truncation. Read-only inspection reports
+the damage and leaves the file intact. Recovery assumes that synced data
+survives a crash. CRC cannot distinguish damage to the last synced frame
+from a torn append.
 
 ## Byte fixture
 

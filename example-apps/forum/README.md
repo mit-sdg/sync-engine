@@ -127,8 +127,9 @@ curl --json '{}' http://localhost:8080/api/forum
 ```
 
 On a fresh server this returns `{"forum":"Hosting.Forums~1"}`. A writing
-flow is synced before its answer is sent. A journal failure stops the
-writer and exits the server with an error. SIGINT and SIGTERM stop the
+flow is synced before its answer is sent. A journal I/O failure stops the
+writer and exits the server with an error. An encoding failure faults the
+flow and rolls back its changes. SIGINT and SIGTERM stop the
 listener and drain the writer. For temporary development state, unset
 `FORUM_DATA_DIR` and set `FORUM_IN_MEMORY=1`. This mode logs a warning at
 startup and loses its state on exit.
@@ -183,34 +184,44 @@ the server logs the full checkpoint pause in milliseconds. A busy queue
 can delay the snapshot. The journal keeps the previous
 generation for recovery.
 
-Copy the whole data directory into a fresh private directory. The server
-can stay running. The copy contains user data, password verifiers, and
-session tokens, so keep it readable only by its owner. Run these commands
-from the repository root with `./forum-data` as the live store.
+Record the live store's recoverable sequence before copying. Verify the copy
+against that minimum so a clean but older prefix fails the check. The server
+can stay running. Run these commands from the repository root with
+`./forum-data` as the live store and `./forum-backup` as a fresh destination.
 
 ```sh
-umask 077
-mkdir ./forum-backup
-cp -R ./forum-data/. ./forum-backup/
-cargo run -q -p persistence -- verify ./forum-backup
+(
+  set -eu
+  umask 077
+  report=$(cargo run -q -p persistence -- verify ./forum-data)
+  expected=${report#Recoverable through sequence }
+  case "$expected" in
+    ''|*[!0-9]*) exit 1 ;;
+  esac
+  mkdir -m 700 ./forum-backup
+  cp -R ./forum-data/. ./forum-backup/
+  cargo run -q -p persistence -- verify ./forum-backup --expect "$expected"
+)
 ```
 
-Use the sequence reported by `verify` to identify the recoverable end of
-the backup. A live copy can capture a partial final append or race with
-snapshot publication and removal of old files. A partial final append
-leaves a recoverable prefix. If copying or verification fails, retry into
-a fresh directory. If files continue to change during the copy, stop the
-server and copy again.
+Keep the backup private because it contains user data, password verifiers,
+and session tokens. A live copy can capture a torn append or race with
+snapshot publication and removal of old files. If any command fails, retry
+into a fresh directory. If the race recurs, stop the server and copy again.
 
-To restore, first verify the backup. Use a new empty directory on local
-disk owned by the server account. Copy the verified backup there and point
-the server at the restored directory.
+To restore, verify the backup and copy it into a fresh directory on local
+disk owned by the server account. Stop the old server and wait for it to
+exit before starting the replacement. The process lock covers one directory.
 
 ```sh
-umask 077
-mkdir ./forum-restored
-cp -R ./forum-backup/. ./forum-restored/
-FORUM_DATA_DIR=./forum-restored cargo run -p forum --bin serve
+(
+  set -eu
+  umask 077
+  cargo run -q -p persistence -- verify ./forum-backup
+  mkdir -m 700 ./forum-restored
+  cp -R ./forum-backup/. ./forum-restored/
+  FORUM_DATA_DIR=./forum-restored cargo run -p forum --bin serve
+)
 ```
 
 Check `GET /health/ready` for HTTP 200, then read an expected post or
@@ -220,26 +231,50 @@ with a sequence from that backup. This prints JSON for inspection.
 
 ### Deployment
 
-Stop the old server and wait for it to exit before starting the new one
-with the same directory. The directory lock refuses a second process.
-Check `GET /health/ready` after starting. Startup replays durable changes
-and checks the application's promises before readiness.
+Back up and verify the store before deploying a schema change. Stop the old
+server and wait for it to exit before starting the new one. Check
+`GET /health/ready` after starting. Startup replays durable changes and
+checks the application's promises before readiness.
 
-The server accepts additive stored schema changes such as a new set or
-optional field, and renames covered by declared aliases. It writes a fresh
-snapshot before serving a changed schema. Incompatible changes such as a
-removed field, a new required field, or a changed stored type are refused.
-Follow the startup diagnostic to choose a recovery action.
+The server accepts additive stored schema changes such as a new set,
+optional field, or classification value, and renames covered by declared
+aliases. It checkpoints a changed schema before serving requests.
+The old binary refuses the newer schema. To roll back after that checkpoint,
+restore the pre-deploy backup and start the old binary against the restored
+directory. The restored store contains writes through the backup's sequence.
 
-- For a lock error, find the other server using the directory and wait
-  for it to stop. The operating system releases the lock on exit.
+- For a lock error, find the other server using the directory and wait for it
+  to stop. The operating system releases the lock on exit.
 - For permissions or disk errors, fix access or storage and restart.
-- For schema errors, start the compatible binary against that directory
-  or deploy a compatible schema. If a pending reaction cannot decode,
-  use the compatible binary to drain it before deploying.
-- For corruption or promise errors, preserve the directory and the
-  diagnostic. Verify a known good backup and restore it into a new
-  directory.
+- For a pending reaction that fails to decode, use the compatible binary to
+  drain it before deploying.
+- Stray files such as `log-5.bak` cause startup to refuse the directory. Move
+  them outside the data directory and retry.
+- For corruption or promise errors, preserve the directory and diagnostic.
+  A verified backup can be restored into a fresh directory.
+
+### Recover the prefix before a damaged log record
+
+The diagnostic for a damaged middle record gives the log file, byte offset,
+and sequence. To keep the preceding records, stop the server and work on a
+private copy of the whole data directory. This procedure discards the
+damaged record and everything after it from the copy.
+
+1. Set `log` to the named log file **in the copy** and `offset` to the reported
+   byte offset. Cut the file with `truncate -s "$offset" "$log"`.
+2. Move every later log segment and every snapshot at or after the damaged
+   sequence out of the copy. Keep the earlier files in place. If the cut
+   emptied a schema-transition segment, move that segment out as well.
+   If verification then reports a snapshot with a missing successor,
+   move that snapshot out and verify again against the same sequence.
+3. Verify the copy with `cargo run -q -p persistence -- verify ./forum-repair --expect "$last_good"`,
+   where `last_good` is the damaged sequence minus one and `./forum-repair`
+   is the copy. Confirm the reported sequence equals `last_good`. If
+   verification fails, restore a verified backup.
+4. Start the server against the repaired directory. Check readiness and
+   confirm an expected post or thread through the API.
+
+### Reverse proxy
 
 Deploy behind a TLS-terminating reverse proxy and keep the forum upstream
 private. Preserve the incoming `Origin` header and set
@@ -304,8 +339,11 @@ See the [engine README](../../crates/engine/README.md) for flows and the
 Run the binary crash tests with `cargo test -p forum --test file_server`.
 The default run uses 30 SIGKILL rounds while concurrent clients create
 threads, reply, react, and sign in. Each replacement server must reach
-readiness. The test checks every acknowledged write through the API and
-checks the full set again after the last restart. Use this command for the
+readiness. The test checks acknowledged responses through the API, counts their effects,
+and checks whether interrupted requests took effect in full. It checks the
+acknowledged responses again after the last restart. The operating system's
+page cache survives `SIGKILL`, so this test cannot detect a missing `fsync`.
+The persistence crash-disk tests exercise syncing. Use this command for the
 300-round soak.
 
 ```sh

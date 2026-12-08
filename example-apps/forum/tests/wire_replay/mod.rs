@@ -531,7 +531,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
 fn file_startup_preserves_typed_schema_and_promise_failures() {
     use engine::{
         FaultKind, Promise, TraceId,
-        persistence::{Change, ChangeSet, LoadError, SchemaIssue},
+        persistence::{Block, BlockKind, Change, ChangeSet, Collection, LoadError, SchemaIssue},
     };
 
     for incompatible in [true, false] {
@@ -543,9 +543,16 @@ fn file_startup_preserves_typed_schema_and_promise_failures() {
         let mut schema = App::schema_description();
         let mut snapshot = start_replay_app(START, SEED).unwrap().snapshot().unwrap();
         if incompatible {
-            let mut former = schema.blocks[0].clone();
-            former.name = "Removed.Declaration".into();
-            schema.blocks.push(former);
+            let name = "Removed.Declaration";
+            schema.blocks.push(Block {
+                name: name.into(),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Default::default(),
+            });
+            snapshot.state.push(Change::Counter {
+                block: name.into(),
+                last: 0,
+            });
         } else {
             snapshot.state.retain(
                 |change| !matches!(change, Change::Row { block, .. } if block == "Hosting.Forums"),

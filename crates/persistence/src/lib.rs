@@ -7,7 +7,7 @@
 mod codec;
 mod files;
 mod frame;
-#[allow(dead_code, reason = "the command and writer share journal recovery")]
+mod inspection;
 mod recovery;
 
 use std::{
@@ -20,13 +20,17 @@ use std::{
 use engine::{
     TraceId,
     persistence::{
-        ChangeSet, Journal, JournalError, LogGrowth, Replay, SchemaDescription, Snapshot,
+        ChangeSet, Journal, JournalError, LoadError, LoadedState, LogGrowth, Replay,
+        SchemaDescription, Snapshot,
     },
 };
 
 use codec::{Kind, StoreId};
 use files::{Disk, FileLayer, catalog, io_error, path, restricted, sync_directory};
-use recovery::{Boundary, Scan};
+use recovery::{Boundary, History, Scan};
+
+#[doc(hidden)]
+pub use inspection::run as run_inspection;
 
 /// Takes the exclusive lock on a journal directory.
 pub fn open(directory: impl AsRef<Path>) -> Result<Box<dyn Journal + Send>, JournalError> {
@@ -102,11 +106,11 @@ impl<L: FileLayer> FileJournal<L> {
         })
     }
 
-    fn recover(&self, scan: Scan) -> Result<(State, Option<Replay>), JournalError> {
+    fn recover(&self, scan: Scan) -> Result<(State, History), JournalError> {
         let catalog = catalog(&self.directory)?;
         let history = recovery::scan(&self.directory, &catalog, scan)?;
         let Some(path) = history.active.clone() else {
-            return Ok((State::Empty, None));
+            return Ok((State::Empty, history));
         };
         let file = append_file(&path)?;
         if let Some(warning @ JournalError::Corrupt { at, .. }) = &history.tail {
@@ -141,28 +145,28 @@ impl<L: FileLayer> FileJournal<L> {
         let sequence = history.last;
         let checkpoint = history.retained;
         let log_growth = history.log_growth;
-        let replay = history.replay().ok_or(JournalError::Unavailable)?;
+        let schema = history.schema().ok_or(JournalError::Unavailable)?.clone();
         let active = Active {
             id,
             file,
             path,
             sequence,
-            trace: replay.last_trace,
-            schema: replay.schema.clone(),
+            trace: history.last_trace.ok_or(JournalError::Unavailable)?,
+            schema,
             checkpoint,
             log_growth,
         };
-        Ok((State::Loaded(Box::new(active)), Some(replay)))
+        Ok((State::Loaded(Box::new(active)), history))
     }
 
-    fn load_as(&mut self, scan: Scan) -> Result<Option<Replay>, JournalError> {
+    fn load_as(&mut self, scan: Scan) -> Result<History, JournalError> {
         if !matches!(self.state, State::Unloaded) {
             return Err(JournalError::Unavailable);
         }
         self.state = State::Failed;
-        let (state, replay) = self.recover(scan)?;
+        let (state, history) = self.recover(scan)?;
         self.state = state;
-        Ok(replay)
+        Ok(history)
     }
 
     fn sync(&self, file: &File, path: &Path) -> Result<(), JournalError> {
@@ -197,14 +201,12 @@ impl<L: FileLayer> FileJournal<L> {
 
     fn segment(
         &self,
-        id: StoreId,
-        schema: &SchemaDescription,
         sequence: u64,
+        header: &[u8],
         record: &[u8],
     ) -> Result<(File, PathBuf), JournalError> {
         let path = path(&self.directory, Kind::Log, sequence);
-        let header = header(id, Kind::Log, schema, sequence)?;
-        self.publish(&path, &header, record)?;
+        self.publish(&path, header, record)?;
         Ok((append_file(&path)?, path))
     }
 
@@ -220,9 +222,14 @@ impl<L: FileLayer> FileJournal<L> {
         let next = successor(sequence)?;
         let payload = codec::encode(&codec::snapshot_value(snapshot, active.trace))?;
         let data = frame::encode(sequence, &payload)?;
-        let header = header(active.id, Kind::Snapshot, &active.schema, sequence)?;
-        (active.file, active.path) = self.segment(active.id, &active.schema, next, &[])?;
-        self.publish(&snapshot_path, &header, &data)?;
+        let snapshot_header = header(active.id, Kind::Snapshot, &active.schema, sequence)?;
+        let successor = self.segment(
+            next,
+            &header(active.id, Kind::Log, &active.schema, next)?,
+            &[],
+        )?;
+        (active.file, active.path) = successor;
+        self.publish(&snapshot_path, &snapshot_header, &data)?;
         self.retain(
             active,
             Boundary {
@@ -294,11 +301,18 @@ fn append_file(path: &Path) -> Result<File, JournalError> {
 
 impl<L: FileLayer> Journal for FileJournal<L> {
     fn load(&mut self) -> Result<Option<Replay>, JournalError> {
-        self.load_as(Scan::Replay { until: u64::MAX })
+        Ok(self.load_as(Scan::Replay)?.replay())
     }
 
-    fn load_for_startup(&mut self) -> Result<Option<Replay>, JournalError> {
-        self.load_as(Scan::Startup)
+    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
+        let history = self
+            .load_as(Scan::State { until: u64::MAX })
+            .map_err(LoadError::Journal)?;
+        let loaded = history.into_state();
+        if loaded.is_err() {
+            self.state = State::Failed;
+        }
+        loaded
     }
 
     fn append(
@@ -307,24 +321,44 @@ impl<L: FileLayer> Journal for FileJournal<L> {
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError> {
-        let state = std::mem::replace(&mut self.state, State::Failed);
-        let sequence = match &state {
-            State::Empty if checkpoint.is_none() => 1,
-            State::Loaded(active) if (active.schema != *schema) == checkpoint.is_some() => {
-                successor(active.sequence)?
-            }
-            _ => return Err(JournalError::Unavailable),
-        };
-        successor(sequence)?;
-        let payload = codec::encode(&codec::commit_value(commit, checkpoint))?;
-        let record = frame::encode(sequence, &payload)?;
-        let mut active = match state {
-            State::Empty => {
+        let prepared = (|| {
+            let (sequence, existing) = match &self.state {
+                State::Empty if checkpoint.is_none() => (1, None),
+                State::Loaded(active) if (active.schema != *schema) == checkpoint.is_some() => {
+                    (successor(active.sequence)?, Some(active.id))
+                }
+                _ => return Err(JournalError::Unavailable),
+            };
+            successor(sequence)?;
+            let payload = codec::encode(&codec::commit_value(commit, checkpoint))?;
+            let record = frame::encode(sequence, &payload)?;
+            let id = if let Some(id) = existing {
+                id
+            } else {
                 let mut id = [0; 16];
                 getrandom::fill(&mut id).map_err(|error| {
                     io_error(&self.directory, "generate store identity for", error)
                 })?;
-                let (file, path) = self.segment(id, schema, sequence, &record)?;
+                id
+            };
+            let header = if existing.is_none() || checkpoint.is_some() {
+                Some(header(id, Kind::Log, schema, sequence)?)
+            } else {
+                None
+            };
+            Ok((sequence, record, id, header))
+        })();
+        let (sequence, record, id, header) = match prepared {
+            Ok(prepared) => prepared,
+            Err(JournalError::Encoding) => return Err(JournalError::Encoding),
+            Err(error) => {
+                self.state = State::Failed;
+                return Err(error);
+            }
+        };
+        let mut active = match (std::mem::replace(&mut self.state, State::Failed), header) {
+            (State::Empty, Some(header)) => {
+                let (file, path) = self.segment(sequence, &header, &record)?;
                 Box::new(Active {
                     id,
                     file,
@@ -336,10 +370,9 @@ impl<L: FileLayer> Journal for FileJournal<L> {
                     log_growth: None,
                 })
             }
-            State::Loaded(mut active) => {
-                if checkpoint.is_some() {
-                    (active.file, active.path) =
-                        self.segment(active.id, schema, sequence, &record)?;
+            (State::Loaded(mut active), header) => {
+                if let Some(header) = header {
+                    (active.file, active.path) = self.segment(sequence, &header, &record)?;
                     active.schema = schema.clone();
                 } else {
                     self.layer

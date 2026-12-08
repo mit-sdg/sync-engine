@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::wire::{BadInput, Value};
+use crate::wire::Value;
 
 use super::{
     BlockKind, Change, Collection, LoadError, Replay, SchemaDescription, storage::state_error,
@@ -19,51 +19,79 @@ pub struct StoredState {
     pub blocks: BTreeMap<String, BlockState>,
 }
 
+/// The latest stored state and its replay metadata.
+pub struct LoadedState {
+    pub state: StoredState,
+    pub last_trace: crate::TraceId,
+    pub source: Option<super::JournalLocation>,
+}
+
 impl Replay {
     /// Folds the checkpoint and subsequent changes into stored state.
     pub fn into_state(self) -> Result<StoredState, LoadError> {
-        self.fold(Ok)
+        Ok(self.into_loaded()?.state)
     }
 
-    pub(super) fn fold(
-        self,
-        canonical: impl Fn(String) -> Result<String, BadInput>,
-    ) -> Result<StoredState, LoadError> {
+    pub(crate) fn into_loaded(self) -> Result<LoadedState, LoadError> {
         if self.snapshot.is_none() && self.changes.is_empty() {
-            return Err(state_error("store", "Missing store creation"));
+            return Err(state_error("store", "Missing store creation").at(self.source));
         }
-        let declarations: BTreeMap<_, _> = self
-            .schema
-            .blocks
-            .iter()
-            .map(|block| (block.name.as_str(), &block.kind))
-            .collect();
-        let mut blocks = BTreeMap::<&str, BlockState>::new();
+        let mut builder = StateBuilder::new(self.schema);
         let changes = self
             .snapshot
             .into_iter()
             .flat_map(|snapshot| snapshot.state)
             .chain(self.changes.into_iter().flat_map(|commit| commit.changes));
+        let state = builder
+            .apply(changes)
+            .and_then(|()| builder.finish())
+            .map_err(|error| error.at(self.source.clone()))?;
+        Ok(LoadedState {
+            state,
+            last_trace: self.last_trace,
+            source: self.source,
+        })
+    }
+}
+
+/// Folds durable changes in record order.
+pub struct StateBuilder {
+    state: StoredState,
+    kinds: BTreeMap<String, BlockKind>,
+}
+
+impl StateBuilder {
+    pub fn new(schema: SchemaDescription) -> Self {
+        let kinds = schema
+            .blocks
+            .iter()
+            .map(|block| (block.name.clone(), block.kind.clone()))
+            .collect();
+        Self {
+            state: StoredState {
+                schema,
+                blocks: BTreeMap::new(),
+            },
+            kinds,
+        }
+    }
+
+    pub fn apply(&mut self, changes: impl IntoIterator<Item = Change>) -> Result<(), LoadError> {
         for change in changes {
             let name = change.block();
-            let (&name, &kind) = declarations
+            let (name, kind) = self
+                .kinds
                 .get_key_value(name)
                 .ok_or_else(|| state_error(name, "Declaration is absent from the stored schema"))?;
-            let block = blocks.entry(name).or_default();
+            let block = self.state.blocks.entry(name.clone()).or_default();
             match change {
-                Change::Counter { block: name, last } if matches!(kind, BlockKind::Owned(_)) => {
+                Change::Counter { last, .. } if matches!(kind, BlockKind::Owned(_)) => {
                     if block.counter.is_some_and(|previous| previous > last) {
-                        return Err(state_error(&name, "Identity counter went backwards"));
+                        return Err(state_error(name, "Identity counter went backwards"));
                     }
                     block.counter = Some(last);
                 }
-                Change::Row {
-                    block: name,
-                    id,
-                    value,
-                } if !singleton(kind) => {
-                    let id =
-                        canonical(id).map_err(|error| state_error(&name, error.to_string()))?;
+                Change::Row { id, value, .. } if !singleton(kind) => {
                     if let Some(value) = value {
                         block.rows.insert(id, value);
                     } else {
@@ -71,17 +99,8 @@ impl Replay {
                     }
                 }
                 Change::Singleton { value, .. } if singleton(kind) => block.singleton = Some(value),
-                Change::Order {
-                    block: name,
-                    members,
-                } if sequence(kind) => {
-                    block.order = Some(
-                        members
-                            .into_iter()
-                            .map(&canonical)
-                            .collect::<Result<_, _>>()
-                            .map_err(|error| state_error(&name, error.to_string()))?,
-                    );
+                Change::Order { members, .. } if sequence(kind) => {
+                    block.order = Some(members);
                 }
                 _ => {
                     return Err(state_error(
@@ -91,9 +110,13 @@ impl Replay {
                 }
             }
         }
-        for declaration in &self.schema.blocks {
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<StoredState, LoadError> {
+        for declaration in &self.state.schema.blocks {
             let name = &declaration.name;
-            let block = blocks.get(name.as_str());
+            let block = self.state.blocks.get(name.as_str());
             if matches!(declaration.kind, BlockKind::Owned(_))
                 && block.is_none_or(|block| block.counter.is_none())
             {
@@ -117,19 +140,13 @@ impl Replay {
                 }
             }
         }
-        Ok(StoredState {
-            blocks: blocks
-                .into_iter()
-                .map(|(name, block)| (name.into(), block))
-                .collect(),
-            schema: self.schema,
-        })
+        self.state.verify_identities()?;
+        Ok(self.state)
     }
 }
 
 impl StoredState {
-    /// Checks row identities using the counters in the stored schema.
-    pub fn verify_identities(&self) -> Result<(), LoadError> {
+    fn verify_identities(&self) -> Result<(), LoadError> {
         for declaration in &self.schema.blocks {
             let name = &declaration.name;
             if let Some(block) = self.blocks.get(name) {

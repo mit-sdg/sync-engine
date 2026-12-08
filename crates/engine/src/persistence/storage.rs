@@ -11,7 +11,7 @@ type Write = Box<dyn Fn(&mut Flow, &WireCx, Change) -> Result<(), BadInput>>;
 
 pub(crate) struct Storage {
     name: String,
-    owned: Option<(Origin, usize)>,
+    owned: Option<Origin>,
     read: Read,
     write: Write,
     pub(crate) new_requirement: Option<(Relations, Key)>,
@@ -44,7 +44,7 @@ impl Selection {
 impl Storage {
     pub(crate) fn new(
         name: &str,
-        owned: Option<(Origin, usize)>,
+        owned: Option<Origin>,
         read: impl Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput> + 'static,
         write: impl Fn(&mut Flow, &WireCx, Change) -> Result<(), BadInput> + 'static,
     ) -> Self {
@@ -68,14 +68,13 @@ impl Storage {
         wire: &WireCx,
         selection: &Selection,
         out: &mut Vec<Change>,
-        counters: Option<&BTreeMap<usize, u64>>,
     ) -> Result<(), BadInput> {
-        if let Some((origin, _)) = self.owned
+        if let Some(origin) = self.owned
             && selection.selected(origin.counter.index)
         {
-            let last = counters
-                .and_then(|saved| saved.get(&origin.counter.index).copied())
-                .or_else(|| flow.slot(origin.counter).copied())
+            let last = flow
+                .slot(origin.counter)
+                .copied()
                 .ok_or(BadInput::InvalidIdentity)?;
             out.push(Change::Counter {
                 block: self.name.clone(),
@@ -92,7 +91,7 @@ impl Storage {
         change: Change,
     ) -> Result<(), BadInput> {
         if let Change::Counter { last, .. } = change {
-            let (origin, _) = self.owned.ok_or(BadInput::Expected("an allocating set"))?;
+            let origin = self.owned.ok_or(BadInput::Expected("an allocating set"))?;
             *flow
                 .slot_mut(origin.counter)
                 .ok_or(BadInput::InvalidIdentity)? = last;
@@ -121,7 +120,7 @@ enum Startup {
 impl Persistence {
     pub(crate) fn open(
         journal: Box<dyn Journal>,
-        wire: WireCx,
+        wire: &WireCx,
         schema: SchemaDescription,
         previous: Option<(TraceId, bool)>,
         storage: &[Storage],
@@ -135,12 +134,12 @@ impl Persistence {
         let counters = storage
             .iter()
             .filter_map(|entry| {
-                let (origin, _) = entry.owned?;
+                let origin = entry.owned?;
                 Some((origin.counter.index, *flow.slot(origin.counter)?))
             })
             .collect();
         Self {
-            wire: wire.for_persistence(),
+            wire: stored_wire(storage, wire),
             schema,
             journal,
             counters,
@@ -155,34 +154,27 @@ impl Persistence {
         flow: &Flow,
         request: &str,
     ) -> Result<(), Fault> {
-        let startup = std::mem::replace(&mut self.startup, Startup::Existing);
+        let startup = &self.startup;
         let selection = if matches!(startup, Startup::Create) {
             Selection::All
         } else {
             let mut slots = flow.journal.written();
-            for &slot in flow.allocations.iter().flatten() {
-                slots.entry(slot).or_default();
-            }
-            for entry in storage {
-                if let Some((origin, rows)) = entry.owned
-                    && let Some(&durable) = self.counters.get(&origin.counter.index)
-                    && slots
-                        .get(&rows)
-                        .is_some_and(|ids| ids.iter().flatten().any(|id| id.number > durable))
-                {
-                    slots.entry(origin.counter.index).or_default();
+            for origin in storage.iter().filter_map(|entry| entry.owned) {
+                let slot = origin.counter.index;
+                if flow.slot(origin.counter) != self.counters.get(&slot) {
+                    slots.entry(slot).or_default();
                 }
             }
             Selection::Written(slots)
         };
-        let changes = collect(storage, flow, &mut self.wire, &selection, None)
+        let changes = collect(storage, flow, &mut self.wire, &selection)
             .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
         if changes.state.is_empty() && matches!(startup, Startup::Existing) {
             return Ok(());
         }
         let checkpoint = if matches!(startup, Startup::Checkpoint) {
             Some(
-                collect(storage, flow, &mut self.wire, &Selection::All, None)
+                collect(storage, flow, &mut self.wire, &Selection::All)
                     .map_err(|error| Fault::persistence(FaultKind::Journal, error))?,
             )
         } else {
@@ -200,9 +192,10 @@ impl Persistence {
         self.journal
             .append(&self.schema, &commit, checkpoint.as_ref())
             .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))?;
+        self.startup = Startup::Existing;
         self.next_trace = trace.checked_add(1);
         for entry in storage {
-            if let Some((origin, _)) = entry.owned
+            if let Some(origin) = entry.owned
                 && (selection.selected(origin.counter.index) || checkpoint.is_some())
                 && let Some(&last) = flow.slot(origin.counter)
             {
@@ -226,14 +219,18 @@ impl Persistence {
     }
 
     pub(crate) fn snapshot(&self, storage: &[Storage], flow: &Flow) -> Result<Snapshot, LoadError> {
-        collect(
-            storage,
-            flow,
-            &mut self.wire.clone(),
-            &Selection::All,
-            Some(&self.counters),
-        )
+        collect(storage, flow, &mut self.wire.clone(), &Selection::All)
     }
+}
+
+pub(crate) fn stored_wire(storage: &[Storage], wire: &WireCx) -> WireCx {
+    let mut wire = wire.for_persistence();
+    for entry in storage {
+        if let Some(origin) = entry.owned {
+            wire.use_stored_name(origin, entry.name());
+        }
+    }
+    wire
 }
 
 pub(crate) fn collect(
@@ -241,20 +238,20 @@ pub(crate) fn collect(
     flow: &Flow,
     wire: &mut WireCx,
     selection: &Selection,
-    counters: Option<&BTreeMap<usize, u64>>,
 ) -> Result<Snapshot, LoadError> {
+    wire.set_counter_limits(storage.iter().filter_map(|entry| {
+        let origin = entry.owned?;
+        Some((origin.unissued(), *flow.slot(origin.counter)?))
+    }));
     wire.invalid_encoding();
     let mut state = Vec::new();
     for entry in storage {
         wire.stored_scope(&entry.name);
         entry
-            .collect(flow, wire, selection, &mut state, counters)
+            .collect(flow, wire, selection, &mut state)
             .map_err(|error| state_error(&entry.name, error.to_string()))?;
-        if wire.invalid_encoding() {
-            return Err(state_error(
-                &entry.name,
-                BadInput::InvalidIdentity.to_string(),
-            ));
+        if let Some(error) = wire.invalid_encoding() {
+            return Err(state_error(&entry.name, error.to_string()));
         }
     }
     Ok(Snapshot { state })

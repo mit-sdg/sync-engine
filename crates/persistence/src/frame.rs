@@ -1,6 +1,7 @@
 use std::{
     fs::File,
-    io::{Read, Take},
+    io::{BufReader, Read, Seek, SeekFrom, Take},
+    os::unix::fs::FileExt,
 };
 
 use engine::persistence::JournalError;
@@ -33,13 +34,13 @@ pub(crate) fn encode(sequence: u64, payload: &[u8]) -> Result<Vec<u8>, JournalEr
 pub(crate) enum ReadFrame<'a> {
     End,
     Complete(Frame<'a>),
-    Torn(&'static str),
-    Invalid(&'static str),
+    Damaged(&'static str),
 }
 
 pub(crate) struct Reader<'a> {
     entry: &'a Entry,
-    input: Take<File>,
+    input: Take<BufReader<File>>,
+    size: u64,
     payload: Vec<u8>,
     pub offset: usize,
 }
@@ -53,7 +54,8 @@ impl<'a> Reader<'a> {
             .len();
         Ok(Self {
             entry,
-            input: input.take(size),
+            input: BufReader::new(input).take(size),
+            size,
             payload: Vec::new(),
             offset: 0,
         })
@@ -66,23 +68,19 @@ impl<'a> Reader<'a> {
             return Ok(ReadFrame::End);
         }
         if remaining < PREFIX as u64 {
-            return Ok(ReadFrame::Torn("incomplete frame prefix"));
+            return Ok(ReadFrame::Damaged("incomplete frame prefix"));
         }
         let corrupt = |detail| self.entry.corrupt(offset, expected, detail);
         let read_error = |error| io_error(&self.entry.path, "read", error);
         let mut prefix = [0; PREFIX];
         self.input.read_exact(&mut prefix).map_err(read_error)?;
         let Some(prefix) = Prefix::read(&prefix) else {
-            return Ok(ReadFrame::Invalid("invalid frame length check"));
+            return Ok(ReadFrame::Damaged("invalid frame length check"));
         };
         let size = prefix.size();
         let remaining = self.input.limit();
         if size as u64 > remaining {
-            return Ok(if prefix.sequence() == expected {
-                ReadFrame::Torn("incomplete frame payload")
-            } else {
-                ReadFrame::Invalid("incomplete frame with unexpected sequence")
-            });
+            return Ok(ReadFrame::Damaged("incomplete frame payload"));
         }
         self.payload.clear();
         (&mut self.input)
@@ -97,11 +95,39 @@ impl<'a> Reader<'a> {
                 self.offset += PREFIX + size;
                 Ok(ReadFrame::Complete(frame))
             }
-            None if size as u64 == remaining && prefix.sequence() == expected => {
-                Ok(ReadFrame::Torn("frame checksum mismatch"))
-            }
-            None => Ok(ReadFrame::Invalid("frame checksum mismatch")),
+            None => Ok(ReadFrame::Damaged("frame checksum mismatch")),
         }
+    }
+
+    pub fn has_later_frame(&mut self, expected: u64) -> Result<bool, JournalError> {
+        let start = self.offset as u64 + 1;
+        if self.size - start < PREFIX as u64 {
+            return Ok(false);
+        }
+        let read_error = |error| io_error(&self.entry.path, "scan damaged log", error);
+        let file = self.input.get_mut();
+        let candidates = file.get_ref().try_clone().map_err(read_error)?;
+        file.seek(SeekFrom::Start(start)).map_err(read_error)?;
+        let mut reader = file.take(self.size - start);
+        let mut window = [0; PREFIX];
+        reader
+            .read_exact(&mut window[..PREFIX - 1])
+            .map_err(read_error)?;
+        for (index, byte) in (&mut reader).bytes().enumerate() {
+            window[PREFIX - 1] = byte.map_err(read_error)?;
+            let payload = start + index as u64 + PREFIX as u64;
+            if let Some(prefix) = Prefix::read(&window)
+                && prefix.sequence() > expected
+                && prefix.size() as u64 <= self.size - payload
+                && prefix
+                    .checksum_at(&candidates, payload)
+                    .map_err(read_error)?
+            {
+                return Ok(true);
+            }
+            window.rotate_left(1);
+        }
+        Ok(false)
     }
 
     pub fn has_more(&self) -> bool {
@@ -135,6 +161,20 @@ impl<'a> Prefix<'a> {
         u32::from_le_bytes(*self.length) as usize
     }
 
+    fn checksum_at(&self, file: &File, mut offset: u64) -> std::io::Result<bool> {
+        let mut crc = update_crc32c(update_crc32c(!0, self.length), self.sequence);
+        let mut remaining = self.size();
+        let mut buffer = [0; 8192];
+        while remaining > 0 {
+            let length = remaining.min(buffer.len());
+            file.read_exact_at(&mut buffer[..length], offset)?;
+            crc = update_crc32c(crc, &buffer[..length]);
+            remaining -= length;
+            offset += length as u64;
+        }
+        Ok(u32::from_le_bytes(*self.checksum) == !crc)
+    }
+
     fn frame<'b>(&self, payload: &'b [u8]) -> Option<Frame<'b>> {
         let checksum = crc32c([self.length.as_slice(), self.sequence, payload]);
         (u32::from_le_bytes(*self.checksum) == checksum).then_some(Frame {
@@ -153,54 +193,31 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Frame<'_>> {
     prefix.frame(payload)
 }
 
-const TABLES: [[u32; 256]; 8] = {
-    let mut tables = [[0; 256]; 8];
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0; 256];
     let mut index = 0;
-    while index < 256 {
+    while index < table.len() {
         let mut crc = index as u32;
         let mut bit = 0;
         while bit < 8 {
             crc = (crc >> 1) ^ (0x82f6_3b78 & 0_u32.wrapping_sub(crc & 1));
             bit += 1;
         }
-        tables[0][index] = crc;
+        table[index] = crc;
         index += 1;
     }
-    let mut table = 1;
-    while table < tables.len() {
-        let mut index = 0;
-        while index < 256 {
-            let crc = tables[table - 1][index];
-            tables[table][index] = (crc >> 8) ^ tables[0][(crc & 0xff) as usize];
-            index += 1;
-        }
-        table += 1;
-    }
-    tables
+    table
 };
 
 fn crc32c<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> u32 {
-    let mut crc = !0;
-    for part in parts {
-        let (words, rest) = part.as_chunks::<8>();
-        for word in words {
-            let [a, b, c, d, e, f, g, h] = (u64::from_le_bytes(*word) ^ u64::from(crc))
-                .to_le_bytes()
-                .map(usize::from);
-            crc = TABLES[7][a]
-                ^ TABLES[6][b]
-                ^ TABLES[5][c]
-                ^ TABLES[4][d]
-                ^ TABLES[3][e]
-                ^ TABLES[2][f]
-                ^ TABLES[1][g]
-                ^ TABLES[0][h];
-        }
-        for &byte in rest {
-            crc = (crc >> 8) ^ TABLES[0][((crc as u8) ^ byte) as usize];
-        }
+    !parts.into_iter().fold(!0, update_crc32c)
+}
+
+fn update_crc32c(mut crc: u32, part: &[u8]) -> u32 {
+    for &byte in part {
+        crc = (crc >> 8) ^ CRC_TABLE[((crc as u8) ^ byte) as usize];
     }
-    !crc
+    crc
 }
 
 #[cfg(test)]

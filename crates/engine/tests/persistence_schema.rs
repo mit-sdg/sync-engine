@@ -134,8 +134,8 @@ fn refuses_incompatible_changes_with_the_stored_names() {
     current.blocks[0].row.fields[0].collection = Some(Collection::Seq);
     check(
         current,
-        SchemaIssue::ChangedType("Topics.Categories.name".into()),
-        "Changed type of stored field Topics.Categories.name",
+        SchemaIssue::ChangedCollection("Topics.Categories.name".into()),
+        "Changed collection of Topics.Categories.name",
     );
 
     let mut current = stored.clone();
@@ -150,8 +150,8 @@ fn refuses_incompatible_changes_with_the_stored_names() {
     current.blocks[0].kind = BlockKind::Owned(Collection::Seq);
     check(
         current,
-        SchemaIssue::ChangedBlock("Topics.Categories".into()),
-        "Changed kind of stored declaration Topics.Categories",
+        SchemaIssue::ChangedCollection("Topics.Categories".into()),
+        "Changed collection of Topics.Categories",
     );
 }
 
@@ -192,8 +192,8 @@ fn refuses_replaced_concepts_removed_constraints_and_changed_bindings() {
     let mut current = stored.clone();
     current.parameters[0].1[0] = "Other.Items".into();
     current.containments.push((
+        "Topics.Categories".into(),
         "Topics.Categories.Highlighted".into(),
-        "Topics.Categories.Visible".into(),
     ));
     assert!(matches!(
         current.compatibility(&stored, &[]).unwrap_err().as_slice(),
@@ -242,4 +242,158 @@ fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
         },
     ];
     assert_eq!(current.compatibility(&stored, &aliases), Ok(()));
+}
+
+#[test]
+fn accepts_more_classification_values_and_identity_origins() {
+    let mut stored = schema();
+    let block = &mut stored.blocks[0];
+    block.row.fields.push(Field {
+        atom: Atom::Classification {
+            name: "Status".into(),
+            values: vec!["Draft".into(), "Published".into()],
+        },
+        ..field("status", false)
+    });
+    block.row.fields.push(Field {
+        atom: Atom::Identity("Topics.Targets".into()),
+        ..field("target", false)
+    });
+    stored
+        .parameters
+        .push(("Topics.Target".into(), vec!["Posts.Items".into()]));
+    let mut current = stored.clone();
+    let Atom::Classification { values, .. } = &mut current.blocks[0].row.fields[1].atom else {
+        panic!("expected classification");
+    };
+    values.push("Archived".into());
+    current.parameters[0].1.push("Threads.Items".into());
+    assert_eq!(current.compatibility(&stored, &[]), Ok(()));
+    let issues = stored.compatibility(&current, &[]).unwrap_err();
+    assert_eq!(
+        issues,
+        [
+            SchemaIssue::ChangedClassificationValues("Topics.Categories.status".into()),
+            SchemaIssue::ChangedParameter("Topics.Target".into()),
+        ]
+    );
+    assert_eq!(
+        issues[0].to_string(),
+        "Changed classification values of stored field Topics.Categories.status"
+    );
+    assert_eq!(
+        issues[1].to_string(),
+        "Changed identity origins of parameter Topics.Target"
+    );
+
+    current.blocks[0].row.fields[2].atom = Atom::Identity("Topics.OtherTargets".into());
+    let issues = current.compatibility(&stored, &[]).unwrap_err();
+    assert_eq!(
+        issues,
+        [SchemaIssue::ChangedIdentityKinds(
+            "Topics.Categories.target".into()
+        )]
+    );
+    assert_eq!(
+        issues[0].to_string(),
+        "Changed identity kinds of stored field Topics.Categories.target"
+    );
+}
+
+#[test]
+fn refuses_optional_relaxations_and_names_removed_instances() {
+    let mut stored = schema();
+    stored.blocks.push(Block {
+        name: "Topics.Settings".into(),
+        kind: BlockKind::Singleton { required: true },
+        row: Row::default(),
+    });
+    let mut current = stored.clone();
+    current.concepts.clear();
+    current.blocks[0].row.fields[0].optional = true;
+    current.blocks[1].kind = BlockKind::Singleton { required: false };
+    let issues = current.compatibility(&stored, &[]).unwrap_err();
+    assert_eq!(
+        issues,
+        [
+            SchemaIssue::RemovedConcept("Topics".into()),
+            SchemaIssue::ChangedOptionality("Topics.Categories.name".into()),
+            SchemaIssue::ChangedOptionality("Topics.Settings".into()),
+        ]
+    );
+    assert_eq!(issues[0].to_string(), "Removed stored instance Topics");
+    assert_eq!(
+        issues[1].to_string(),
+        "Changed optionality of Topics.Categories.name"
+    );
+    assert_eq!(
+        issues[2].to_string(),
+        "Changed optionality of Topics.Settings"
+    );
+}
+
+#[test]
+fn refuses_a_field_rename_that_reuses_the_original_name() {
+    let mut stored = schema();
+    stored.blocks[0].row.fields[0].name = "title".into();
+    let mut current = stored.clone();
+    current.blocks[0].row.fields[0].name = "label".into();
+    current.blocks[0].row.fields.push(field("title", true));
+    let aliases = [Alias {
+        original: "Topics.Categories.title",
+        current: "Topics.Categories.label",
+    }];
+    assert_eq!(
+        current.compatibility(&stored, &aliases),
+        Err(vec![SchemaIssue::InvalidAlias {
+            original: "Topics.Categories.title".into(),
+            current: "Topics.Categories.label".into(),
+        }]),
+    );
+}
+
+#[test]
+fn accepts_containment_between_new_subsets_in_an_existing_instance() {
+    let stored = schema();
+    let mut current = stored.clone();
+    for (name, kind) in [
+        ("Topics.Files", BlockKind::Owned(Collection::Set)),
+        ("Topics.Files.Active", BlockKind::Subset(Collection::Set)),
+        ("Topics.Files.Selected", BlockKind::Subset(Collection::Set)),
+    ] {
+        current.blocks.push(Block {
+            name: name.into(),
+            kind,
+            row: Row::default(),
+        });
+    }
+    current
+        .containments
+        .push(("Topics.Files.Selected".into(), "Topics.Files.Active".into()));
+    assert_eq!(current.compatibility(&stored, &[]), Ok(()));
+}
+
+#[test]
+fn refuses_new_containment_of_an_existing_classification_subset() {
+    let mut stored = schema();
+    stored.blocks[0].row.fields.push(Field {
+        atom: Atom::Classification {
+            name: "Status".into(),
+            values: vec!["Draft".into(), "Published".into()],
+        },
+        ..field("status", false)
+    });
+    let mut current = stored.clone();
+    current.blocks.push(Block {
+        name: "Topics.Categories.Shared".into(),
+        kind: BlockKind::Subset(Collection::Set),
+        row: Row::default(),
+    });
+    let subject = "Topics.Categories.Published".to_owned();
+    let target = "Topics.Categories.Shared".to_owned();
+    current.containments.push((subject.clone(), target.clone()));
+    assert_eq!(
+        current.compatibility(&stored, &[]),
+        Err(vec![SchemaIssue::ChangedContainment { subject, target },])
+    );
 }
