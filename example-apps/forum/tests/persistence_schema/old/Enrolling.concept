@@ -13,6 +13,7 @@ state
 
   a set of People (Student) with
     a name Text
+    an optional mentor Teacher
 
 actions
   act ()

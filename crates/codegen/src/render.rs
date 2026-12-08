@@ -109,10 +109,10 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
             );
         }
         if let Some(row) = &block.row {
-            wire::row(
+            wire::stored_row(
                 &mut source,
                 row,
-                "Clone",
+                "Clone, PartialEq, Eq",
                 &wire::member_fields(&block.fields),
             );
         }
@@ -132,7 +132,10 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
         let name = &stage.name;
         let kind = &stage.kind.name;
         let mut patterns = Vec::new();
-        let _ = writeln!(source, "#[derive(Clone)]\npub enum {name} {{");
+        let _ = writeln!(
+            source,
+            "#[derive(Clone, PartialEq, Eq)]\npub enum {name} {{"
+        );
         for ((_, variant), block) in stage.kind.variants.iter().zip(&stage.blocks) {
             let fields = block
                 .map(|id| model.blocks[id].fields.as_slice())

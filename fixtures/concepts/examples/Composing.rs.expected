@@ -21,13 +21,15 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-        #[derive(Clone)]
+        @stored;
+        #[derive(Clone, PartialEq, Eq)]
         pub struct WholeFields {
             parts: engine::Pairs<Part, WholePart> => required("parts"),
         }
     }
     ::engine::wire_fields! {
-        #[derive(Clone)]
+        @stored;
+        #[derive(Clone, PartialEq, Eq)]
         pub struct WholePart {
             amount: values::Amount => required("amount"),
         }

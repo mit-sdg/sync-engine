@@ -1206,11 +1206,9 @@ fn an_unknown_pending_payload_refuses_startup() {
     let Err(fault) = start(Aliases::default(), Some(Box::new(journal))) else {
         panic!("unknown payload loaded")
     };
-    assert!(
-        fault
-            .to_string()
-            .contains("Cannot load $after.pending: Expected known after reaction")
-    );
+    assert!(fault.to_string().contains(
+        "Cannot load $after.pending: Missing stored schema for pending reaction FormerReaction"
+    ));
 }
 
 #[test]
@@ -1238,6 +1236,28 @@ fn concept_local_normalization_bumps_are_checked() {
         Err(vec![SchemaIssue::ChangedValueNormalization(
             "Second.Name".into()
         )])
+    );
+}
+
+#[test]
+fn generated_pending_schema_identifies_value_types_and_normalization_versions() {
+    let schema = App::schema_description();
+    let payload = schema
+        .after_payloads
+        .iter()
+        .find(|payload| payload.reaction == "AfterZZContinues")
+        .unwrap();
+    assert_eq!(payload.version, AfterRun::PAYLOAD_VERSION);
+    assert_eq!(
+        payload.fields,
+        [(
+            "body".into(),
+            Value::List(vec![
+                Value::String("value".into()),
+                Value::String("Body".into()),
+                Value::Integer(posting::values::Body::NORMALIZATION_VERSION.into()),
+            ])
+        )]
     );
 }
 

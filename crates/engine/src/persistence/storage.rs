@@ -6,7 +6,8 @@ use super::{
 };
 use crate::{
     Fault, FaultKind, Flow, Key, Origin, Ref, Relations, TraceId,
-    wire::{BadInput, WireCx},
+    application::PENDING_AFTER,
+    wire::{BadInput, Value, WireCx},
 };
 
 type Read = Box<dyn Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput>>;
@@ -282,17 +283,35 @@ pub(crate) fn collect(
         if let Some(error) = wire.invalid_encoding() {
             return Err(state_error(&entry.name, error.to_string()));
         }
+        if entry.name() == PENDING_AFTER
+            && let Some(schema) = schema
+        {
+            for change in &state[start..] {
+                if let Change::Row {
+                    value: Some(value), ..
+                } = change
+                {
+                    schema.after_payload(value)?;
+                }
+            }
+        }
         if start != state.len()
             && let Some(allowed) = schema.and_then(|schema| {
                 schema
                     .block(entry.name())
-                    .and_then(|block| schema.parameter_origins(&block.kind))
+                    .and_then(|block| schema.row_origins(block))
             })
         {
             for change in &state[start..] {
-                if let Change::Row { id, .. } = change {
-                    verify_parameter_origin(entry.name(), id, allowed)?;
-                }
+                let id = match change {
+                    Change::Row { id, .. } => id,
+                    Change::Singleton {
+                        value: Some(Value::List(parts)),
+                        ..
+                    } if let [Value::String(id), _] = parts.as_slice() => id,
+                    _ => continue,
+                };
+                verify_parameter_origin(entry.name(), id, allowed)?;
             }
         }
     }

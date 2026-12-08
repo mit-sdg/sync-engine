@@ -388,7 +388,9 @@ impl App<'_> {
                 out.push_str("]));\n");
             }
         }
-        out.push_str("runtime::AfterQueue::<AfterRun>::describe(&mut schema);\n");
+        out.push_str(
+            "runtime::AfterQueue::<AfterRun>::describe(&mut schema, AfterRun::describe());\n",
+        );
         out.push_str("schema\n}\n}");
     }
 }

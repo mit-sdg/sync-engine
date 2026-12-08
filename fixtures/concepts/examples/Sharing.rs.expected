@@ -35,7 +35,8 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-        #[derive(Clone)]
+        @stored;
+        #[derive(Clone, PartialEq, Eq)]
         pub struct Share {
             item: Item => required("item"),
             kind: ShareKind => required("kind"),
@@ -47,7 +48,7 @@ mod state_access {
         Group,
     }
 
-    #[derive(Clone)]
+    #[derive(Clone, PartialEq, Eq)]
     pub enum ShareKind {
         Direct { person: Person },
         Group { circle: Circle },
@@ -455,11 +456,48 @@ mod state_access {
                 fields.as_object()?;
                 match super::Kind::decode(value.required_field("kind")?, cx)? {
                     super::Kind::Direct => Ok(Self::Direct {
-                        person: Wire::decode(fields.required_field("person")?, cx)?,
+                        person: ::engine::wire::stored_field(
+                            Wire::decode(fields.required_field("person")?, cx),
+                            cx,
+                            "person",
+                        )?,
                     }),
                     super::Kind::Group => Ok(Self::Group {
-                        circle: Wire::decode(fields.required_field("circle")?, cx)?,
+                        circle: ::engine::wire::stored_field(
+                            Wire::decode(fields.required_field("circle")?, cx),
+                            cx,
+                            "circle",
+                        )?,
                     }),
+                }
+            }
+            fn changed_on_reload(&self, reloaded: &Self) -> ::core::option::Option<BadInput> {
+                match (self, reloaded) {
+                    (Self::Direct { person: live_0 }, Self::Direct { person: reloaded_0 }) => {
+                        if let ::core::option::Option::Some(error) =
+                            live_0.changed_on_reload(reloaded_0)
+                        {
+                            return ::core::option::Option::Some(BadInput::StoredField(
+                                "person",
+                                ::std::boxed::Box::new(error),
+                            ));
+                        }
+                        ::core::option::Option::None
+                    }
+                    (Self::Group { circle: live_0 }, Self::Group { circle: reloaded_0 }) => {
+                        if let ::core::option::Option::Some(error) =
+                            live_0.changed_on_reload(reloaded_0)
+                        {
+                            return ::core::option::Option::Some(BadInput::StoredField(
+                                "circle",
+                                ::std::boxed::Box::new(error),
+                            ));
+                        }
+                        ::core::option::Option::None
+                    }
+                    _ => ::core::option::Option::Some(BadInput::ChangedValue(
+                        ::std::any::type_name::<Self>(),
+                    )),
                 }
             }
         }

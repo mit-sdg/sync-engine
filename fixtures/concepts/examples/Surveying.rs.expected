@@ -35,7 +35,8 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-        #[derive(Clone)]
+        @stored;
+        #[derive(Clone, PartialEq, Eq)]
         pub struct Response {
             respondent: Respondent => required("respondent"),
             question: Question => required("question"),

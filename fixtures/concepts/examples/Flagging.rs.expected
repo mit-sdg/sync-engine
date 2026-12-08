@@ -29,7 +29,8 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-        #[derive(Clone)]
+        @stored;
+        #[derive(Clone, PartialEq, Eq)]
         pub struct Flag {
             reporter: Reporter => required("reporter"),
             target: Target => required("target"),
@@ -44,7 +45,7 @@ mod state_access {
         Dismissed,
     }
 
-    #[derive(Clone)]
+    #[derive(Clone, PartialEq, Eq)]
     pub enum FlagStage {
         Open,
         Upheld,
@@ -580,8 +581,39 @@ mod state_access {
                     super::Stage::Open => Ok(Self::Open),
                     super::Stage::Upheld => Ok(Self::Upheld),
                     super::Stage::Dismissed => Ok(Self::Dismissed {
-                        explanation: Wire::decode(fields.required_field("explanation")?, cx)?,
+                        explanation: ::engine::wire::stored_field(
+                            Wire::decode(fields.required_field("explanation")?, cx),
+                            cx,
+                            "explanation",
+                        )?,
                     }),
+                }
+            }
+            fn changed_on_reload(&self, reloaded: &Self) -> ::core::option::Option<BadInput> {
+                match (self, reloaded) {
+                    (Self::Open, Self::Open) => ::core::option::Option::None,
+                    (Self::Upheld, Self::Upheld) => ::core::option::Option::None,
+                    (
+                        Self::Dismissed {
+                            explanation: live_0,
+                        },
+                        Self::Dismissed {
+                            explanation: reloaded_0,
+                        },
+                    ) => {
+                        if let ::core::option::Option::Some(error) =
+                            live_0.changed_on_reload(reloaded_0)
+                        {
+                            return ::core::option::Option::Some(BadInput::StoredField(
+                                "explanation",
+                                ::std::boxed::Box::new(error),
+                            ));
+                        }
+                        ::core::option::Option::None
+                    }
+                    _ => ::core::option::Option::Some(BadInput::ChangedValue(
+                        ::std::any::type_name::<Self>(),
+                    )),
                 }
             }
         }

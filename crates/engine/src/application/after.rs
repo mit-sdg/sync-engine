@@ -7,6 +7,8 @@ use crate::{
 
 use super::{Exit, Traces, request_end, traces::RETAINED_FAULTS};
 
+pub(crate) const PENDING_AFTER: &str = "$after.pending";
+
 crate::wire_fields! {
     /// Historical details of a failed after run.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,27 +67,32 @@ impl<T: Clone + 'static> AfterQueue<T> {
 
     pub fn persist(&self, store: &mut Store, wire: &mut WireCx) -> Result<(), Fault>
     where
-        T: Wire,
+        T: Wire + PartialEq,
     {
         let origin = self
             .pending
             .origin()
             .ok_or_else(|| Fault::execution("after queue origin"))?;
-        wire.register_origin("$after.pending", origin)
+        wire.register_origin(PENDING_AFTER, origin)
             .map_err(|_| Fault::execution("after queue origin"))?;
-        self.pending.persist(store, "$after.pending");
+        self.pending.persist(store, PENDING_AFTER);
         self.failed.persist(store, "$after.failed");
         Ok(())
     }
 
-    pub fn describe(schema: &mut crate::persistence::SchemaDescription) {
+    pub fn describe(
+        schema: &mut crate::persistence::SchemaDescription,
+        payloads: Vec<crate::persistence::AfterPayload>,
+    ) {
         use crate::persistence::{Block, BlockKind, Collection, Row};
+
+        schema.after_payloads = payloads;
 
         schema
             .parameters
-            .push(("$after.Run".into(), vec!["$after.pending".into()]));
+            .push(("$after.Run".into(), vec![PENDING_AFTER.into()]));
         for (name, kind) in [
-            ("$after.pending", BlockKind::Owned(Collection::Seq)),
+            (PENDING_AFTER, BlockKind::Owned(Collection::Seq)),
             (
                 "$after.failed",
                 BlockKind::Parameter {

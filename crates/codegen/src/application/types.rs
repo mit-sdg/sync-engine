@@ -341,7 +341,7 @@ impl<'a> Types<'a> {
                 impl {name} {{ #[allow(dead_code)] pub(crate) fn from_ref(id: Ref) -> Self {{ Self(id) }} }}");
         }
         for row in &self.rows {
-            wire::row(
+            wire::stored_row(
                 out,
                 &row.name,
                 "Clone, Debug, PartialEq, Eq, Hash",

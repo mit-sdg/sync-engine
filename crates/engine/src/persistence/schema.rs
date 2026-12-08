@@ -1,6 +1,8 @@
+mod after;
 mod compatibility;
 mod declarations;
 mod remap;
+pub(super) use after::check_after_payloads;
 pub(crate) use compatibility::renamed;
 pub(super) use remap::remap_row;
 
@@ -18,6 +20,15 @@ pub struct SchemaDescription {
     pub parameters: Vec<(String, Vec<String>)>,
     pub containments: Vec<(String, String)>,
     pub blocks: Vec<Block>,
+    pub after_payloads: Vec<AfterPayload>,
+}
+
+/// The version and field types of a pending reaction payload.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AfterPayload {
+    pub reaction: String,
+    pub version: u64,
+    pub fields: Vec<(String, crate::wire::Value)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,7 +91,7 @@ pub struct Stage {
     pub row: Row,
 }
 
-fn stage_row<'a>(field: &'a Field, variant: &str) -> Option<&'a Row> {
+pub(super) fn stage_row<'a>(field: &'a Field, variant: &str) -> Option<&'a Row> {
     field
         .stages
         .iter()
@@ -89,8 +100,14 @@ fn stage_row<'a>(field: &'a Field, variant: &str) -> Option<&'a Row> {
 }
 
 impl SchemaDescription {
-    pub(super) fn parameter_origins(&self, kind: &BlockKind) -> Option<&[String]> {
-        let BlockKind::Parameter { parameter, .. } = kind else {
+    pub(super) fn row_origins(&self, block: &Block) -> Option<&[String]> {
+        let parent = match block.kind {
+            BlockKind::Subset(_) | BlockKind::SingletonSubset { .. } => {
+                self.block(block.name.rsplit_once('.')?.0)?
+            }
+            _ => block,
+        };
+        let BlockKind::Parameter { parameter, .. } = &parent.kind else {
             return None;
         };
         Some(

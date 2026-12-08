@@ -829,7 +829,7 @@ fn an_unregistered_raw_identity_kind_faults_before_append() {
     use engine::{
         Key, Ref, Relations, Single, Store, Table, TableOrder, TableSource, wire::WireCx,
     };
-    engine::wire_fields! { #[derive(Clone)] struct ReviewRef { item: Ref => required("item") } }
+    engine::wire_fields! { #[derive(Clone, PartialEq, Eq)] struct ReviewRef { item: Ref => required("item") } }
     let dir = Directory::new();
     let install = || {
         let mut store = Store::new().unwrap();

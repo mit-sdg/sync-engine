@@ -13,7 +13,8 @@ mod state_access {
     }
 
     ::engine::wire_fields! {
-        #[derive(Clone)]
+        @stored;
+        #[derive(Clone, PartialEq, Eq)]
         pub struct User {
             name: values::Name => required("name"),
         }

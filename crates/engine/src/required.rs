@@ -58,7 +58,7 @@ impl<T: 'static> Required<T> {
 
     pub fn persist(&self, store: &mut Store, name: &str)
     where
-        T: crate::wire::Wire,
+        T: crate::wire::Wire + PartialEq,
     {
         use crate::{
             persistence::{Change, Storage},
@@ -75,7 +75,7 @@ impl<T: 'static> Required<T> {
                 if selection.selected(read.replacement.index) {
                     out.push(Change::Singleton {
                         block: block.clone(),
-                        value: Some(read.get(flow).encode(wire)),
+                        value: Some(crate::wire::encode_stored(read.get(flow), wire)?),
                     });
                 }
                 Ok(())

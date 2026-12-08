@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::{
     Flow,
@@ -6,8 +6,9 @@ use crate::{
 };
 
 use super::{
-    Alias, BlockKind, Change, Collection, LoadError, SchemaDescription, StoredState, schema,
-    state::verify_parameter_origin,
+    Alias, BlockKind, Change, LoadError, SchemaDescription, StoredState,
+    parameters::materialize_parameters,
+    schema,
     storage::{Storage, state_error},
 };
 
@@ -22,6 +23,7 @@ pub(crate) fn restore(
     current
         .compatibility(&state.schema, aliases)
         .map_err(LoadError::Schema)?;
+    schema::check_after_payloads(&state, current)?;
     materialize_parameters(&mut state, current, aliases)?;
     let mut blocks = BTreeMap::new();
     let mut stored = BTreeMap::new();
@@ -102,70 +104,6 @@ pub(crate) fn restore(
             || state.order.is_some()
         {
             return Err(state_error(&name, "No storage for declaration"));
-        }
-    }
-    Ok(())
-}
-
-fn materialize_parameters(
-    state: &mut StoredState,
-    current: &SchemaDescription,
-    aliases: &[Alias<'_>],
-) -> Result<(), LoadError> {
-    for old in &state.schema.blocks {
-        if !matches!(
-            old.kind,
-            BlockKind::Parameter {
-                collection: Collection::Set,
-                ..
-            }
-        ) || !old.row.fields.is_empty()
-            || state.blocks.contains_key(&old.name)
-        {
-            continue;
-        }
-        let name = schema::renamed(&old.name, aliases);
-        let Some(new) = current
-            .block(&name)
-            .filter(|block| !block.row.fields.is_empty())
-        else {
-            continue;
-        };
-        let Some(allowed) = current.parameter_origins(&new.kind) else {
-            continue;
-        };
-
-        // A fieldless parameter set stores its memberships only in its subsets.
-        let mut implied = BTreeSet::new();
-        for subset in &state.schema.blocks {
-            if !matches!(
-                subset.kind,
-                BlockKind::Subset(_) | BlockKind::SingletonSubset { .. }
-            ) || !subset
-                .name
-                .rsplit_once('.')
-                .is_some_and(|(parent, _)| parent == old.name)
-            {
-                continue;
-            }
-            if let Some(members) = state.blocks.get(&subset.name) {
-                implied.extend(members.rows.keys().cloned());
-                if let Some(Some(Value::List(value))) = &members.singleton
-                    && let [Value::String(id), _] = value.as_slice()
-                {
-                    implied.insert(id.clone());
-                }
-            }
-        }
-        if !implied.is_empty() {
-            let rows = &mut state.blocks.entry(old.name.clone()).or_default().rows;
-            for id in implied {
-                if let Some((origin, number)) = id.rsplit_once('~') {
-                    let origin = schema::renamed(origin, aliases);
-                    verify_parameter_origin(&name, &format!("{origin}~{number}"), allowed)?;
-                }
-                rows.entry(id).or_insert(Value::Null);
-            }
         }
     }
     Ok(())

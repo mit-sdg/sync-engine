@@ -1,6 +1,7 @@
 //! Owned state exchanged between a store and its journal.
 
 mod error;
+mod parameters;
 mod replay;
 mod schema;
 mod state;
@@ -11,7 +12,9 @@ use std::{error::Error, fmt};
 pub use error::{JournalError, JournalLocation};
 pub(crate) use replay::restore;
 pub(crate) use schema::renamed;
-pub use schema::{Alias, Atom, Block, BlockKind, Collection, Field, Row, SchemaDescription, Stage};
+pub use schema::{
+    AfterPayload, Alias, Atom, Block, BlockKind, Collection, Field, Row, SchemaDescription, Stage,
+};
 pub use state::{BlockState, LoadedState, StateBuilder, StoredState};
 pub(crate) use storage::{Persistence, Selection, Storage, collect, stored_wire};
 

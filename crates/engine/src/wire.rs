@@ -129,11 +129,60 @@ pub trait Wire: Sized {
     fn shape() -> Shape;
     fn encode(&self, cx: &WireCx) -> Value;
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput>;
+
+    #[doc(hidden)]
+    fn changed_on_reload(&self, reloaded: &Self) -> Option<BadInput>
+    where
+        Self: PartialEq,
+    {
+        (self != reloaded).then(|| BadInput::ChangedValue(std::any::type_name::<Self>()))
+    }
+}
+
+pub(crate) fn encode_stored<T: Wire + PartialEq>(
+    value: &T,
+    cx: &WireCx,
+) -> Result<Value, BadInput> {
+    let encoded = value.encode(cx);
+    if let Some(error) = cx.invalid_encoding() {
+        return Err(error);
+    }
+    let reloaded = T::decode(&encoded, cx).map_err(unreadable_value::<T>)?;
+    if value == &reloaded {
+        Ok(encoded)
+    } else {
+        Err(value
+            .changed_on_reload(&reloaded)
+            .unwrap_or_else(|| BadInput::ChangedValue(std::any::type_name::<T>())))
+    }
+}
+
+#[doc(hidden)]
+pub fn stored_field<T>(
+    result: Result<T, BadInput>,
+    cx: &WireCx,
+    field: &'static str,
+) -> Result<T, BadInput> {
+    if cx.is_persistence() {
+        result.map_err(|error| BadInput::StoredField(field, Box::new(unreadable_value::<T>(error))))
+    } else {
+        result
+    }
+}
+
+fn unreadable_value<T>(error: BadInput) -> BadInput {
+    match error {
+        BadInput::StoredField(..) => error,
+        _ => BadInput::UnreadableValue(std::any::type_name::<T>(), Box::new(error)),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BadInput {
     Expected(&'static str),
+    ChangedValue(&'static str),
+    UnreadableValue(&'static str, Box<BadInput>),
+    StoredField(&'static str, Box<BadInput>),
     MissingField(String),
     DuplicateField(String),
     DuplicateElement,
@@ -146,6 +195,11 @@ pub enum BadInput {
 impl fmt::Display for BadInput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ChangedValue(ty) => write!(f, "Value type {ty} changes when reloaded"),
+            Self::UnreadableValue(ty, error) => {
+                write!(f, "Value type {ty} cannot be reloaded: {error}")
+            }
+            Self::StoredField(field, error) => write!(f, "{field}: {error}"),
             Self::Expected(what) => write!(f, "Expected {what}"),
             Self::MissingField(name) => write!(f, "Missing field {name}"),
             Self::DuplicateField(name) => write!(f, "Duplicate field {name}"),

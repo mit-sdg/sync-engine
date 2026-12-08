@@ -143,7 +143,7 @@ fn moving_the_defining_field_cannot_change_a_stored_posts_stage() {
     );
 }
 
-macro_rules! install_roles {
+macro_rules! install_school {
     ($directory:expr, $edition:ident) => {{
         const TEACHERS: Key = Key::new("Teachers");
         const STUDENTS: Key = Key::new("Students");
@@ -183,9 +183,16 @@ macro_rules! install_roles {
         (
             $directory.open(store, &wire, schema, &[]),
             state,
-            teachers,
+            (teachers, students),
             wire,
         )
+    }};
+}
+
+macro_rules! install_roles {
+    ($directory:expr, $edition:ident) => {{
+        let (store, state, (teachers, _), wire) = install_school!($directory, $edition);
+        (store, state, teachers, wire)
     }};
 }
 
@@ -334,3 +341,6 @@ fn a_subsets_unique_key_follows_a_rename_of_its_inherited_field() {
 
 #[path = "persistence_schema/review_four.rs"]
 mod review_four;
+
+#[path = "persistence_schema/review_five.rs"]
+mod review_five;

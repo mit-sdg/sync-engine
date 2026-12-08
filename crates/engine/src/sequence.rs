@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use crate::{Flow, Ref, Relations, Store, flow::Slot};
 
 /// A seq field with positional edits.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sequence<T>(Vec<T>);
 
 impl<T> Default for Sequence<T> {

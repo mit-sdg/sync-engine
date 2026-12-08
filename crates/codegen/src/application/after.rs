@@ -42,6 +42,12 @@ impl App<'_> {
         let mut shape = String::from(
             "fn shape() -> ::engine::wire::Shape { ::engine::wire::Shape::OneOf(vec![\n",
         );
+        let mut describe =
+            String::from("fn describe() -> Vec<::engine::persistence::AfterPayload> { vec![\n");
+        let mut reload = String::from(
+            "fn changed_on_reload(&self, _reloaded: &Self) -> Option<BadInput> { match (self, _reloaded) {\n",
+        );
+        let mut variants = 0;
         let mut names = String::from("pub fn reaction(&self) -> &'static str { match *self {\n");
         let mut encode = String::from("fn encode(&self, cx: &WireCx) -> Value { match self {\n");
         let mut decode = String::from(
@@ -62,6 +68,7 @@ impl App<'_> {
             if !matches!(reaction.trigger, c::Trigger::After(_)) {
                 continue;
             }
+            variants += 1;
             let variant = identifier(&d.name);
             let method = bare(&self.names[index]);
             let mut body = Body::new(self);
@@ -101,6 +108,18 @@ impl App<'_> {
             );
             crate::wire::shape_fields(&mut shape, &payload);
             shape.push_str("])),]),\n");
+            let _ = writeln!(
+                describe,
+                "::engine::persistence::AfterPayload {{
+                reaction: {:?}.into(), version: Self::PAYLOAD_VERSION, fields: vec![",
+                d.name
+            );
+            for local in &reaction.locals {
+                let ty = self.payload_type(local.value);
+                let _ = writeln!(describe, "({:?}.into(), {ty}),", local.name);
+            }
+            describe.push_str("], },\n");
+            crate::wire::reload_arm(&mut reload, &variant, &payload);
             for field in &payload {
                 let key = &field.key;
                 let name = &field.name;
@@ -108,7 +127,7 @@ impl App<'_> {
                 let _ = writeln!(encode, "({key:?}, {name}.encode(cx)),");
                 let _ = writeln!(
                     decode,
-                    "{name}: ::engine::wire::{}(&payload, cx, {key:?})?,",
+                    "{name}: ::engine::wire::stored_field(::engine::wire::{}(&payload, cx, {key:?}), cx, {key:?})?,",
                     field.policy()
                 );
             }
@@ -134,6 +153,8 @@ impl App<'_> {
         }
         if !self.has_after {
             run.clear();
+            reload =
+                "fn changed_on_reload(&self, _: &Self) -> Option<BadInput> { match *self {".into();
             encode = "fn encode(&self, _: &WireCx) -> Value { match *self {".into();
             decode = "fn decode(_: &Value, _: &WireCx) -> Result<Self, BadInput> {
                 Err(BadInput::Expected(\"known after reaction\"))
@@ -143,17 +164,23 @@ impl App<'_> {
         if self.has_after {
             decode.push_str("_ => Err(BadInput::Expected(\"known after reaction\")),\n}\n}\n");
         }
+        if variants > 1 {
+            reload
+                .push_str("_ => Some(BadInput::ChangedValue(::std::any::type_name::<Self>())),\n");
+        }
         let _ = writeln!(
             out,
             "}}
             impl AfterRun {{
                 pub const PAYLOAD_VERSION: u64 = 1;
                 {names}}}}}
+                {describe}] }}
             }}
             impl Wire for AfterRun {{
                 {shape}]) }}
                 {encode}}}}}
                 {decode}
+                {reload}}}}}
             }}
         "
         );
@@ -167,6 +194,66 @@ impl App<'_> {
                 pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> { self.after.failed(&mut self.store) }
                 pub fn run_after(&mut self, _now: u64, _seed: u64) -> Vec<AfterOutcome> { Vec::new() }
             }");
+        }
+    }
+}
+
+impl App<'_> {
+    fn payload_type(&self, value: c::Value) -> String {
+        let text = |name: &str| format!("Value::String({name:?}.into())");
+        let list = |parts: &[String]| format!("Value::List(vec![{}])", parts.join(", "));
+        let shape = match &self.program.types[value.ty.0] {
+            c::Type::Unit => text("unit"),
+            c::Type::Value(name) => list(&[
+                text("value"),
+                text(name),
+                format!(
+                    "Value::Integer(<{} as Wire>::NORMALIZATION_VERSION.into())",
+                    self.value_type(name)
+                ),
+            ]),
+            c::Type::Classification { concept, name } => {
+                let (_, variants) = self.classification(concept, name);
+                list(&[
+                    text("classification"),
+                    text(concept),
+                    text(name),
+                    list(
+                        &variants
+                            .iter()
+                            .map(|(name, _)| text(name))
+                            .collect::<Vec<_>>(),
+                    ),
+                ])
+            }
+            c::Type::Identity(identities) => {
+                let mut origins: Vec<_> = identities.iter().map(super::types::origin).collect();
+                origins.sort();
+                list(&[
+                    text("identity"),
+                    list(&origins.iter().map(|name| text(name)).collect::<Vec<_>>()),
+                ])
+            }
+            c::Type::List { element, order } => list(&[
+                text(match order {
+                    c::ListOrder::Set => "set",
+                    c::ListOrder::Sequence | c::ListOrder::Rows => "seq",
+                }),
+                self.payload_type(*element),
+            ]),
+            c::Type::Row { fields, .. } => list(&[
+                text("row"),
+                list(
+                    &fields
+                        .iter()
+                        .map(|field| list(&[text(&field.name), self.payload_type(field.value)]))
+                        .collect::<Vec<_>>(),
+                ),
+            ]),
+        };
+        match value.presence {
+            c::Presence::Present => shape,
+            c::Presence::MaybeMissing => list(&[text("optional"), shape]),
         }
     }
 }

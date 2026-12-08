@@ -60,6 +60,7 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct TargetStageRow {
             target: PostingPostOrAnnouncementsPostId => required("target"),
@@ -67,6 +68,7 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct CategoryNameRow {
             category: TopicsCategoryId => required("category"),
@@ -74,6 +76,7 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct AuthorBodyRowType {
             author: AccountingUserId => required("author"),
@@ -81,18 +84,21 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct RegisterAnswerRow {
             user: AccountingUserId => required("user"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct PublishAnswerRow {
             published_at: ::engine::Time => required("publishedAt"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ReadPostAnswerRow {
             body: crate::posting::values::Body => required("body"),
@@ -100,6 +106,7 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct BodyAuthorRow {
             body: crate::posting::values::Body => required("body"),
@@ -107,12 +114,14 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct CategoryRow {
             category: TopicsCategoryId => required("category"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct FeedAnswerRow {
             post: PostingPostId => required("post"),
@@ -122,24 +131,28 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct LabelAnswerRow {
             post: PostingPostId => required("post"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct CurrentAnswerRow {
             user: Option<AccountingUserId> => optional("user"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct SelfAnswerRow {
             _self: bool => required("self"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ItemPublishedAtRow {
             item: PostingPostId => required("item"),
@@ -147,48 +160,56 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct PostRow {
             post: Option<PostingPostId> => optional("post"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct EchoItemsAnswerRow {
             copied: Vec<usize> => required("copied"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct CountChoicesAnswerRow {
             n: usize => required("n"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct SameChoicesAnswerRow {
             same: bool => required("same"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct RankedProbeAnswerRow {
             found: bool => required("found"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct SkippedTotalAnswerRow {
             body: Option<crate::posting::values::Body> => optional("body"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct BrokenQueryAnswerRow {
             found: Option<PostingPostId> => optional("found"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct PostAuthorBodyRow {
             post: PostingPostId => required("post"),
@@ -197,18 +218,21 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ReadBodyUsingCodeAnswerRow {
             body: crate::posting::values::Body => required("body"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct WithoutReactionsFieldAnswerRow {
             number: usize => required("number"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct CompareWrappedAnswerRow {
             rows_match: bool => required("rowsMatch"),
@@ -217,6 +241,7 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ChoicesSizeRow {
             choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
@@ -224,24 +249,28 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct NamedViewRowsAnswerRow {
             topics: Vec<CategoryRow> => required("topics"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct FlatExpressionRowsAnswerRow {
             topics: Vec<TopicsCategoryId> => required("topics"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct EndAnswerRow {
             ok: bool => required("ok"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct RecordChoicesAnswerRow {
             size: usize => required("size"),
@@ -249,18 +278,21 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ListAsChoicesAnswerRow {
             size: usize => required("size"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct CreateAnnouncementAnswerRow {
             post: AnnouncementsPostId => required("post"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct PostAuthorBodyRowType {
             post: AnnouncementsPostId => required("post"),
@@ -269,6 +301,7 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct AnnouncementsAnswerRow {
             post: AnnouncementsPostId => required("post"),
@@ -276,18 +309,21 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct BeginSessionAnswerRow {
             token: crate::sessioning::values::Token => required("token"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct RegisterAndIgnoreAnswerRow {
             name: crate::accounting::values::Name => required("name"),
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct PostStatsRowType {
             count: usize => required("count"),
@@ -296,6 +332,7 @@ mod generated_app {
         }
     }
     ::engine::wire_fields! {
+        @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct RepeatedBodyRowType {
             category: TopicsCategoryId => required("category"),
@@ -772,7 +809,7 @@ mod generated_app {
                 "Announcements.Author".into(),
                 vec!["Accounting.Users".into()],
             ));
-            runtime::AfterQueue::<AfterRun>::describe(&mut schema);
+            runtime::AfterQueue::<AfterRun>::describe(&mut schema, AfterRun::describe());
             schema
         }
     }
@@ -5638,6 +5675,100 @@ mod generated_app {
                 Self::AfterZZContinues { .. } => "AfterZZContinues",
             }
         }
+        fn describe() -> Vec<::engine::persistence::AfterPayload> {
+            vec![
+                ::engine::persistence::AfterPayload {
+                    reaction: "LabelPublishedPosts".into(),
+                    version: Self::PAYLOAD_VERSION,
+                    fields: vec![
+                        (
+                            "post".into(),
+                            Value::List(vec![
+                                Value::String("identity".into()),
+                                Value::List(vec![Value::String("Posting.Posts".into())]),
+                            ]),
+                        ),
+                        (
+                            "publishedAt".into(),
+                            Value::List(vec![
+                                Value::String("value".into()),
+                                Value::String("Time".into()),
+                                Value::Integer(
+                                    <::engine::Time as Wire>::NORMALIZATION_VERSION.into(),
+                                ),
+                            ]),
+                        ),
+                    ],
+                },
+                ::engine::persistence::AfterPayload {
+                    reaction: "RecordChoicesLater".into(),
+                    version: Self::PAYLOAD_VERSION,
+                    fields: vec![(
+                        "choices".into(),
+                        Value::List(vec![
+                            Value::String("set".into()),
+                            Value::List(vec![
+                                Value::String("value".into()),
+                                Value::String("Count".into()),
+                                Value::Integer(<usize as Wire>::NORMALIZATION_VERSION.into()),
+                            ]),
+                        ]),
+                    )],
+                },
+                ::engine::persistence::AfterPayload {
+                    reaction: "ParentRecordsLabel".into(),
+                    version: Self::PAYLOAD_VERSION,
+                    fields: vec![(
+                        "post".into(),
+                        Value::List(vec![
+                            Value::String("identity".into()),
+                            Value::List(vec![Value::String("Posting.Posts".into())]),
+                        ]),
+                    )],
+                },
+                ::engine::persistence::AfterPayload {
+                    reaction: "ChildRemovesLabel".into(),
+                    version: Self::PAYLOAD_VERSION,
+                    fields: vec![(
+                        "post".into(),
+                        Value::List(vec![
+                            Value::String("identity".into()),
+                            Value::List(vec![Value::String("Posting.Posts".into())]),
+                        ]),
+                    )],
+                },
+                ::engine::persistence::AfterPayload {
+                    reaction: "AfterZFails".into(),
+                    version: Self::PAYLOAD_VERSION,
+                    fields: vec![(
+                        "body".into(),
+                        Value::List(vec![
+                            Value::String("value".into()),
+                            Value::String("Body".into()),
+                            Value::Integer(
+                                <crate::posting::values::Body as Wire>::NORMALIZATION_VERSION
+                                    .into(),
+                            ),
+                        ]),
+                    )],
+                },
+                ::engine::persistence::AfterPayload {
+                    reaction: "AfterZZContinues".into(),
+                    version: Self::PAYLOAD_VERSION,
+                    fields: vec![(
+                        "body".into(),
+                        Value::List(vec![
+                            Value::String("value".into()),
+                            Value::String("Body".into()),
+                            Value::Integer(
+                                <crate::posting::values::Body as Wire>::NORMALIZATION_VERSION
+                                    .into(),
+                            ),
+                        ]),
+                    )],
+                },
+            ]
+        }
     }
     impl Wire for AfterRun {
         fn shape() -> ::engine::wire::Shape {
@@ -5775,25 +5906,156 @@ mod generated_app {
                 ::engine::wire::read_after_envelope(value, cx, Self::PAYLOAD_VERSION)?;
             match reaction {
                 "LabelPublishedPosts" => Ok(Self::LabelPublishedPosts {
-                    post: ::engine::wire::required(&payload, cx, "post")?,
-                    published_at: ::engine::wire::required(&payload, cx, "publishedAt")?,
+                    post: ::engine::wire::stored_field(
+                        ::engine::wire::required(&payload, cx, "post"),
+                        cx,
+                        "post",
+                    )?,
+                    published_at: ::engine::wire::stored_field(
+                        ::engine::wire::required(&payload, cx, "publishedAt"),
+                        cx,
+                        "publishedAt",
+                    )?,
                 }),
                 "RecordChoicesLater" => Ok(Self::RecordChoicesLater {
-                    choices: ::engine::wire::required_set(&payload, cx, "choices")?,
+                    choices: ::engine::wire::stored_field(
+                        ::engine::wire::required_set(&payload, cx, "choices"),
+                        cx,
+                        "choices",
+                    )?,
                 }),
                 "ParentRecordsLabel" => Ok(Self::ParentRecordsLabel {
-                    post: ::engine::wire::required(&payload, cx, "post")?,
+                    post: ::engine::wire::stored_field(
+                        ::engine::wire::required(&payload, cx, "post"),
+                        cx,
+                        "post",
+                    )?,
                 }),
                 "ChildRemovesLabel" => Ok(Self::ChildRemovesLabel {
-                    post: ::engine::wire::required(&payload, cx, "post")?,
+                    post: ::engine::wire::stored_field(
+                        ::engine::wire::required(&payload, cx, "post"),
+                        cx,
+                        "post",
+                    )?,
                 }),
                 "AfterZFails" => Ok(Self::AfterZFails {
-                    body: ::engine::wire::required(&payload, cx, "body")?,
+                    body: ::engine::wire::stored_field(
+                        ::engine::wire::required(&payload, cx, "body"),
+                        cx,
+                        "body",
+                    )?,
                 }),
                 "AfterZZContinues" => Ok(Self::AfterZZContinues {
-                    body: ::engine::wire::required(&payload, cx, "body")?,
+                    body: ::engine::wire::stored_field(
+                        ::engine::wire::required(&payload, cx, "body"),
+                        cx,
+                        "body",
+                    )?,
                 }),
                 _ => Err(BadInput::Expected("known after reaction")),
+            }
+        }
+
+        fn changed_on_reload(&self, _reloaded: &Self) -> Option<BadInput> {
+            match (self, _reloaded) {
+                (
+                    Self::LabelPublishedPosts {
+                        post: live_0,
+                        published_at: live_1,
+                    },
+                    Self::LabelPublishedPosts {
+                        post: reloaded_0,
+                        published_at: reloaded_1,
+                    },
+                ) => {
+                    if let ::core::option::Option::Some(error) =
+                        live_0.changed_on_reload(reloaded_0)
+                    {
+                        return ::core::option::Option::Some(BadInput::StoredField(
+                            "post",
+                            ::std::boxed::Box::new(error),
+                        ));
+                    }
+                    if let ::core::option::Option::Some(error) =
+                        live_1.changed_on_reload(reloaded_1)
+                    {
+                        return ::core::option::Option::Some(BadInput::StoredField(
+                            "publishedAt",
+                            ::std::boxed::Box::new(error),
+                        ));
+                    }
+                    ::core::option::Option::None
+                }
+                (
+                    Self::RecordChoicesLater { choices: live_0 },
+                    Self::RecordChoicesLater {
+                        choices: reloaded_0,
+                    },
+                ) => {
+                    if let ::core::option::Option::Some(error) =
+                        live_0.changed_on_reload(reloaded_0)
+                    {
+                        return ::core::option::Option::Some(BadInput::StoredField(
+                            "choices",
+                            ::std::boxed::Box::new(error),
+                        ));
+                    }
+                    ::core::option::Option::None
+                }
+                (
+                    Self::ParentRecordsLabel { post: live_0 },
+                    Self::ParentRecordsLabel { post: reloaded_0 },
+                ) => {
+                    if let ::core::option::Option::Some(error) =
+                        live_0.changed_on_reload(reloaded_0)
+                    {
+                        return ::core::option::Option::Some(BadInput::StoredField(
+                            "post",
+                            ::std::boxed::Box::new(error),
+                        ));
+                    }
+                    ::core::option::Option::None
+                }
+                (
+                    Self::ChildRemovesLabel { post: live_0 },
+                    Self::ChildRemovesLabel { post: reloaded_0 },
+                ) => {
+                    if let ::core::option::Option::Some(error) =
+                        live_0.changed_on_reload(reloaded_0)
+                    {
+                        return ::core::option::Option::Some(BadInput::StoredField(
+                            "post",
+                            ::std::boxed::Box::new(error),
+                        ));
+                    }
+                    ::core::option::Option::None
+                }
+                (Self::AfterZFails { body: live_0 }, Self::AfterZFails { body: reloaded_0 }) => {
+                    if let ::core::option::Option::Some(error) =
+                        live_0.changed_on_reload(reloaded_0)
+                    {
+                        return ::core::option::Option::Some(BadInput::StoredField(
+                            "body",
+                            ::std::boxed::Box::new(error),
+                        ));
+                    }
+                    ::core::option::Option::None
+                }
+                (
+                    Self::AfterZZContinues { body: live_0 },
+                    Self::AfterZZContinues { body: reloaded_0 },
+                ) => {
+                    if let ::core::option::Option::Some(error) =
+                        live_0.changed_on_reload(reloaded_0)
+                    {
+                        return ::core::option::Option::Some(BadInput::StoredField(
+                            "body",
+                            ::std::boxed::Box::new(error),
+                        ));
+                    }
+                    ::core::option::Option::None
+                }
+                _ => Some(BadInput::ChangedValue(::std::any::type_name::<Self>())),
             }
         }
     }

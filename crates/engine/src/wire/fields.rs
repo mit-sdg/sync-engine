@@ -140,7 +140,7 @@ pub fn defaulted_optional_set<T: Wire + Eq + Hash + Clone, E>(
 /// Declares a struct and its ordered field codec.
 #[macro_export]
 macro_rules! wire_fields {
-    ($(#[$attr:meta])* $vis:vis struct $name:ident {
+    ($(@$stored:ident;)? $(#[$attr:meta])* $vis:vis struct $name:ident {
         $($field:ident: $ty:ty => $policy:ident($key:literal $(, $default:expr)?) $(=> $shape:expr)?),* $(,)?
     }) => {
         $(#[$attr])*
@@ -160,9 +160,22 @@ macro_rules! wire_fields {
             fn decode(value: &$crate::wire::Value, _cx: &$crate::wire::WireCx) -> ::core::result::Result<Self, $crate::wire::BadInput> {
                 let _object = $crate::wire::Object::read(value)?;
                 ::core::result::Result::Ok(Self {
-                    $($field: $crate::wire::$policy(&_object, _cx, $key $(, $default)?)?),*
+                    $($field: $crate::wire::stored_field(
+                        $crate::wire::$policy(&_object, _cx, $key $(, $default)?), _cx, $key,
+                    )?),*
                 })
             }
+
+            $crate::wire_fields!(@reload [$($stored)?] $($field: $key),*);
+        }
+    };
+    (@reload [] $($field:ident: $key:literal),*) => {};
+    (@reload [stored] $($field:ident: $key:literal),*) => {
+        fn changed_on_reload(&self, _reloaded: &Self) -> ::core::option::Option<$crate::wire::BadInput> {
+            $(if let ::core::option::Option::Some(error) = $crate::wire::Wire::changed_on_reload(&self.$field, &_reloaded.$field) {
+                return ::core::option::Option::Some($crate::wire::BadInput::StoredField($key, ::std::boxed::Box::new(error)));
+            })*
+            ::core::option::Option::None
         }
     };
     (@shape $ty:ty, $shape:expr) => { $shape };

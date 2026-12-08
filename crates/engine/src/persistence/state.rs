@@ -160,7 +160,7 @@ impl StoredState {
         for declaration in &self.schema.blocks {
             let name = &declaration.name;
             if let Some(block) = self.blocks.get(name) {
-                let allowed = self.schema.parameter_origins(&declaration.kind);
+                let allowed = self.schema.row_origins(declaration);
                 for id in block.rows.keys() {
                     self.verify_identity(name, id, &declaration.kind)?;
                     if let Some(allowed) = allowed {
@@ -177,13 +177,21 @@ impl StoredState {
                         ));
                     };
                     self.verify_identity(name, id, &declaration.kind)?;
+                    if let Some(allowed) = allowed {
+                        verify_parameter_origin(name, id, allowed)?;
+                    }
                 }
             }
         }
         Ok(())
     }
 
-    fn verify_identity(&self, block: &str, id: &str, kind: &BlockKind) -> Result<(), LoadError> {
+    pub(super) fn verify_identity(
+        &self,
+        block: &str,
+        id: &str,
+        kind: &BlockKind,
+    ) -> Result<(), LoadError> {
         let Some((origin, number)) = id.rsplit_once('~') else {
             return Err(state_error(block, format!("Invalid row identity {id}")));
         };

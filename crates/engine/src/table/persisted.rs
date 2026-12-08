@@ -8,7 +8,7 @@ use crate::{
 
 use super::{Entry, Table};
 
-impl<T: Wire + 'static> Table<T> {
+impl<T: Wire + PartialEq + 'static> Table<T> {
     /// Registers the table's stored rows, counter and sequence order.
     pub fn persist(self, store: &mut Store, name: &str) {
         let block = name.to_owned();
@@ -24,7 +24,10 @@ impl<T: Wire + 'static> Table<T> {
                     out.push(Change::Row {
                         block: block.clone(),
                         id: wire.persisted_name(id)?,
-                        value: self.get(flow, id).map(|row| row.encode(wire)),
+                        value: self
+                            .get(flow, id)
+                            .map(|row| crate::wire::encode_stored(row, wire))
+                            .transpose()?,
                     });
                 }
                 if let Some(order) = self.order

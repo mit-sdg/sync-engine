@@ -1,5 +1,5 @@
 /// A set field's elements and pair fields, in insertion order.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pairs<K, V>(Vec<(K, V)>);
 
 impl<K, V> Default for Pairs<K, V> {
@@ -48,7 +48,7 @@ impl<K: Eq, V> Pairs<K, V> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Set<T>(Pairs<T, ()>);
 
 impl<T> Default for Set<T> {

@@ -1,6 +1,7 @@
 //! Runtime operations shared by generated applications.
 
 mod after;
+pub(crate) use after::PENDING_AFTER;
 mod traces;
 pub use after::{AfterOutcome, AfterQueue, FailedAfter};
 pub use traces::Traces;

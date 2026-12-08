@@ -83,6 +83,15 @@ pub(crate) fn shape_fields(out: &mut String, fields: &[Field]) {
 
 pub(crate) fn row(out: &mut String, name: &str, derives: &str, fields: &[Field]) {
     out.push_str("::engine::wire_fields! {\n");
+    row_fields(out, name, derives, fields);
+}
+
+pub(crate) fn stored_row(out: &mut String, name: &str, derives: &str, fields: &[Field]) {
+    out.push_str("::engine::wire_fields! {\n        @stored;\n");
+    row_fields(out, name, derives, fields);
+}
+
+fn row_fields(out: &mut String, name: &str, derives: &str, fields: &[Field]) {
     if !derives.is_empty() {
         let _ = writeln!(out, "        #[derive({derives})]");
     }
@@ -186,7 +195,14 @@ fn stage_codec(out: &mut String, model: &Model<'_>, stage: &Stages<'_>) {
             out.push_str("}),\n");
         }
     }
-    out.push_str("}\n}\n}\n");
+    out.push_str("}\n}\nfn changed_on_reload(&self, reloaded: &Self) -> ::core::option::Option<BadInput> { match (self, reloaded) {\n");
+    for (_, variant, fields) in &variants {
+        reload_arm(out, variant, fields);
+    }
+    if variants.len() != 1 {
+        out.push_str("_ => ::core::option::Option::Some(BadInput::ChangedValue(::std::any::type_name::<Self>())),\n");
+    }
+    out.push_str("} }\n}\n");
 }
 
 fn stage_fields(model: &Model<'_>, block: Option<usize>) -> Vec<Field> {
@@ -213,6 +229,41 @@ fn decode_fields(out: &mut String, fields: &[Field], object: &str) {
         } else {
             format!("{object}.required_field({:?})?", field.key)
         };
-        let _ = writeln!(out, "{}: Wire::decode({value}, cx)?,", field.name);
+        let _ = writeln!(
+            out,
+            "{}: ::engine::wire::stored_field(Wire::decode({value}, cx), cx, {:?})?,",
+            field.name, field.key
+        );
     }
+}
+
+pub(crate) fn reload_arm(out: &mut String, variant: &str, fields: &[Field]) {
+    if fields.is_empty() {
+        let _ = writeln!(
+            out,
+            "(Self::{variant}, Self::{variant}) => ::core::option::Option::None,"
+        );
+        return;
+    }
+    let pattern = |prefix: &str| {
+        fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| format!("{}: {prefix}_{index},", field.name))
+            .collect::<String>()
+    };
+    let _ = writeln!(
+        out,
+        "(Self::{variant} {{ {} }}, Self::{variant} {{ {} }}) => {{",
+        pattern("live"),
+        pattern("reloaded")
+    );
+    for (index, field) in fields.iter().enumerate() {
+        let _ = writeln!(out,
+            "if let ::core::option::Option::Some(error) = live_{index}.changed_on_reload(reloaded_{index}) {{
+                return ::core::option::Option::Some(BadInput::StoredField({:?}, ::std::boxed::Box::new(error)));
+            }}", field.key
+        );
+    }
+    out.push_str("::core::option::Option::None },\n");
 }

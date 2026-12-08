@@ -1,9 +1,9 @@
-use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row, Stage};
+use engine::persistence::{AfterPayload, Atom, Block, BlockKind, Collection, Field, Row, Stage};
 
 use super::*;
 
 pub(super) fn encode(schema: &SchemaDescription) -> Value {
-    object_from([
+    let mut fields = vec![
         (
             "concepts",
             pairs(&schema.concepts, |value| Text(value.clone())),
@@ -23,7 +23,20 @@ pub(super) fn encode(schema: &SchemaDescription) -> Value {
             pairs(&schema.containments, |target| Text(target.clone())),
         ),
         ("blocks", list(&schema.blocks, block_value)),
-    ])
+    ];
+    if !schema.after_payloads.is_empty() {
+        fields.push((
+            "after",
+            list(&schema.after_payloads, |payload| {
+                List(vec![
+                    Text(payload.reaction.clone()),
+                    number(payload.version),
+                    pairs(&payload.fields, Clone::clone),
+                ])
+            }),
+        ));
+    }
+    object_from(fields)
 }
 
 pub(super) fn decode(value: &Value) -> Option<SchemaDescription> {
@@ -35,6 +48,19 @@ pub(super) fn decode(value: &Value) -> Option<SchemaDescription> {
             Some(text(value)?.into())
         })?,
         blocks: read_list(field(value, "blocks")?, block)?,
+        after_payloads: match field(value, "after") {
+            Some(payloads) => read_list(payloads, |value| {
+                let [reaction, version, fields] = value.as_list().ok()? else {
+                    return None;
+                };
+                Some(AfterPayload {
+                    reaction: text(reaction)?.into(),
+                    version: unsigned(version)?,
+                    fields: read_pairs(fields, |value| Some(value.clone()))?,
+                })
+            })?,
+            None => vec![],
+        },
     })
 }
 
