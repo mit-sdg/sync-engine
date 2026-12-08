@@ -150,8 +150,10 @@ reaction and bookmark target ranges.
 
 Latency includes reading and decoding the JSON response. Throughput includes
 the time to drain requests already in flight at the end of the admission
-window. The raw JSON retains the individual latency samples, server-process
-CPU and RSS samples, start-up times, and allocated and apparent data sizes.
+window. Each request sample includes `startMs`, its dispatch time in milliseconds
+from the start of its warm-up or measurement window. The raw JSON also
+retains server-process CPU and RSS samples, start-up times, and allocated
+and apparent data sizes.
 It also records global load average, the pre-run idle check on CPUs 0–7, and
 CPU time outside the measured processes on those cores.
 Any error in the seed, warm-up, sign-ins, or measurement invalidates the run.

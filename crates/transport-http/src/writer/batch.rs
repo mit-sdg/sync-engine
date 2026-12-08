@@ -86,9 +86,9 @@ mod tests {
     use crate::Settings;
 
     #[test]
-    fn two_milliseconds_since_the_oldest_commit_forces_sync_with_writes_waiting() {
+    fn ten_milliseconds_since_the_oldest_commit_forces_sync_with_writes_waiting() {
         let settings = Settings::<()>::default();
-        assert_eq!(settings.commit_batch_age, Duration::from_millis(2));
+        assert_eq!(settings.commit_batch_age, Duration::from_millis(10));
         let release = Release::new();
         let log = Log::start(std::io::sink(), || {}).unwrap();
         let mut batch = Batch::new(
@@ -99,7 +99,7 @@ mod tests {
             &release,
             &log,
         );
-        batch.oldest = Some(Instant::now() - Duration::from_millis(2));
+        batch.oldest = Some(Instant::now() - Duration::from_millis(10));
         let mut synced = false;
         batch
             .check(

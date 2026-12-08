@@ -162,7 +162,7 @@ startup and loses its state on exit.
 | `FORUM_QUEUE_SIZE` | `64` | Maximum queued requests per read or write queue |
 | `FORUM_READER_THREADS` | Available cores minus one, minimum one | Number of threads serving read-only requests. Must be positive |
 | `FORUM_COMMIT_BATCH_WRITES` | `64` | Maximum writes per HTTP journal batch |
-| `FORUM_COMMIT_BATCH_MS` | `2` | Oldest write age that triggers a journal sync between flows, in milliseconds |
+| `FORUM_COMMIT_BATCH_MS` | `10` | Oldest write age that triggers a journal sync between flows, in milliseconds |
 | `FORUM_SETUP_VERIFIER` | Unset | Optional scrypt PHC verifier for the setup secret. Omit it to disable initial admin registration |
 
 Use canonical HTTP or HTTPS origins with lowercase schemes and hostnames.

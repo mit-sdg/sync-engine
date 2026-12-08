@@ -54,7 +54,7 @@ export class Api {
     ) {
       throw new Error(`${path}: HTTP ${response.status} after ${ms.toFixed(1)} ms ${JSON.stringify(value).slice(0, 500)}`);
     }
-    return { value, ms, headers: response.headers };
+    return { value, ms, startedAt: start, headers: response.headers };
   }
 
   async login(index: number, expected: string) {

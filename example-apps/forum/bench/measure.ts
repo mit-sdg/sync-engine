@@ -15,7 +15,7 @@ type Kind = typeof mix[number];
 export const kinds = [...new Set(mix)];
 export const concurrencies = [1, 10, 50, 100];
 
-type Entry = { ms: number } | { error: string };
+type Entry = { startMs: number } & ({ ms: number } | { error: string });
 type Process = { name: string; pid: number };
 
 export function percentiles(samples: number[]) {
@@ -98,11 +98,16 @@ export async function measure(
       const thread = data.threads[pick(data.threads.length)];
       const profile = vu + 1;
       const target = data.replies[offset + pick(width)];
+      let startedAt = performance.now();
+      const call: Api["call"] = (...args) => {
+        startedAt = performance.now();
+        return api.call(...args);
+      };
       try {
         let result;
         switch (kind) {
           case "latest": {
-            const requestFeed = () => api.call("/threads/latest", {}, cookie, (v) =>
+            const requestFeed = () => call("/threads/latest", {}, cookie, (v) =>
               Array.isArray(v.conversations) && v.conversations.length === data.threads.length &&
               api.adapter.date(v.conversations[0]?.createdAt));
             if (!serialFeed) {
@@ -127,32 +132,32 @@ export async function measure(
             break;
           }
           case "thread":
-            result = await api.call("/threads/get", { conversation: thread.conversation }, cookie, (v) =>
+            result = await call("/threads/get", { conversation: thread.conversation }, cookie, (v) =>
               Array.isArray(v.thread) && v.thread[0]?.item === thread.post &&
               api.adapter.date(v.thread[0]?.post?.createdAt));
             break;
           case "unread":
-            result = await api.call("/unread/count", { scope: thread.conversation }, cookie, (v) =>
+            result = await call("/unread/count", { scope: thread.conversation }, cookie, (v) =>
               Number.isSafeInteger(v.count) && v.count >= 0);
             break;
           case "inbox":
-            result = await api.call("/notifications/inbox", {}, cookie, (v) =>
+            result = await call("/notifications/inbox", {}, cookie, (v) =>
               Array.isArray(v.notifications) &&
               (v.notifications.length === 0 || api.adapter.date(v.notifications[0].createdAt)));
             break;
           case "profile":
-            result = await api.call("/profiles/get", { user: data.users[profile] }, cookie, (v) =>
+            result = await call("/profiles/get", { user: data.users[profile] }, cookie, (v) =>
               v.profile?.displayName === accounts[profile].displayName);
             break;
           case "reply":
-            result = await api.call("/threads/reply", {
+            result = await call("/threads/reply", {
               parent: thread.node,
               content: `Follow-up from student ${vu + 1}, request ${n + 1}. The worked example helped.`,
             }, cookie, "post");
             break;
           case "reaction": {
             const active = reacted.has(target);
-            result = await api.call(active ? "/reactions/remove" : "/reactions/add", {
+            result = await call(active ? "/reactions/remove" : "/reactions/add", {
               target, kind: "helpful",
             }, cookie, active ? (v) => v.ok === true : "reaction");
             if (active) reacted.delete(target);
@@ -161,7 +166,7 @@ export async function measure(
           }
           case "bookmark": {
             const active = saved.has(target);
-            result = await api.call(active ? "/bookmarks/unsave" : "/bookmarks/save", {
+            result = await call(active ? "/bookmarks/unsave" : "/bookmarks/save", {
               item: target,
             }, cookie, "bookmark");
             if (active) saved.delete(target);
@@ -169,9 +174,9 @@ export async function measure(
             break;
           }
         }
-        samples[kind].push({ ms: result.ms });
+        samples[kind].push({ startMs: result.startedAt - start, ms: result.ms });
       } catch (failure) {
-        samples[kind].push({ error: String(failure) });
+        samples[kind].push({ startMs: startedAt - start, error: String(failure) });
         console.error(`VU ${vu + 1} ${kind}: ${failure}`);
         return;
       }
@@ -208,10 +213,11 @@ export async function measure(
       errors,
       ...percentiles(latenciesMs),
       latenciesMs,
+      samples: samples[kind],
     }];
   }));
   return {
-    seconds, elapsedMs, loadAtStart, loadAtEnd: loadavg(), results,
+    seconds, elapsedMs, startedAtUnixMs: performance.timeOrigin + start, loadAtStart, loadAtEnd: loadavg(), results,
     unsentFeedIntents, feedWaitMs,
     errorCount: kinds.reduce((sum, kind) => sum + results[kind].errors.length, 0),
     peakCombinedRssKiB: Math.max(...resources.map(({ processes }) =>

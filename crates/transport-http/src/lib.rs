@@ -43,6 +43,7 @@ pub struct Settings<A: 'static> {
     pub reader_threads: usize,
     pub queue_size: usize,
     pub commit_batch_writes: u64,
+    /// Age of the oldest unsynced write that triggers a sync between flows.
     pub commit_batch_age: Duration,
     pub queue_timeout: Duration,
     pub header_timeout: Duration,
@@ -68,7 +69,7 @@ impl<A> Default for Settings<A> {
                 .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
             queue_size: 64,
             commit_batch_writes: 64,
-            commit_batch_age: Duration::from_millis(2),
+            commit_batch_age: Duration::from_millis(10),
             queue_timeout: Duration::from_secs(30),
             header_timeout: Duration::from_secs(5),
             body_timeout: Duration::from_secs(10),

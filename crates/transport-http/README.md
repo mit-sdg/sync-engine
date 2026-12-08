@@ -34,7 +34,7 @@ to the read and write queues. A full queue returns HTTP 503.
 
 With a journal, the writer syncs after a flow if no write is queued. Under load it syncs when the batch reaches
 `Settings::commit_batch_writes` (64 by default) or its oldest write has
-waited for `Settings::commit_batch_age` (2 ms by default). The writer checks
+waited for `Settings::commit_batch_age` (10 ms by default). The writer checks
 the age between flows. Replies wait until all writes they could have seen
 are durable, including reads and refused requests. The shutdown log reports
 journal writes, syncs, and mean writes per sync.
