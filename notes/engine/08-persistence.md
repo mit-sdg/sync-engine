@@ -280,6 +280,15 @@ field). So:
   missing or empty data directory refuses to start, and every start logs
   whether it created or loaded the store, and through which sequence.
 
+## After the fifth review (decided 2026-12-08)
+
+**What is acknowledged is what reloads.** Before a flow is acknowledged,
+every written row, singleton, and pending `after` payload must survive
+encoding and decoding unchanged; a value that would come back different
+(a value type that normalizes when decoded but not when constructed) faults
+the flow instead of changing after a restart. Pending payloads' value types
+and normalization versions are part of the stored schema.
+
 ## The fault model (decided 2026-12-08, after the second review)
 
 Persistence is built for a **local file system that honors `fsync`**. A
