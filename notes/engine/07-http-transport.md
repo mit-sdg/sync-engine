@@ -205,6 +205,38 @@ Two layers (Neon's split, matching Opus's builder):
 - **`client.ts`:** the snapshot, `tsc --strict` with the usage file, and the
   generated client run against a live server in one test.
 
+## After the second review (decided 2026-12-07)
+
+Two fresh reviewers read the whole transport; these follow from them:
+
+- **A dead writer stops the server.** If the writer thread dies, the server
+  stops accepting, answers what is waiting with 500, gives replies a short
+  grace, and `serve` returns an error, so a supervisor restarts the
+  process. Panic reports go through the bounded logger, never a blocking
+  write.
+- **The server bounds response writing itself:** a deadline for delivering
+  an answer closes a connection whose reader stalls, so slow readers cannot
+  hold every admission slot. The proxy guidance stays.
+- **Decoded input has a budget** (a limit on the number of JSON values),
+  not only the body's bytes; a missing or repeated `Host` header is 400;
+  a contract path that a browser would rewrite (dot segments, encoded dots,
+  backslashes) is a contract error.
+- **Cookie clearing** happens on a clearing request's success (or committed
+  error) and on any `Unauthorized`, never on a failed attempt (a wrong old
+  password keeps the session).
+- **Outcomes:** `"committed": true` when a write is known kept; otherwise
+  nothing was committed (the engine commits a flow at its end, so a flow
+  interrupted by a fault or a dead writer did not commit). Only the client
+  can face an unknown outcome (a lost connection after sending, a malformed
+  reply); the client's documentation says never to retry a write blindly
+  then.
+- **The generated client checks every successful answer** against the
+  request's answer shape (from the same registry) and answers
+  `InvalidResponse` if it does not match; malformed error envelopes are
+  `InvalidResponse` too. Calls take an optional abort signal.
+- **Faults kept by the app are capped** (the most recent ones), so a
+  request that faults again and again cannot grow memory.
+
 ## Dependencies (each with its reason)
 
 | Crate | Where | Why |
