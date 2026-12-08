@@ -239,5 +239,10 @@ start, and explicit store creation (format 3; 604 tests; 150 kills and 233
 snapshots verified 1,299 acknowledged writes, 163 live backups restored).
 Running: a fourth, verification round (Astra, Opus); in parallel, the
 one-to-one benchmark against commons for the lead designer's group
-meeting. 3, the forum with a data
+meeting. The fourth round (Opus HAPPY again) and three short Astra
+confirmations found narrower edge cases, all fixed: a snapshot during an
+upgrade's first-commit window, aliases rebinding surviving declarations,
+identity origins in parameter rows and subsets, and values that would reload
+changed (the round trip now compares stored forms before acknowledgement).
+624 tests. Running: a final Astra confirmation. 3, the forum with a data
 directory (kill tests under load, scale). Then fresh reviews until happy.
