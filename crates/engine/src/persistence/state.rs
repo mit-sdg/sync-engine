@@ -160,8 +160,12 @@ impl StoredState {
         for declaration in &self.schema.blocks {
             let name = &declaration.name;
             if let Some(block) = self.blocks.get(name) {
+                let allowed = self.schema.parameter_origins(&declaration.kind);
                 for id in block.rows.keys() {
                     self.verify_identity(name, id, &declaration.kind)?;
+                    if let Some(allowed) = allowed {
+                        verify_parameter_origin(name, id, allowed)?;
+                    }
                 }
                 if matches!(declaration.kind, BlockKind::SingletonSubset { .. })
                     && let Some(Some(value)) = &block.singleton
@@ -219,4 +223,22 @@ fn sequence(kind: &BlockKind) -> bool {
             }
             | BlockKind::Subset(Collection::Seq)
     )
+}
+
+pub(super) fn verify_parameter_origin(
+    block: &str,
+    id: &str,
+    allowed: &[String],
+) -> Result<(), LoadError> {
+    if id
+        .rsplit_once('~')
+        .is_some_and(|(origin, _)| allowed.iter().any(|name| name == origin))
+    {
+        Ok(())
+    } else {
+        Err(state_error(
+            block,
+            format!("Row identity {id} has an origin outside its parameter"),
+        ))
+    }
 }

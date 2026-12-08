@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Change, ChangeSet, Journal, LoadError, LogGrowth, SchemaDescription, Snapshot};
+use super::{
+    Change, ChangeSet, Journal, LoadError, LogGrowth, SchemaDescription, Snapshot,
+    state::verify_parameter_origin,
+};
 use crate::{
     Fault, FaultKind, Flow, Key, Origin, Ref, Relations, TraceId,
     wire::{BadInput, WireCx},
@@ -167,15 +170,27 @@ impl Persistence {
             }
             Selection::Written(slots)
         };
-        let changes = collect(storage, flow, &mut self.wire, &selection)
-            .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
+        let changes = collect(
+            storage,
+            flow,
+            &mut self.wire,
+            &selection,
+            Some(&self.schema),
+        )
+        .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
         if changes.state.is_empty() && matches!(startup, Startup::Existing) {
             return Ok(());
         }
         let checkpoint = if matches!(startup, Startup::Checkpoint) {
             Some(
-                collect(storage, flow, &mut self.wire, &Selection::All)
-                    .map_err(|error| Fault::persistence(FaultKind::Journal, error))?,
+                collect(
+                    storage,
+                    flow,
+                    &mut self.wire,
+                    &Selection::All,
+                    Some(&self.schema),
+                )
+                .map_err(|error| Fault::persistence(FaultKind::Journal, error))?,
             )
         } else {
             None
@@ -210,6 +225,12 @@ impl Persistence {
     }
 
     pub(crate) fn checkpoint(&mut self, storage: &[Storage], flow: &Flow) -> Result<(), Fault> {
+        if !matches!(self.startup, Startup::Existing) {
+            return Err(Fault::persistence(
+                FaultKind::Journal,
+                LoadError::CheckpointPendingCommit,
+            ));
+        }
         let snapshot = self
             .snapshot(storage, flow)
             .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
@@ -219,7 +240,13 @@ impl Persistence {
     }
 
     pub(crate) fn snapshot(&self, storage: &[Storage], flow: &Flow) -> Result<Snapshot, LoadError> {
-        collect(storage, flow, &mut self.wire.clone(), &Selection::All)
+        collect(
+            storage,
+            flow,
+            &mut self.wire.clone(),
+            &Selection::All,
+            Some(&self.schema),
+        )
     }
 }
 
@@ -238,6 +265,7 @@ pub(crate) fn collect(
     flow: &Flow,
     wire: &mut WireCx,
     selection: &Selection,
+    schema: Option<&SchemaDescription>,
 ) -> Result<Snapshot, LoadError> {
     wire.set_counter_limits(storage.iter().filter_map(|entry| {
         let origin = entry.owned?;
@@ -247,11 +275,25 @@ pub(crate) fn collect(
     let mut state = Vec::new();
     for entry in storage {
         wire.stored_scope(&entry.name);
+        let start = state.len();
         entry
             .collect(flow, wire, selection, &mut state)
             .map_err(|error| state_error(&entry.name, error.to_string()))?;
         if let Some(error) = wire.invalid_encoding() {
             return Err(state_error(&entry.name, error.to_string()));
+        }
+        if start != state.len()
+            && let Some(allowed) = schema.and_then(|schema| {
+                schema
+                    .block(entry.name())
+                    .and_then(|block| schema.parameter_origins(&block.kind))
+            })
+        {
+            for change in &state[start..] {
+                if let Change::Row { id, .. } = change {
+                    verify_parameter_origin(entry.name(), id, allowed)?;
+                }
+            }
         }
     }
     Ok(Snapshot { state })

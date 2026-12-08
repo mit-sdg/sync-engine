@@ -1,6 +1,6 @@
 //! Generates stored state descriptions and registrations.
 
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
 use concept::{
     schema::{SingletonCount, Type},
@@ -36,7 +36,18 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
         pub fn describe(schema: &mut engine::persistence::SchemaDescription, instance: &str) {{
             schema.concepts.push((instance.into(), {concept:?}.into()));"
     );
-    for value in &model.schema.value_types {
+    let stored_values: BTreeSet<_> = model
+        .blocks
+        .iter()
+        .flat_map(|block| &block.fields)
+        .filter_map(|field| value_type(&field.ssf.ty))
+        .collect();
+    for value in model
+        .schema
+        .value_types
+        .iter()
+        .filter(|name| stored_values.contains(name.as_str()))
+    {
         let ty = crate::names::identifier(value);
         let _ = writeln!(
             out,
@@ -44,12 +55,15 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
         );
     }
     for rule in &model.schema.containments {
-        let set = &rule.set;
-        let subject = rule
-            .subject
-            .as_ref()
-            .map_or_else(|| set.clone(), |name| format!("{set}.{name}"));
-        let target = format!("{set}.{}", rule.target);
+        let subject = rule.subject.as_deref().map_or_else(
+            || model.set(&rule.set),
+            |name| model.subset(&rule.set, name),
+        );
+        let (Some(subject), Some(target)) = (subject, model.subset(&rule.set, &rule.target)) else {
+            continue;
+        };
+        let subject = path(model, subject);
+        let target = path(model, target);
         let _ = writeln!(
             out,
             "schema.containments.push((format!(\"{{instance}}.{{}}\", {subject:?}), format!(\"{{instance}}.{{}}\", {target:?})));"
@@ -105,6 +119,14 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
         );
     }
     out.push_str("}\n}\n");
+}
+
+fn value_type(ty: &Type) -> Option<&str> {
+    match ty {
+        Type::Value(name) => Some(name),
+        Type::Collection { element, .. } => value_type(element),
+        _ => None,
+    }
 }
 
 fn path(model: &Model<'_>, id: BlockId) -> String {

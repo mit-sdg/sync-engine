@@ -10,6 +10,7 @@ use std::{error::Error, fmt};
 
 pub use error::{JournalError, JournalLocation};
 pub(crate) use replay::restore;
+pub(crate) use schema::renamed;
 pub use schema::{Alias, Atom, Block, BlockKind, Collection, Field, Row, SchemaDescription, Stage};
 pub use state::{BlockState, LoadedState, StateBuilder, StoredState};
 pub(crate) use storage::{Persistence, Selection, Storage, collect, stored_wire};
@@ -166,6 +167,7 @@ pub enum LoadError {
         error: Box<LoadError>,
     },
     TraceExhausted,
+    CheckpointPendingCommit,
     Schema(Vec<SchemaIssue>),
     State {
         block: String,
@@ -253,6 +255,7 @@ impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::At { location, error } => write!(f, "{location}: {error}"),
+            Self::CheckpointPendingCommit => f.write_str("Checkpoint requires the first commit"),
             Self::TraceExhausted => f.write_str("Commit trace numbers exhausted"),
             Self::Journal(error) => error.fmt(f),
             Self::State { block, detail } => write!(f, "Cannot load {block}: {detail}"),

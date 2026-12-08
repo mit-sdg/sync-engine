@@ -73,8 +73,11 @@ The header's `schema` object contains these arrays in declaration order.
 | `containments` | `[subjectPath, targetSubsetPath]` |
 | `blocks` | Block objects |
 
-Paths use dots between an instance, declaration, and any qualifier or
-nested name. A block is `{"name": path, "kind": kind, "row": row}`. The
+Normalization entries cover value types used by stored fields, including
+collection elements, pair fields, and stage fields. Paths use dots between
+an instance and a declaration or nested name. A containment endpoint that
+names a stage uses the path of its defining field followed by the stage
+name. A block is `{"name": path, "kind": kind, "row": row}`. The
 `kind` tuple has one of these forms.
 
 | Form | Meaning |
@@ -121,7 +124,7 @@ A row or singleton change may have `value`. Omission removes the row or
 clears the singleton. JSON `null` is the value of a **present** fieldless
 row or singleton. A singleton subset has `[identity, row]` as its value,
 where the row can be fieldless. A row with fields is an object keyed by
-field name.
+field name. A parameter row key must use an origin allowed by that parameter.
 
 An optional field is absent when omitted or encoded as `null`. A present
 value normally uses its inner encoding. When that encoding is `null` or

@@ -13,7 +13,7 @@ pub(in crate::persistence) fn remap_row(
         *value = Value::Object(vec![]);
     }
     if let Value::Object(fields) = value {
-        for (key, value) in fields {
+        for (key, value) in fields.iter_mut() {
             let original = format!("{old_path}.{key}");
             if let Some(before) = old.fields.iter().find(|field| field.name == *key)
                 && let Some(local) = field_name(&original, new_path, aliases)
@@ -28,6 +28,17 @@ pub(in crate::persistence) fn remap_row(
                     &format!("{new_path}.{key}"),
                     aliases,
                 );
+            }
+        }
+        for field in &new.fields {
+            if !field.optional
+                && field.collection.is_some()
+                && !old.fields.iter().any(|before| {
+                    field_name(&format!("{old_path}.{}", before.name), new_path, aliases).as_deref()
+                        == Some(&field.name)
+                })
+            {
+                fields.push((field.name.clone(), Value::List(vec![])));
             }
         }
     }
@@ -45,11 +56,8 @@ fn remap_field(
         for item in items {
             match (&old.pair, &new.pair) {
                 (None, Some(new)) => {
-                    let row = if new.fields.is_empty() {
-                        Value::Null
-                    } else {
-                        Value::Object(vec![])
-                    };
+                    let mut row = Value::Null;
+                    remap_row(&mut row, &Row::default(), new, old_path, new_path, aliases);
                     *item = Value::List(vec![std::mem::replace(item, Value::Null), row]);
                 }
                 (Some(old), Some(new)) => {
@@ -88,9 +96,20 @@ fn remap_field(
         && old.stages.is_empty()
         && !new.stages.is_empty()
     {
+        let mut fields = Value::Object(vec![]);
+        if let Some(row) = stage_row(new, variant) {
+            remap_row(
+                &mut fields,
+                &Row::default(),
+                row,
+                old_path,
+                new_path,
+                aliases,
+            );
+        }
         *value = crate::wire::object(vec![
             ("kind", Value::String(std::mem::take(variant))),
-            ("fields", Value::Object(vec![])),
+            ("fields", fields),
         ]);
     }
 }

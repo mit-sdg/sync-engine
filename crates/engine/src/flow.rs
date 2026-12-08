@@ -260,6 +260,7 @@ impl Store {
                 &self.transaction,
                 &mut self.stored_wire(wire),
                 &Selection::All,
+                None,
             ),
         }
     }
@@ -273,7 +274,7 @@ impl Store {
         self.persistence.as_ref().and_then(Persistence::log_growth)
     }
 
-    /// Checkpoints the current committed state when a journal is installed.
+    /// Checkpoints the committed state after the first commit under the current schema.
     pub fn checkpoint(&mut self) -> Result<(), Fault> {
         if let Some(fault) = &self.stopped {
             return Err(fault.clone());
@@ -281,7 +282,12 @@ impl Store {
         if let Some(persistence) = &mut self.persistence
             && let Err(fault) = persistence.checkpoint(&self.storage, &self.transaction)
         {
-            self.stopped = Some(fault.clone());
+            if !matches!(
+                fault.persistence_error(),
+                Some(LoadError::CheckpointPendingCommit)
+            ) {
+                self.stopped = Some(fault.clone());
+            }
             return Err(fault);
         }
         Ok(())

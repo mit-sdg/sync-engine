@@ -6,7 +6,7 @@ fn field(name: &str, optional: bool) -> Field {
     Field {
         name: name.into(),
         optional,
-        atom: Atom::Value("Text".into()),
+        atom: Atom::Value("Topics.Text".into()),
         collection: None,
         pair: None,
         stages: Vec::new(),
@@ -221,7 +221,13 @@ fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
         .row
         .unique
         .push(vec!["Topics.Categories.name".into()]);
+    stored.blocks.push(Block {
+        name: "Topics.Categories.Visible".into(),
+        kind: BlockKind::Subset(Collection::Set),
+        row: Row::default(),
+    });
     let mut current = stored.clone();
+    current.blocks[1].name = "Sections.Categories.Public".into();
     current.concepts[0].0 = "Sections".into();
     current.normalizations[0].0 = "Sections.Text".into();
     current.parameters[0] = ("Sections.P".into(), vec!["Sections.Categories".into()]);
@@ -232,6 +238,7 @@ fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
     let block = &mut current.blocks[0];
     block.name = "Sections.Categories".into();
     block.row.fields[0].name = "title".into();
+    block.row.fields[0].atom = Atom::Value("Sections.Text".into());
     block.row.unique[0][0] = "Sections.Categories.title".into();
     let aliases = [
         Alias {
@@ -427,5 +434,14 @@ fn accepts_new_containment_of_an_existing_classification_subset() {
     let subject = "Topics.Categories.Published".to_owned();
     let target = "Topics.Categories.Shared".to_owned();
     current.containments.push((subject, target));
+    assert_eq!(current.compatibility(&stored, &[]), Ok(()));
+}
+
+#[test]
+fn an_input_only_normalization_version_can_change() {
+    let mut stored = schema();
+    stored.normalizations.push(("Topics.Label".into(), 1));
+    let mut current = stored.clone();
+    current.normalizations[1].1 = 2;
     assert_eq!(current.compatibility(&stored, &[]), Ok(()));
 }

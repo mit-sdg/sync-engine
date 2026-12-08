@@ -1,6 +1,7 @@
 mod compatibility;
+mod declarations;
 mod remap;
-pub(super) use compatibility::renamed;
+pub(crate) use compatibility::renamed;
 pub(super) use remap::remap_row;
 
 /// A former name for a stored declaration or field.
@@ -85,4 +86,18 @@ fn stage_row<'a>(field: &'a Field, variant: &str) -> Option<&'a Row> {
         .iter()
         .find(|stage| stage.name == variant)
         .map(|stage| &stage.row)
+}
+
+impl SchemaDescription {
+    pub(super) fn parameter_origins(&self, kind: &BlockKind) -> Option<&[String]> {
+        let BlockKind::Parameter { parameter, .. } = kind else {
+            return None;
+        };
+        Some(
+            self.parameters
+                .iter()
+                .find(|(name, _)| name == parameter)
+                .map_or(&[], |(_, origins)| origins.as_slice()),
+        )
+    }
 }

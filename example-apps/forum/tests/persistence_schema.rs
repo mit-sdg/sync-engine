@@ -8,6 +8,7 @@ use engine::{
 
 mod values {
     pub type Text = String;
+    pub type Label = String;
 }
 
 macro_rules! concept {
@@ -73,7 +74,7 @@ impl Drop for Directory {
 }
 
 macro_rules! install {
-    ($directory:expr, $concept:ident, $name:literal, $aliases:expr) => {{
+    ($directory:expr, $concept:ident, $name:expr, $aliases:expr $(, $describe:expr)?) => {{
         let mut store = Store::new().unwrap();
         let state = $concept::State::new(&mut store).unwrap();
         let mut wire = WireCx::default();
@@ -92,6 +93,7 @@ macro_rules! install {
         state.persist(&mut store, $name);
         let mut schema = SchemaDescription::default();
         $concept::State::describe(&mut schema, $name);
+        $( $describe(&mut schema); )?
         ($directory.open(store, &wire, schema, $aliases), state)
     }};
 }
@@ -329,3 +331,6 @@ fn a_subsets_unique_key_follows_a_rename_of_its_inherited_field() {
         })
         .unwrap();
 }
+
+#[path = "persistence_schema/review_four.rs"]
+mod review_four;

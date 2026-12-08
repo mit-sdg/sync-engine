@@ -97,16 +97,22 @@ pub fn register_origin(
     origin: crate::Origin,
     aliases: &Aliases<'_>,
 ) -> Result<(), Fault> {
+    let stored = aliases.stored_names();
     for alias in aliases.origins.iter().filter(|alias| alias.current == name) {
-        wire.register_origin(alias.original, origin)
-            .map_err(|_| Fault::execution("wire origin alias"))?;
+        if crate::persistence::renamed(alias.original, &stored) == name {
+            wire.register_origin(alias.original, origin)
+                .map_err(|_| Fault::execution("wire origin alias"))?;
+        }
     }
     for alias in aliases.stored {
         if let Some(suffix) = name.strip_prefix(alias.current)
             && (suffix.is_empty() || suffix.starts_with('.'))
         {
-            wire.register_origin(&format!("{}{suffix}", alias.original), origin)
-                .map_err(|_| Fault::execution("wire origin alias"))?;
+            let original = format!("{}{suffix}", alias.original);
+            if crate::persistence::renamed(&original, &stored) == name {
+                wire.register_origin(&original, origin)
+                    .map_err(|_| Fault::execution("wire origin alias"))?;
+            }
         }
     }
     wire.register_origin(name, origin)

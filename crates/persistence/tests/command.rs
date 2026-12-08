@@ -464,7 +464,7 @@ fn moving_out_the_damaged_generation_recovers_through_the_newer_snapshot() {
 }
 
 #[test]
-fn verify_and_startup_agree_on_a_parameter_rows_origin_counter() {
+fn verify_and_startup_check_a_parameter_rows_allowed_origins_and_counter() {
     use engine::{Key, Relations, Store, Table, TableOrder, TableSource, wire::WireCx};
     let dir = Directory::new();
     let install = |dir: &Directory| {
@@ -566,49 +566,61 @@ fn verify_and_startup_agree_on_a_parameter_rows_origin_counter() {
         .unwrap();
     drop(store);
 
-    let invalid = Directory::new();
     let mut original = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
     let replay = original.load_state().unwrap().unwrap();
-    let mut invalid_journal = persistence::open(&invalid.0, OpenMode::CreateIfMissing).unwrap();
-    invalid_journal.load_state().unwrap();
-    let cache = &replay.state.blocks["Example.Cache"].rows;
-    for (trace, changes) in [
-        (
-            0,
-            vec![Change::Counter {
-                block: "Example.Items".into(),
-                last: 0,
-            }],
-        ),
-        (
-            1,
-            vec![Change::Row {
-                block: "Example.Cache".into(),
-                id: "Example.Items~1".into(),
-                value: Some(cache["Example.Items~1"].clone()),
-            }],
-        ),
+    let value = &replay.state.blocks["Example.Cache"].rows["Example.Items~1"];
+    for (origin, last, reason) in [
+        ("Example.Items", 0, "is outside its origin counter"),
+        ("Example.Teachers", 1, "has an origin outside its parameter"),
     ] {
-        invalid_journal
+        let invalid = Directory::new();
+        let mut schema = replay.state.schema.clone();
+        let mut changes = vec![Change::Counter {
+            block: "Example.Items".into(),
+            last,
+        }];
+        if origin == "Example.Teachers" {
+            schema.blocks.push(Block {
+                name: origin.into(),
+                kind: BlockKind::Owned(Collection::Set),
+                row: Default::default(),
+            });
+            changes.push(Change::Counter {
+                block: origin.into(),
+                last,
+            });
+        }
+        changes.push(Change::Row {
+            block: "Example.Cache".into(),
+            id: format!("{origin}~1"),
+            value: Some(value.clone()),
+        });
+        let mut journal = persistence::open(&invalid.0, OpenMode::CreateIfMissing).unwrap();
+        journal.load_state().unwrap();
+        journal
             .append(
-                &replay.state.schema,
+                &schema,
                 &ChangeSet {
                     request: "test".into(),
-                    now: trace,
-                    trace: TraceId(trace),
+                    now: 0,
+                    trace: TraceId(0),
                     changes,
                 },
                 None,
             )
             .unwrap();
+        drop(journal);
+
+        let report = cli("verify", &invalid.0, &[]);
+        assert!(!report.status.success(), "{report:?}");
+        let reason = format!("Row identity {origin}~1 {reason}");
+        assert!(
+            String::from_utf8_lossy(&report.stderr).contains(&reason),
+            "{report:?}"
+        );
+        let error = install(&invalid).0.err().unwrap();
+        assert!(error.to_string().contains(&reason), "{error}");
     }
-    drop(invalid_journal);
-    let report = cli("verify", &invalid.0, &[]);
-    assert!(!report.status.success(), "{report:?}");
-    let reason = "Row identity Example.Items~1 is outside its origin counter";
-    assert!(String::from_utf8_lossy(&report.stderr).contains(reason));
-    let error = install(&invalid).0.err().unwrap();
-    assert!(error.to_string().contains(reason), "{error}");
 }
 
 #[test]

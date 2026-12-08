@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
-use super::{Alias, Atom, Block, BlockKind, Field, Row, SchemaDescription, stage_row};
+use super::{
+    Alias, Atom, Block, BlockKind, Field, Row, SchemaDescription, declarations::Declarations,
+    stage_row,
+};
 use crate::persistence::SchemaIssue;
 
 impl SchemaDescription {
@@ -10,6 +13,9 @@ impl SchemaDescription {
         stored: &Self,
         aliases: &[Alias<'_>],
     ) -> Result<(), Vec<SchemaIssue>> {
+        if aliases.is_empty() && self == stored {
+            return Ok(());
+        }
         let mut issues = Vec::new();
         for (index, alias) in aliases.iter().enumerate() {
             if alias.original.is_empty()
@@ -79,7 +85,16 @@ impl SchemaDescription {
             }
         }
         matched.clear();
-        for (original, version) in &stored.normalizations {
+        let mut stored_values = BTreeSet::new();
+        for block in &stored.blocks {
+            collect_value_types(&block.row, &mut stored_values);
+        }
+        // Older descriptions also kept normalization versions for action inputs.
+        for (original, version) in stored
+            .normalizations
+            .iter()
+            .filter(|(name, _)| stored_values.contains(name.as_str()))
+        {
             let name = renamed(original, aliases);
             if !matched.insert(name.clone()) {
                 issues.push(invalid_alias(original, &name));
@@ -93,23 +108,38 @@ impl SchemaDescription {
                 issues.push(SchemaIssue::ChangedValueNormalization(name));
             }
         }
+        let previous = Declarations::new(stored);
+        let current = Declarations::new(self);
+        let current_rules: BTreeSet<_> = self
+            .containments
+            .iter()
+            .filter_map(|(subject, target)| {
+                Some((
+                    current.endpoint(subject)?.to_owned(),
+                    current.endpoint(target)?.to_owned(),
+                ))
+            })
+            .collect();
         for (subject, target) in &stored.containments {
-            let rule = (renamed(subject, aliases), renamed(target, aliases));
-            if !self.containments.contains(&rule) {
-                let (subject, target) = rule;
-                issues.push(SchemaIssue::ChangedContainment { subject, target });
+            let rule = previous.endpoint(subject).zip(previous.endpoint(target));
+            if !rule.is_some_and(|(subject, target)| {
+                current_rules.contains(&(renamed(subject, aliases), renamed(target, aliases)))
+            }) {
+                issues.push(SchemaIssue::ChangedContainment {
+                    subject: renamed(subject, aliases),
+                    target: renamed(target, aliases),
+                });
             }
         }
-        let names = self
-            .blocks
-            .iter()
-            .map(|block| &block.name)
-            .chain(self.concepts.iter().map(|(name, _)| name))
-            .chain(self.parameters.iter().map(|(name, _)| name))
-            .chain(self.normalizations.iter().map(|(name, _)| name));
+        let names = current
+            .names()
+            .chain(self.concepts.iter().map(|(name, _)| name.as_str()))
+            .chain(self.normalizations.iter().map(|(name, _)| name.as_str()))
+            .chain(self.parameters.iter().map(|(name, _)| name.as_str()));
+        let mut reported = BTreeSet::new();
         for name in names {
             let target = renamed(name, aliases);
-            if *name != target {
+            if name != target && reported.insert(name) {
                 issues.push(invalid_alias(name, &target));
             }
         }
@@ -128,6 +158,20 @@ impl SchemaDescription {
 
     pub(in crate::persistence) fn block(&self, name: &str) -> Option<&Block> {
         self.blocks.iter().find(|block| block.name == name)
+    }
+}
+
+fn collect_value_types<'a>(row: &'a Row, names: &mut BTreeSet<&'a str>) {
+    for field in &row.fields {
+        if let Atom::Value(name) = &field.atom {
+            names.insert(name);
+        }
+        if let Some(pair) = &field.pair {
+            collect_value_types(pair, names);
+        }
+        for stage in &field.stages {
+            collect_value_types(&stage.row, names);
+        }
     }
 }
 
@@ -180,7 +224,7 @@ fn invalid_alias(original: &str, current: &str) -> SchemaIssue {
     }
 }
 
-pub(in crate::persistence) fn renamed(path: &str, aliases: &[Alias<'_>]) -> String {
+pub(crate) fn renamed(path: &str, aliases: &[Alias<'_>]) -> String {
     aliases
         .iter()
         .filter_map(|alias| {
@@ -228,10 +272,7 @@ fn compare_row(
     }
     for field in &new.fields {
         let path = format!("{new_path}.{}", field.name);
-        let target = renamed(&path, aliases);
-        if path != target {
-            issues.push(invalid_alias(&path, &target));
-        } else if !field.optional && !matched.contains(&field.name) {
+        if !field.optional && field.collection.is_none() && !matched.contains(&field.name) {
             issues.push(SchemaIssue::RequiredField(path));
         }
     }
