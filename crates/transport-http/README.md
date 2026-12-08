@@ -27,9 +27,11 @@ through another thread.
 An explicit shutdown future or SIGINT/SIGTERM stops accepting connections
 and drains the writer. If the writer stops unexpectedly, admitted requests
 waiting for it receive 500. The listener closes and `serve` returns an error
-after a short reply grace. A server executable can call `install_panic_hook()`
-at startup to route panic locations on the server and writer threads through
-the bounded logger. This replaces the process-wide panic hook.
+after a short reply grace. A panicking connection task closes its connection
+and the server keeps serving. A server executable can call
+`install_panic_hook()` at startup to record panic locations and messages
+through the bounded logger. This replaces the process-wide panic hook.
+Use `report_fatal` for an exit diagnostic, then return an exit code.
 Deploy behind a TLS-terminating proxy. Set
 `public_origin` to the browser-facing origin and list any additional
 frontend origins in `allowed_origins`.
@@ -41,16 +43,21 @@ origin or proxy prefix, and `credentials: "include"` for cross-origin
 cookies. Call a request with `client.call(address, input, signal?)` or
 `client.requests[address](input, signal?)`. Both accept an optional
 `AbortSignal` and return a result with an `ok` tag. A successful payload
-must match its declared answer shape. A malformed payload or error envelope
-returns `InvalidResponse`. After sending a write, a `NetworkError` or
-`InvalidResponse` can leave its outcome unknown. Check the outcome before
-retrying.
+must match its declared answer fields, including unique set members and
+plain safe integers in the response text. New fields are accepted. The
+client checks error codes, statuses, traces and whether the route and code
+can keep writes. A malformed payload or error envelope returns
+`InvalidResponse` with the HTTP `status`. After sending a write, a
+`NetworkError` or `InvalidResponse` can leave its outcome unknown. Check the
+outcome before retrying.
 Integers use safe JSON numbers. Decimal answers use branded strings, and
 decimal inputs also accept safe integers.
 
 Run the HTTP integration tests with `cargo test -p transport-http`. The
-client test requires Node with `npx` and Bun on `PATH`. It runs a pinned
-TypeScript compiler and calls a live Blog server with the generated client.
+client test requires Node with `npx` and Bun on `PATH`. It checks types with
+TypeScript 5.9.3 from the local npm cache and calls a live Blog server with
+the generated client. To populate the cache, run
+`npx --yes --package typescript@5.9.3 tsc --version` once.
 To refresh the Blog snapshot, run
 `UPDATE_EXPECTED=1 cargo test -p transport-http --test http generated_blog_client`.
 The [HTTP transport plan](../../notes/engine/07-http-transport.md) specifies
@@ -67,20 +74,30 @@ default) closes a connection when a response cannot be written to the socket
 in time. The one-second shutdown reply grace starts when the writer stops.
 
 Use the browser's serialized origin for each origin setting, including any
-non-default port and omitting the trailing slash. Status overrides apply to
-application replies. HTTP/1.1 requests require a single `Host` header. Hyper handles malformed
+non-default port and omitting the trailing slash. The server rejects
+non-canonical origins at startup. Status overrides apply to application
+replies. A 503 carries `Retry-After: 1`. HTTP/1.1 requests require a single
+`Host` header. Hyper handles malformed
 framing before it reaches the API service, so those responses can omit API
 headers and request logs. `Settings::json_value_limit` (16,384 by default)
 counts the root and each nested JSON value. Requests over that limit receive
 `400 BadInput`. Contract paths must retain their spelling when resolved by
 a browser.
 
-JSON numbers must represent integers within ±(2⁵³−1). Send decimal values as
-plain decimal strings. A decimal input also accepts an integer. A generated
+JSON numbers use plain integer notation within ±(2⁵³−1), with no fractional
+part or exponent. Send decimal values as plain decimal strings. A decimal input also accepts an integer. A generated
 request whose answer contains an out-of-range integer faults before commit.
 Faults carry an engine `trace` whose stored fault has the flow's `now` and
-`seed`. Generated apps retain their latest 256 faults. Transport failure IDs start with `http-`. If rendering or issuing a
-cookie fails after commit, the 500 answer includes `"committed": true`.
+`seed`. Generated apps retain their latest 256 faults and latest 256 failed
+`after` runs. Each failed reaction hands its replay inputs to the logger even
+if its stored fault has expired. Transport failure IDs start with `http-`.
+`InternalError` always carries a trace and uses status 500. If rendering or
+issuing a cookie fails after a request that may write succeeds, the 500
+answer includes `"committed": true`.
+
+Session cookies carry text tokens. Clearing routes clear the cookie on
+success or a committed error. Requests that return 401 because a session
+is absent, invalid or expired leave the cookie alone.
 
 The logging thread writes to stderr. The server drops log lines when the
 256-line handoff fills and reports the count when the sink resumes. Shutdown

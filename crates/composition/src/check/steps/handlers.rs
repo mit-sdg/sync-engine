@@ -80,7 +80,9 @@ impl Checker<'_> {
                     }
                     w::HandlerAction::CommitError(code) => {
                         self.request_only(flow, handler.at);
-                        c::HandlerAction::CommitError(self.written_error(code))
+                        c::HandlerAction::CommitError(
+                            self.error_source(code, c::ErrorOrigin::CommitError),
+                        )
                     }
                     w::HandlerAction::Name(binding) => {
                         let mut alternative = before.clone();

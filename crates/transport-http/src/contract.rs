@@ -7,7 +7,7 @@ use std::{
 use engine::{Code, Request, Served, wire::Shape};
 use hyper::{StatusCode, Uri, header::HeaderName};
 
-use crate::session::{self, InputCookie, Token};
+use crate::session::{self, InputCookie};
 
 /// The app's HTTP paths, session binding, and error status overrides.
 pub struct Contract {
@@ -137,7 +137,7 @@ impl Contract {
             {
                 issues.push(ContractIssue::UnknownCode(code));
             }
-            if !(400..=599).contains(&status) {
+            if !(400..=599).contains(&status) || (code == "InternalError" && status != 500) {
                 issues.push(ContractIssue::Status(code, status));
             }
             if statuses
@@ -178,6 +178,7 @@ impl<A> Checked<A> {
             "BadInput" => StatusCode::BAD_REQUEST,
             "Unauthorized" => StatusCode::UNAUTHORIZED,
             "Forbidden" => StatusCode::FORBIDDEN,
+            "InternalError" => StatusCode::INTERNAL_SERVER_ERROR,
             code if code.ends_with("NotFound") => StatusCode::NOT_FOUND,
             _ => StatusCode::CONFLICT,
         })
@@ -212,10 +213,8 @@ impl SessionCookie {
             .iter()
             .map(|route| route.request)
             .find(|request| request.name == self.issue);
-        let token =
-            issue.and_then(|request| Token::from_shape(field(&request.answer, self.token)?));
         if let Some(issue) = issue {
-            if token.is_none() {
+            if !matches!(field(&issue.answer, self.token), Some(Shape::Text)) {
                 issues.push(ContractIssue::TokenField(self.token));
             }
             if !matches!(
@@ -240,7 +239,7 @@ impl SessionCookie {
             };
             if let Some(shape) = field(&request.input, self.input) {
                 found = true;
-                route.session = InputCookie::from_shape(shape, token);
+                route.session = InputCookie::from_shape(shape);
                 if route.session.is_none() {
                     issues.push(ContractIssue::InputShape(request.name, self.input));
                 }

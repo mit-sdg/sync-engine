@@ -21,8 +21,13 @@ serde_json = "1"
 # Draw flow seeds and secret entropy from the OS.
 getrandom = "0.4"
 
+# Match configured origins to the browser's URL serialization.
+url = "2"
+
 [dev-dependencies]
 # Exercise HTTP against the generated Blog app.
 codegen-tests = { path = "../codegen-tests" }
 # Drive real HTTP/1.1 client connections.
 hyper = { version = "1", features = ["client"] }
+# Advance time deterministically when testing the socket write deadline.
+tokio = { version = "1", features = ["test-util"] }

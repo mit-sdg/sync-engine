@@ -241,7 +241,7 @@ fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
         .flow(10, 1, |flow| {
             let token = Sessioning.start(&mut state.tx(flow)?, subject);
             let read = state.read_tx(flow)?;
-            assert_eq!(Sessioning.current(&read, token), Some(subject));
+            assert_eq!(Sessioning.current(&read, token.clone()), Some(subject));
             let sessions = read.sessions();
             let id = sessions.find_by_token(&token).unwrap();
             assert_eq!(sessions.get(id).unwrap().expires_at().0, 40);
@@ -250,13 +250,13 @@ fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
         .unwrap();
     let refreshed = store
         .flow(11, 2, |flow| {
-            let refreshed = Sessioning.refresh(&mut state.tx(flow).unwrap(), token)?;
+            let refreshed = Sessioning.refresh(&mut state.tx(flow).unwrap(), token.clone())?;
             assert_ne!(refreshed, token);
             let read = state.read_tx(flow).unwrap();
             assert_eq!(read.sessions().find_by_token(&refreshed), Some(id));
             assert_eq!(read.sessions().get(id).unwrap().expires_at().0, 40);
-            assert_eq!(Sessioning.current(&read, token), None);
-            assert_eq!(Sessioning.current(&read, refreshed), Some(subject));
+            assert_eq!(Sessioning.current(&read, token.clone()), None);
+            assert_eq!(Sessioning.current(&read, refreshed.clone()), Some(subject));
             Ok::<_, RefreshRefusal>(refreshed)
         })
         .unwrap();
@@ -267,9 +267,9 @@ fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
     );
     store
         .flow(12, 4, |flow| {
-            Sessioning.end(&mut state.tx(flow)?, refreshed);
+            Sessioning.end(&mut state.tx(flow)?, refreshed.clone());
             let read = state.read_tx(flow)?;
-            assert_eq!(Sessioning.current(&read, refreshed), None);
+            assert_eq!(Sessioning.current(&read, refreshed.clone()), None);
             assert!(!read.sessions().contains(id));
             Ok::<_, Fault>(())
         })
@@ -282,7 +282,7 @@ fn sessioning_refreshes_the_same_session_and_retires_old_tokens() {
     store
         .flow(42, 6, |flow| {
             let read = state.read_tx(flow)?;
-            assert_eq!(Sessioning.current(&read, expiring), None);
+            assert_eq!(Sessioning.current(&read, expiring.clone()), None);
             assert_eq!(Sessioning.current(&read, refreshed), None);
             Ok::<_, Fault>(())
         })

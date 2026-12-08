@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use engine::{
     Reply,
-    wire::{Shape, Value},
+    wire::{Decimal, MAX_SAFE_INTEGER, Shape, Value},
 };
 use serde_json::Value as Json;
 
@@ -30,33 +30,135 @@ pub(super) fn wire(json: &Json) -> Value {
     }
 }
 
+pub(super) fn check_numbers(json: &Json) -> Result<(), String> {
+    match json {
+        Json::Number(_) if safe_integer(json).is_none() => {
+            Err(format!("expected a safe JSON integer, got {json}"))
+        }
+        Json::Array(values) => values.iter().try_for_each(check_numbers),
+        Json::Object(fields) => fields.values().try_for_each(check_numbers),
+        _ => Ok(()),
+    }
+}
+
+fn safe_integer(json: &Json) -> Option<i128> {
+    json.as_i64()
+        .map(i128::from)
+        .filter(|number| (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(number))
+}
+
 pub(super) fn wire_shaped(json: &Json, shape: &Shape) -> Result<Value, String> {
     match (json, shape) {
-        (Json::Null, Shape::Nullable(_)) => Ok(Value::Null),
+        (_, Shape::Any)
+        | (Json::Null, Shape::Null | Shape::Nullable(_))
+        | (Json::Bool(_), Shape::Boolean)
+        | (Json::String(_), Shape::Text) => Ok(wire(json)),
         (_, Shape::Nullable(inner) | Shape::Optional(inner)) => wire_shaped(json, inner),
-        (Json::String(value), Shape::Decimal) => Ok(Value::Decimal(value.clone())),
-        (_, Shape::Decimal) => Err(format!(
-            "expected a JSON string for a decimal answer, got {json}"
-        )),
-        (Json::Array(values), Shape::List(item) | Shape::Set(item)) => values
+        (_, Shape::Integer | Shape::Time) => safe_integer(json)
+            .filter(|number| *number >= 0 || *shape == Shape::Integer)
+            .map(Value::Integer)
+            .ok_or_else(|| format!("expected {shape:?}, got {json}")),
+        (Json::String(value), Shape::Decimal) if Decimal::parse(value).is_ok() => {
+            Ok(Value::Decimal(value.clone()))
+        }
+        (Json::String(value), Shape::Classification(members))
+            if members.contains(&value.as_str()) =>
+        {
+            Ok(wire(json))
+        }
+        (Json::String(value), Shape::Identity(origins)) if identity_matches(value, origins) => {
+            Ok(wire(json))
+        }
+        (Json::Array(values), Shape::List(item) | Shape::Set(item)) => {
+            if matches!(shape, Shape::Set(_)) {
+                let mut seen = HashSet::new();
+                if values.iter().any(|value| !seen.insert(value.to_string())) {
+                    return Err("duplicate set member".into());
+                }
+            }
+            values
+                .iter()
+                .map(|value| wire_shaped(value, item))
+                .collect::<Result<_, _>>()
+                .map(Value::List)
+        }
+        (Json::Array(values), Shape::Tuple(items)) if values.len() == items.len() => values
             .iter()
-            .map(|value| wire_shaped(value, item))
+            .zip(items)
+            .map(|(value, shape)| wire_shaped(value, shape))
             .collect::<Result<_, _>>()
             .map(Value::List),
-        (Json::Object(values), Shape::Row(fields)) => values
+        (Json::Object(values), Shape::Row(fields)) => {
+            for (name, field) in fields {
+                if !matches!(field, Shape::Optional(_)) && !values.contains_key(*name) {
+                    return Err(format!("missing answer field {name}"));
+                }
+            }
+            values
+                .iter()
+                .map(|(key, value)| {
+                    let (_, field) = fields
+                        .iter()
+                        .find(|(name, _)| *name == key)
+                        .ok_or_else(|| format!("undeclared answer field {key}"))?;
+                    let value =
+                        wire_shaped(value, field).map_err(|error| format!("{key}: {error}"))?;
+                    Ok((key.clone(), value))
+                })
+                .collect::<Result<_, _>>()
+                .map(Value::Object)
+        }
+        (_, Shape::OneOf(items)) => items
             .iter()
-            .map(|(key, value)| {
-                let field = fields
-                    .iter()
-                    .find_map(|(name, shape)| (*name == key).then_some(shape));
-                let value = wire_shaped(value, field.unwrap_or(&Shape::Any))
-                    .map_err(|error| format!("{key}: {error}"))?;
-                Ok((key.clone(), value))
-            })
-            .collect::<Result<_, _>>()
-            .map(Value::Object),
-        _ => Ok(wire(json)),
+            .find_map(|item| wire_shaped(json, item).ok())
+            .ok_or_else(|| format!("expected {shape:?}, got {json}")),
+        _ => Err(format!("expected {shape:?}, got {json}")),
     }
+}
+
+fn identity_matches(text: &str, origins: &[&str]) -> bool {
+    text.rsplit_once('~').is_some_and(|(origin, number)| {
+        !origin.is_empty()
+            && !origin.contains(|character: char| {
+                character.is_whitespace()
+                    || character.is_control()
+                    || matches!(character, '/' | '~')
+            })
+            && (origins.is_empty() || origins.contains(&origin))
+            && !number.starts_with('0')
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+            && number.parse::<u64>().is_ok()
+    })
+}
+
+#[test]
+fn http_answers_check_declared_fields_and_set_members() {
+    use serde_json::json;
+
+    let shape = Shape::Row(vec![
+        ("post", Shape::Identity(&["Posting.Posts"])),
+        ("when", Shape::Time),
+        (
+            "note",
+            Shape::Optional(Box::new(Shape::Nullable(Box::new(Shape::Text)))),
+        ),
+        ("names", Shape::Set(Box::new(Shape::Text))),
+    ]);
+    let valid = json!({"post":"Posting.Posts~2", "when":5, "names":["one","two"]});
+    assert!(wire_shaped(&valid, &shape).is_ok());
+    for (key, value) in [
+        ("post", json!("Conversing.Nodes~2")),
+        ("when", json!(-1)),
+        ("when", json!(9007199254740992_i64)),
+        ("note", json!(5)),
+        ("names", json!(["one", "one"])),
+        ("unknown", json!(true)),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[key] = value;
+        assert!(wire_shaped(&invalid, &shape).is_err(), "{invalid}");
+    }
+    assert!(wire_shaped(&json!({"post":"Posting.Posts~2", "when":5}), &shape).is_err());
 }
 
 #[test]
@@ -64,6 +166,7 @@ fn http_decimal_answers_require_strings() {
     let shape = Shape::Row(vec![("priorities", Shape::List(Box::new(Shape::Decimal)))]);
     assert!(wire_shaped(&serde_json::json!({"priorities": [0.5]}), &shape).is_err());
     assert!(wire_shaped(&serde_json::json!({"priorities": [1]}), &shape).is_err());
+    assert!(wire_shaped(&serde_json::json!({"priorities": ["1e2"]}), &shape).is_err());
     assert_eq!(
         wire_shaped(&serde_json::json!({"priorities": ["0.5"]}), &shape),
         Ok(engine::wire::object_from([(

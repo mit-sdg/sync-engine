@@ -88,3 +88,55 @@ impl<T: Write + Unpin> Write for WriteDeadline<'_, T> {
         Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{future::poll_fn, pin::pin};
+
+    use super::*;
+
+    struct StalledWriter;
+
+    impl Write for StalledWriter {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Pending
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[test]
+    fn a_stalled_response_write_wakes_at_the_deadline() {
+        crate::tests::runtime().block_on(async {
+            tokio::time::pause();
+            let timeout = Duration::from_secs(2);
+            let start = Instant::now();
+            let mut timer = pin!(tokio::time::sleep(Duration::ZERO));
+            let mut writer = pin!(WriteDeadline::new(StalledWriter, timer.as_mut(), timeout));
+            let mut first = true;
+            let write = poll_fn(|cx| {
+                let result = writer.as_mut().poll_write(cx, b"response");
+                if std::mem::take(&mut first) {
+                    assert!(result.is_pending());
+                }
+                result
+            });
+            let error = tokio::time::timeout(timeout + Duration::from_secs(1), write)
+                .await
+                .unwrap()
+                .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            assert!((timeout..=timeout + Duration::from_millis(1)).contains(&start.elapsed()));
+        });
+    }
+}

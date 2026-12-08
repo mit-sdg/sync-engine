@@ -59,28 +59,69 @@ try {
   });
   const fault = await client.requests.unsafeChoices({});
   assert(!fault.ok && fault.error === "InternalError" && fault.trace);
+  const namedFault = await client.requests.applicationError("InternalError");
+  assert(!namedFault.ok && namedFault.error === "InternalError" && namedFault.trace?.startsWith("http-"));
   assert.deepEqual(await client.requests.logout({}), { ok: true, value: { ok: true } });
   assert.equal(cookie, undefined);
 
-  globalThis.fetch = async () => new Response("<html>Bad Gateway</html>", { status: 502 });
-  assert.deepEqual(await client.requests.readPost({ post }), {
-    ok: false, error: "InvalidResponse",
-  });
-  globalThis.fetch = async () => Response.json(
-    { error: "UnexpectedCode", committed: true, trace: "example" }, { status: 409 },
-  );
-  assert.deepEqual(await client.requests.readPost({ post }), {
-    ok: false, error: "InvalidResponse", committed: true, trace: "example",
-  });
+  const invalidResponse = (status: number) => ({ ok: false, error: "InvalidResponse", status });
+  const invalid = invalidResponse(200);
+  for (const status of [429, 502, 504]) {
+    globalThis.fetch = async () => new Response("<html>Proxy error</html>", { status });
+    assert.deepEqual(await client.requests.readPost({ post }), invalidResponse(status));
+  }
+  globalThis.fetch = async () => Response.json({ message: "Try again" }, { status: 429 });
+  assert.deepEqual(await client.requests.readPost({ post }), invalidResponse(429));
 
+  for (const [status, error] of [
+    [409, { error: "UnexpectedCode", committed: true, trace: "example" }],
+    [502, { error: "InternalError" }],
+    [500, { error: "InternalError" }],
+    [502, { error: "InternalError", trace: "http-1" }],
+    [500, { error: "InternalError", trace: "" }],
+    [500, { error: "InternalError", committed: true, trace: "http-1" }],
+    [409, { error: "PostMissing" }],
+    [404, { error: "PostMissing", trace: "1" }],
+    [404, { error: "PostMissing", at: "/post" }],
+    [404, { error: "PostMissing", extra: true }],
+    [404, { error: "PostMissing", committed: true }],
+  ] as const) {
+    globalThis.fetch = async () => Response.json(error, { status });
+    assert.deepEqual(await client.requests.readPost({ post }), invalidResponse(status), JSON.stringify(error));
+  }
+
+  globalThis.fetch = async () => Response.json({ error: "PostMissing" }, { status: 404 });
+  assert.deepEqual(await client.requests.readPost({ post }), { ok: false, error: "PostMissing" });
+  globalThis.fetch = async () => Response.json({ error: "BadInput", at: "/post" }, { status: 400 });
+  assert.deepEqual(await client.requests.readPost({ post }), { ok: false, error: "BadInput" });
+
+  const publish = () => client.requests["/posts/publish"]({ post });
+  for (const [status, error] of [
+    [503, { error: "Unavailable", committed: true }],
+    [409, { error: "AlreadyPublished", committed: true }],
+    [500, { error: "InternalError", committed: true, trace: "1" }],
+  ] as const) {
+    globalThis.fetch = async () => Response.json(error, { status });
+    assert.deepEqual(await publish(), invalidResponse(status));
+  }
   globalThis.fetch = async () => Response.json(
     { error: "InternalError", committed: true, trace: "http-1" }, { status: 500 },
   );
-  assert.deepEqual(await client.requests.readPost({ post }), {
+  assert.deepEqual(await publish(), {
     ok: false, error: "InternalError", committed: true, trace: "http-1",
   });
 
-  const invalid = { ok: false, error: "InvalidResponse" };
+  for (const [error, status] of [
+    ["BadInput", 400], ["Unauthorized", 401], ["Forbidden", 403], ["NotFound", 404],
+    ["MethodNotAllowed", 405], ["RequestTimeout", 408], ["PayloadTooLarge", 413],
+    ["UnsupportedMediaType", 415], ["Unavailable", 503],
+  ] as const) {
+    globalThis.fetch = async () => Response.json({ error }, { status });
+    assert.deepEqual(await client.requests.readPost({ post }), { ok: false, error });
+    globalThis.fetch = async () => Response.json({ error }, { status: 502 });
+    assert.deepEqual(await client.requests.readPost({ post }), invalidResponse(502));
+  }
+
   for (const body of [null, [], {}, { user: post }, { user: "Accounting.Users~0" },
     { user: "Accounting.Users~18446744073709551616" }]) {
     globalThis.fetch = async () => Response.json(body);
@@ -91,6 +132,25 @@ try {
     globalThis.fetch = async () => Response.json(body);
     assert.deepEqual(await client.requests.postCount({}), invalid);
   }
+  for (const text of ["9007199254740990.5", "1e-400", "-1e-400", "9007199254740992"]) {
+    globalThis.fetch = async () => new Response(text);
+    assert.deepEqual(await client.requests.postCount({}), invalid);
+    globalThis.fetch = async () => new Response(`{"publishedAt":${text}}`);
+    assert.deepEqual(await client.requests["/posts/publish"]({ post }), invalid);
+  }
+  for (const text of ["1e2", "-120.00e-1", "0e-99999", "90071992547409910e-1", "1.0", "01", "-01"]) {
+    globalThis.fetch = async () => new Response(text);
+    assert.deepEqual(await client.requests.postCount({}), invalid);
+  }
+  for (const value of [100, -12, 0, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]) {
+    globalThis.fetch = async () => new Response(String(value));
+    assert.deepEqual(await client.requests.postCount({}), { ok: true, value });
+  }
+  const numericText = 'An escaped "1e-400" and backslash \\';
+  globalThis.fetch = async () => Response.json({ author: null, body: numericText });
+  assert.deepEqual(await client.requests.readPost({ post }), {
+    ok: true, value: { author: null, body: numericText },
+  });
   for (const body of [1, "1e2", "1.", "1\n"]) {
     globalThis.fetch = async () => Response.json(body);
     assert.deepEqual(await client.requests.echoDecimal(1), invalid);
@@ -105,12 +165,24 @@ try {
     assert.deepEqual(await client.requests.feed({}), invalid);
   }
 
+  const extendedFeed = [{ ...row, topics: [{ category: "Topics.Categories~1", extra: true }] }];
+  globalThis.fetch = async () => Response.json(extendedFeed);
+  assert.deepEqual(await client.requests.feed({}), { ok: true, value: extendedFeed });
+  globalThis.fetch = async () => Response.json([row, row]);
+  assert.deepEqual(await client.requests.feed({}), { ok: true, value: [row, row] });
+  const element = { label: "first", count: 1 };
+  const distinct = [element, { ...element, count: 2 }];
+  globalThis.fetch = async () => Response.json(distinct);
+  assert.deepEqual(await client.requests.setAnswer({}), { ok: true, value: distinct });
+  globalThis.fetch = async () => Response.json([element, { count: 1, label: "first" }]);
+  assert.deepEqual(await client.requests.setAnswer({}), invalid);
+
   for (const value of [{ active: true }, { active: true, note: null },
-    { active: true, note: "hello" }]) {
+    { active: true, note: "hello", extra: { text: "new field" } }]) {
     globalThis.fetch = async () => Response.json(value);
     assert.deepEqual(await client.requests.beginSession({ subject: user }), { ok: true, value });
   }
-  for (const body of [{ active: true, note: 1 }, { active: true, token: [] }]) {
+  for (const body of [{ active: true, note: 1 }, { token: [] }]) {
     globalThis.fetch = async () => Response.json(body);
     assert.deepEqual(await client.requests.beginSession({ subject: user }), invalid);
   }
@@ -119,7 +191,7 @@ try {
     globalThis.fetch = async () => Response.json(
       { error: "PostMissing", ...metadata }, { status: 404 },
     );
-    assert.deepEqual(await client.requests.readPost({ post }), invalid);
+    assert.deepEqual(await client.requests.readPost({ post }), invalidResponse(404));
   }
 
   const controller = new AbortController();

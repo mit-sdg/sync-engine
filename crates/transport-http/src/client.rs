@@ -11,8 +11,7 @@ pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError
     let mut types = Types::default();
     let mut requests = String::from("export type Requests = {\n");
     let mut routes = String::from("const routes = {\n");
-    let mut methods = String::new();
-    for route in checked.routes {
+    for route in &checked.routes {
         let request = route.request;
         let address = literal(request.address);
         let binding = contract.session.as_ref();
@@ -35,27 +34,34 @@ pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError
         let shape = answer_shape(&request.answer, hidden_answer);
         let _ = writeln!(
             requests,
-            "  {address}: {{\n    input: {input};\n    answer: {answer};\n    error: (typeof routes)[{address}][\"errors\"][number];\n  }};"
+            "  {address}: {{\n    input: {input};\n    answer: {answer};\n    error: keyof (typeof routes)[{address}][\"errors\"] | \"InternalError\";\n  }};"
         );
 
         let path = literal(&route.path);
-        let mut codes = request.errors.to_vec();
-        if !codes.contains(&"InternalError") {
-            codes.push("InternalError");
-        }
+        let statuses = request
+            .errors
+            .iter()
+            .enumerate()
+            .filter(|&(index, code)| !request.errors[..index].contains(code))
+            .map(|(_, code)| {
+                format!(
+                    "[{}]: {}",
+                    literal(code),
+                    checked.error_status(code).as_u16()
+                )
+            });
         let _ = writeln!(routes, "  [{address}]: {{");
         let _ = writeln!(routes, "    path: {path},");
-        let _ = writeln!(
-            routes,
-            "    errors: [{}],",
-            join(codes.into_iter().map(literal), ", ")
-        );
+        let _ = writeln!(routes, "    errors: {{ {} }},", join(statuses, ", "));
+        if request.writes {
+            routes.push_str("    writes: true,\n");
+        }
+        if !request.committed_errors.is_empty() {
+            let codes = request.committed_errors.iter().copied().map(literal);
+            let _ = writeln!(routes, "    committedErrors: [{}],", join(codes, ", "));
+        }
         let _ = writeln!(routes, "    answer: {shape},");
         routes.push_str("  },\n");
-        let _ = writeln!(
-            methods,
-            "      [{address}]: (input: Requests[{address}][\"input\"], signal?: AbortSignal) =>\n        call({address}, input, signal),"
-        );
     }
     requests.push_str("};\n\n");
     routes.push_str("} as const;\n\n");
@@ -65,8 +71,6 @@ pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError
     out.push_str(&requests);
     out.push_str(&routes);
     out.push_str(include_str!("client/runtime.ts.in"));
-    out.push_str(&methods);
-    out.push_str("    },\n  };\n}\n");
     Ok(out)
 }
 
@@ -203,16 +207,7 @@ impl Types {
         let mut out = String::new();
         let nested = format!("{indent}  ");
         for (field, shape) in fields.iter().filter(|(name, _)| !hidden.contains(name)) {
-            let name = if !field.is_empty()
-                && field.bytes().enumerate().all(|(index, byte)| {
-                    byte.is_ascii_alphabetic()
-                        || matches!(byte, b'_' | b'$')
-                        || (index > 0 && byte.is_ascii_digit())
-                }) {
-                (*field).to_owned()
-            } else {
-                literal(field)
-            };
+            let name = literal(field);
             let (marker, shape) = match shape {
                 Shape::Optional(inner) => ("?", inner.as_ref()),
                 shape => ("", shape),
@@ -251,6 +246,7 @@ fn answer_shape(shape: &Shape, hidden: &[&str]) -> String {
         | Shape::Nullable(inner)
         | Shape::Optional(inner) => {
             let tag = match shape {
+                Shape::Set(_) => "set",
                 Shape::Nullable(_) => "nullable",
                 Shape::Optional(_) => "optional",
                 _ => "list",
@@ -308,11 +304,11 @@ mod tests {
         let mut types = Types::default();
         assert_eq!(
             types.render(&prices, Position::Input, "", &[]),
-            "{\n  prices: Array<Decimal | number>;\n}"
+            "{\n  \"prices\": Array<Decimal | number>;\n}"
         );
         assert_eq!(
             types.render(&prices, Position::Answer, "", &[]),
-            "{\n  prices: Array<Decimal>;\n}"
+            "{\n  \"prices\": Array<Decimal>;\n}"
         );
         let mut brands = String::new();
         types.brands(&mut brands);

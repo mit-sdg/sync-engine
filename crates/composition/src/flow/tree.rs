@@ -367,7 +367,9 @@ fn handler_tasks(handler: &Handler, indent: usize) -> Vec<Task<'_>> {
 fn origin(error: &ErrorSource) -> String {
     match &error.origin {
         ErrorOrigin::BadInput => "request input decoding".to_owned(),
-        ErrorOrigin::Written => format!("written at {}", location(error.site)),
+        ErrorOrigin::Written | ErrorOrigin::CommitError => {
+            format!("written at {}", location(error.site))
+        }
         ErrorOrigin::Refusal(call) => {
             format!("{} refusal at {}", call_name(call), location(error.site))
         }

@@ -9,8 +9,9 @@ use std::{
         mpsc::{SyncSender, TrySendError, sync_channel},
     },
     thread,
+    time::Duration,
 };
-use tokio::sync::oneshot;
+pub(crate) const FLUSH_TIMEOUT: Duration = Duration::from_millis(100);
 
 #[derive(Clone)]
 pub(crate) struct Log(Arc<LogQueue>);
@@ -24,19 +25,37 @@ thread_local! {
     static PANIC_LOG: RefCell<Weak<LogQueue>> = const { RefCell::new(Weak::new()) };
 }
 
-/// Routes panics on server threads through the bounded log. Install once at process startup.
+/// Routes panics through the bounded log. Install once at process startup.
 pub fn install_panic_hook() {
-    panic::set_hook(Box::new(|info| {
-        let _ = PANIC_LOG.try_with(|log| {
-            if let Some(log) = log.borrow().upgrade() {
-                if let Some(location) = info.location() {
-                    Log(log).write(format_args!("panic at {location}"));
-                } else {
-                    Log(log).write(format_args!("panic on HTTP server thread"));
-                }
+    let fallback = Log::start(io::stderr(), || {}).ok();
+    panic::set_hook(Box::new(move |info| {
+        let routed = PANIC_LOG
+            .try_with(|slot| slot.borrow().upgrade())
+            .ok()
+            .flatten()
+            .map(Log);
+        if let Some(log) = routed.as_ref().or(fallback.as_ref()) {
+            let message = info.payload_as_str().unwrap_or("non-text payload");
+            let message = &message[..message.floor_char_boundary(256)];
+            if let Some(location) = info.location() {
+                log.write(format_args!("panic at {location}: {message:?}"));
+            } else {
+                log.write(format_args!("panic: {message:?}"));
             }
-        });
+        }
     }));
+}
+
+/// Writes a fatal diagnostic to stderr with a bounded flush.
+pub fn report_fatal(message: fmt::Arguments<'_>) {
+    let (finished, done) = sync_channel(1);
+    if let Ok(log) = Log::start(io::stderr(), move || {
+        let _ = finished.send(());
+    }) {
+        log.write(message);
+        drop(log);
+        let _ = done.recv_timeout(FLUSH_TIMEOUT);
+    }
 }
 
 impl Log {
@@ -46,11 +65,11 @@ impl Log {
 
     pub fn start(
         mut sink: impl Write + Send + 'static,
-    ) -> io::Result<(Self, oneshot::Receiver<()>)> {
+        finished: impl FnOnce() + Send + 'static,
+    ) -> io::Result<Self> {
         let (lines, pending) = sync_channel::<String>(256);
         let dropped = Arc::new(AtomicU64::new(0));
         let missed = Arc::clone(&dropped);
-        let (finished, done) = oneshot::channel();
         thread::Builder::new()
             .name("http-log".into())
             .spawn(move || {
@@ -66,9 +85,9 @@ impl Log {
                 }
                 report_dropped(&mut sink);
                 let _ = sink.flush();
-                let _ = finished.send(());
+                finished();
             })?;
-        Ok((Self(Arc::new(LogQueue { lines, dropped })), done))
+        Ok(Self(Arc::new(LogQueue { lines, dropped })))
     }
 
     pub fn write(&self, message: fmt::Arguments<'_>) {

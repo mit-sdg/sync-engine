@@ -120,7 +120,8 @@ curl --json '{}' http://localhost:8080/api/forum
 
 On a fresh server this returns `{"forum":"Hosting.Forums~1"}`. The forum
 keeps its state in memory. SIGINT and SIGTERM stop the listener and drain
-the writer.
+the writer. Fatal errors exit with a failure code after a bounded attempt to
+write the diagnostic to stderr.
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
@@ -136,17 +137,16 @@ the writer.
 | `FORUM_QUEUE_SIZE` | `64` | Maximum number of queued requests |
 | `FORUM_SETUP_VERIFIER` | Unset | Optional scrypt PHC verifier for the setup secret. Omit it to disable initial admin registration |
 
-Origins are exact HTTP or HTTPS origins without a trailing slash. A port
-or hostname change can require updating both the bind address and the public
-origin. With a setup verifier configured, send the matching `setupSecret`,
+Use canonical HTTP or HTTPS origins with lowercase schemes and hostnames.
+Omit the default port and the trailing slash. A port or hostname change
+can require updating both the bind address and the public origin. With a setup verifier configured, send the matching `setupSecret`,
 `username`, `password`, `displayName`, and `email` to
 `POST /api/setup/register-admin` on the empty forum. The verifier uses
 scrypt `ln=14,r=8,p=1`, a 16-byte salt, and a 32-byte output.
 
 `POST /api/auth/login` sets the `__Host-forum` cookie using the issued
 session and expiry. Use that cookie on authenticated requests. A successful or committed
-logout or password change clears it. Any `Unauthorized` response clears
-it as well.
+logout or password change clears it. The cookie expires with the session.
 
 The forum uses the transport's status convention with these overrides.
 
@@ -172,7 +172,13 @@ and bound the wait for the upstream response. Close the upstream connection
 if the downstream reader stalls. Keep the proxy's total upstream connection
 budget, including keep-alive connections, below `FORUM_CONNECTION_LIMIT`.
 Disable automatic POST retries. Rate-limit sign-in at the proxy since password
-verification runs on the same writer as other requests.
+verification runs on the same writer as other requests. In the release
+build measured during review, a login took about 90 ms of writer time,
+or roughly 11 logins per second with the writer otherwise idle.
+
+Keep the upstream connection open for the answer. With Hyper's default
+half-close behavior, a client that half-closes its write side after
+sending gets no answer.
 
 Feed and thread response sizes are currently unbounded. Bounding their size
 requires changes to the forum compositions.
@@ -190,8 +196,9 @@ Refresh it with `UPDATE_EXPECTED=1 cargo test -p forum --test client`.
 
 Run `cargo test -p forum` to exercise the concepts and replay the 411 Commons
 fixture steps. The replay sends 370 requests over HTTP and runs 23 setup
-steps and 18 direct concept steps on the same writer. It checks HTTP statuses
-and bodies and retains one known Commons fixture discrepancy. Named
+steps and 18 direct concept steps on the same writer. It checks HTTP statuses,
+error envelopes and declared answer shapes, and retains one known Commons
+fixture discrepancy. Named
 missing-session steps expect `401 Unauthorized` where Commons recorded
 `INVALID_INPUT`. A separate session test carries the cookie across a failed
 password change, an authenticated read, and a successful password change.

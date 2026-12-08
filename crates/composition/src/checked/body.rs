@@ -46,6 +46,7 @@ pub struct ErrorSource {
 pub enum ErrorOrigin {
     BadInput,
     Written,
+    CommitError,
     Refusal(ConceptCall),
     NotFound(ConceptCall, String, Identity),
 }

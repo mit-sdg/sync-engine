@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use crate::{Fault, FaultReplay, TraceId};
 
-const RETAINED_FAULTS: usize = 256;
+pub(super) const RETAINED_FAULTS: usize = 256;
 
 /// The most recent application faults, indexed by trace ID.
 #[derive(Default)]

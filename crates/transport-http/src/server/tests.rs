@@ -5,7 +5,7 @@ use std::{
 };
 
 use super::*;
-use crate::tests::{App, WAIT, runtime};
+use crate::tests::{App, WAIT};
 
 struct StalledSink {
     entered: Option<mpsc::Sender<()>>,
@@ -126,43 +126,71 @@ fn blocked_log_sink_drops_lines_without_blocking_readiness_writer_or_shutdown() 
     assert_eq!(lines + dropped, attempts + 302);
 }
 
+thread_local! {
+    static PANIC_ON_CONNECTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(super) fn check_connection_panic() {
+    assert!(
+        !PANIC_ON_CONNECTION.replace(false),
+        "test connection failure"
+    );
+}
+
 #[test]
-fn a_connection_task_panic_is_observed_as_a_server_failure() {
-    runtime().block_on(async {
-        let (log, logged) = Log::start(io::sink()).unwrap();
-        let writer = writer::spawn(
+fn a_connection_panic_leaves_the_listener_ready() {
+    let (listening, bound) = mpsc::channel();
+    let (shutdown, stop) = oneshot::channel();
+    let (unblock, release) = mpsc::channel();
+    let (finished, flushed) = mpsc::channel();
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let sink = StalledSink {
+        entered: None,
+        release,
+        output: output.clone(),
+        finished,
+    };
+    let server = thread::spawn(move || {
+        serve_with_log(
             |_, _, _| Ok(App::default()),
-            1,
-            writer::Sources::new(Box::new(|| 0), Box::new(|| Ok(0))),
-            log.clone(),
+            Contract::new("/api"),
+            Settings {
+                bind: ([127, 0, 0, 1], 0).into(),
+                on_listening: Box::new(move |addr, writer| {
+                    PANIC_ON_CONNECTION.set(true);
+                    listening.send((addr, writer)).unwrap();
+                }),
+                ..Settings::default()
+            },
+            async {
+                let _ = stop.await;
+            },
+            sink,
         )
-        .unwrap();
-        let http = Http {
-            contract: Contract::new("/api").checked::<App>().unwrap(),
-            session: None,
-            origins: Vec::new(),
-            credentials: false,
-            body_limit: 100,
-            json_value_limit: 20,
-            body_timeout: WAIT,
-            queue_timeout: WAIT,
-            writer: writer.handle,
-            trace: AtomicU64::new(0),
-            log,
-            connection_failed: AtomicBool::new(false),
-        };
-        let deadline = time::Instant::now() + WAIT;
-        while !http.ready() {
-            assert!(time::Instant::now() < deadline);
-            tokio::task::yield_now().await;
-        }
-        let task = tokio::spawn(async { panic!("test connection failure") });
-        observe_connection(&http, task.await);
-        assert!(!http.ready());
-        http.writer.close();
-        writer.done.await.unwrap().unwrap();
-        writer.thread.join().unwrap();
-        drop(http);
-        logged.await.unwrap();
     });
+    let (addr, writer) = bound.recv_timeout(WAIT).unwrap();
+    let deadline = time::Instant::now() + WAIT;
+    while !writer.started() {
+        assert!(time::Instant::now() < deadline);
+        thread::yield_now();
+    }
+    let mut socket = std::net::TcpStream::connect(addr).unwrap();
+    socket.set_read_timeout(Some(WAIT)).unwrap();
+    assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+
+    let mut socket = std::net::TcpStream::connect(addr).unwrap();
+    socket.set_read_timeout(Some(WAIT)).unwrap();
+    socket
+        .write_all(b"GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut reply = String::new();
+    socket.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+
+    shutdown.send(()).unwrap();
+    server.join().unwrap().unwrap();
+    drop(unblock);
+    flushed.recv_timeout(WAIT).unwrap();
+    let output = output.lock().unwrap();
+    assert!(String::from_utf8_lossy(&output).contains("HTTP connection task failed"));
 }

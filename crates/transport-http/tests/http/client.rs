@@ -16,27 +16,34 @@ fn generated_blog_client() {
         assert_eq!(source, fs::read_to_string(&snapshot).unwrap());
     }
 
-    check(Command::new("npx").current_dir(&fixtures).args([
-        "--yes",
-        "--package",
-        "typescript@5.9.3",
-        "tsc",
-        "--strict",
-        "--exactOptionalPropertyTypes",
-        "--noEmit",
-        "--target",
-        "ES2022",
-        "client.ts",
-        "usage.ts",
-    ]));
+    check(
+        Command::new("npx").current_dir(&fixtures).args([
+            "--offline",
+            "--yes",
+            "--package",
+            "typescript@5.9.3",
+            "tsc",
+            "--strict",
+            "--exactOptionalPropertyTypes",
+            "--noEmit",
+            "--target",
+            "ES2022",
+            "client.ts",
+            "usage.ts",
+        ]),
+        "Cache TypeScript 5.9.3 with `npx --yes --package typescript@5.9.3 tsc --version`.",
+    );
 
     let server = Server::start(settings(), Default::default());
     run(server.ready());
-    check(Command::new("bun").current_dir(fixtures).args([
-        "run",
-        "live.ts",
-        &format!("http://{}/", server.addr),
-    ]));
+    check(
+        Command::new("bun").current_dir(fixtures).args([
+            "run",
+            "live.ts",
+            &format!("http://{}/", server.addr),
+        ]),
+        "The live client test requires Bun on PATH.",
+    );
     server.finish().unwrap();
 }
 
@@ -49,13 +56,13 @@ fn client_refuses_an_invalid_contract() {
     );
 }
 
-fn check(command: &mut Command) {
+fn check(command: &mut Command, help: &str) {
     let output = command
         .output()
-        .unwrap_or_else(|error| panic!("Could not start {command:?}: {error}"));
+        .unwrap_or_else(|error| panic!("Could not start {command:?}: {error}\n{help}"));
     assert!(
         output.status.success(),
-        "{command:?} exited with {}\n{}{}",
+        "{command:?} exited with {}\n{}{}\n{help}",
         output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
