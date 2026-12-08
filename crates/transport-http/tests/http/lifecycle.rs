@@ -148,10 +148,17 @@ fn flow_inputs_are_monotonic_and_each_after_reaction_gets_a_seed() {
         )
         .await;
         assert_eq!(made.status, 200);
+        assert_eq!(
+            server
+                .writer
+                .run_shared(|_, now, seed| (now, seed))
+                .unwrap(),
+            (130, 8)
+        );
         let inputs = post(addr, "flowInputs", json!({})).await;
         assert_eq!(
             inputs.body,
-            json!({"now":130,"seed":8,"after":[[110,4],[120,5],[120,6],[130,7]]})
+            json!({"now":130,"seed":9,"after":[[110,4],[120,5],[120,6],[130,7]]})
         );
         let names = post(addr, "topicNames", json!({})).await;
         assert!(

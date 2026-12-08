@@ -16,7 +16,7 @@ struct Target {
 #[derive(Clone)]
 pub(crate) struct Write(Target, Option<Value>);
 
-impl Flow {
+impl Flow<'static> {
     /// Enables write attribution for this flow.
     pub fn watch_siblings(&mut self) {
         self.watch_writes = true;
@@ -140,7 +140,7 @@ impl Flow {
 }
 
 fn changes(
-    flow: &mut Flow,
+    flow: &mut Flow<'static>,
     target: &mut Target,
     before: Option<&Value>,
     after: Option<&Value>,

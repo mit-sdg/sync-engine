@@ -2,7 +2,7 @@ use std::{
     any::Any,
     fmt::{self, Debug},
     hash::{DefaultHasher, Hash, Hasher},
-    rc::Rc,
+    sync::Arc,
 };
 
 /// A named membership index or unique key within a concept.
@@ -33,11 +33,11 @@ impl Key {
     }
 }
 
-trait KeyValue: Any + Debug {
+trait KeyValue: Any + Debug + Send + Sync {
     fn equals(&self, other: &dyn Any) -> bool;
 }
 
-impl<T: Any + Debug + Eq> KeyValue for T {
+impl<T: Any + Debug + Send + Sync + Eq> KeyValue for T {
     fn equals(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<T>() == Some(self)
     }
@@ -46,16 +46,16 @@ impl<T: Any + Debug + Eq> KeyValue for T {
 /// A typed key component. Its value must be plain data that cannot change through shared references.
 #[derive(Clone)]
 pub struct KeyPart {
-    value: Rc<dyn KeyValue>,
+    value: Arc<dyn KeyValue>,
     hash: u64,
 }
 
 impl KeyPart {
-    pub fn new<T: Clone + Eq + Hash + Debug + 'static>(value: &T) -> Self {
+    pub fn new<T: Clone + Eq + Hash + Debug + Send + Sync + 'static>(value: &T) -> Self {
         let mut hash = DefaultHasher::new();
         value.hash(&mut hash);
         Self {
-            value: Rc::new(value.clone()),
+            value: Arc::new(value.clone()),
             hash: hash.finish(),
         }
     }

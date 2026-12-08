@@ -1,4 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use super::{
     Change, ChangeSet, Journal, JournalError, LoadError, LogGrowth, SchemaDescription, Snapshot,
@@ -11,8 +17,9 @@ use crate::{
     wire::{BadInput, Value, WireCx},
 };
 
-type Read = Box<dyn Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput>>;
-type Write = Box<dyn Fn(&mut Flow, &WireCx, Change) -> Result<(), BadInput>>;
+type Read =
+    Box<dyn Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput> + Send + Sync>;
+type Write = Box<dyn Fn(&mut Flow<'static>, &WireCx, Change) -> Result<(), BadInput> + Send + Sync>;
 
 pub(crate) struct Storage {
     name: String,
@@ -50,8 +57,14 @@ impl Storage {
     pub(crate) fn new(
         name: &str,
         owned: Option<Origin>,
-        read: impl Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput> + 'static,
-        write: impl Fn(&mut Flow, &WireCx, Change) -> Result<(), BadInput> + 'static,
+        read: impl Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput>
+        + Send
+        + Sync
+        + 'static,
+        write: impl Fn(&mut Flow<'static>, &WireCx, Change) -> Result<(), BadInput>
+        + Send
+        + Sync
+        + 'static,
     ) -> Self {
         // Each registration owns a single declaration's codecs and slot handles.
         Self {
@@ -91,7 +104,7 @@ impl Storage {
 
     pub(super) fn apply(
         &self,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         wire: &WireCx,
         change: Change,
     ) -> Result<(), BadInput> {
@@ -110,10 +123,11 @@ impl Storage {
 pub(crate) struct Persistence {
     pub(crate) wire: WireCx,
     schema: SchemaDescription,
-    journal: Box<dyn Journal>,
+    journal: Mutex<Box<dyn Journal>>,
     counters: BTreeMap<usize, u64>,
     next_trace: Option<u64>,
-    pub(crate) sequences: CommitSequences,
+    committed: u64,
+    durable: AtomicU64,
     startup: Startup,
 }
 
@@ -148,13 +162,11 @@ impl Persistence {
         Self {
             wire: stored_wire(storage, wire),
             schema,
-            journal,
+            journal: Mutex::new(journal),
             counters,
             next_trace: previous.map_or(Some(0), |(_, trace, _)| trace.0.checked_add(1)),
-            sequences: CommitSequences {
-                committed: sequence,
-                durable: sequence,
-            },
+            committed: sequence,
+            durable: AtomicU64::new(sequence),
             startup,
         }
     }
@@ -212,16 +224,18 @@ impl Persistence {
             trace: TraceId(trace),
             changes: changes.state,
         };
-        let sequence = self.sequences.committed.checked_add(1).ok_or_else(|| {
+        let sequence = self.committed.checked_add(1).ok_or_else(|| {
             Fault::persistence(
                 FaultKind::Journal,
                 LoadError::Journal(JournalError::Encoding),
             )
         })?;
         self.journal
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
             .append(sequence, &self.schema, &commit, checkpoint.as_ref())
             .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))?;
-        self.sequences.committed = sequence;
+        self.committed = sequence;
         self.startup = Startup::Existing;
         self.next_trace = trace.checked_add(1);
         for entry in storage {
@@ -235,27 +249,46 @@ impl Persistence {
         Ok(())
     }
 
-    pub(crate) fn sync(&mut self) -> Result<u64, Fault> {
-        if self.sequences.durable < self.sequences.committed {
-            let sequence = self.journal.sync().map_err(|error| {
-                Fault::persistence(FaultKind::Journal, LoadError::Journal(error))
-            })?;
-            if sequence != self.sequences.committed {
-                return Err(Fault::persistence(
-                    FaultKind::Journal,
-                    LoadError::Journal(JournalError::Unavailable),
-                ));
-            }
-            self.sequences.durable = sequence;
+    pub(crate) fn sequences(&self) -> CommitSequences {
+        CommitSequences {
+            committed: self.committed,
+            durable: self.durable.load(Ordering::Acquire),
         }
-        Ok(self.sequences.durable)
+    }
+
+    pub(crate) fn sync(&self, stopped: &std::sync::OnceLock<Fault>) -> Result<u64, Fault> {
+        let mut journal = self.journal.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(fault) = stopped.get() {
+            return Err(fault.clone());
+        }
+        if self.durable.load(Ordering::Relaxed) < self.committed {
+            let synced = journal.sync().and_then(|sequence| {
+                if sequence == self.committed {
+                    Ok(sequence)
+                } else {
+                    Err(JournalError::Unavailable)
+                }
+            });
+            match synced {
+                Ok(sequence) => self.durable.store(sequence, Ordering::Release),
+                Err(error) => {
+                    let fault = journal_fault(error);
+                    let _ = stopped.set(fault.clone());
+                    return Err(fault);
+                }
+            }
+        }
+        Ok(self.committed)
     }
 
     pub(crate) fn log_growth(&self) -> Option<LogGrowth> {
-        self.journal.log_growth()
+        self.journal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .log_growth()
     }
 
-    pub(crate) fn checkpoint(&mut self, storage: &[Storage], flow: &Flow) -> Result<(), Fault> {
+    pub(crate) fn checkpoint(&self, storage: &[Storage], flow: &Flow) -> Result<(), Fault> {
         if !matches!(self.startup, Startup::Existing) {
             return Err(Fault::persistence(
                 FaultKind::Journal,
@@ -266,8 +299,10 @@ impl Persistence {
             .snapshot(storage, flow)
             .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
         self.journal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .checkpoint(&snapshot)
-            .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))
+            .map_err(journal_fault)
     }
 
     pub(crate) fn snapshot(&self, storage: &[Storage], flow: &Flow) -> Result<Snapshot, LoadError> {
@@ -353,4 +388,8 @@ pub(super) fn state_error(block: &str, detail: impl Into<String>) -> LoadError {
         block: block.into(),
         detail: detail.into(),
     }
+}
+
+fn journal_fault(error: JournalError) -> Fault {
+    Fault::persistence(FaultKind::Journal, LoadError::Journal(error))
 }

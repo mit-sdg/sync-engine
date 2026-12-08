@@ -505,7 +505,7 @@ mod generated_app {
             concepts: Concepts,
             now: u64,
             seed: u64,
-            entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
+            entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static,
             journal: Option<Box<dyn Journal>>,
         ) -> Result<Self, Fault> {
             Self::start_with_aliases(
@@ -523,7 +523,7 @@ mod generated_app {
             concepts: Concepts,
             now: u64,
             seed: u64,
-            entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
+            entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static,
             origins: &[OriginAlias<'_>],
         ) -> Result<Self, Fault> {
             Self::start_with_aliases(
@@ -544,7 +544,7 @@ mod generated_app {
             concepts: Concepts,
             now: u64,
             seed: u64,
-            entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
+            entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static,
             journal: Option<Box<dyn Journal>>,
             aliases: Aliases<'_>,
         ) -> Result<Self, Fault> {
@@ -762,7 +762,7 @@ mod generated_app {
         pub fn wire(&self) -> &WireCx {
             &self.wire
         }
-        pub fn trace(&self, id: TraceId) -> Option<&Fault> {
+        pub fn trace(&self, id: TraceId) -> Option<Fault> {
             self.traces.get(id)
         }
         pub fn snapshot(&self) -> Result<Snapshot, LoadError> {
@@ -771,7 +771,7 @@ mod generated_app {
         pub fn log_growth(&self) -> Option<LogGrowth> {
             self.store.log_growth()
         }
-        pub fn checkpoint(&mut self) -> Result<(), Fault> {
+        pub fn checkpoint(&self) -> Result<(), Fault> {
             self.store.checkpoint()
         }
         pub fn stopped(&self) -> Option<&Fault> {
@@ -873,7 +873,7 @@ mod generated_app {
     }
     pub struct DirectAccounting<'a, 'flow> {
         cx: &'a Cx<'a>,
-        flow: &'a ::std::cell::RefCell<&'flow mut Flow>,
+        flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>>,
     }
     impl DirectAccounting<'_, '_> {
         pub fn register(
@@ -897,7 +897,7 @@ mod generated_app {
     }
     pub struct DirectPosting<'a, 'flow> {
         cx: &'a Cx<'a>,
-        flow: &'a ::std::cell::RefCell<&'flow mut Flow>,
+        flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>>,
     }
     impl DirectPosting<'_, '_> {
         pub fn create(
@@ -994,7 +994,7 @@ mod generated_app {
     }
     pub struct DirectPublishing<'a, 'flow> {
         cx: &'a Cx<'a>,
-        flow: &'a ::std::cell::RefCell<&'flow mut Flow>,
+        flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>>,
     }
     impl DirectPublishing<'_, '_> {
         pub fn draft(&self, item: PostingPostId) -> Result<(), Code> {
@@ -1062,7 +1062,7 @@ mod generated_app {
     }
     pub struct DirectFlagging<'a, 'flow> {
         cx: &'a Cx<'a>,
-        flow: &'a ::std::cell::RefCell<&'flow mut Flow>,
+        flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>>,
     }
     impl DirectFlagging<'_, '_> {
         pub fn flag(
@@ -1127,7 +1127,7 @@ mod generated_app {
     }
     pub struct DirectSessioning<'a, 'flow> {
         cx: &'a Cx<'a>,
-        flow: &'a ::std::cell::RefCell<&'flow mut Flow>,
+        flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>>,
     }
     impl DirectSessioning<'_, '_> {
         pub fn start(
@@ -1182,7 +1182,7 @@ mod generated_app {
     }
     pub struct DirectTopics<'a, 'flow> {
         cx: &'a Cx<'a>,
-        flow: &'a ::std::cell::RefCell<&'flow mut Flow>,
+        flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>>,
     }
     impl DirectTopics<'_, '_> {
         pub fn create(
@@ -1252,7 +1252,7 @@ mod generated_app {
     }
     pub struct DirectAnnouncements<'a, 'flow> {
         cx: &'a Cx<'a>,
-        flow: &'a ::std::cell::RefCell<&'flow mut Flow>,
+        flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>>,
     }
     impl DirectAnnouncements<'_, '_> {
         pub fn create(
@@ -1355,7 +1355,7 @@ mod generated_app {
     }
     fn accounting_call_register_checked(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         name: crate::accounting::values::Name,
     ) -> Call<crate::accounting::UserId, Code> {
         if flow.faulted() {
@@ -1387,7 +1387,7 @@ mod generated_app {
     }
     fn accounting_call_register(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         name: crate::accounting::values::Name,
     ) -> Call<crate::accounting::UserId, Code> {
         let output = match accounting_call_register_checked(cx, flow, runtime::owned(&name)) {
@@ -1428,7 +1428,7 @@ mod generated_app {
     }
     fn posting_call_create_checked(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         author: crate::posting::Author,
         body: crate::posting::values::Body,
     ) -> Call<crate::posting::PostId, Code> {
@@ -1455,7 +1455,7 @@ mod generated_app {
     }
     fn posting_call_create(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         author: crate::posting::Author,
         body: crate::posting::values::Body,
     ) -> Call<crate::posting::PostId, Code> {
@@ -1512,7 +1512,7 @@ mod generated_app {
     }
     fn posting_call_edit_checked(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         post: crate::posting::PostId,
         body: crate::posting::values::Body,
     ) -> Call<(), Code> {
@@ -1533,7 +1533,7 @@ mod generated_app {
     }
     fn posting_call_edit(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         post: crate::posting::PostId,
         body: crate::posting::values::Body,
     ) -> Call<(), Code> {
@@ -1657,7 +1657,7 @@ mod generated_app {
     }
     fn posting_call_replace_body(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         post: crate::posting::PostId,
         tx_field: crate::posting::values::Body,
     ) -> Call<(), Code> {
@@ -1678,7 +1678,7 @@ mod generated_app {
     }
     fn posting_call_delete(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         post: crate::posting::PostId,
     ) -> Call<(), Code> {
         if flow.faulted() {
@@ -1698,7 +1698,7 @@ mod generated_app {
     }
     fn posting_call_count_choices_checked(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         choices: Vec<crate::posting::values::Count>,
     ) -> Call<crate::posting::CountChoicesOutput, Code> {
         if flow.faulted() {
@@ -1712,7 +1712,7 @@ mod generated_app {
     }
     fn posting_call_count_choices(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         choices: Vec<crate::posting::values::Count>,
     ) -> Call<crate::posting::CountChoicesOutput, Code> {
         let choices = runtime::normalize_set(choices);
@@ -1797,7 +1797,7 @@ mod generated_app {
     }
     fn publishing_call_draft_checked(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         item: crate::publishing::Item,
     ) -> Call<(), Code> {
         if flow.faulted() {
@@ -1812,7 +1812,7 @@ mod generated_app {
     }
     fn publishing_call_draft(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         item: crate::publishing::Item,
     ) -> Call<(), Code> {
         let () = match publishing_call_draft_checked(cx, flow, item) {
@@ -1831,7 +1831,7 @@ mod generated_app {
     }
     fn publishing_call_reset_draft(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         item: crate::publishing::Item,
     ) -> Call<(), Code> {
         if flow.faulted() {
@@ -1845,7 +1845,7 @@ mod generated_app {
     }
     fn publishing_call_publish_checked(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         item: crate::publishing::Item,
     ) -> Call<crate::publishing::values::Time, Code> {
         if flow.faulted() {
@@ -1860,7 +1860,7 @@ mod generated_app {
     }
     fn publishing_call_publish(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         item: crate::publishing::Item,
     ) -> Call<crate::publishing::values::Time, Code> {
         let output = match publishing_call_publish_checked(cx, flow, item) {
@@ -1880,7 +1880,7 @@ mod generated_app {
     }
     fn publishing_call_archive(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         item: crate::publishing::Item,
     ) -> Call<(), Code> {
         if flow.faulted() {
@@ -1916,7 +1916,7 @@ mod generated_app {
     }
     fn flagging_call_flag(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         reporter: crate::flagging::Reporter,
         target: crate::flagging::Target,
         reason: crate::flagging::values::Reason,
@@ -1951,7 +1951,7 @@ mod generated_app {
     }
     fn flagging_call_uphold(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         flag: crate::flagging::FlagId,
     ) -> Call<(), Code> {
         if flow.faulted() {
@@ -1972,7 +1972,7 @@ mod generated_app {
     }
     fn flagging_call_dismiss(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         flag: crate::flagging::FlagId,
         explanation: crate::flagging::values::Explanation,
     ) -> Call<(), Code> {
@@ -2023,7 +2023,7 @@ mod generated_app {
     }
     fn sessioning_call_start(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         subject: crate::sessioning::Subject,
     ) -> Call<crate::sessioning::values::Token, Code> {
         if flow.faulted() {
@@ -2037,7 +2037,7 @@ mod generated_app {
     }
     fn sessioning_call_refresh(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         token: crate::sessioning::values::Token,
     ) -> Call<crate::sessioning::values::Token, Code> {
         if flow.faulted() {
@@ -2052,7 +2052,7 @@ mod generated_app {
     }
     fn sessioning_call_end(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         token: crate::sessioning::values::Token,
     ) -> Call<(), Code> {
         if flow.faulted() {
@@ -2064,7 +2064,7 @@ mod generated_app {
         crate::sessioning::Actions::end(&cx.concepts.sessioning, &mut tx, token);
         runtime::finish_infallible(flow, ())
     }
-    fn sessioning_call_reset_limits(cx: &Cx<'_>, flow: &mut Flow) -> Call<(), Code> {
+    fn sessioning_call_reset_limits(cx: &Cx<'_>, flow: &mut Flow<'static>) -> Call<(), Code> {
         if flow.faulted() {
             return Call::Faulted;
         }
@@ -2074,7 +2074,7 @@ mod generated_app {
         crate::sessioning::Actions::reset_limits(&cx.concepts.sessioning, &mut tx);
         runtime::finish_infallible(flow, ())
     }
-    fn sessioning_call_extend_limits(cx: &Cx<'_>, flow: &mut Flow) -> Call<(), Code> {
+    fn sessioning_call_extend_limits(cx: &Cx<'_>, flow: &mut Flow<'static>) -> Call<(), Code> {
         if flow.faulted() {
             return Call::Faulted;
         }
@@ -2097,7 +2097,7 @@ mod generated_app {
     }
     fn topics_call_create(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         name: crate::categorizing::values::Name,
     ) -> Call<crate::categorizing::CategoryId, Code> {
         if flow.faulted() {
@@ -2129,7 +2129,7 @@ mod generated_app {
     }
     fn topics_call_rename(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         category: crate::categorizing::CategoryId,
         name: crate::categorizing::values::Name,
     ) -> Call<(), Code> {
@@ -2150,7 +2150,7 @@ mod generated_app {
     }
     fn topics_call_add(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         category: crate::categorizing::CategoryId,
         item: crate::categorizing::Item,
     ) -> Call<(), Code> {
@@ -2171,7 +2171,7 @@ mod generated_app {
     }
     fn topics_call_remove(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         category: crate::categorizing::CategoryId,
         item: crate::categorizing::Item,
     ) -> Call<(), Code> {
@@ -2224,7 +2224,7 @@ mod generated_app {
     }
     fn announcements_call_create_checked(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         author: crate::posting::Author,
         body: crate::posting::values::Body,
     ) -> Call<crate::posting::PostId, Code> {
@@ -2256,7 +2256,7 @@ mod generated_app {
     }
     fn announcements_call_create(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         author: crate::posting::Author,
         body: crate::posting::values::Body,
     ) -> Call<crate::posting::PostId, Code> {
@@ -2282,7 +2282,7 @@ mod generated_app {
     }
     fn announcements_call_edit(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         post: crate::posting::PostId,
         body: crate::posting::values::Body,
     ) -> Call<(), Code> {
@@ -2303,7 +2303,7 @@ mod generated_app {
     }
     fn announcements_call_replace_body(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         post: crate::posting::PostId,
         tx_field: crate::posting::values::Body,
     ) -> Call<(), Code> {
@@ -2324,7 +2324,7 @@ mod generated_app {
     }
     fn announcements_call_delete(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         post: crate::posting::PostId,
     ) -> Call<(), Code> {
         if flow.faulted() {
@@ -2344,7 +2344,7 @@ mod generated_app {
     }
     fn announcements_call_count_choices(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         choices: Vec<crate::posting::values::Count>,
     ) -> Call<crate::posting::CountChoicesOutput, Code> {
         if flow.faulted() {
@@ -2435,7 +2435,7 @@ mod generated_app {
     }
     fn then_start_blog(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         StartBlogCase {}: StartBlogCase,
     ) -> Result<(), Exit> {
         'step: {
@@ -2469,7 +2469,7 @@ mod generated_app {
     }
     fn then_draft_new_posts(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         DraftNewPostsCase { post }: DraftNewPostsCase,
     ) -> Result<(), Exit> {
         {
@@ -2506,7 +2506,7 @@ mod generated_app {
     }
     fn then_ensure_author(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         EnsureAuthorCase { author }: EnsureAuthorCase,
     ) -> Result<(), Exit> {
         {
@@ -2564,7 +2564,7 @@ mod generated_app {
     }
     fn then_label_published_posts(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         LabelPublishedPostsCase { topic }: LabelPublishedPostsCase,
         LabelPublishedPostsInputs { post }: &LabelPublishedPostsInputs,
     ) -> Result<(), Exit> {
@@ -2602,7 +2602,7 @@ mod generated_app {
     }
     fn then_first_limits(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         FirstLimitsCase {}: FirstLimitsCase,
     ) -> Result<(), Exit> {
         {
@@ -2633,7 +2633,7 @@ mod generated_app {
     }
     fn then_second_limits(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         SecondLimitsCase {}: SecondLimitsCase,
     ) -> Result<(), Exit> {
         {
@@ -2686,7 +2686,7 @@ mod generated_app {
     }
     fn then_label_cases(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         LabelCasesCase { topic }: LabelCasesCase,
         LabelCasesInputs { post, body }: &LabelCasesInputs,
         computation_cache: &LabelCasesComputations,
@@ -2738,7 +2738,7 @@ mod generated_app {
     }
     fn then_draft_assignment(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         DraftAssignmentCase { post }: DraftAssignmentCase,
     ) -> Result<(), Exit> {
         {
@@ -2773,7 +2773,7 @@ mod generated_app {
     }
     fn then_publish_after_draft_assignment(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         PublishAfterDraftAssignmentCase { post }: PublishAfterDraftAssignmentCase,
     ) -> Result<(), Exit> {
         {
@@ -2800,7 +2800,7 @@ mod generated_app {
     }
     fn then_record_choices_later(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RecordChoicesLaterCase {}: RecordChoicesLaterCase,
     ) -> Result<(), Exit> {
         {
@@ -2825,7 +2825,7 @@ mod generated_app {
     }
     fn then_set_up_acceptance(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         SetUpAcceptanceCase {}: SetUpAcceptanceCase,
     ) -> Result<(), Exit> {
         'step: {
@@ -2869,7 +2869,7 @@ mod generated_app {
     }
     fn then_reject_blocked_registration(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RejectBlockedRegistrationCase {}: RejectBlockedRegistrationCase,
     ) -> Result<(), Exit> {
         {
@@ -2920,7 +2920,7 @@ mod generated_app {
     }
     fn then_parent_records_label(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         ParentRecordsLabelCase { topic }: ParentRecordsLabelCase,
         ParentRecordsLabelInputs { post }: &ParentRecordsLabelInputs,
     ) -> Result<(), Exit> {
@@ -2971,7 +2971,7 @@ mod generated_app {
     }
     fn then_child_removes_label(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         ChildRemovesLabelCase { topic }: ChildRemovesLabelCase,
         ChildRemovesLabelInputs { post }: &ChildRemovesLabelInputs,
     ) -> Result<(), Exit> {
@@ -3009,7 +3009,7 @@ mod generated_app {
     }
     fn then_after_z_fails(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         AfterZFailsCase {}: AfterZFailsCase,
     ) -> Result<(), Exit> {
         {
@@ -3058,7 +3058,7 @@ mod generated_app {
     }
     fn then_after_zz_continues(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         AfterZZContinuesCase {}: AfterZZContinuesCase,
     ) -> Result<(), Exit> {
         {
@@ -3125,7 +3125,7 @@ mod generated_app {
     }
     fn then_edit_renames_left(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         EditRenamesLeftCase { topic }: EditRenamesLeftCase,
         EditRenamesLeftInputs { body }: &EditRenamesLeftInputs,
     ) -> Result<(), Exit> {
@@ -3212,7 +3212,7 @@ mod generated_app {
     }
     fn then_edit_renames_right(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         EditRenamesRightCase { topic }: EditRenamesRightCase,
         EditRenamesRightInputs {}: &EditRenamesRightInputs,
     ) -> Result<(), Exit> {
@@ -3233,7 +3233,7 @@ mod generated_app {
     pub type SignedInUserRow = RegisterAnswerRow;
     impl App {
         pub fn signed_in_user(
-            &mut self,
+            &self,
             now: u64,
             token: crate::sessioning::values::Token,
         ) -> Result<Option<SignedInUserRow>, NotFound> {
@@ -3263,11 +3263,7 @@ mod generated_app {
     }
     pub type RecentPostsRow = FeedAnswerRow;
     impl App {
-        pub fn recent_posts(
-            &mut self,
-            now: u64,
-            size: usize,
-        ) -> Result<Vec<RecentPostsRow>, NotFound> {
+        pub fn recent_posts(&self, now: u64, size: usize) -> Result<Vec<RecentPostsRow>, NotFound> {
             self.read_view(now, |cx, flow| view_recent_posts(cx, flow, size))
         }
     }
@@ -3330,7 +3326,7 @@ mod generated_app {
     pub type CategoriesForRow = CategoryRow;
     impl App {
         pub fn categories_for(
-            &mut self,
+            &self,
             now: u64,
             post: PostingPostId,
         ) -> Result<Vec<CategoriesForRow>, NotFound> {
@@ -3371,7 +3367,7 @@ mod generated_app {
     }
     pub type PostStatsRow = PostStatsRowType;
     impl App {
-        pub fn post_stats(&mut self, now: u64) -> Result<PostStatsRow, NotFound> {
+        pub fn post_stats(&self, now: u64) -> Result<PostStatsRow, NotFound> {
             self.read_view(now, view_post_stats)
         }
     }
@@ -3414,7 +3410,7 @@ mod generated_app {
         })
     }
     impl App {
-        pub fn is_draft(&mut self, now: u64, post: PostingPostId) -> Result<bool, NotFound> {
+        pub fn is_draft(&self, now: u64, post: PostingPostId) -> Result<bool, NotFound> {
             self.read_view(now, |cx, flow| view_is_draft(cx, flow, post))
         }
     }
@@ -3428,7 +3424,7 @@ mod generated_app {
     pub type CategoryPostsRow = LabelAnswerRow;
     impl App {
         pub fn category_posts(
-            &mut self,
+            &self,
             now: u64,
             category: TopicsCategoryId,
         ) -> Result<Vec<CategoryPostsRow>, NotFound> {
@@ -3437,7 +3433,7 @@ mod generated_app {
     }
     pub struct CategoryPostsReads<'a> {
         cx: &'a Cx<'a>,
-        flow: &'a Flow,
+        flow: &'a Flow<'a>,
     }
     impl<'a> CategoryPostsReads<'a> {
         pub fn topics(&self) -> CategoryPostsReadsTopics<'a> {
@@ -3455,7 +3451,7 @@ mod generated_app {
     }
     pub struct CategoryPostsReadsTopics<'a> {
         cx: &'a Cx<'a>,
-        flow: &'a Flow,
+        flow: &'a Flow<'a>,
     }
     impl CategoryPostsReadsTopics<'_> {
         pub fn categories(&self) -> Vec<crate::categorizing::CategoriesRow> {
@@ -3479,7 +3475,7 @@ mod generated_app {
     }
     pub struct CategoryPostsReadsPosting<'a> {
         cx: &'a Cx<'a>,
-        flow: &'a Flow,
+        flow: &'a Flow<'a>,
     }
     impl CategoryPostsReadsPosting<'_> {
         pub fn post_details(
@@ -3534,7 +3530,7 @@ mod generated_app {
         )?
     }
     impl App {
-        pub fn is_public(&mut self, now: u64, post: PostingPostId) -> Result<bool, NotFound> {
+        pub fn is_public(&self, now: u64, post: PostingPostId) -> Result<bool, NotFound> {
             self.read_view(now, |cx, flow| view_is_public(cx, flow, post))
         }
     }
@@ -3552,11 +3548,7 @@ mod generated_app {
         })
     }
     impl App {
-        pub fn sorted_predicate(
-            &mut self,
-            now: u64,
-            post: PostingPostId,
-        ) -> Result<bool, NotFound> {
+        pub fn sorted_predicate(&self, now: u64, post: PostingPostId) -> Result<bool, NotFound> {
             self.read_view(now, |cx, flow| view_sorted_predicate(cx, flow, post))
         }
     }
@@ -3580,11 +3572,7 @@ mod generated_app {
     }
     pub type TotalBodyRow = ReadBodyUsingCodeAnswerRow;
     impl App {
-        pub fn total_body(
-            &mut self,
-            now: u64,
-            post: PostingPostId,
-        ) -> Result<TotalBodyRow, NotFound> {
+        pub fn total_body(&self, now: u64, post: PostingPostId) -> Result<TotalBodyRow, NotFound> {
             self.read_view(now, |cx, flow| view_total_body(cx, flow, post))
         }
     }
@@ -3599,7 +3587,7 @@ mod generated_app {
     pub type MaybeFromTotalRow = ReadBodyUsingCodeAnswerRow;
     impl App {
         pub fn maybe_from_total(
-            &mut self,
+            &self,
             now: u64,
             post: Option<PostingPostId>,
         ) -> Result<Option<MaybeFromTotalRow>, NotFound> {
@@ -3636,7 +3624,7 @@ mod generated_app {
     pub type RepeatedBodyRow = RepeatedBodyRowType;
     impl App {
         pub fn repeated_body(
-            &mut self,
+            &self,
             now: u64,
             body: crate::posting::values::Body,
         ) -> Result<Vec<RepeatedBodyRow>, NotFound> {
@@ -3670,7 +3658,7 @@ mod generated_app {
     pub type WrappedChoicesRow = ChoicesSizeRow;
     impl App {
         pub fn wrapped_choices(
-            &mut self,
+            &self,
             now: u64,
             choices: Vec<usize>,
         ) -> Result<WrappedChoicesRow, NotFound> {
@@ -3689,7 +3677,7 @@ mod generated_app {
     }
     pub type TopicsWithNamesRow = CategoryRow;
     impl App {
-        pub fn topics_with_names(&mut self, now: u64) -> Result<Vec<TopicsWithNamesRow>, NotFound> {
+        pub fn topics_with_names(&self, now: u64) -> Result<Vec<TopicsWithNamesRow>, NotFound> {
             self.read_view(now, view_topics_with_names)
         }
     }
@@ -3713,7 +3701,7 @@ mod generated_app {
     pub type BrokenCodeReadRow = ReadBodyUsingCodeAnswerRow;
     impl App {
         pub fn broken_code_read(
-            &mut self,
+            &self,
             now: u64,
             post: PostingPostId,
         ) -> Result<BrokenCodeReadRow, NotFound> {
@@ -3722,7 +3710,7 @@ mod generated_app {
     }
     pub struct BrokenCodeReadReads<'a> {
         cx: &'a Cx<'a>,
-        flow: &'a Flow,
+        flow: &'a Flow<'a>,
     }
     impl<'a> BrokenCodeReadReads<'a> {
         pub fn posting(&self) -> BrokenCodeReadReadsPosting<'a> {
@@ -3734,7 +3722,7 @@ mod generated_app {
     }
     pub struct BrokenCodeReadReadsPosting<'a> {
         cx: &'a Cx<'a>,
-        flow: &'a Flow,
+        flow: &'a Flow<'a>,
     }
     impl BrokenCodeReadReadsPosting<'_> {
         pub fn post_details(
@@ -3791,7 +3779,7 @@ mod generated_app {
     pub type TopicPageRow = RegisterAndIgnoreAnswerRow;
     impl App {
         pub fn topic_page(
-            &mut self,
+            &self,
             now: u64,
             start: usize,
             size: usize,
@@ -3834,7 +3822,7 @@ mod generated_app {
     }
     pub type AuthorBodyRow = ListAsChoicesAnswerRow;
     impl App {
-        pub fn author_body(&mut self, now: u64, n: usize) -> Result<AuthorBodyRow, NotFound> {
+        pub fn author_body(&self, now: u64, n: usize) -> Result<AuthorBodyRow, NotFound> {
             self.read_view(now, |cx, flow| view_author_body(cx, flow, n))
         }
     }
@@ -3844,10 +3832,7 @@ mod generated_app {
     }
     pub type AllAnnouncementsRow = AnnouncementsAnswerRow;
     impl App {
-        pub fn all_announcements(
-            &mut self,
-            now: u64,
-        ) -> Result<Vec<AllAnnouncementsRow>, NotFound> {
+        pub fn all_announcements(&self, now: u64) -> Result<Vec<AllAnnouncementsRow>, NotFound> {
             self.read_view(now, view_all_announcements)
         }
     }
@@ -3873,7 +3858,7 @@ mod generated_app {
     }
     pub type TopicNamesRow = CategoryNameRow;
     impl App {
-        pub fn topic_names(&mut self, now: u64) -> Result<Vec<TopicNamesRow>, NotFound> {
+        pub fn topic_names(&self, now: u64) -> Result<Vec<TopicNamesRow>, NotFound> {
             self.read_view(now, view_topic_names)
         }
     }
@@ -3896,7 +3881,7 @@ mod generated_app {
     pub type BodyUsingCodeRow = ReadBodyUsingCodeAnswerRow;
     impl App {
         pub fn body_using_code(
-            &mut self,
+            &self,
             now: u64,
             post: PostingPostId,
         ) -> Result<BodyUsingCodeRow, NotFound> {
@@ -3905,7 +3890,7 @@ mod generated_app {
     }
     pub struct BodyUsingCodeReads<'a> {
         cx: &'a Cx<'a>,
-        flow: &'a Flow,
+        flow: &'a Flow<'a>,
     }
     impl<'a> BodyUsingCodeReads<'a> {
         pub fn posting(&self) -> BodyUsingCodeReadsPosting<'a> {
@@ -3917,7 +3902,7 @@ mod generated_app {
     }
     pub struct BodyUsingCodeReadsPosting<'a> {
         cx: &'a Cx<'a>,
-        flow: &'a Flow,
+        flow: &'a Flow<'a>,
     }
     impl BodyUsingCodeReadsPosting<'_> {
         pub fn post_details(
@@ -3974,7 +3959,7 @@ mod generated_app {
     pub type FilteredBodiesRow = ReadBodyUsingCodeAnswerRow;
     impl App {
         pub fn filtered_bodies(
-            &mut self,
+            &self,
             now: u64,
             post: PostingPostId,
         ) -> Result<Vec<FilteredBodiesRow>, NotFound> {
@@ -4008,7 +3993,7 @@ mod generated_app {
     pub type MaybeBodyRow = ReadBodyUsingCodeAnswerRow;
     impl App {
         pub fn maybe_body(
-            &mut self,
+            &self,
             now: u64,
             post: Option<PostingPostId>,
         ) -> Result<Option<MaybeBodyRow>, NotFound> {
@@ -4065,6 +4050,9 @@ mod generated_app {
         ) -> Result<BodyUsingCodeRow, NotFound>;
     }
     impl ::engine::Served for App {
+        fn has_pending_after(&self) -> bool {
+            self.after.has_pending(&self.store)
+        }
         fn run_after_with(
             &mut self,
             next: impl FnMut(&mut Store) -> Option<(u64, u64)>,
@@ -4072,13 +4060,16 @@ mod generated_app {
             self.run_after_with(next)
         }
 
+        fn committed_now(&self) -> u64 {
+            self.store.committed_now()
+        }
         fn sequences(&self) -> ::engine::CommitSequences {
             self.store.sequences()
         }
         fn set_commit_mode(&mut self, mode: ::engine::CommitMode) {
             self.store.set_commit_mode(mode);
         }
-        fn sync(&mut self) -> Result<u64, Fault> {
+        fn sync(&self) -> Result<u64, Fault> {
             self.store.sync()
         }
         fn requests() -> &'static [::engine::Request<Self>] {
@@ -4087,7 +4078,7 @@ mod generated_app {
         fn stopped(&self) -> Option<&Fault> {
             self.stopped()
         }
-        fn trace(&self, id: TraceId) -> Option<&Fault> {
+        fn trace(&self, id: TraceId) -> Option<Fault> {
             self.trace(id)
         }
     }
@@ -4113,9 +4104,26 @@ mod generated_app {
             name: crate::accounting::values::Name => required("name"),
         }
     }
+    impl App {
+        pub fn register(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: RegisterInput,
+        ) -> Reply<RegisterAnswer, RegisterError> {
+            self.run_write_request(
+                "register",
+                now,
+                seed,
+                input,
+                request_register,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_register(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RegisterInput { name }: RegisterInput,
     ) -> Result<RequestEnd<RegisterAnswer, Code>, Exit> {
         let (user,) = 'step: {
@@ -4151,9 +4159,26 @@ mod generated_app {
             post: PostingPostId => required("post"),
         }
     }
+    impl App {
+        pub fn publish(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: PublishInput,
+        ) -> Reply<PublishAnswer, PublishError> {
+            self.run_write_request(
+                "publish",
+                now,
+                seed,
+                input,
+                request_publish,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_publish(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         PublishInput { token, post }: PublishInput,
     ) -> Result<RequestEnd<PublishAnswer, Code>, Exit> {
         let Some(user) =
@@ -4193,9 +4218,19 @@ mod generated_app {
             requester: Option<AccountingUserId> => optional("requester") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<AccountingUserId> as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn read_post(
+            &self,
+            now: u64,
+            seed: u64,
+            input: ReadPostInput,
+        ) -> Reply<ReadPostAnswer, ReadPostError> {
+            self.run_read_request(now, seed, input, request_read_post, |answer, _, _| answer)
+        }
+    }
     fn request_read_post(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         ReadPostInput { post, requester }: ReadPostInput,
     ) -> Result<RequestEnd<ReadPostAnswer, Code>, Exit> {
         if let Some(details) =
@@ -4262,9 +4297,14 @@ mod generated_app {
             size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn feed(&self, now: u64, seed: u64, input: FeedInput) -> Reply<FeedAnswer, FeedError> {
+            self.run_read_request(now, seed, input, request_feed, |answer, _, _| answer)
+        }
+    }
     fn request_feed(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         FeedInput { size }: FeedInput,
     ) -> Result<RequestEnd<FeedAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_recent_posts(cx, flow, size)?))
@@ -4278,9 +4318,21 @@ mod generated_app {
             category: Option<TopicsCategoryId> => optional("category") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<TopicsCategoryId> as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn label(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: LabelInput,
+        ) -> Reply<LabelAnswer, LabelError> {
+            self.run_write_request("label", now, seed, input, request_label, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_label(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         LabelInput { post, category }: LabelInput,
     ) -> Result<RequestEnd<LabelAnswer, Code>, Exit> {
         if !((category).is_some()) {
@@ -4307,9 +4359,26 @@ mod generated_app {
             size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn clear_labels(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: ClearLabelsInput,
+        ) -> Reply<ClearLabelsAnswer, ClearLabelsError> {
+            self.run_write_request(
+                "clearLabels",
+                now,
+                seed,
+                input,
+                request_clear_labels,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_clear_labels(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         ClearLabelsInput { post, size }: ClearLabelsInput,
     ) -> Result<RequestEnd<ClearLabelsAnswer, Code>, Exit> {
         let mut items_0 = Vec::new();
@@ -4348,9 +4417,19 @@ mod generated_app {
             token: crate::sessioning::values::Token => required("token"),
         }
     }
+    impl App {
+        pub fn current(
+            &self,
+            now: u64,
+            seed: u64,
+            input: CurrentInput,
+        ) -> Reply<CurrentAnswer, CurrentError> {
+            self.run_read_request(now, seed, input, request_current, |answer, _, _| answer)
+        }
+    }
     fn request_current(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         CurrentInput { token }: CurrentInput,
     ) -> Result<RequestEnd<CurrentAnswer, Code>, Exit> {
         let user = (view_signed_in_user(cx, flow, runtime::owned(&token))?).map(|row| row.user);
@@ -4365,9 +4444,14 @@ mod generated_app {
             author: AccountingUserId => required("author"),
         }
     }
+    impl App {
+        pub fn _self(&self, now: u64, seed: u64, input: SelfInput) -> Reply<SelfAnswer, SelfError> {
+            self.run_read_request(now, seed, input, request_self, |answer, _, _| answer)
+        }
+    }
     fn request_self(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         SelfInput {
             user: target,
             author,
@@ -4384,9 +4468,19 @@ mod generated_app {
             category: TopicsCategoryId => required("category"),
         }
     }
+    impl App {
+        pub fn using_code(
+            &self,
+            now: u64,
+            seed: u64,
+            input: UsingCodeInput,
+        ) -> Reply<UsingCodeAnswer, UsingCodeError> {
+            self.run_read_request(now, seed, input, request_using_code, |answer, _, _| answer)
+        }
+    }
     fn request_using_code(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         UsingCodeInput { category }: UsingCodeInput,
     ) -> Result<RequestEnd<UsingCodeAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_category_posts(cx, flow, category)?))
@@ -4400,9 +4494,26 @@ mod generated_app {
             body: crate::posting::values::Body => required("body"),
         }
     }
+    impl App {
+        pub fn create_post(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: CreatePostInput,
+        ) -> Reply<CreatePostAnswer, CreatePostError> {
+            self.run_write_request(
+                "createPost",
+                now,
+                seed,
+                input,
+                request_create_post,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_create_post(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         CreatePostInput { author, body }: CreatePostInput,
     ) -> Result<RequestEnd<CreatePostAnswer, Code>, Exit> {
         if !({
@@ -4435,9 +4546,19 @@ mod generated_app {
             items: Vec<usize> => required("items"),
         }
     }
+    impl App {
+        pub fn echo_items(
+            &self,
+            now: u64,
+            seed: u64,
+            input: EchoItemsInput,
+        ) -> Reply<EchoItemsAnswer, EchoItemsError> {
+            self.run_read_request(now, seed, input, request_echo_items, |answer, _, _| answer)
+        }
+    }
     fn request_echo_items(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         EchoItemsInput { items: items_field }: EchoItemsInput,
     ) -> Result<RequestEnd<EchoItemsAnswer, Code>, Exit> {
         let copied = {
@@ -4457,9 +4578,23 @@ mod generated_app {
             choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn count_choices(
+            &self,
+            now: u64,
+            seed: u64,
+            mut input: CountChoicesInput,
+        ) -> Reply<CountChoicesAnswer, CountChoicesError> {
+            input.choices = runtime::normalize_set(input.choices);
+
+            self.run_read_request(now, seed, input, request_count_choices, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_count_choices(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         CountChoicesInput { choices }: CountChoicesInput,
     ) -> Result<RequestEnd<CountChoicesAnswer, Code>, Exit> {
         let n = (choices).len();
@@ -4474,9 +4609,24 @@ mod generated_app {
             right: Vec<usize> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn same_choices(
+            &self,
+            now: u64,
+            seed: u64,
+            mut input: SameChoicesInput,
+        ) -> Reply<SameChoicesAnswer, SameChoicesError> {
+            input.left = runtime::normalize_set(input.left);
+            input.right = runtime::normalize_set(input.right);
+
+            self.run_read_request(now, seed, input, request_same_choices, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_same_choices(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         SameChoicesInput {
             left: left_field,
             right: right_field,
@@ -4497,9 +4647,21 @@ mod generated_app {
             post: PostingPostId => required("post"),
         }
     }
+    impl App {
+        pub fn ranked_probe(
+            &self,
+            now: u64,
+            seed: u64,
+            input: RankedProbeInput,
+        ) -> Reply<RankedProbeAnswer, RankedProbeError> {
+            self.run_read_request(now, seed, input, request_ranked_probe, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_ranked_probe(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         RankedProbeInput { post }: RankedProbeInput,
     ) -> Result<RequestEnd<RankedProbeAnswer, Code>, Exit> {
         let found = view_sorted_predicate(cx, flow, post)?;
@@ -4514,9 +4676,21 @@ mod generated_app {
             number: usize => required("number"),
         }
     }
+    impl App {
+        pub fn contains_number(
+            &self,
+            now: u64,
+            seed: u64,
+            input: ContainsNumberInput,
+        ) -> Reply<ContainsNumberAnswer, ContainsNumberError> {
+            self.run_read_request(now, seed, input, request_contains_number, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_contains_number(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         ContainsNumberInput { a: a_field, number }: ContainsNumberInput,
     ) -> Result<RequestEnd<ContainsNumberAnswer, Code>, Exit> {
         let found = {
@@ -4534,9 +4708,21 @@ mod generated_app {
             post: Option<PostingPostId> => optional("post") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<PostingPostId> as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn skipped_total(
+            &self,
+            now: u64,
+            seed: u64,
+            input: SkippedTotalInput,
+        ) -> Reply<SkippedTotalAnswer, SkippedTotalError> {
+            self.run_read_request(now, seed, input, request_skipped_total, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_skipped_total(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         SkippedTotalInput { post }: SkippedTotalInput,
     ) -> Result<RequestEnd<SkippedTotalAnswer, Code>, Exit> {
         let body = (view_maybe_from_total(cx, flow, post)?).map(|row| row.body);
@@ -4550,9 +4736,21 @@ mod generated_app {
             post: PostingPostId => required("post"),
         }
     }
+    impl App {
+        pub fn broken_query(
+            &self,
+            now: u64,
+            seed: u64,
+            input: BrokenQueryInput,
+        ) -> Reply<BrokenQueryAnswer, BrokenQueryError> {
+            self.run_read_request(now, seed, input, request_broken_query, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_broken_query(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         BrokenQueryInput { post }: BrokenQueryInput,
     ) -> Result<RequestEnd<BrokenQueryAnswer, Code>, Exit> {
         let found = (posting_query_broken_optional(
@@ -4570,9 +4768,19 @@ mod generated_app {
         pub struct CountPostsInput {
         }
     }
+    impl App {
+        pub fn count_posts(
+            &self,
+            now: u64,
+            seed: u64,
+            input: CountPostsInput,
+        ) -> Reply<CountPostsAnswer, CountPostsError> {
+            self.run_read_request(now, seed, input, request_count_posts, |answer, _, _| answer)
+        }
+    }
     fn request_count_posts(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         CountPostsInput {}: CountPostsInput,
     ) -> Result<RequestEnd<CountPostsAnswer, Code>, Exit> {
         let n = ((posting_query_posts(cx, flow)?)
@@ -4593,9 +4801,25 @@ mod generated_app {
         pub struct WithoutReactionsFieldInput {
         }
     }
+    impl App {
+        pub fn without_reactions_field(
+            &self,
+            now: u64,
+            seed: u64,
+            input: WithoutReactionsFieldInput,
+        ) -> Reply<WithoutReactionsFieldAnswer, WithoutReactionsFieldError> {
+            self.run_read_request(
+                now,
+                seed,
+                input,
+                request_without_reactions_field,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_without_reactions_field(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         WithoutReactionsFieldInput {}: WithoutReactionsFieldInput,
     ) -> Result<RequestEnd<WithoutReactionsFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4609,9 +4833,21 @@ mod generated_app {
         pub struct ReadViewFieldInput {
         }
     }
+    impl App {
+        pub fn read_view_field(
+            &self,
+            now: u64,
+            seed: u64,
+            input: ReadViewFieldInput,
+        ) -> Reply<ReadViewFieldAnswer, ReadViewFieldError> {
+            self.run_read_request(now, seed, input, request_read_view_field, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_read_view_field(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         ReadViewFieldInput {}: ReadViewFieldInput,
     ) -> Result<RequestEnd<ReadViewFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4625,9 +4861,25 @@ mod generated_app {
         pub struct RunRequestFieldInput {
         }
     }
+    impl App {
+        pub fn run_request_field(
+            &self,
+            now: u64,
+            seed: u64,
+            input: RunRequestFieldInput,
+        ) -> Reply<RunRequestFieldAnswer, RunRequestFieldError> {
+            self.run_read_request(
+                now,
+                seed,
+                input,
+                request_run_request_field,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_run_request_field(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         RunRequestFieldInput {}: RunRequestFieldInput,
     ) -> Result<RequestEnd<RunRequestFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4641,9 +4893,21 @@ mod generated_app {
         pub struct RunAfterFieldInput {
         }
     }
+    impl App {
+        pub fn run_after_field(
+            &self,
+            now: u64,
+            seed: u64,
+            input: RunAfterFieldInput,
+        ) -> Reply<RunAfterFieldAnswer, RunAfterFieldError> {
+            self.run_read_request(now, seed, input, request_run_after_field, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_run_after_field(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         RunAfterFieldInput {}: RunAfterFieldInput,
     ) -> Result<RequestEnd<RunAfterFieldAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(WithoutReactionsFieldAnswerRow {
@@ -4659,9 +4923,24 @@ mod generated_app {
             right: Vec<usize> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn compare_wrapped(
+            &self,
+            now: u64,
+            seed: u64,
+            mut input: CompareWrappedInput,
+        ) -> Reply<CompareWrappedAnswer, CompareWrappedError> {
+            input.left = runtime::normalize_set(input.left);
+            input.right = runtime::normalize_set(input.right);
+
+            self.run_read_request(now, seed, input, request_compare_wrapped, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_compare_wrapped(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         CompareWrappedInput {
             left: left_field,
             right: right_field,
@@ -4710,9 +4989,21 @@ mod generated_app {
         pub struct NamedViewRowsInput {
         }
     }
+    impl App {
+        pub fn named_view_rows(
+            &self,
+            now: u64,
+            seed: u64,
+            input: NamedViewRowsInput,
+        ) -> Reply<NamedViewRowsAnswer, NamedViewRowsError> {
+            self.run_read_request(now, seed, input, request_named_view_rows, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_named_view_rows(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         NamedViewRowsInput {}: NamedViewRowsInput,
     ) -> Result<RequestEnd<NamedViewRowsAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(NamedViewRowsAnswerRow {
@@ -4727,9 +5018,25 @@ mod generated_app {
             category: TopicsCategoryId => required("category"),
         }
     }
+    impl App {
+        pub fn unnamed_query_values(
+            &self,
+            now: u64,
+            seed: u64,
+            input: UnnamedQueryValuesInput,
+        ) -> Reply<UnnamedQueryValuesAnswer, UnnamedQueryValuesError> {
+            self.run_read_request(
+                now,
+                seed,
+                input,
+                request_unnamed_query_values,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_unnamed_query_values(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         UnnamedQueryValuesInput { category }: UnnamedQueryValuesInput,
     ) -> Result<RequestEnd<UnnamedQueryValuesAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(
@@ -4750,9 +5057,25 @@ mod generated_app {
         pub struct FlatExpressionRowsInput {
         }
     }
+    impl App {
+        pub fn flat_expression_rows(
+            &self,
+            now: u64,
+            seed: u64,
+            input: FlatExpressionRowsInput,
+        ) -> Reply<FlatExpressionRowsAnswer, FlatExpressionRowsError> {
+            self.run_read_request(
+                now,
+                seed,
+                input,
+                request_flat_expression_rows,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_flat_expression_rows(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         FlatExpressionRowsInput {}: FlatExpressionRowsInput,
     ) -> Result<RequestEnd<FlatExpressionRowsAnswer, Code>, Exit> {
         let topics = (view_topics_with_names(cx, flow)?)
@@ -4768,9 +5091,14 @@ mod generated_app {
         pub struct EndInput {
         }
     }
+    impl App {
+        pub fn end(&self, now: u64, seed: u64, input: EndInput) -> Reply<EndAnswer, EndError> {
+            self.run_read_request(now, seed, input, request_end, |answer, _, _| answer)
+        }
+    }
     fn request_end(
         _cx: &Cx<'_>,
-        _flow: &mut Flow,
+        _flow: &Flow<'_>,
         EndInput {}: EndInput,
     ) -> Result<RequestEnd<EndAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(EndAnswerRow { ok: true }))
@@ -4784,9 +5112,26 @@ mod generated_app {
             body: crate::posting::values::Body => required("body"),
         }
     }
+    impl App {
+        pub fn replace_body(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: ReplaceBodyInput,
+        ) -> Reply<ReplaceBodyAnswer, ReplaceBodyError> {
+            self.run_write_request(
+                "replaceBody",
+                now,
+                seed,
+                input,
+                request_replace_body,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_replace_body(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         ReplaceBodyInput { post, body }: ReplaceBodyInput,
     ) -> Result<RequestEnd<ReplaceBodyAnswer, Code>, Exit> {
         runtime::request_action(posting_call_replace_body(
@@ -4805,9 +5150,28 @@ mod generated_app {
             choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn record_choices(
+            &mut self,
+            now: u64,
+            seed: u64,
+            mut input: RecordChoicesInput,
+        ) -> Reply<RecordChoicesAnswer, RecordChoicesError> {
+            input.choices = runtime::normalize_set(input.choices);
+
+            self.run_write_request(
+                "recordChoices",
+                now,
+                seed,
+                input,
+                request_record_choices,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_record_choices(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RecordChoicesInput { choices }: RecordChoicesInput,
     ) -> Result<RequestEnd<RecordChoicesAnswer, Code>, Exit> {
         let result = {
@@ -4830,9 +5194,21 @@ mod generated_app {
         pub struct ListAsChoicesInput {
         }
     }
+    impl App {
+        pub fn list_as_choices(
+            &self,
+            now: u64,
+            seed: u64,
+            input: ListAsChoicesInput,
+        ) -> Reply<ListAsChoicesAnswer, ListAsChoicesError> {
+            self.run_read_request(now, seed, input, request_list_as_choices, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_list_as_choices(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         ListAsChoicesInput {}: ListAsChoicesInput,
     ) -> Result<RequestEnd<ListAsChoicesAnswer, Code>, Exit> {
         let result = view_wrapped_choices(cx, flow, runtime::normalize_set(vec![3usize, 3usize]))?;
@@ -4848,9 +5224,21 @@ mod generated_app {
             username: crate::accounting::values::Name => required("username"),
         }
     }
+    impl App {
+        pub fn resolve_account(
+            &self,
+            now: u64,
+            seed: u64,
+            input: ResolveAccountInput,
+        ) -> Reply<ResolveAccountAnswer, ResolveAccountError> {
+            self.run_read_request(now, seed, input, request_resolve_account, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_resolve_account(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         ResolveAccountInput { username }: ResolveAccountInput,
     ) -> Result<RequestEnd<ResolveAccountAnswer, Code>, Exit> {
         let user = (accounting_query_user(cx, flow, runtime::owned(&username))?)
@@ -4866,9 +5254,26 @@ mod generated_app {
             body: crate::posting::values::Body => required("body"),
         }
     }
+    impl App {
+        pub fn create_announcement(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: CreateAnnouncementInput,
+        ) -> Reply<CreateAnnouncementAnswer, CreateAnnouncementError> {
+            self.run_write_request(
+                "createAnnouncement",
+                now,
+                seed,
+                input,
+                request_create_announcement,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_create_announcement(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         CreateAnnouncementInput { author, body }: CreateAnnouncementInput,
     ) -> Result<RequestEnd<CreateAnnouncementAnswer, Code>, Exit> {
         let post = {
@@ -4889,9 +5294,21 @@ mod generated_app {
         pub struct AnnouncementsInput {
         }
     }
+    impl App {
+        pub fn announcements(
+            &self,
+            now: u64,
+            seed: u64,
+            input: AnnouncementsInput,
+        ) -> Reply<AnnouncementsAnswer, AnnouncementsError> {
+            self.run_read_request(now, seed, input, request_announcements, |answer, _, _| {
+                answer
+            })
+        }
+    }
     fn request_announcements(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         AnnouncementsInput {}: AnnouncementsInput,
     ) -> Result<RequestEnd<AnnouncementsAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_all_announcements(cx, flow)?))
@@ -4904,9 +5321,26 @@ mod generated_app {
             category: TopicsCategoryId => required("category"),
         }
     }
+    impl App {
+        pub fn rename_and_reject(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: RenameAndRejectInput,
+        ) -> Reply<RenameAndRejectAnswer, RenameAndRejectError> {
+            self.run_write_request(
+                "renameAndReject",
+                now,
+                seed,
+                input,
+                request_rename_and_reject,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_rename_and_reject(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RenameAndRejectInput { category }: RenameAndRejectInput,
     ) -> Result<RequestEnd<RenameAndRejectAnswer, Code>, Exit> {
         runtime::request_action(topics_call_rename(
@@ -4928,9 +5362,26 @@ mod generated_app {
             subject: AccountingUserId => required("subject"),
         }
     }
+    impl App {
+        pub fn begin_session(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: BeginSessionInput,
+        ) -> Reply<BeginSessionAnswer, BeginSessionError> {
+            self.run_write_request(
+                "beginSession",
+                now,
+                seed,
+                input,
+                request_begin_session,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_begin_session(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         BeginSessionInput { subject }: BeginSessionInput,
     ) -> Result<RequestEnd<BeginSessionAnswer, Code>, Exit> {
         let token = runtime::request_action(sessioning_call_start(
@@ -4949,9 +5400,26 @@ mod generated_app {
             body: crate::posting::values::Body => required("body"),
         }
     }
+    impl App {
+        pub fn reject_after_enqueue(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: RejectAfterEnqueueInput,
+        ) -> Reply<RejectAfterEnqueueAnswer, RejectAfterEnqueueError> {
+            self.run_write_request(
+                "rejectAfterEnqueue",
+                now,
+                seed,
+                input,
+                request_reject_after_enqueue,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_reject_after_enqueue(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RejectAfterEnqueueInput { author, body }: RejectAfterEnqueueInput,
     ) -> Result<RequestEnd<RejectAfterEnqueueAnswer, Code>, Exit> {
         let _post = {
@@ -4974,9 +5442,26 @@ mod generated_app {
             body: crate::posting::values::Body => required("body"),
         }
     }
+    impl App {
+        pub fn discard_after_enqueue(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: DiscardAfterEnqueueInput,
+        ) -> Reply<DiscardAfterEnqueueAnswer, DiscardAfterEnqueueError> {
+            self.run_write_request(
+                "discardAfterEnqueue",
+                now,
+                seed,
+                input,
+                request_discard_after_enqueue,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_discard_after_enqueue(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         DiscardAfterEnqueueInput { author, body }: DiscardAfterEnqueueInput,
     ) -> Result<RequestEnd<DiscardAfterEnqueueAnswer, Code>, Exit> {
         let _ = runtime::request_action(posting_call_create(
@@ -4996,9 +5481,26 @@ mod generated_app {
             body: crate::posting::values::Body => required("body"),
         }
     }
+    impl App {
+        pub fn edit_post(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: EditPostInput,
+        ) -> Reply<EditPostAnswer, EditPostError> {
+            self.run_write_request(
+                "editPost",
+                now,
+                seed,
+                input,
+                request_edit_post,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_edit_post(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         EditPostInput { post, body }: EditPostInput,
     ) -> Result<RequestEnd<EditPostAnswer, Code>, Exit> {
         runtime::request_action(posting_call_edit(
@@ -5017,9 +5519,19 @@ mod generated_app {
             post: PostingPostId => required("post"),
         }
     }
+    impl App {
+        pub fn body_of(
+            &self,
+            now: u64,
+            seed: u64,
+            input: BodyOfInput,
+        ) -> Reply<BodyOfAnswer, BodyOfError> {
+            self.run_read_request(now, seed, input, request_body_of, |answer, _, _| answer)
+        }
+    }
     fn request_body_of(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         BodyOfInput { post }: BodyOfInput,
     ) -> Result<RequestEnd<BodyOfAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(posting_query_body_of(
@@ -5036,9 +5548,25 @@ mod generated_app {
             post: PostingPostId => required("post"),
         }
     }
+    impl App {
+        pub fn read_body_using_code(
+            &self,
+            now: u64,
+            seed: u64,
+            input: ReadBodyUsingCodeInput,
+        ) -> Reply<ReadBodyUsingCodeAnswer, ReadBodyUsingCodeError> {
+            self.run_read_request(
+                now,
+                seed,
+                input,
+                request_read_body_using_code,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_read_body_using_code(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         ReadBodyUsingCodeInput { post }: ReadBodyUsingCodeInput,
     ) -> Result<RequestEnd<ReadBodyUsingCodeAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_body_using_code(cx, flow, post)?))
@@ -5051,9 +5579,25 @@ mod generated_app {
             post: PostingPostId => required("post"),
         }
     }
+    impl App {
+        pub fn body_from_lookup(
+            &self,
+            now: u64,
+            seed: u64,
+            input: BodyFromLookupInput,
+        ) -> Reply<BodyFromLookupAnswer, BodyFromLookupError> {
+            self.run_read_request(
+                now,
+                seed,
+                input,
+                request_body_from_lookup,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_body_from_lookup(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         BodyFromLookupInput { post }: BodyFromLookupInput,
     ) -> Result<RequestEnd<BodyFromLookupAnswer, Code>, Exit> {
         Ok(RequestEnd::Answer(view_filtered_bodies(cx, flow, post)?))
@@ -5066,9 +5610,25 @@ mod generated_app {
             post: Option<PostingPostId> => optional("post") => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<Option<PostingPostId> as ::engine::wire::Wire>::shape())),
         }
     }
+    impl App {
+        pub fn body_when_present(
+            &self,
+            now: u64,
+            seed: u64,
+            input: BodyWhenPresentInput,
+        ) -> Reply<BodyWhenPresentAnswer, BodyWhenPresentError> {
+            self.run_read_request(
+                now,
+                seed,
+                input,
+                request_body_when_present,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_body_when_present(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &Flow<'_>,
         BodyWhenPresentInput { post }: BodyWhenPresentInput,
     ) -> Result<RequestEnd<BodyWhenPresentAnswer, Code>, Exit> {
         let body = (view_maybe_body(cx, flow, post)?).map(|row| row.body);
@@ -5082,9 +5642,26 @@ mod generated_app {
             name: crate::accounting::values::Name => required("name"),
         }
     }
+    impl App {
+        pub fn register_or_none(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: RegisterOrNoneInput,
+        ) -> Reply<RegisterOrNoneAnswer, RegisterOrNoneError> {
+            self.run_write_request(
+                "registerOrNone",
+                now,
+                seed,
+                input,
+                request_register_or_none,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_register_or_none(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RegisterOrNoneInput { name }: RegisterOrNoneInput,
     ) -> Result<RequestEnd<RegisterOrNoneAnswer, Code>, Exit> {
         let (user,) = 'step: {
@@ -5123,9 +5700,26 @@ mod generated_app {
             name: crate::accounting::values::Name => required("name"),
         }
     }
+    impl App {
+        pub fn register_and_ignore(
+            &mut self,
+            now: u64,
+            seed: u64,
+            input: RegisterAndIgnoreInput,
+        ) -> Reply<RegisterAndIgnoreAnswer, RegisterAndIgnoreError> {
+            self.run_write_request(
+                "registerAndIgnore",
+                now,
+                seed,
+                input,
+                request_register_and_ignore,
+                |answer, _, _| answer,
+            )
+        }
+    }
     fn request_register_and_ignore(
         cx: &Cx<'_>,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         RegisterAndIgnoreInput { name }: RegisterAndIgnoreInput,
     ) -> Result<RequestEnd<RegisterAndIgnoreAnswer, Code>, Exit> {
         let (_,) = 'step: {
@@ -5145,413 +5739,1213 @@ mod generated_app {
         };
         Ok(RequestEnd::Answer(RegisterAndIgnoreAnswerRow { name }))
     }
-    request_runtime::declare! {
-        register(RegisterInput, RegisterAnswer, RegisterError) => request_register {
-            name: "register",
-            address: "register",
-            errors: ["BadInput", "RegistrationFailed"],
-            committed_errors: [],
-            answer: <RegisterAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        publish(PublishInput, PublishAnswer, PublishError) => request_publish {
-            name: "publish",
-            address: "/posts/publish",
-            errors: ["BadInput", "NotSignedIn", "PostMissing", "Forbidden", "AlreadyPublished"],
-            committed_errors: [],
-            answer: <PublishAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        read_post(ReadPostInput, ReadPostAnswer, ReadPostError) => request_read_post {
-            name: "readPost",
-            address: "readPost",
-            errors: ["BadInput", "PostMissing"],
-            committed_errors: [],
-            answer: <ReadPostAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        feed(FeedInput, FeedAnswer, FeedError) => request_feed {
-            name: "feed",
-            address: "feed",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <FeedAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        label(LabelInput, LabelAnswer, LabelError) => request_label {
-            name: "label",
-            address: "label",
-            errors: ["BadInput", "CategoryRequired", "CategoryMissing"],
-            committed_errors: ["CategoryMissing"],
-            answer: <LabelAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        clear_labels(ClearLabelsInput, ClearLabelsAnswer, ClearLabelsError) => request_clear_labels {
-            name: "clearLabels",
-            address: "clearLabels",
-            errors: ["BadInput", "CategoryNotFound"],
-            committed_errors: [],
-            answer: <ClearLabelsAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        current(CurrentInput, CurrentAnswer, CurrentError) => request_current {
-            name: "current",
-            address: "current",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <CurrentAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        _self(SelfInput, SelfAnswer, SelfError) => request_self {
-            name: "self",
-            address: "self",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <SelfAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        using_code(UsingCodeInput, UsingCodeAnswer, UsingCodeError) => request_using_code {
-            name: "usingCode",
-            address: "usingCode",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <UsingCodeAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        create_post(CreatePostInput, CreatePostAnswer, CreatePostError) => request_create_post {
-            name: "createPost",
-            address: "createPost",
-            errors: ["BadInput", "UnknownAuthor"],
-            committed_errors: [],
-            answer: <CreatePostAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        echo_items(EchoItemsInput, EchoItemsAnswer, EchoItemsError) => request_echo_items {
-            name: "echoItems",
-            address: "echoItems",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <EchoItemsAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        count_choices(CountChoicesInput, CountChoicesAnswer, CountChoicesError) => request_count_choices {
-            name: "countChoices",
-            address: "countChoices",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <CountChoicesAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [choices: runtime::normalize_set],
-        },
-        same_choices(SameChoicesInput, SameChoicesAnswer, SameChoicesError) => request_same_choices {
-            name: "sameChoices",
-            address: "sameChoices",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <SameChoicesAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [left: runtime::normalize_set, right: runtime::normalize_set],
-        },
-        ranked_probe(RankedProbeInput, RankedProbeAnswer, RankedProbeError) => request_ranked_probe {
-            name: "rankedProbe",
-            address: "rankedProbe",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <RankedProbeAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        contains_number(ContainsNumberInput, ContainsNumberAnswer, ContainsNumberError) => request_contains_number {
-            name: "containsNumber",
-            address: "containsNumber",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <ContainsNumberAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        skipped_total(SkippedTotalInput, SkippedTotalAnswer, SkippedTotalError) => request_skipped_total {
-            name: "skippedTotal",
-            address: "skippedTotal",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <SkippedTotalAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        broken_query(BrokenQueryInput, BrokenQueryAnswer, BrokenQueryError) => request_broken_query {
-            name: "brokenQuery",
-            address: "brokenQuery",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <BrokenQueryAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        count_posts(CountPostsInput, CountPostsAnswer, CountPostsError) => request_count_posts {
-            name: "countPosts",
-            address: "countPosts",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <CountPostsAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        without_reactions_field(WithoutReactionsFieldInput, WithoutReactionsFieldAnswer, WithoutReactionsFieldError) => request_without_reactions_field {
-            name: "withoutReactions",
-            address: "withoutReactions",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <WithoutReactionsFieldAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        read_view_field(ReadViewFieldInput, ReadViewFieldAnswer, ReadViewFieldError) => request_read_view_field {
-            name: "readView",
-            address: "readView",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <ReadViewFieldAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        run_request_field(RunRequestFieldInput, RunRequestFieldAnswer, RunRequestFieldError) => request_run_request_field {
-            name: "runRequest",
-            address: "runRequest",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <RunRequestFieldAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        run_after_field(RunAfterFieldInput, RunAfterFieldAnswer, RunAfterFieldError) => request_run_after_field {
-            name: "runAfter",
-            address: "runAfter",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <RunAfterFieldAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        compare_wrapped(CompareWrappedInput, CompareWrappedAnswer, CompareWrappedError) => request_compare_wrapped {
-            name: "compareWrapped",
-            address: "compareWrapped",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <CompareWrappedAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [left: runtime::normalize_set, right: runtime::normalize_set],
-        },
-        named_view_rows(NamedViewRowsInput, NamedViewRowsAnswer, NamedViewRowsError) => request_named_view_rows {
-            name: "namedViewRows",
-            address: "namedViewRows",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <NamedViewRowsAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        unnamed_query_values(UnnamedQueryValuesInput, UnnamedQueryValuesAnswer, UnnamedQueryValuesError) => request_unnamed_query_values {
-            name: "unnamedQueryValues",
-            address: "unnamedQueryValues",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <UnnamedQueryValuesAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        flat_expression_rows(FlatExpressionRowsInput, FlatExpressionRowsAnswer, FlatExpressionRowsError) => request_flat_expression_rows {
-            name: "flatExpressionRows",
-            address: "flatExpressionRows",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <FlatExpressionRowsAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        end(EndInput, EndAnswer, EndError) => request_end {
-            name: "end",
-            address: "end",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <EndAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        replace_body(ReplaceBodyInput, ReplaceBodyAnswer, ReplaceBodyError) => request_replace_body {
-            name: "replaceBody",
-            address: "replaceBody",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <ReplaceBodyAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        record_choices(RecordChoicesInput, RecordChoicesAnswer, RecordChoicesError) => request_record_choices {
-            name: "recordChoices",
-            address: "recordChoices",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <RecordChoicesAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [choices: runtime::normalize_set],
-        },
-        list_as_choices(ListAsChoicesInput, ListAsChoicesAnswer, ListAsChoicesError) => request_list_as_choices {
-            name: "listAsChoices",
-            address: "listAsChoices",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <ListAsChoicesAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        resolve_account(ResolveAccountInput, ResolveAccountAnswer, ResolveAccountError) => request_resolve_account {
-            name: "resolveAccount",
-            address: "/auth/resolve",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <ResolveAccountAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        create_announcement(CreateAnnouncementInput, CreateAnnouncementAnswer, CreateAnnouncementError) => request_create_announcement {
-            name: "createAnnouncement",
-            address: "createAnnouncement",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <CreateAnnouncementAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        announcements(AnnouncementsInput, AnnouncementsAnswer, AnnouncementsError) => request_announcements {
-            name: "announcements",
-            address: "announcements",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <AnnouncementsAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        rename_and_reject(RenameAndRejectInput, RenameAndRejectAnswer, RenameAndRejectError) => request_rename_and_reject {
-            name: "renameAndReject",
-            address: "renameAndReject",
-            errors: ["BadInput", "CategoryNotFound", "CategoryRenamed"],
-            committed_errors: ["CategoryRenamed"],
-            answer: <RenameAndRejectAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        begin_session(BeginSessionInput, BeginSessionAnswer, BeginSessionError) => request_begin_session {
-            name: "beginSession",
-            address: "beginSession",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <BeginSessionAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        reject_after_enqueue(RejectAfterEnqueueInput, RejectAfterEnqueueAnswer, RejectAfterEnqueueError) => request_reject_after_enqueue {
-            name: "rejectAfterEnqueue",
-            address: "rejectAfterEnqueue",
-            errors: ["BadInput", "DeliberateRejection"],
-            committed_errors: ["DeliberateRejection"],
-            answer: <RejectAfterEnqueueAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        discard_after_enqueue(DiscardAfterEnqueueInput, DiscardAfterEnqueueAnswer, DiscardAfterEnqueueError) => request_discard_after_enqueue {
-            name: "discardAfterEnqueue",
-            address: "discardAfterEnqueue",
-            errors: ["BadInput", "DeliberateRejection"],
-            committed_errors: [],
-            answer: <DiscardAfterEnqueueAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        edit_post(EditPostInput, EditPostAnswer, EditPostError) => request_edit_post {
-            name: "editPost",
-            address: "editPost",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <EditPostAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        body_of(BodyOfInput, BodyOfAnswer, BodyOfError) => request_body_of {
-            name: "bodyOf",
-            address: "bodyOf",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <BodyOfAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        read_body_using_code(ReadBodyUsingCodeInput, ReadBodyUsingCodeAnswer, ReadBodyUsingCodeError) => request_read_body_using_code {
-            name: "readBodyUsingCode",
-            address: "readBodyUsingCode",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <ReadBodyUsingCodeAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        body_from_lookup(BodyFromLookupInput, BodyFromLookupAnswer, BodyFromLookupError) => request_body_from_lookup {
-            name: "bodyFromLookup",
-            address: "bodyFromLookup",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <BodyFromLookupAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        body_when_present(BodyWhenPresentInput, BodyWhenPresentAnswer, BodyWhenPresentError) => request_body_when_present {
-            name: "bodyWhenPresent",
-            address: "bodyWhenPresent",
-            errors: ["BadInput", "PostNotFound"],
-            committed_errors: [],
-            answer: <BodyWhenPresentAnswer as Wire>::shape(),
-            writes: false,
-            normalize: [],
-        },
-        register_or_none(RegisterOrNoneInput, RegisterOrNoneAnswer, RegisterOrNoneError) => request_register_or_none {
-            name: "registerOrNone",
-            address: "registerOrNone",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <RegisterOrNoneAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-        register_and_ignore(RegisterAndIgnoreInput, RegisterAndIgnoreAnswer, RegisterAndIgnoreError) => request_register_and_ignore {
-            name: "registerAndIgnore",
-            address: "registerAndIgnore",
-            errors: ["BadInput"],
-            committed_errors: [],
-            answer: <RegisterAndIgnoreAnswer as Wire>::shape(),
-            writes: true,
-            normalize: [],
-        },
-    }
-    type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
+    pub static REQUESTS: ::std::sync::LazyLock<::std::boxed::Box<[::engine::Request<App>]>> =
+        ::std::sync::LazyLock::new(|| {
+            ::std::boxed::Box::new([
+                ::engine::Request::write(
+                    "register",
+                    "register",
+                    &["BadInput", "RegistrationFailed"],
+                    <RegisterInput as Wire>::shape(),
+                    <RegisterAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RegisterInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "register",
+                            now,
+                            seed,
+                            input,
+                            request_register,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "publish",
+                    "/posts/publish",
+                    &[
+                        "BadInput",
+                        "NotSignedIn",
+                        "PostMissing",
+                        "Forbidden",
+                        "AlreadyPublished",
+                    ],
+                    <PublishInput as Wire>::shape(),
+                    <PublishAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = PublishInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "publish",
+                            now,
+                            seed,
+                            input,
+                            request_publish,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "readPost",
+                    "readPost",
+                    &["BadInput", "PostMissing"],
+                    <ReadPostInput as Wire>::shape(),
+                    <ReadPostAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ReadPostInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_read_post,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "feed",
+                    "feed",
+                    &["BadInput"],
+                    <FeedInput as Wire>::shape(),
+                    <FeedAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = FeedInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(now, seed, input, request_feed, runtime::encode_answer)
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "label",
+                    "label",
+                    &["BadInput", "CategoryRequired", "CategoryMissing"],
+                    <LabelInput as Wire>::shape(),
+                    <LabelAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = LabelInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "label",
+                            now,
+                            seed,
+                            input,
+                            request_label,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&["CategoryMissing"]),
+                ::engine::Request::write(
+                    "clearLabels",
+                    "clearLabels",
+                    &["BadInput", "CategoryNotFound"],
+                    <ClearLabelsInput as Wire>::shape(),
+                    <ClearLabelsAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ClearLabelsInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "clearLabels",
+                            now,
+                            seed,
+                            input,
+                            request_clear_labels,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "current",
+                    "current",
+                    &["BadInput"],
+                    <CurrentInput as Wire>::shape(),
+                    <CurrentAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = CurrentInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_current,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "self",
+                    "self",
+                    &["BadInput"],
+                    <SelfInput as Wire>::shape(),
+                    <SelfAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = SelfInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(now, seed, input, request_self, runtime::encode_answer)
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "usingCode",
+                    "usingCode",
+                    &["BadInput", "PostNotFound"],
+                    <UsingCodeInput as Wire>::shape(),
+                    <UsingCodeAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = UsingCodeInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_using_code,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "createPost",
+                    "createPost",
+                    &["BadInput", "UnknownAuthor"],
+                    <CreatePostInput as Wire>::shape(),
+                    <CreatePostAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = CreatePostInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "createPost",
+                            now,
+                            seed,
+                            input,
+                            request_create_post,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "echoItems",
+                    "echoItems",
+                    &["BadInput"],
+                    <EchoItemsInput as Wire>::shape(),
+                    <EchoItemsAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = EchoItemsInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_echo_items,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "countChoices",
+                    "countChoices",
+                    &["BadInput"],
+                    <CountChoicesInput as Wire>::shape(),
+                    <CountChoicesAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = CountChoicesInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_count_choices,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "sameChoices",
+                    "sameChoices",
+                    &["BadInput"],
+                    <SameChoicesInput as Wire>::shape(),
+                    <SameChoicesAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = SameChoicesInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_same_choices,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "rankedProbe",
+                    "rankedProbe",
+                    &["BadInput", "PostNotFound"],
+                    <RankedProbeInput as Wire>::shape(),
+                    <RankedProbeAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RankedProbeInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_ranked_probe,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "containsNumber",
+                    "containsNumber",
+                    &["BadInput"],
+                    <ContainsNumberInput as Wire>::shape(),
+                    <ContainsNumberAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ContainsNumberInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_contains_number,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "skippedTotal",
+                    "skippedTotal",
+                    &["BadInput", "PostNotFound"],
+                    <SkippedTotalInput as Wire>::shape(),
+                    <SkippedTotalAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = SkippedTotalInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_skipped_total,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "brokenQuery",
+                    "brokenQuery",
+                    &["BadInput"],
+                    <BrokenQueryInput as Wire>::shape(),
+                    <BrokenQueryAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = BrokenQueryInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_broken_query,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "countPosts",
+                    "countPosts",
+                    &["BadInput"],
+                    <CountPostsInput as Wire>::shape(),
+                    <CountPostsAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = CountPostsInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_count_posts,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "withoutReactions",
+                    "withoutReactions",
+                    &["BadInput"],
+                    <WithoutReactionsFieldInput as Wire>::shape(),
+                    <WithoutReactionsFieldAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = WithoutReactionsFieldInput::decode(input, app.wire())
+                        else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_without_reactions_field,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "readView",
+                    "readView",
+                    &["BadInput"],
+                    <ReadViewFieldInput as Wire>::shape(),
+                    <ReadViewFieldAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ReadViewFieldInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_read_view_field,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "runRequest",
+                    "runRequest",
+                    &["BadInput"],
+                    <RunRequestFieldInput as Wire>::shape(),
+                    <RunRequestFieldAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RunRequestFieldInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_run_request_field,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "runAfter",
+                    "runAfter",
+                    &["BadInput"],
+                    <RunAfterFieldInput as Wire>::shape(),
+                    <RunAfterFieldAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RunAfterFieldInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_run_after_field,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "compareWrapped",
+                    "compareWrapped",
+                    &["BadInput"],
+                    <CompareWrappedInput as Wire>::shape(),
+                    <CompareWrappedAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = CompareWrappedInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_compare_wrapped,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "namedViewRows",
+                    "namedViewRows",
+                    &["BadInput"],
+                    <NamedViewRowsInput as Wire>::shape(),
+                    <NamedViewRowsAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = NamedViewRowsInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_named_view_rows,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "unnamedQueryValues",
+                    "unnamedQueryValues",
+                    &["BadInput"],
+                    <UnnamedQueryValuesInput as Wire>::shape(),
+                    <UnnamedQueryValuesAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = UnnamedQueryValuesInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_unnamed_query_values,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "flatExpressionRows",
+                    "flatExpressionRows",
+                    &["BadInput"],
+                    <FlatExpressionRowsInput as Wire>::shape(),
+                    <FlatExpressionRowsAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = FlatExpressionRowsInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_flat_expression_rows,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "end",
+                    "end",
+                    &["BadInput"],
+                    <EndInput as Wire>::shape(),
+                    <EndAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = EndInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(now, seed, input, request_end, runtime::encode_answer)
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "replaceBody",
+                    "replaceBody",
+                    &["BadInput", "PostNotFound"],
+                    <ReplaceBodyInput as Wire>::shape(),
+                    <ReplaceBodyAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ReplaceBodyInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "replaceBody",
+                            now,
+                            seed,
+                            input,
+                            request_replace_body,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "recordChoices",
+                    "recordChoices",
+                    &["BadInput"],
+                    <RecordChoicesInput as Wire>::shape(),
+                    <RecordChoicesAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RecordChoicesInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "recordChoices",
+                            now,
+                            seed,
+                            input,
+                            request_record_choices,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "listAsChoices",
+                    "listAsChoices",
+                    &["BadInput"],
+                    <ListAsChoicesInput as Wire>::shape(),
+                    <ListAsChoicesAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ListAsChoicesInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_list_as_choices,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "resolveAccount",
+                    "/auth/resolve",
+                    &["BadInput"],
+                    <ResolveAccountInput as Wire>::shape(),
+                    <ResolveAccountAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ResolveAccountInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_resolve_account,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "createAnnouncement",
+                    "createAnnouncement",
+                    &["BadInput"],
+                    <CreateAnnouncementInput as Wire>::shape(),
+                    <CreateAnnouncementAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = CreateAnnouncementInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "createAnnouncement",
+                            now,
+                            seed,
+                            input,
+                            request_create_announcement,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "announcements",
+                    "announcements",
+                    &["BadInput"],
+                    <AnnouncementsInput as Wire>::shape(),
+                    <AnnouncementsAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = AnnouncementsInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_announcements,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "renameAndReject",
+                    "renameAndReject",
+                    &["BadInput", "CategoryNotFound", "CategoryRenamed"],
+                    <RenameAndRejectInput as Wire>::shape(),
+                    <RenameAndRejectAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RenameAndRejectInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "renameAndReject",
+                            now,
+                            seed,
+                            input,
+                            request_rename_and_reject,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&["CategoryRenamed"]),
+                ::engine::Request::write(
+                    "beginSession",
+                    "beginSession",
+                    &["BadInput"],
+                    <BeginSessionInput as Wire>::shape(),
+                    <BeginSessionAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = BeginSessionInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "beginSession",
+                            now,
+                            seed,
+                            input,
+                            request_begin_session,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "rejectAfterEnqueue",
+                    "rejectAfterEnqueue",
+                    &["BadInput", "DeliberateRejection"],
+                    <RejectAfterEnqueueInput as Wire>::shape(),
+                    <RejectAfterEnqueueAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RejectAfterEnqueueInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "rejectAfterEnqueue",
+                            now,
+                            seed,
+                            input,
+                            request_reject_after_enqueue,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&["DeliberateRejection"]),
+                ::engine::Request::write(
+                    "discardAfterEnqueue",
+                    "discardAfterEnqueue",
+                    &["BadInput", "DeliberateRejection"],
+                    <DiscardAfterEnqueueInput as Wire>::shape(),
+                    <DiscardAfterEnqueueAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = DiscardAfterEnqueueInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "discardAfterEnqueue",
+                            now,
+                            seed,
+                            input,
+                            request_discard_after_enqueue,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "editPost",
+                    "editPost",
+                    &["BadInput", "PostNotFound"],
+                    <EditPostInput as Wire>::shape(),
+                    <EditPostAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = EditPostInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "editPost",
+                            now,
+                            seed,
+                            input,
+                            request_edit_post,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "bodyOf",
+                    "bodyOf",
+                    &["BadInput", "PostNotFound"],
+                    <BodyOfInput as Wire>::shape(),
+                    <BodyOfAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = BodyOfInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_body_of,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "readBodyUsingCode",
+                    "readBodyUsingCode",
+                    &["BadInput", "PostNotFound"],
+                    <ReadBodyUsingCodeInput as Wire>::shape(),
+                    <ReadBodyUsingCodeAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = ReadBodyUsingCodeInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_read_body_using_code,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "bodyFromLookup",
+                    "bodyFromLookup",
+                    &["BadInput"],
+                    <BodyFromLookupInput as Wire>::shape(),
+                    <BodyFromLookupAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = BodyFromLookupInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_body_from_lookup,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::read(
+                    "bodyWhenPresent",
+                    "bodyWhenPresent",
+                    &["BadInput", "PostNotFound"],
+                    <BodyWhenPresentInput as Wire>::shape(),
+                    <BodyWhenPresentAnswer as Wire>::shape(),
+                    |app: &App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = BodyWhenPresentInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_read_request(
+                            now,
+                            seed,
+                            input,
+                            request_body_when_present,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "registerOrNone",
+                    "registerOrNone",
+                    &["BadInput"],
+                    <RegisterOrNoneInput as Wire>::shape(),
+                    <RegisterOrNoneAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RegisterOrNoneInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "registerOrNone",
+                            now,
+                            seed,
+                            input,
+                            request_register_or_none,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+                ::engine::Request::write(
+                    "registerAndIgnore",
+                    "registerAndIgnore",
+                    &["BadInput"],
+                    <RegisterAndIgnoreInput as Wire>::shape(),
+                    <RegisterAndIgnoreAnswer as Wire>::shape(),
+                    |app: &mut App, now, seed, input| {
+                        if let Some(fault) = app.stopped().cloned() {
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                now.max(app.store.committed_now()),
+                                seed,
+                            ));
+                        }
+                        let Ok(input) = RegisterAndIgnoreInput::decode(input, app.wire()) else {
+                            return Reply::Failed("BadInput");
+                        };
+                        app.run_write_request(
+                            "registerAndIgnore",
+                            now,
+                            seed,
+                            input,
+                            request_register_and_ignore,
+                            runtime::encode_answer,
+                        )
+                    },
+                )
+                .with_committed_errors(&[]),
+            ])
+        });
+    type WriteRequest<I, A> =
+        fn(&Cx<'_>, &mut Flow<'static>, I) -> Result<RequestEnd<A, Code>, Exit>;
     impl App {
-        fn run_request<I, A, B>(
+        fn run_write_request<I, A, B>(
             &mut self,
             name: &str,
             now: u64,
             seed: u64,
             input: I,
-            run: RunRequest<I, A>,
+            run: WriteRequest<I, A>,
             answer: impl FnOnce(A, &WireCx, &Flow) -> B,
         ) -> Reply<B, Code> {
             let cx = Cx {
@@ -5572,67 +6966,38 @@ mod generated_app {
             Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
         }
     }
-    mod request_runtime {
-        use super::*;
-        pub(super) fn dispatch<I: Wire, A: Wire>(
-            app: &mut App,
-            name: &str,
+    type ReadRequest<I, A> = fn(&Cx<'_>, &Flow<'_>, I) -> Result<RequestEnd<A, Code>, Exit>;
+    impl App {
+        fn run_read_request<I, A, B>(
+            &self,
             now: u64,
             seed: u64,
-            input: &Value,
-            run: RunRequest<I, A>,
-        ) -> Reply<Value, Code> {
-            if let Some(fault) = app.stopped().cloned() {
-                return Reply::Faulted(app.traces.record(fault, now, seed));
-            }
-            let Ok(input) = I::decode(input, app.wire()) else {
-                return Reply::Failed("BadInput");
+            input: I,
+            run: ReadRequest<I, A>,
+            answer: impl FnOnce(A, &WireCx, &Flow) -> B,
+        ) -> Reply<B, Code> {
+            let now = now.max(self.store.committed_now());
+            let cx = Cx {
+                states: &self.states,
+                concepts: &self.concepts,
+                wire: &self.wire,
+                after: &self.after,
             };
-            app.run_request(name, now, seed, input, run, runtime::encode_answer)
-        }
-        macro_rules! declare {
-    ($(
-        $method:ident ($input:ident, $answer:ident, $error:ident) => $body:ident {
-            name: $name:literal,
-            address: $address:literal,
-            errors: [$($code:literal),*],
-            committed_errors: [$($committed:literal),*],
-            answer: $answer_shape:expr,
-            writes: $writes:literal,
-            normalize: [$($field:ident: $normalize:path),*],
-        }
-    ),* $(,)?) => {
-        impl App {
-            $(
-                pub fn $method(&mut self, now: u64, seed: u64, input: $input) -> Reply<$answer, $error> {
-                    self.run_request($name, now, seed, request_runtime::declare!(@normalize input [$($field: $normalize),*]), $body, |answer, _, _| answer)
+            let result = self.store.read(now, |flow| {
+                let result = run(&cx, flow, input);
+                match runtime::request_end(flow, result)? {
+                    RequestEnd::Answer(value) => {
+                        Ok(RequestEnd::Answer(answer(value, cx.wire, flow)))
+                    }
+                    RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
                 }
-            )*
+            });
+            Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
         }
-
-        pub static REQUESTS: ::std::sync::LazyLock<::std::boxed::Box<[::engine::Request<App>]>> =
-            ::std::sync::LazyLock::new(|| ::std::boxed::Box::new([
-                $(
-                    ::engine::Request::new(
-                        $name, $address, &[$($code),*], <$input as Wire>::shape(), $answer_shape, $writes,
-                        |app, now, seed, input| request_runtime::dispatch(app, $name, now, seed, input, $body),
-                    ).with_committed_errors(&[$($committed),*])
-                ),*
-            ]));
-    };
-    (@normalize $input:ident []) => { $input };
-    (@normalize $input:ident [$($field:ident: $normalize:path),+]) => {{
-        let mut $input = $input;
-        $($input.$field = $normalize($input.$field);)+
-        $input
-    }};
-}
-
-        pub(super) use declare;
     }
     impl App {
         fn read_view<T>(
-            &mut self,
+            &self,
             now: u64,
             read: impl FnOnce(&Cx<'_>, &Flow) -> Result<T, NotFound>,
         ) -> Result<T, NotFound> {
@@ -6072,7 +7437,11 @@ mod generated_app {
     pub use runtime::AfterOutcome;
     pub use runtime::FailedAfter;
     type AfterQueue = runtime::AfterQueue<AfterRun>;
-    fn run_after_payload(cx: &Cx<'_>, flow: &mut Flow, run: &AfterRun) -> Result<(), Exit> {
+    fn run_after_payload(
+        cx: &Cx<'_>,
+        flow: &mut Flow<'static>,
+        run: &AfterRun,
+    ) -> Result<(), Exit> {
         match run {
             AfterRun::LabelPublishedPosts { post, published_at } => {
                 flow.in_reaction("LabelPublishedPosts", |flow| {
@@ -6143,12 +7512,12 @@ mod generated_app {
         }
     }
     impl App {
-        pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> {
-            self.after.pending(&mut self.store)
+        pub fn pending_after(&self) -> Result<Vec<AfterRun>, Fault> {
+            self.after.pending(&self.store)
         }
 
-        pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> {
-            self.after.failed(&mut self.store)
+        pub fn failed_after(&self) -> Result<Vec<FailedAfter>, Fault> {
+            self.after.failed(&self.store)
         }
 
         pub fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
@@ -6167,7 +7536,7 @@ mod generated_app {
             };
             self.after.drain_with(
                 &mut self.store,
-                &mut self.traces,
+                &self.traces,
                 next,
                 &self.wire,
                 AfterRun::reaction,

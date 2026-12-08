@@ -18,16 +18,21 @@ With this contract, `POST /api/register` with JSON `{"name":"ari"}` returns
 
 To seed the app or run an admin operation, take the `WriterHandle` from
 `Settings::on_listening` and call `writer.run(|app, now, seed| ...)` after
-readiness. The call blocks for its result and shares the HTTP queue.
-It returns `RunError::Full` if that queue is full. A callback starts at a
-durability barrier and its writes sync as they commit, so it can safely call
-`app.checkpoint()` or run multiple flows. The writer drains
+readiness. The call blocks for its result and uses the write queue. The callback starts
+at a durability barrier and its writes sync before its result is returned.
+Use `writer.run_shared(|app, now, seed| ...)` for snapshots and other work
+that needs a durability barrier and can use shared app access. A full write
+queue returns `RunError::Full`. The writer drains
 `after` reactions before taking the next job. A callback must finish without
 waiting on other writer work, including work submitted through HTTP or
 through another thread.
 
-With a journal, the writer syncs after a flow if no potential write is
-queued. Under load it syncs when the batch reaches
+Read-only requests run on a pool of threads under shared access.
+`Settings::reader_threads` defaults to the process's available cores minus
+one, with a minimum of one. `Settings::queue_size` applies independently
+to the read and write queues. A full queue returns HTTP 503.
+
+With a journal, the writer syncs after a flow if no write is queued. Under load it syncs when the batch reaches
 `Settings::commit_batch_writes` (64 by default) or its oldest write has
 waited for `Settings::commit_batch_age` (2 ms by default). The writer checks
 the age between flows. Replies wait until all writes they could have seen
@@ -35,7 +40,7 @@ are durable, including reads and refused requests. The shutdown log reports
 journal writes, syncs, and mean writes per sync.
 
 An explicit shutdown future or SIGINT/SIGTERM stops accepting connections,
-drains queued work and after runs, and syncs the final batch. If a sync fails
+drains both queues and after runs, and syncs the final batch. If a sync fails
 or the writer stops unexpectedly, the listener closes. Admitted HTTP requests
 still waiting for a reply receive 500 `InternalError` and writer-handle
 calls still waiting receive `RunError::Stopped`. The server returns an error

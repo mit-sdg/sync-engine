@@ -30,7 +30,7 @@ impl Schedule {
             .spawn(move || {
                 if let Ok(Event::Listening(writer)) = receive.recv() {
                     while let Err(RecvTimeoutError::Timeout) = receive.recv_timeout(POLL) {
-                        match writer.run(move |app, now, _| {
+                        match writer.run_shared(move |app, now, _| {
                             let Some(growth) = app.log_growth() else {
                                 return Ok(None);
                             };

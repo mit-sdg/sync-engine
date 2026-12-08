@@ -191,7 +191,7 @@ impl App<'_> {
             };
             let _ = writeln!(
                 out,
-                "fn then_{name}({then_cx}: &Cx<'_>, {then_flow}: &mut Flow, {case} {{ {fields} }}: {case}{shared_param}{cache_param}) -> Result<(), Exit> {{"
+                "fn then_{name}({then_cx}: &Cx<'_>, {then_flow}: &mut Flow<'static>, {case} {{ {fields} }}: {case}{shared_param}{cache_param}) -> Result<(), Exit> {{"
             );
             for local in shared {
                 let name = body.var(local.id);

@@ -74,7 +74,7 @@ impl Origin {
                 .is_some_and(|last| id.number <= *last)
     }
 
-    pub fn allocate(self, flow: &mut Flow) -> Result<Ref, Fault> {
+    pub fn allocate(self, flow: &mut Flow<'static>) -> Result<Ref, Fault> {
         let Some(counter) = flow.slot_mut(self.counter) else {
             let fault = Fault::at(FaultKind::WrongStore, "identity origin");
             flow.fault(fault.clone());

@@ -240,7 +240,7 @@ fn entropy_does_not_advance_replayable_randomness_or_rewind_at_a_savepoint() {
         Ok(())
     })
     .unwrap();
-    let draw = |flow: &mut Flow| Ok::<_, Fault>(flow.random());
+    let draw = |flow: &mut Flow<'static>| Ok::<_, Fault>(flow.random());
     let first = store.flow(0, 42, draw).unwrap();
     store
         .flow(0, 42, |flow| {
@@ -289,4 +289,34 @@ fn finishing_a_refusal_undoes_only_its_writes_and_preserves_a_recorded_fault() {
         Ok::<_, ()>(())
     });
     assert!(matches!(result, Err(Failure::Fault(fault)) if fault.declaration == "first fault"));
+}
+
+#[test]
+fn shared_reads_have_independent_faults_and_respect_committed_time() {
+    let mut store = Store::new().unwrap();
+    store.flow(70, 0, |_| Ok::<_, ()>(())).unwrap();
+    assert_eq!(
+        store.flow(90, 0, |_| Err::<(), _>("Refused")),
+        Err(Failure::Refused("Refused"))
+    );
+    let overlap = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let failed = scope.spawn(|| {
+            store.read(50, |flow| {
+                assert_eq!(flow.now().0, 70);
+                flow.record_fault(Fault::execution("read fault"));
+                overlap.wait();
+                Ok::<_, ()>(())
+            })
+        });
+        let answered = scope.spawn(|| {
+            store.read(80, |flow| {
+                overlap.wait();
+                assert!(!flow.faulted());
+                Ok::<_, ()>(flow.now().0)
+            })
+        });
+        assert!(matches!(failed.join().unwrap(), Err(Failure::Fault(_))));
+        assert_eq!(answered.join().unwrap(), Ok(80));
+    });
 }

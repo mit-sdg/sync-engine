@@ -460,6 +460,7 @@ const routes = {
   ["panic"]: {
     path: "/api/panic",
     errors: {  },
+    writes: true,
     answer: "null",
   },
   ["topicNames"]: {
@@ -470,6 +471,7 @@ const routes = {
   ["postCount"]: {
     path: "/api/postCount",
     errors: {  },
+    writes: true,
     answer: "integer",
   },
 } as const;

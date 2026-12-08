@@ -162,7 +162,7 @@ pub(crate) fn render(
     };
     let _ = writeln!(
         out,
-        "Ok(Self {{ {fields} }})\n}}\n\npub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {{\nself.relations.check_store(flow, {concept:?})?;\nOk(Tx {{ {state}flow }})\n}}\n\npub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {{\nself.relations.check_read(flow, {concept:?})?;\nOk(ReadTx {{ {state}flow }})\n}}\n"
+        "Ok(Self {{ {fields} }})\n}}\n\npub fn tx<'a>(&'a self, flow: &'a mut engine::Flow<'static>) -> Result<Tx<'a>, engine::Fault> {{\nself.relations.check_store(flow, {concept:?})?;\nOk(Tx {{ {state}flow }})\n}}\n\npub fn read_tx<'a>(&'a self, flow: &'a engine::Flow<'a>) -> Result<ReadTx<'a>, engine::Fault> {{\nself.relations.check_read(flow, {concept:?})?;\nOk(ReadTx {{ {state}flow }})\n}}\n"
     );
     out.push_str("#[cfg(debug_assertions)]\npub fn wrote_between(&self, flow: &engine::Flow, start: engine::Mark, end: engine::Mark) -> bool {\nself.relations.wrote_between(flow, start, end)\n}\n");
     out.push_str("/// The owned sets and seqs and their allocating origins, in declaration order.\npub fn wire_origins(&self) -> impl Iterator<Item = (&'static str, engine::Origin)> + use<> {\n");

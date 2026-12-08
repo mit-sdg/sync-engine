@@ -250,7 +250,8 @@ fn a_failed_after_run_is_archived_and_the_next_run_commits() {
     assert_eq!(failed[0].reaction, "AfterZFails");
     assert_eq!((failed[0].now, failed[0].seed), (22, 3));
     assert!(failed[0].error.contains("DuplicateName"));
-    let dispatch = app.trace(*trace).unwrap().dispatch.as_ref().unwrap();
+    let fault = app.trace(*trace).unwrap();
+    let dispatch = fault.dispatch.as_ref().unwrap();
     assert_eq!(dispatch.reaction_path, ["AfterZFails"]);
     assert_eq!(dispatch.code, "DuplicateName");
     let names: Vec<_> = app
@@ -519,7 +520,7 @@ fn sibling_checks_include_an_explicit_assignment_of_the_existing_value() {
 
 #[test]
 fn generated_names_leave_inputs_visible_in_comprehensions_and_membership() {
-    let mut app = app();
+    let app = app();
     assert_eq!(
         answered(app.echo_items(11, 3, EchoItemsInput { items: vec![3, 4] })).copied,
         [3, 4]
@@ -588,7 +589,7 @@ fn an_optional_argument_skips_a_total_single_column_view() {
 
 #[test]
 fn predicate_sort_keys_still_surface_query_errors() {
-    let mut app = app();
+    let app = app();
     let post =
         PostingPostId::decode(&Value::String("Posting.Posts~999".into()), app.wire()).unwrap();
     assert_eq!(
@@ -703,7 +704,7 @@ fn invariant_computation_in_a_reaction_serves_every_case() {
 
 #[test]
 fn a_nested_total_row_can_read_the_same_outer_value_for_every_case() {
-    let mut app = app();
+    let app = app();
     let rows = app
         .repeated_body(0, posting::values::Body("repeat me".into()))
         .unwrap();
@@ -732,7 +733,7 @@ fn reserved_app_methods_and_same_named_requests_both_compile() {
 
 #[test]
 fn set_equality_and_distinct_are_recursive() {
-    let mut app = app();
+    let app = app();
     let same = answered(app.compare_wrapped(
         0,
         0,
@@ -844,7 +845,7 @@ fn direct_calls_reject_a_parameter_from_another_app() {
 
 #[test]
 fn a_request_named_end_is_distinct_from_runtime_request_completion() {
-    let mut app = app();
+    let app = app();
     assert!(answered(app.end(0, 0, EndInput {})).ok);
 }
 
@@ -870,7 +871,7 @@ fn an_action_part_named_tx_reaches_the_implementation() {
 
 #[test]
 fn a_view_sorts_cases_before_applying_offset_and_limit() {
-    let mut app = app();
+    let app = app();
     let page = app.topic_page(13, 1, 1).unwrap();
     assert_eq!(page.len(), 1);
     assert_eq!(page[0].name.0, "Other");
@@ -919,7 +920,7 @@ fn typed_set_inputs_normalize_and_all_encoded_sets_reject_duplicates() {
 
 #[test]
 fn a_public_view_row_name_does_not_collide_with_another_rows_shape() {
-    let mut app = app();
+    let app = app();
     let row: AuthorBodyRow = app.author_body(0, 4).unwrap();
     assert_eq!(row.size, 4);
 }
@@ -1116,7 +1117,7 @@ fn a_sync_failure_stops_typed_wire_and_direct_calls() {
         register.run(&mut app, 12, 3, &Value::Null),
         Reply::Faulted(_)
     ));
-    assert_eq!(Served::sync(&mut app), Err(stopped.clone()));
+    assert_eq!(Served::sync(&app), Err(stopped.clone()));
     assert_eq!(app.pending_after(), Err(stopped));
     assert!(app.snapshot().is_err());
     assert_eq!(durable.replay().unwrap().changes.len(), 1);

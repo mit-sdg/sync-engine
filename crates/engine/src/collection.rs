@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, ops::Deref};
+use std::borrow::Borrow;
 
 use crate::{
     Flow, Key, KeyPart, Pairs, Ref, Relations, Required, RowRef, Sequence, Set, Single,
@@ -13,8 +13,8 @@ pub enum RowSource<R> {
     Subset(SingleSubset<R>),
 }
 
-impl<R: 'static> RowSource<R> {
-    fn get<'a>(&'a self, flow: &'a Flow) -> Option<&'a R> {
+impl<R: Send + Sync + 'static> RowSource<R> {
+    fn get<'a>(&'a self, flow: &'a Flow<'_>) -> Option<&'a R> {
         match *self {
             Self::Table(table, id) => table.get(flow, id),
             Self::Single(single) => single.get(flow),
@@ -23,7 +23,7 @@ impl<R: 'static> RowSource<R> {
         }
     }
 
-    fn set(&self, flow: &mut Flow, row: R) {
+    fn set(&self, flow: &mut Flow<'static>, row: R) {
         match *self {
             Self::Table(table, id) => table.tx(flow).update_row(id, row),
             Self::Single(single) => single.tx(flow).update_row(row),
@@ -60,10 +60,11 @@ type Project<R, C, K> = for<'r> fn(&'r R, &K) -> Option<&'r C>;
 type ProjectMut<R, C, K> = for<'r> fn(&'r mut R, &K) -> Option<&'r mut C>;
 
 /// A flow's write access to a projected collection.
-pub type FieldTx<'a, R, C, K = ()> = FieldAccess<R, C, K, &'a mut Flow, ProjectMut<R, C, K>>;
+pub type FieldTx<'a, R, C, K = ()> =
+    FieldAccess<R, C, K, &'a mut Flow<'static>, ProjectMut<R, C, K>>;
 
 /// A flow's read access to a projected collection.
-pub type FieldRead<'a, R, C, K = ()> = FieldAccess<R, C, K, &'a Flow, ()>;
+pub type FieldRead<'a, R, C, K = ()> = FieldAccess<R, C, K, &'a Flow<'a>, ()>;
 
 pub struct FieldAccess<R, C, K, F, W> {
     flow: F,
@@ -73,9 +74,9 @@ pub struct FieldAccess<R, C, K, F, W> {
     write: W,
 }
 
-impl<'a, R: Clone + 'static, C, K> FieldTx<'a, R, C, K> {
+impl<'a, R: Clone + Send + Sync + 'static, C, K> FieldTx<'a, R, C, K> {
     pub fn new(
-        flow: &'a mut Flow,
+        flow: &'a mut Flow<'static>,
         row: RowSource<R>,
         keys: K,
         read: Project<R, C, K>,
@@ -109,8 +110,8 @@ impl<'a, R: Clone + 'static, C, K> FieldTx<'a, R, C, K> {
     }
 }
 
-impl<'a, R: 'static, C, K> FieldRead<'a, R, C, K> {
-    pub fn new(flow: &'a Flow, row: RowSource<R>, keys: K, read: Project<R, C, K>) -> Self {
+impl<'a, R: Send + Sync + 'static, C, K> FieldRead<'a, R, C, K> {
+    pub fn new(flow: &'a Flow<'a>, row: RowSource<R>, keys: K, read: Project<R, C, K>) -> Self {
         Self {
             flow,
             row,
@@ -121,13 +122,13 @@ impl<'a, R: 'static, C, K> FieldRead<'a, R, C, K> {
     }
 }
 
-impl<R: 'static, C, K, F: Deref<Target = Flow>, W> FieldAccess<R, C, K, F, W> {
+impl<R: Send + Sync + 'static, C, K, F: crate::flow::FlowAccess, W> FieldAccess<R, C, K, F, W> {
     fn collection(&self) -> Option<&C> {
-        (self.read)(self.row.get(&self.flow)?, &self.keys)
+        (self.read)(self.row.get(self.flow.flow())?, &self.keys)
     }
 }
 
-impl<R: Clone + 'static, T, K> FieldTx<'_, R, Sequence<T>, K> {
+impl<R: Clone + Send + Sync + 'static, T, K> FieldTx<'_, R, Sequence<T>, K> {
     pub fn append(&mut self, element: T) {
         self.change(|seq| seq.append(element));
     }
@@ -143,13 +144,15 @@ impl<R: Clone + 'static, T, K> FieldTx<'_, R, Sequence<T>, K> {
     }
 }
 
-impl<R: 'static, T, K, F: Deref<Target = Flow>, W> FieldAccess<R, Sequence<T>, K, F, W> {
+impl<R: Send + Sync + 'static, T, K, F: crate::flow::FlowAccess, W>
+    FieldAccess<R, Sequence<T>, K, F, W>
+{
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.collection().into_iter().flat_map(Sequence::iter)
     }
 }
 
-impl<R: Clone + 'static, T: Eq, K> FieldTx<'_, R, Set<T>, K> {
+impl<R: Clone + Send + Sync + 'static, T: Eq, K> FieldTx<'_, R, Set<T>, K> {
     #[must_use]
     pub fn add(&mut self, element: T) -> bool {
         self.change(|set| set.insert(element)).unwrap_or(false)
@@ -162,7 +165,9 @@ impl<R: Clone + 'static, T: Eq, K> FieldTx<'_, R, Set<T>, K> {
     }
 }
 
-impl<R: 'static, T: Eq, K, F: Deref<Target = Flow>, W> FieldAccess<R, Set<T>, K, F, W> {
+impl<R: Send + Sync + 'static, T: Eq, K, F: crate::flow::FlowAccess, W>
+    FieldAccess<R, Set<T>, K, F, W>
+{
     pub fn contains(&self, element: impl Borrow<T>) -> bool {
         self.collection()
             .is_some_and(|set| set.contains(element.borrow()))
@@ -173,7 +178,7 @@ impl<R: 'static, T: Eq, K, F: Deref<Target = Flow>, W> FieldAccess<R, Set<T>, K,
     }
 }
 
-impl<R: Clone + 'static, K: Eq, V: PairRow, A> FieldTx<'_, R, Pairs<K, V>, A> {
+impl<R: Clone + Send + Sync + 'static, K: Eq, V: PairRow, A> FieldTx<'_, R, Pairs<K, V>, A> {
     #[must_use]
     pub fn set(&mut self, element: K, fields: V) -> bool {
         self.change(|pairs| pairs.set(element, fields).is_none())
@@ -203,7 +208,7 @@ impl<R: Clone + 'static, K: Eq, V: PairRow, A> FieldTx<'_, R, Pairs<K, V>, A> {
     }
 }
 
-impl<R: 'static, K: Eq + Clone + 'static, V, A> FieldRead<'_, R, Pairs<K, V>, A> {
+impl<R: Send + Sync + 'static, K: Eq + Clone + 'static, V, A> FieldRead<'_, R, Pairs<K, V>, A> {
     pub fn find_pair(
         &self,
         key: Key,
@@ -217,7 +222,7 @@ impl<R: 'static, K: Eq + Clone + 'static, V, A> FieldRead<'_, R, Pairs<K, V>, A>
     }
 }
 
-impl<R: 'static, K: Eq, V: PairRow, A, F: Deref<Target = Flow>, W>
+impl<R: Send + Sync + 'static, K: Eq, V: PairRow, A, F: crate::flow::FlowAccess, W>
     FieldAccess<R, Pairs<K, V>, A, F, W>
 {
     pub fn get(&self, element: impl Borrow<K>) -> Option<V::View<'_>> {

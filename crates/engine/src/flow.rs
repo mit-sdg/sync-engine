@@ -1,8 +1,8 @@
 use std::{
     any::Any,
-    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     marker::PhantomData,
+    sync::OnceLock,
 };
 
 use crate::{
@@ -18,7 +18,7 @@ use crate::{
     wire::WireCx,
 };
 
-type Entropy = Box<dyn FnMut(&mut [u8]) -> Result<(), EntropyUnavailable>>;
+type Entropy = Box<dyn FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync>;
 
 /// The supplied entropy source could not fill a buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,14 +35,15 @@ pub enum Failure<E> {
 }
 
 pub struct Store {
-    transaction: Transaction<[(); 0]>,
+    transaction: Transaction<'static, [(); 0]>,
     installed: BTreeMap<usize, (Relations, Touched)>,
     origins: u32,
     storage: Vec<Storage>,
     relations: Vec<Relations>,
     persistence: Option<Persistence>,
     commit_mode: CommitMode,
-    stopped: Option<Fault>,
+    stopped: OnceLock<Fault>,
+    committed_now: u64,
 }
 
 impl Store {
@@ -54,24 +55,24 @@ impl Store {
     ///
     /// The source must fill the entire buffer before returning success.
     pub fn with_entropy(
-        entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static,
+        entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static,
     ) -> Result<Self, Fault> {
         Ok(Self {
             transaction: Transaction {
                 slots: Slots {
                     namespace: namespace()?,
-                    values: vec![],
+                    values: SlotValues::Owned(Vec::new()),
                 },
                 journal: UndoLog::default(),
                 durable: false,
                 touched: BTreeMap::new(),
-                fault: RefCell::new(None),
+                fault: OnceLock::new(),
                 reaction_path: Vec::new(),
                 #[cfg(debug_assertions)]
                 watch_writes: false,
                 now: Time(0),
                 random: 0,
-                entropy: Box::new(entropy),
+                entropy: Some(Box::new(entropy)),
                 _tail: [],
             },
             installed: BTreeMap::new(),
@@ -80,7 +81,8 @@ impl Store {
             relations: Vec::new(),
             persistence: None,
             commit_mode: CommitMode::Immediate,
-            stopped: None,
+            stopped: OnceLock::new(),
+            committed_now: 0,
         })
     }
 
@@ -89,34 +91,53 @@ impl Store {
         &mut self,
         now: u64,
         seed: u64,
-        action: impl FnOnce(&mut Flow) -> Result<T, E>,
+        action: impl FnOnce(&mut Flow<'static>) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
         self.named_flow("startup", now, seed, action)
     }
 
-    /// Reads at the supplied time without starting a write flow.
+    /// Reads committed state in a flow with its own time and fault record.
     pub fn read<T, E>(
-        &mut self,
+        &self,
         now: u64,
-        read: impl FnOnce(&Flow) -> Result<T, E>,
+        read: impl FnOnce(&Flow<'_>) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        if let Some(fault) = &self.stopped {
+        if let Some(fault) = self.stopped() {
             return Err(Failure::Fault(fault.clone()));
         }
-        let reading = Reading(&mut self.transaction);
-        reading.0.now = Time(now);
-        let result = read(reading.0);
-        if let Some(fault) = reading.0.fault.get_mut().take() {
+        let mut reading = Transaction {
+            slots: Slots {
+                namespace: self.transaction.slots.namespace,
+                values: SlotValues::Shared(self.transaction.slots.values()),
+            },
+            journal: UndoLog::default(),
+            durable: self.transaction.durable,
+            touched: BTreeMap::new(),
+            fault: OnceLock::new(),
+            reaction_path: Vec::new(),
+            #[cfg(debug_assertions)]
+            watch_writes: false,
+            now: Time(now.max(self.committed_now)),
+            random: 0,
+            entropy: None,
+            _tail: [],
+        };
+        let result = read(&reading);
+        if let Some(fault) = reading.fault.take() {
             return Err(Failure::Fault(fault));
         }
         result.map_err(Failure::Refused)
+    }
+
+    pub fn committed_now(&self) -> u64 {
+        self.committed_now
     }
 
     pub fn flow<T, E>(
         &mut self,
         now: u64,
         seed: u64,
-        action: impl FnOnce(&mut Flow) -> Result<T, E>,
+        action: impl FnOnce(&mut Flow<'static>) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
         self.named_flow("flow", now, seed, action)
     }
@@ -127,9 +148,9 @@ impl Store {
         name: &str,
         now: u64,
         seed: u64,
-        action: impl FnOnce(&mut Flow) -> Result<T, E>,
+        action: impl FnOnce(&mut Flow<'static>) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        if let Some(fault) = &self.stopped {
+        if let Some(fault) = self.stopped() {
             return Err(Failure::Fault(fault.clone()));
         }
         self.transaction.touched.clone_from(&self.installed);
@@ -139,7 +160,7 @@ impl Store {
         flow.random = seed;
         flow.journal.begin();
         let result = action(flow);
-        if let Some(fault) = flow.fault.get_mut().take() {
+        if let Some(fault) = flow.fault.take() {
             return Err(Failure::Fault(fault));
         }
         let value = result.map_err(Failure::Refused)?;
@@ -157,10 +178,11 @@ impl Store {
                         | LoadError::Journal(persistence::JournalError::Encoding)
                 )
             ) {
-                self.stopped = Some(fault.clone());
+                let _ = self.stopped.set(fault.clone());
             }
             return Err(Failure::Fault(fault));
         }
+        self.committed_now = self.committed_now.max(now);
         flow.journal.clear();
         self.installed.clear();
         drop(running);
@@ -249,12 +271,13 @@ impl Store {
             return Err(located(LoadError::Promises(faults)));
         }
         flow.touched.clear();
+        self.committed_now = loaded.committed_now;
         Ok(())
     }
 
     /// Exports committed rows and live identity counters at a durability barrier.
     pub fn snapshot(&self, wire: &WireCx) -> Result<Snapshot, LoadError> {
-        if let Some(fault) = &self.stopped {
+        if let Some(fault) = self.stopped() {
             return Err(fault
                 .persistence_error()
                 .cloned()
@@ -262,7 +285,8 @@ impl Store {
         }
         match &self.persistence {
             Some(persistence) => {
-                if persistence.sequences.committed != persistence.sequences.durable {
+                let sequences = persistence.sequences();
+                if sequences.committed != sequences.durable {
                     return Err(LoadError::CheckpointPendingSync);
                 }
                 persistence.snapshot(&self.storage, &self.transaction)
@@ -289,35 +313,42 @@ impl Store {
     pub fn sequences(&self) -> CommitSequences {
         self.persistence
             .as_ref()
-            .map_or(CommitSequences::default(), |p| p.sequences)
+            .map_or_else(CommitSequences::default, Persistence::sequences)
     }
 
     pub fn set_commit_mode(&mut self, mode: CommitMode) {
         self.commit_mode = mode;
     }
 
-    pub fn sync(&mut self) -> Result<u64, Fault> {
-        if let Some(fault) = &self.stopped {
+    pub fn sync(&self) -> Result<u64, Fault> {
+        if let Some(fault) = self.stopped() {
             return Err(fault.clone());
         }
-        let result = self.persistence.as_mut().map_or(Ok(0), Persistence::sync);
-        if let Err(fault) = &result {
-            self.stopped = Some(fault.clone());
-        }
-        result
+        self.persistence
+            .as_ref()
+            .map_or(Ok(0), |persistence| persistence.sync(&self.stopped))
     }
 
     /// Checkpoints the committed state after the first commit under the current schema.
-    pub fn checkpoint(&mut self) -> Result<(), Fault> {
-        self.sync()?;
-        if let Some(persistence) = &mut self.persistence
+    pub fn checkpoint(&self) -> Result<(), Fault> {
+        if let Some(fault) = self.stopped() {
+            return Err(fault.clone());
+        }
+        let sequences = self.sequences();
+        if sequences.committed != sequences.durable {
+            return Err(Fault::persistence(
+                FaultKind::Journal,
+                LoadError::CheckpointPendingSync,
+            ));
+        }
+        if let Some(persistence) = &self.persistence
             && let Err(fault) = persistence.checkpoint(&self.storage, &self.transaction)
         {
             if !matches!(
                 fault.persistence_error(),
                 Some(LoadError::CheckpointPendingCommit)
             ) {
-                self.stopped = Some(fault.clone());
+                let _ = self.stopped.set(fault.clone());
             }
             return Err(fault);
         }
@@ -325,7 +356,7 @@ impl Store {
     }
 
     pub fn stopped(&self) -> Option<&Fault> {
-        self.stopped.as_ref()
+        self.stopped.get()
     }
 
     pub(crate) fn register_storage(&mut self, storage: Storage) {
@@ -336,7 +367,7 @@ impl Store {
         self.relations.push(relations);
     }
 
-    pub(crate) fn slot<T: 'static>(&mut self, value: T) -> Slot<T> {
+    pub(crate) fn slot<T: Send + Sync + 'static>(&mut self, value: T) -> Slot<T> {
         self.transaction.slots.insert(value)
     }
 
@@ -354,30 +385,49 @@ impl Store {
     }
 }
 
-pub(crate) struct Slots {
-    pub(crate) namespace: u32,
-    values: Vec<Box<dyn Any>>,
+type SlotValue = Box<dyn Any + Send + Sync>;
+
+enum SlotValues<'a> {
+    Owned(Vec<SlotValue>),
+    Shared(&'a [SlotValue]),
 }
 
-impl Slots {
-    fn insert<T: 'static>(&mut self, value: T) -> Slot<T> {
+pub(crate) struct Slots<'a> {
+    pub(crate) namespace: u32,
+    values: SlotValues<'a>,
+}
+
+impl Slots<'_> {
+    fn values(&self) -> &[SlotValue] {
+        match &self.values {
+            SlotValues::Owned(values) => values,
+            SlotValues::Shared(values) => values,
+        }
+    }
+
+    fn insert<T: Send + Sync + 'static>(&mut self, value: T) -> Slot<T> {
         let slot = Slot {
             namespace: self.namespace,
-            index: self.values.len(),
+            index: self.values().len(),
             ty: PhantomData,
         };
-        self.values.push(Box::new(value));
+        if let SlotValues::Owned(values) = &mut self.values {
+            values.push(Box::new(value));
+        }
         slot
     }
 
     fn get<T: 'static>(&self, slot: Slot<T>) -> Option<&T> {
         (slot.namespace == self.namespace).then_some(())?;
-        self.values.get(slot.index)?.downcast_ref()
+        self.values().get(slot.index)?.downcast_ref()
     }
 
-    fn get_mut<T: 'static>(&mut self, slot: Slot<T>) -> Option<&mut T> {
+    pub(crate) fn get_mut<T: 'static>(&mut self, slot: Slot<T>) -> Option<&mut T> {
         (slot.namespace == self.namespace).then_some(())?;
-        self.values.get_mut(slot.index)?.downcast_mut()
+        match &mut self.values {
+            SlotValues::Owned(values) => values.get_mut(slot.index)?.downcast_mut(),
+            SlotValues::Shared(_) => None,
+        }
     }
 }
 
@@ -407,63 +457,35 @@ impl<T> Copy for Slot<T> {}
 /// });
 /// # }
 /// ```
-pub type Flow = Transaction<[()]>;
+pub type Flow<'a> = Transaction<'a, [()]>;
 
-pub struct Transaction<Tail: ?Sized> {
-    pub(crate) slots: Slots,
+pub struct Transaction<'a, Tail: ?Sized> {
+    pub(crate) slots: Slots<'a>,
     pub(crate) journal: UndoLog,
     pub(crate) durable: bool,
     touched: BTreeMap<usize, (Relations, Touched)>,
-    fault: RefCell<Option<Fault>>,
+    fault: OnceLock<Fault>,
     reaction_path: Vec<&'static str>,
     #[cfg(debug_assertions)]
     pub(crate) watch_writes: bool,
     now: Time,
     random: u64,
-    entropy: Entropy,
+    entropy: Option<Entropy>,
     // Callbacks see an unsized view, so they cannot replace the transaction.
     _tail: Tail,
 }
 
-impl Flow {
+impl Flow<'_> {
     pub fn savepoint(&self) -> Mark {
         self.journal.mark(self.slots.namespace)
     }
 
-    /// Rolls back writes, but not identities, draws or faults. Stale marks are ignored.
-    pub fn undo_to(&mut self, mark: Mark) {
-        let namespace = self.slots.namespace;
-        self.journal.undo_to(&mut self.slots, namespace, mark);
-    }
-
     pub fn first_fault(&self) -> Option<Fault> {
-        self.fault.borrow().clone()
+        self.fault.get().cloned()
     }
 
     pub fn faulted(&self) -> bool {
-        self.fault.borrow().is_some()
-    }
-
-    /// Records an unhandled refusal without replacing an earlier fault.
-    pub fn record_dispatch_fault(&mut self, trace: DispatchTrace) {
-        self.fault(Fault::unhandled(trace));
-    }
-
-    /// Runs a reaction with its name on the dispatch trace.
-    pub fn in_reaction<T>(&mut self, name: &'static str, run: impl FnOnce(&mut Flow) -> T) -> T {
-        self.reaction_path.push(name);
-        let result = run(self);
-        self.reaction_path.pop();
-        result
-    }
-
-    /// Records an unhandled refusal at the current reaction path.
-    pub fn record_refusal(&mut self, action: &'static str, code: crate::Code) {
-        self.record_dispatch_fault(DispatchTrace {
-            action,
-            code,
-            reaction_path: self.reaction_path.clone(),
-        });
+        self.fault.get().is_some()
     }
 
     /// Stops the flow with a fault raised by generated code.
@@ -483,30 +505,8 @@ impl Flow {
         self.now
     }
 
-    /// A non-cryptographic SplitMix64 draw.
-    pub fn random(&mut self) -> u64 {
-        self.random = self.random.wrapping_add(0x9e3779b97f4a7c15);
-        let mut n = self.random;
-        n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
-        n ^ (n >> 31)
-    }
-
-    /// Draws secure bytes. A source failure faults the flow and returns zeros.
-    pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
-        let mut bytes = [0; N];
-        if (self.entropy)(&mut bytes).is_err() {
-            self.fault(Fault::at(FaultKind::EntropyUnavailable, "entropy"));
-            bytes.fill(0);
-        }
-        bytes
-    }
-
     pub(crate) fn fault(&self, fault: Fault) {
-        let mut first = self.fault.borrow_mut();
-        if first.is_none() {
-            *first = Some(fault);
-        }
+        let _ = self.fault.set(fault);
     }
 
     pub(crate) fn missing_member(&mut self, key: Key, id: Option<Ref>) {
@@ -521,28 +521,85 @@ impl Flow {
     pub(crate) fn slot<T: 'static>(&self, slot: Slot<T>) -> Option<&T> {
         self.slots.get(slot)
     }
+}
+
+impl Flow<'static> {
+    /// Rolls back writes, but not identities, draws or faults. Stale marks are ignored.
+    pub fn undo_to(&mut self, mark: Mark) {
+        let namespace = self.slots.namespace;
+        self.journal.undo_to(&mut self.slots, namespace, mark);
+    }
+
+    /// Records an unhandled refusal without replacing an earlier fault.
+    pub fn record_dispatch_fault(&mut self, trace: DispatchTrace) {
+        self.fault(Fault::unhandled(trace));
+    }
+
+    /// Runs a reaction with its name on the dispatch trace.
+    pub fn in_reaction<T>(
+        &mut self,
+        name: &'static str,
+        run: impl FnOnce(&mut Flow<'static>) -> T,
+    ) -> T {
+        self.reaction_path.push(name);
+        let result = run(self);
+        self.reaction_path.pop();
+        result
+    }
+
+    /// Records an unhandled refusal at the current reaction path.
+    pub fn record_refusal(&mut self, action: &'static str, code: crate::Code) {
+        self.record_dispatch_fault(DispatchTrace {
+            action,
+            code,
+            reaction_path: self.reaction_path.clone(),
+        });
+    }
+
+    /// A non-cryptographic SplitMix64 draw.
+    pub fn random(&mut self) -> u64 {
+        self.random = self.random.wrapping_add(0x9e3779b97f4a7c15);
+        let mut n = self.random;
+        n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
+        n ^ (n >> 31)
+    }
+
+    /// Draws secure bytes. A source failure faults the flow and returns zeros.
+    pub fn entropy<const N: usize>(&mut self) -> [u8; N] {
+        let mut bytes = [0; N];
+        if self
+            .entropy
+            .as_mut()
+            .is_none_or(|entropy| entropy(&mut bytes).is_err())
+        {
+            self.fault(Fault::at(FaultKind::EntropyUnavailable, "entropy"));
+            bytes.fill(0);
+        }
+        bytes
+    }
 
     pub(crate) fn slot_mut<T: 'static>(&mut self, slot: Slot<T>) -> Option<&mut T> {
         self.slots.get_mut(slot)
     }
 
-    pub(crate) fn replace<T: 'static, V: 'static>(
+    pub(crate) fn replace<T: 'static, V: Send + Sync + 'static>(
         &mut self,
         slot: Slot<T>,
         relations: Relations,
         value: V,
-        replace: impl Fn(&mut T, V) -> V + 'static,
+        replace: impl Fn(&mut T, V) -> V + Send + Sync + 'static,
     ) {
         self.replace_at(slot, relations, None, value, replace);
     }
 
-    pub(crate) fn replace_at<T: 'static, V: 'static>(
+    pub(crate) fn replace_at<T: 'static, V: Send + Sync + 'static>(
         &mut self,
         slot: Slot<T>,
         relations: Relations,
         id: Option<Ref>,
         value: V,
-        replace: impl Fn(&mut T, V) -> V + 'static,
+        replace: impl Fn(&mut T, V) -> V + Send + Sync + 'static,
     ) {
         let Some(current) = self.slots.get_mut(slot) else {
             return;
@@ -575,25 +632,33 @@ fn touched(
         .1
 }
 
-struct Reading<'a>(&'a mut Flow);
-
-impl Drop for Reading<'_> {
-    fn drop(&mut self) {
-        *self.0.fault.get_mut() = None;
-    }
-}
-
-struct Running<'a>(&'a mut Flow);
+struct Running<'a>(&'a mut Flow<'static>);
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.0.journal.rollback(&mut self.0.slots, 0);
         self.0.touched.clear();
-        *self.0.fault.get_mut() = None;
+        self.0.fault.take();
         self.0.reaction_path.clear();
         #[cfg(debug_assertions)]
         {
             self.0.watch_writes = false;
         }
+    }
+}
+
+pub trait FlowAccess {
+    fn flow(&self) -> &Flow<'_>;
+}
+
+impl FlowAccess for &Flow<'_> {
+    fn flow(&self) -> &Flow<'_> {
+        self
+    }
+}
+
+impl FlowAccess for &mut Flow<'static> {
+    fn flow(&self) -> &Flow<'_> {
+        self
     }
 }

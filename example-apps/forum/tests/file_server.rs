@@ -22,6 +22,8 @@ use tokio::{net::TcpStream, runtime::Runtime};
 
 #[path = "file_server/crash.rs"]
 mod crash;
+#[path = "file_server/parallel.rs"]
+mod parallel;
 #[path = "file_server/scale.rs"]
 mod scale;
 

@@ -62,7 +62,9 @@ types implement `Wire`, describe their wire shape, and decode to their
 normalized form. An app implements `engine::Served` so a transport can find
 and run requests without using the generated app's types. Its registry
 describes each request's inputs, answer, error codes, and whether it may
-write.
+write. Generated read-only requests and views take shared access to the app.
+An application and its stored value types must be safe to send and share
+between threads.
 
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
 

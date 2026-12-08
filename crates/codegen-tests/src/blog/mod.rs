@@ -66,3 +66,22 @@ impl CodeViews for crate::Computing {
 /// }
 /// ```
 pub struct DirectCallExample;
+
+const _: fn() = || {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<App>();
+};
+
+/// A request registered for shared access cannot call a generated write.
+///
+/// ```compile_fail,E0596
+/// use codegen_tests::blog::{App, RegisterInput};
+/// use engine::{Reply, Request, wire::Shape};
+///
+/// let _ = Request::<App>::read("wrong", "/wrong", &[], Shape::Null, Shape::Null,
+///     |app, now, seed, _| {
+///         let _ = app.register(now, seed, RegisterInput { name: codegen_tests::accounting::values::Name("ari".into()) });
+///         Reply::Answered(engine::wire::Value::Null)
+///     });
+/// ```
+pub struct ReadRequestExample;

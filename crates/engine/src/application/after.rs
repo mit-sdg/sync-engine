@@ -42,7 +42,7 @@ pub struct AfterQueue<T> {
     failed: Table<FailedAfter>,
 }
 
-impl<T: Clone + 'static> AfterQueue<T> {
+impl<T: Clone + Send + Sync + 'static> AfterQueue<T> {
     pub fn new(store: &mut Store) -> Result<Self, Fault> {
         const PENDING: Key = Key::new("Pending after runs");
         const FAILED: Key = Key::new("Failed after runs");
@@ -111,27 +111,35 @@ impl<T: Clone + 'static> AfterQueue<T> {
         }
     }
 
-    pub fn enqueue(&self, flow: &mut Flow, run: T) -> bool {
+    pub fn enqueue(&self, flow: &mut Flow<'static>, run: T) -> bool {
         self.pending.tx(flow).add(run);
         !flow.faulted()
     }
 
-    pub fn pending(&self, store: &mut Store) -> Result<Vec<T>, Fault> {
+    pub fn has_pending(&self, store: &Store) -> bool {
+        store
+            .read(0, |flow| {
+                Ok::<_, Code>(self.pending.read(flow).iter().next().is_some())
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn pending(&self, store: &Store) -> Result<Vec<T>, Fault> {
         snapshot(self.pending, store)
     }
 
-    pub fn failed(&self, store: &mut Store) -> Result<Vec<FailedAfter>, Fault> {
+    pub fn failed(&self, store: &Store) -> Result<Vec<FailedAfter>, Fault> {
         snapshot(self.failed, store)
     }
 
     pub fn drain(
         &self,
         store: &mut Store,
-        traces: &mut Traces,
+        traces: &Traces,
         (now, seed): (u64, u64),
         wire: &WireCx,
         name: fn(&T) -> &'static str,
-        run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
+        run: impl FnMut(&mut Flow<'static>, &T) -> Result<(), Exit>,
     ) -> Vec<AfterOutcome>
     where
         T: Wire,
@@ -142,11 +150,11 @@ impl<T: Clone + 'static> AfterQueue<T> {
     pub fn drain_with(
         &self,
         store: &mut Store,
-        traces: &mut Traces,
+        traces: &Traces,
         mut next: impl FnMut(&mut Store) -> Option<(u64, u64)>,
         wire: &WireCx,
         name: fn(&T) -> &'static str,
-        mut run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
+        mut run: impl FnMut(&mut Flow<'static>, &T) -> Result<(), Exit>,
     ) -> Vec<AfterOutcome>
     where
         T: Wire,
@@ -239,7 +247,10 @@ impl<T: Clone + 'static> AfterQueue<T> {
     }
 }
 
-fn snapshot<T: Clone + 'static>(table: Table<T>, store: &mut Store) -> Result<Vec<T>, Fault> {
+fn snapshot<T: Clone + Send + Sync + 'static>(
+    table: Table<T>,
+    store: &Store,
+) -> Result<Vec<T>, Fault> {
     store
         .read(0, |flow| {
             let rows = table.read(flow);

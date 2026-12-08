@@ -55,9 +55,9 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
         })
         .collect();
     for mode in Mode::ALL {
-        let (tx, borrow, engine_method) = match mode {
-            Mode::Write => ("Tx", "&'a mut", "tx"),
-            Mode::Read => ("ReadTx", "&'a", "read"),
+        let (tx, borrow, engine_method, slots) = match mode {
+            Mode::Write => ("Tx", "&'a mut", "tx", "'static"),
+            Mode::Read => ("ReadTx", "&'a", "read", "'a"),
         };
         if mode == Mode::Read {
             out.push_str("/// Read-only access to the concept's state.\n");
@@ -66,7 +66,10 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
         if read_names.iter().any(Option::is_some) {
             out.push_str("state: &'a State,\n");
         }
-        let _ = writeln!(out, "flow: {borrow} engine::Flow,\n}}\n\nimpl {tx}<'_> {{");
+        let _ = writeln!(
+            out,
+            "flow: {borrow} engine::Flow<{slots}>,\n}}\n\nimpl {tx}<'_> {{"
+        );
         method(&mut out, "now(&self) -> engine::Time", "self.flow.now()");
         if mode == Mode::Write {
             method(&mut out, "random(&mut self) -> u64", "self.flow.random()");

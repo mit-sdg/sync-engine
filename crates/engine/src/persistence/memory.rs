@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{
     ChangeSet, Journal, JournalError, LoadError, LoadedState, Replay, SchemaDescription, Snapshot,
@@ -7,7 +7,7 @@ use super::{
 /// A shareable journal for in-process tests.
 #[derive(Default)]
 pub struct MemoryJournal {
-    durable: Rc<RefCell<Option<Replay>>>,
+    durable: Arc<Mutex<Option<Replay>>>,
     pending: Vec<MemoryCommit>,
 }
 
@@ -29,7 +29,10 @@ impl Clone for MemoryJournal {
 
 impl MemoryJournal {
     pub fn replay(&self) -> Option<Replay> {
-        self.durable.borrow().clone()
+        self.durable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -45,7 +48,7 @@ impl Journal for MemoryJournal {
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError> {
-        let durable = self.durable.borrow();
+        let durable = self.durable.lock().unwrap_or_else(PoisonError::into_inner);
         let last = self.pending.last().map_or_else(
             || durable.as_ref().map_or(0, |replay| replay.last_sequence),
             |pending| pending.sequence,
@@ -63,7 +66,7 @@ impl Journal for MemoryJournal {
     }
 
     fn sync(&mut self) -> Result<u64, JournalError> {
-        let mut durable = self.durable.borrow_mut();
+        let mut durable = self.durable.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(first) = self.pending.first()
             && durable
                 .as_ref()
@@ -80,6 +83,7 @@ impl Journal for MemoryJournal {
                 changes: Vec::new(),
                 last_sequence: 0,
                 last_trace: pending.commit.trace,
+                committed_now: 0,
                 source: None,
             });
             if let Some(schema) = pending.schema {
@@ -87,6 +91,7 @@ impl Journal for MemoryJournal {
             }
             replay.last_sequence = pending.sequence;
             replay.last_trace = pending.commit.trace;
+            replay.committed_now = replay.committed_now.max(pending.commit.now);
             if let Some(checkpoint) = pending.checkpoint {
                 replay.snapshot = Some(checkpoint);
                 replay.changes.clear();
@@ -101,7 +106,7 @@ impl Journal for MemoryJournal {
         if !self.pending.is_empty() {
             return Err(JournalError::Unavailable);
         }
-        let mut durable = self.durable.borrow_mut();
+        let mut durable = self.durable.lock().unwrap_or_else(PoisonError::into_inner);
         let replay = durable.as_mut().ok_or(JournalError::Unavailable)?;
         replay.snapshot = Some(snapshot.clone());
         replay.changes.clear();

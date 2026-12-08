@@ -53,7 +53,7 @@ fn generated_after_runs_use_the_engine_queue() {
     )
     .unwrap();
     assert!(source.contains("self.after.drain_with("));
-    assert!(source.contains("self.after.pending(&mut self.store)"));
+    assert!(source.contains("self.after.pending(&self.store)"));
     assert!(!source.contains("let archived ="));
 }
 
@@ -81,8 +81,13 @@ fn a_request_declaration_connects_its_typed_method_to_the_registry() {
         |_| {},
     )
     .unwrap();
-    assert!(rust.contains("end(EndInput, EndAnswer, EndError) => request_end"));
-    assert_eq!(rust.matches("=> request_end {").count(), 1);
+    assert!(rust.contains("pub fn end(&self, now: u64, seed: u64, input: EndInput)"));
+    assert_eq!(rust.matches("fn request_end(").count(), 1);
+    assert!(
+        rust.contains(
+            "app.run_read_request(now, seed, input, request_end, runtime::encode_answer)"
+        )
+    );
 }
 
 #[test]
@@ -107,7 +112,9 @@ fn recent_posts_streams_input_rows_and_moves_its_own_fields() {
     let (_, rest) = rust.split_once("fn posting_call_create(").unwrap();
     let (create, _) = rest.split_once("\n    }").unwrap();
     assert!(create.contains("AfterRun::AfterZZContinues { body }"));
-    assert!(rust.contains("name: \"register\",\n            address: \"register\""));
+    assert!(rust.contains(
+        "::engine::Request::write(\n                    \"register\",\n                    \"register\""
+    ));
     assert!(!rust.contains("#[allow(unused_variables)]"));
 }
 

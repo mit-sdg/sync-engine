@@ -6,7 +6,9 @@ use engine::{
     wire::{Shape, Value, Wire, WireCx, json},
 };
 
-pub fn round_trip<T: Wire + PartialEq + 'static>(kinds: impl Fn(&mut WireCx, Origin)) {
+pub fn round_trip<T: Wire + PartialEq + Send + Sync + 'static>(
+    kinds: impl Fn(&mut WireCx, Origin),
+) {
     const ROW: Key = Key::new("Row");
     const IDENTITIES: Key = Key::new("Identities");
     let schema = SchemaDescription {

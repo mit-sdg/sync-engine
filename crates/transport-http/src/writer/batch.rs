@@ -65,12 +65,6 @@ impl<'a> Batch<'a> {
         }
         Ok(())
     }
-
-    pub(super) fn immediate(&mut self, before: u64, durable: u64) {
-        self.release.advance(durable);
-        self.writes += durable - before;
-        self.syncs += durable - before;
-    }
 }
 
 impl Drop for Batch<'_> {

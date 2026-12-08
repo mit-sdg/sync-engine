@@ -55,7 +55,7 @@ impl App<'_> {
             let (reaction, payload) = ::engine::wire::read_after_envelope(value, cx, Self::PAYLOAD_VERSION)?;
             match reaction {\n",
         );
-        let mut run = String::from("fn run_after_payload(cx: &Cx<'_>, flow: &mut Flow, run: &AfterRun) -> Result<(), Exit> {
+        let mut run = String::from("fn run_after_payload(cx: &Cx<'_>, flow: &mut Flow<'static>, run: &AfterRun) -> Result<(), Exit> {
             match run {\n");
         let _ = writeln!(
             out,
@@ -191,7 +191,7 @@ impl App<'_> {
         } else {
             out.push_str("impl App {
                 pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> { self.stopped().cloned().map_or_else(|| Ok(Vec::new()), Err) }
-                pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> { self.after.failed(&mut self.store) }
+                pub fn failed_after(&self) -> Result<Vec<FailedAfter>, Fault> { self.after.failed(&self.store) }
                 pub fn run_after(&mut self, _now: u64, _seed: u64) -> Vec<AfterOutcome> { Vec::new() }
             }");
         }

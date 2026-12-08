@@ -1,11 +1,12 @@
 use std::{
-    cell::{Cell, RefCell},
     collections::BTreeMap,
     fs,
     io::{Read, Seek},
     os::unix::fs::{MetadataExt, PermissionsExt},
-    rc::Rc,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use engine::persistence::Change;
@@ -308,24 +309,25 @@ struct CrashDisk {
     dir: PathBuf,
     fail_at: usize,
     after: bool,
-    calls: Cell<usize>,
-    durable: RefCell<Durable>,
+    calls: AtomicUsize,
+    durable: Mutex<Durable>,
 }
 
 impl CrashDisk {
-    fn new(dir: &Path, fail_at: usize, after: bool) -> Rc<Self> {
-        let disk = Rc::new(Self {
+    fn new(dir: &Path, fail_at: usize, after: bool) -> Arc<Self> {
+        let disk = Arc::new(Self {
             dir: dir.into(),
             fail_at,
             after,
-            calls: Cell::new(0),
-            durable: RefCell::default(),
+            calls: AtomicUsize::new(0),
+            durable: Mutex::default(),
         });
         disk.capture_directory().unwrap();
-        let names = disk.durable.borrow().names.clone();
+        let names = disk.durable.lock().unwrap().names.clone();
         for (file, inode) in names {
             disk.durable
-                .borrow_mut()
+                .lock()
+                .unwrap()
                 .data
                 .insert(inode, fs::read(file).unwrap());
         }
@@ -338,13 +340,12 @@ impl CrashDisk {
             let file = file?;
             names.insert(file.path(), file.metadata()?.ino());
         }
-        self.durable.borrow_mut().names = names;
+        self.durable.lock().unwrap().names = names;
         Ok(())
     }
 
     fn operation(&self, run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        self.calls.set(self.calls.get() + 1);
-        let fail = self.calls.get() == self.fail_at;
+        let fail = self.calls.fetch_add(1, Ordering::Relaxed) + 1 == self.fail_at;
         if !fail || self.after {
             run()?;
         }
@@ -356,7 +357,7 @@ impl CrashDisk {
     }
 
     fn crash(&self, unsynced: Unsynced) {
-        let durable = self.durable.borrow();
+        let durable = self.durable.lock().unwrap();
         let mut tails = BTreeMap::new();
         if !matches!(unsynced, Unsynced::Discard) {
             for entry in fs::read_dir(&self.dir).unwrap() {
@@ -391,7 +392,7 @@ impl CrashDisk {
     }
 }
 
-impl FileLayer for Rc<CrashDisk> {
+impl FileLayer for Arc<CrashDisk> {
     fn write(&self, file: &mut File, bytes: &[u8]) -> io::Result<()> {
         self.operation(|| Disk.write(file, bytes))
     }
@@ -403,7 +404,8 @@ impl FileLayer for Rc<CrashDisk> {
             let mut bytes = Vec::new();
             reader.read_to_end(&mut bytes)?;
             self.durable
-                .borrow_mut()
+                .lock()
+                .unwrap()
                 .data
                 .insert(file.metadata()?.ino(), bytes);
             Ok(())
@@ -446,14 +448,14 @@ fn crash_points(
                 journal.load_state()?;
                 let result = perform(&mut journal);
                 if result.is_err() {
-                    let calls = layer.calls.get();
+                    let calls = layer.calls.load(Ordering::Relaxed);
                     assert_eq!(journal.sync(), Err(JournalError::Unavailable));
                     assert_eq!(
                         journal.append(9, &schema(), &commit(9), None),
                         Err(JournalError::Unavailable)
                     );
                     assert_eq!(
-                        layer.calls.get(),
+                        layer.calls.load(Ordering::Relaxed),
                         calls,
                         "a fatal write or sync was retried"
                     );
@@ -466,7 +468,7 @@ fn crash_points(
             if written {
                 break;
             }
-            assert_eq!(boundary, layer.calls.get());
+            assert_eq!(boundary, layer.calls.load(Ordering::Relaxed));
         }
     }
 }
@@ -794,7 +796,7 @@ fn optional_unit_and_raw_values_survive_reopening() {
         .unwrap();
     drop(store);
 
-    let (mut store, table, _) = install();
+    let (store, table, _) = install();
     store
         .read(2, |flow| {
             let read = table.read(flow);
@@ -1001,7 +1003,7 @@ fn an_unencodable_commit_rolls_back_and_leaves_the_journal_writable() {
             })
             .unwrap();
         drop(store);
-        let (mut store, row) = install();
+        let (store, row) = install();
         store
             .read(4, |flow| {
                 assert_eq!(row.get(flow), Some(&Value::Bool(true)));
@@ -1060,4 +1062,32 @@ fn metadata_uses_the_exact_integer_encoding() {
     assert_eq!(loaded.last_trace, change.trace);
     assert_eq!(journal.log_growth().unwrap().since, change.now);
     assert_eq!(counter(&loaded), 1);
+}
+
+#[test]
+fn a_checkpoint_keeps_the_committed_time_after_older_logs_are_pruned() {
+    let dir = Directory::new();
+    let mut journal = dir.journal();
+    assert_eq!(journal.load_state().unwrap(), None);
+    journal
+        .append(
+            1,
+            &schema(),
+            &ChangeSet {
+                now: 900,
+                ..commit(1)
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(journal.sync().unwrap(), 1);
+    for sequence in 2..=4 {
+        append(journal.as_mut(), sequence);
+        journal.checkpoint(&snapshot(sequence)).unwrap();
+    }
+    drop(journal);
+    assert!(!dir.0.join("log-1").exists());
+    let loaded = dir.journal().load_state().unwrap().unwrap();
+    assert_eq!(loaded.last_sequence, 4);
+    assert_eq!(loaded.committed_now, 900);
 }

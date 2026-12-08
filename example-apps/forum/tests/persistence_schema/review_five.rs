@@ -348,13 +348,13 @@ fn delivery_schema<T: Wire>() -> Vec<AfterPayload> {
     }]
 }
 
-fn delivery_queue<T: Wire + Clone + PartialEq + 'static>(
+fn delivery_queue<T: Wire + Clone + Send + Sync + PartialEq + 'static>(
     directory: &Directory,
 ) -> (Result<Store, LoadError>, AfterQueue<Run<T>>) {
     delivery_queue_with_schema(directory, delivery_schema::<T>())
 }
 
-fn delivery_queue_with_schema<T: Wire + Clone + PartialEq + 'static>(
+fn delivery_queue_with_schema<T: Wire + Clone + Send + Sync + PartialEq + 'static>(
     directory: &Directory,
     payloads: Vec<AfterPayload>,
 ) -> (Result<Store, LoadError>, AfterQueue<Run<T>>) {
@@ -387,7 +387,7 @@ fn a_pending_value_type_normalization_cannot_change_on_upgrade() {
     );
 
     let (reopened, queue) = delivery_queue::<String>(&directory);
-    let pending = queue.pending(&mut reopened.unwrap()).unwrap();
+    let pending = queue.pending(&reopened.unwrap()).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].0, "Ada");
 }
@@ -398,7 +398,7 @@ fn singleton_and_pending_writes_that_would_normalize_are_rolled_back() {
     check_singleton_and_pending(Label, |label| &label.0, "Label");
 }
 
-fn check_singleton_and_pending<T: Wire + Clone + PartialEq + 'static>(
+fn check_singleton_and_pending<T: Wire + Clone + Send + Sync + PartialEq + 'static>(
     value: fn(String) -> T,
     text: fn(&T) -> &str,
     type_name: &str,
@@ -459,14 +459,14 @@ fn check_singleton_and_pending<T: Wire + Clone + PartialEq + 'static>(
     }
     drop(store);
 
-    let (mut reopened, latest, queue) = install();
+    let (reopened, latest, queue) = install();
     reopened
         .read(3, |flow| {
             assert_eq!(text(&latest.read(flow).get().unwrap().0), "ada");
             Ok::<_, Fault>(())
         })
         .unwrap();
-    let pending = queue.pending(&mut reopened).unwrap();
+    let pending = queue.pending(&reopened).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(text(&pending[0].0), "ada");
 }
@@ -515,15 +515,12 @@ fn pending_classifications_can_gain_values_at_any_depth() {
         assert!(open(&["Draft", "Archived"]).0.is_err());
         let (upgrade, queue) = open(&["Draft", "Sent", "Archived"]);
         let mut upgrade = upgrade.unwrap();
-        assert_eq!(queue.pending(&mut upgrade).unwrap(), [Run(payload.clone())]);
+        assert_eq!(queue.pending(&upgrade).unwrap(), [Run(payload.clone())]);
         upgrade.startup(2, 0, |_| Ok::<_, Fault>(())).unwrap();
         drop(upgrade);
 
         let (reopened, queue) = open(&["Draft", "Sent", "Archived"]);
-        assert_eq!(
-            queue.pending(&mut reopened.unwrap()).unwrap(),
-            [Run(payload)]
-        );
+        assert_eq!(queue.pending(&reopened.unwrap()).unwrap(), [Run(payload)]);
     }
 }
 
@@ -562,5 +559,5 @@ fn pending_identity_origins_can_grow_but_cannot_narrow() {
     assert!(error.contains("pending field Deliver.label"), "{error}");
 
     let (reopened, queue) = open(&extended);
-    assert_eq!(queue.pending(&mut reopened.unwrap()).unwrap(), [pending]);
+    assert_eq!(queue.pending(&reopened.unwrap()).unwrap(), [pending]);
 }

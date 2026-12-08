@@ -26,6 +26,7 @@ pub struct LoadedState {
     pub state: StoredState,
     pub last_sequence: u64,
     pub last_trace: crate::TraceId,
+    pub committed_now: u64,
     pub source: Option<super::JournalLocation>,
 }
 
@@ -40,6 +41,11 @@ impl Replay {
             return Err(state_error("store", "Missing store creation").at(self.source));
         }
         let mut builder = StateBuilder::new(self.schema);
+        let committed_now = self
+            .changes
+            .iter()
+            .map(|commit| commit.now)
+            .fold(self.committed_now, u64::max);
         let changes = self
             .snapshot
             .into_iter()
@@ -53,6 +59,7 @@ impl Replay {
             state,
             last_sequence: self.last_sequence,
             last_trace: self.last_trace,
+            committed_now,
             source: self.source,
         })
     }

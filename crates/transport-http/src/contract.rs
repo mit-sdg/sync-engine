@@ -280,22 +280,20 @@ mod tests {
             static ROUTES: std::sync::LazyLock<[Request<App>; 2]> =
                 std::sync::LazyLock::new(|| {
                     [
-                        Request::new(
+                        Request::read(
                             "publish",
                             "/publish",
                             &[],
                             Shape::Null,
                             Shape::Null,
-                            false,
                             |_, _, _, _| Reply::Answered(engine::wire::Value::Null),
                         ),
-                        Request::new(
+                        Request::read(
                             "draft",
                             "/draft/../publish",
                             &[],
                             Shape::Null,
                             Shape::Null,
-                            false,
                             |_, _, _, _| Reply::Answered(engine::wire::Value::Null),
                         ),
                     ]
@@ -310,7 +308,7 @@ mod tests {
             Vec::new()
         }
 
-        fn trace(&self, _: TraceId) -> Option<&Fault> {
+        fn trace(&self, _: TraceId) -> Option<Fault> {
             None
         }
     }

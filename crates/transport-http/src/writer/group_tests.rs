@@ -6,7 +6,7 @@ use std::{
 };
 
 use engine::{
-    CommitSequences, Failure, Key, Relations, Single, TraceId,
+    CommitSequences, Failure, Key, Relations, Single, Store, TraceId,
     application::{AfterQueue, Traces},
     persistence::{
         AfterPayload, Block, BlockKind, ChangeSet, Journal, JournalError, LoadError, LoadedState,
@@ -55,6 +55,8 @@ impl Journal for PausedJournal {
     }
 
     fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError> {
+        self.syncing.send(self.appended).unwrap();
+        assert!(self.complete.recv_timeout(WAIT).unwrap());
         self.memory.checkpoint(snapshot)
     }
 }
@@ -65,10 +67,11 @@ struct App {
     after: AfterQueue<Value>,
     wire: WireCx,
     traces: Traces,
+    observed: mpsc::Sender<bool>,
 }
 
 impl App {
-    fn start(journal: PausedJournal) -> Self {
+    fn start(journal: PausedJournal, observed: mpsc::Sender<bool>) -> Self {
         let mut store = Store::new().unwrap();
         const ROW: Key = Key::new("Row");
         let relations = Relations::new(&mut store, &[ROW]);
@@ -103,21 +106,21 @@ impl App {
             after,
             wire,
             traces: Traces::default(),
+            observed,
         }
     }
 }
 
 impl Served for App {
     fn requests() -> &'static [Request<Self>] {
-        static REQUESTS: LazyLock<[Request<App>; 4]> = LazyLock::new(|| {
+        static REQUESTS: LazyLock<[Request<App>; 5]> = LazyLock::new(|| {
             [
-                Request::new(
+                Request::write(
                     "put",
                     "/put",
                     &[],
                     Shape::Row(vec![]),
                     Shape::Null,
-                    true,
                     |app: &mut App, now, seed, _| {
                         app.store
                             .flow(now, seed, |flow| {
@@ -128,28 +131,43 @@ impl Served for App {
                         Reply::Answered(Value::Null)
                     },
                 ),
-                Request::new(
+                Request::write(
+                    "delete",
+                    "/delete",
+                    &[],
+                    Shape::Row(vec![]),
+                    Shape::Null,
+                    |app: &mut App, now, seed, _| {
+                        app.store
+                            .flow(now, seed, |flow| {
+                                app.row.tx(flow).clear();
+                                Ok::<_, Code>(())
+                            })
+                            .unwrap();
+                        Reply::Answered(Value::Null)
+                    },
+                ),
+                Request::read(
                     "get",
                     "/get",
                     &[],
                     Shape::Row(vec![]),
                     Shape::Boolean,
-                    false,
-                    |app: &mut App, now, _, _| {
+                    |app: &App, now, _, _| {
                         let present = app
                             .store
                             .read(now, |flow| Ok::<_, Code>(app.row.get(flow).is_some()))
                             .unwrap();
+                        app.observed.send(present).unwrap();
                         Reply::Answered(Value::Bool(present))
                     },
                 ),
-                Request::new(
+                Request::write(
                     "once",
                     "/once",
                     &["AlreadySet"],
                     Shape::Row(vec![]),
                     Shape::Null,
-                    true,
                     |app: &mut App, now, seed, _| {
                         let result = app.store.flow(now, seed, |flow| {
                             if app.row.get(flow).is_some() {
@@ -162,13 +180,12 @@ impl Served for App {
                         Reply::Failed("AlreadySet")
                     },
                 ),
-                Request::new(
+                Request::write(
                     "defer",
                     "/defer",
                     &[],
                     Shape::Row(vec![]),
                     Shape::Null,
-                    true,
                     |app: &mut App, now, seed, _| {
                         app.store
                             .flow(now, seed, |flow| {
@@ -194,7 +211,7 @@ impl Served for App {
     ) -> Vec<AfterOutcome> {
         self.after.drain_with(
             &mut self.store,
-            &mut self.traces,
+            &self.traces,
             next,
             &self.wire,
             |_| "deferred",
@@ -210,7 +227,7 @@ impl Served for App {
         self.store.set_commit_mode(mode);
     }
 
-    fn sync(&mut self) -> Result<u64, Fault> {
+    fn sync(&self) -> Result<u64, Fault> {
         self.store.sync()
     }
 
@@ -218,7 +235,7 @@ impl Served for App {
         self.store.stopped()
     }
 
-    fn trace(&self, _: TraceId) -> Option<&Fault> {
+    fn trace(&self, _: TraceId) -> Option<Fault> {
         None
     }
 }
@@ -229,6 +246,7 @@ struct Server {
     stop: Option<oneshot::Sender<()>>,
     done: mpsc::Receiver<Result<(), ServeError>>,
     syncing: mpsc::Receiver<u64>,
+    observed: mpsc::Receiver<bool>,
     complete: mpsc::Sender<bool>,
 }
 
@@ -236,6 +254,7 @@ impl Server {
     fn start() -> Self {
         let (listening, bound) = mpsc::channel();
         let (stop, shutdown) = oneshot::channel();
+        let (observed, observations) = mpsc::channel();
         let (syncing, sync_event) = mpsc::channel();
         let (complete, flush) = mpsc::channel();
         let (finished, done) = mpsc::channel();
@@ -243,18 +262,22 @@ impl Server {
             let settings = Settings {
                 bind: ([127, 0, 0, 1], 0).into(),
                 queue_size: 128,
+                reader_threads: 2,
                 commit_batch_age: Duration::from_secs(30),
                 on_listening: Box::new(move |addr, writer| listening.send((addr, writer)).unwrap()),
                 ..Settings::default()
             };
             let result = serve(
                 move |_, _, _| {
-                    Ok(App::start(PausedJournal {
-                        memory: MemoryJournal::default(),
-                        appended: 0,
-                        syncing,
-                        complete: flush,
-                    }))
+                    Ok(App::start(
+                        PausedJournal {
+                            memory: MemoryJournal::default(),
+                            appended: 0,
+                            syncing,
+                            complete: flush,
+                        },
+                        observed,
+                    ))
                 },
                 Contract::new("/api"),
                 settings,
@@ -276,6 +299,7 @@ impl Server {
             stop: Some(stop),
             done,
             syncing: sync_event,
+            observed: observations,
             complete,
         }
     }
@@ -292,10 +316,14 @@ impl Server {
     fn hold_writer(&self) -> mpsc::Sender<()> {
         let (go, wait) = mpsc::channel();
         self.writer
-            .submit(Work::Local(Box::new(move |_, _, _| {
-                wait.recv_timeout(WAIT).unwrap();
-                Box::new(|| {})
-            })))
+            .0
+            .submit(
+                Work::Local(Box::new(move |_, _, _| {
+                    wait.recv_timeout(WAIT).unwrap();
+                    Box::new(|| {})
+                })),
+                |senders| &senders.writes,
+            )
             .unwrap();
         go
     }
@@ -306,15 +334,24 @@ impl Server {
             .find(|request| request.name == name)
             .unwrap();
         let (reply, receive) = oneshot::channel();
-        self.writer
-            .submit(Work::Http(HttpWork {
-                request,
-                input: Value::Null,
-                reply,
-                deadline: Instant::now() + WAIT,
-                claimed: Arc::new(AtomicBool::new(false)),
-            }))
-            .unwrap();
+        let work = HttpWork {
+            request,
+            input: Value::Null,
+            reply,
+            deadline: Instant::now() + WAIT,
+            claimed: Arc::new(AtomicBool::new(false)),
+        };
+        if request.reader().is_some() {
+            self.writer
+                .0
+                .submit(work, |senders| &senders.reads)
+                .unwrap();
+        } else {
+            self.writer
+                .0
+                .submit(Work::Http(work), |senders| &senders.writes)
+                .unwrap();
+        }
         receive
     }
 }
@@ -323,28 +360,32 @@ impl Server {
 fn writes_and_observing_reads_and_refusals_wait_for_sync_even_during_shutdown() {
     for success in [true, false] {
         let mut server = Server::start();
-        let go = server.hold_writer();
         let durable_read = server.submit("get");
-        let mut pending = [
-            (server.submit("put"), Reply::Answered(Value::Null)),
-            (server.submit("get"), Reply::Answered(Value::Bool(true))),
-            (server.submit("once"), Reply::Failed("AlreadySet")),
-            (server.submit("put"), Reply::Answered(Value::Null)),
-        ];
-
-        go.send(()).unwrap();
-        assert_eq!(server.syncing.recv_timeout(WAIT).unwrap(), 3);
+        assert_eq!(server.observed.recv_timeout(WAIT), Ok(false));
         assert_eq!(
             durable_read.blocking_recv().unwrap().unwrap().reply,
             Reply::Answered(Value::Bool(false))
         );
-        for (receive, _) in &mut pending {
+        let go = server.hold_writer();
+        let mut pending = [
+            (server.submit("put"), Reply::Answered(Value::Null)),
+            (server.submit("once"), Reply::Failed("AlreadySet")),
+            (server.submit("put"), Reply::Answered(Value::Null)),
+        ];
+        go.send(()).unwrap();
+        assert_eq!(server.syncing.recv_timeout(WAIT).unwrap(), 3);
+        let mut queued = server.submit("get");
+        assert_eq!(server.observed.recv_timeout(WAIT), Ok(true));
+        for receive in pending
+            .iter_mut()
+            .map(|(receive, _)| receive)
+            .chain([&mut queued])
+        {
             assert!(matches!(
                 receive.try_recv(),
                 Err(oneshot::error::TryRecvError::Empty)
             ));
         }
-        let queued = server.submit("get");
         server.shutdown();
         server.complete.send(success).unwrap();
         for (receive, reply) in pending
@@ -364,6 +405,64 @@ fn writes_and_observing_reads_and_refusals_wait_for_sync_even_during_shutdown() 
             assert!(matches!(result, Err(ServeError::WriterStopped)));
         }
     }
+}
+
+#[test]
+fn a_read_that_observes_an_unsynced_deletion_waits_for_durability() {
+    for success in [true, false] {
+        let mut server = Server::start();
+        let put = server.submit("put");
+        assert_eq!(server.syncing.recv_timeout(WAIT), Ok(2));
+        server.complete.send(true).unwrap();
+        assert!(put.blocking_recv().unwrap().is_some());
+
+        let delete = server.submit("delete");
+        assert_eq!(server.syncing.recv_timeout(WAIT), Ok(3));
+        let mut read = server.submit("get");
+        assert_eq!(server.observed.recv_timeout(WAIT), Ok(false));
+        assert!(matches!(
+            read.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+
+        server.complete.send(success).unwrap();
+        if success {
+            assert!(delete.blocking_recv().unwrap().is_some());
+            assert_eq!(
+                read.blocking_recv().unwrap().unwrap().reply,
+                Reply::Answered(Value::Bool(false))
+            );
+            server.shutdown();
+            server.done.recv_timeout(WAIT).unwrap().unwrap();
+        } else {
+            assert!(delete.blocking_recv().is_err());
+            assert!(read.blocking_recv().is_err());
+            assert!(matches!(
+                server.done.recv_timeout(WAIT).unwrap(),
+                Err(ServeError::WriterStopped)
+            ));
+        }
+    }
+}
+
+#[test]
+fn readers_release_durable_answers_while_a_checkpoint_waits_for_disk() {
+    let mut server = Server::start();
+    thread::scope(|scope| {
+        let writer = server.writer.clone();
+        let snapshot = scope.spawn(move || writer.run_shared(|app, _, _| app.store.checkpoint()));
+        assert_eq!(server.syncing.recv_timeout(WAIT).unwrap(), 1);
+        let read = server.submit("get");
+        let received = crate::tests::runtime().block_on(async { time::timeout(WAIT, read).await });
+        server.complete.send(true).unwrap();
+        assert_eq!(
+            received.unwrap().unwrap().unwrap().reply,
+            Reply::Answered(Value::Bool(false))
+        );
+        snapshot.join().unwrap().unwrap().unwrap();
+    });
+    server.shutdown();
+    server.done.recv_timeout(WAIT).unwrap().unwrap();
 }
 
 #[test]

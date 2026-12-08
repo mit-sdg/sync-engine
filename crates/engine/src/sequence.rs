@@ -59,29 +59,29 @@ impl Order {
         self.0.index
     }
 
-    pub(crate) fn restore(self, flow: &mut Flow, members: Vec<Ref>) {
+    pub(crate) fn restore(self, flow: &mut Flow<'static>, members: Vec<Ref>) {
         if let Some(order) = flow.slot_mut(self.0) {
             *order = members.into();
         }
     }
 
-    pub fn iter(self, flow: &Flow) -> impl Iterator<Item = Ref> {
+    pub fn iter<'a>(self, flow: &'a Flow<'_>) -> impl Iterator<Item = Ref> + use<'a> {
         flow.slot(self.0).into_iter().flatten().copied()
     }
 
-    pub fn append(self, flow: &mut Flow, id: Ref) {
+    pub fn append(self, flow: &mut Flow<'static>, id: Ref) {
         if let Some(order) = flow.slot(self.0) {
             self.put(flow, id, (None, Some(order.len())));
         }
     }
 
-    pub fn remove(self, flow: &mut Flow, id: Ref) {
+    pub fn remove(self, flow: &mut Flow<'static>, id: Ref) {
         if let Some(from) = self.position(flow, id) {
             self.put(flow, id, (Some(from), None));
         }
     }
 
-    pub fn move_before(self, flow: &mut Flow, id: Ref, before: Ref) -> bool {
+    pub fn move_before(self, flow: &mut Flow<'static>, id: Ref, before: Ref) -> bool {
         let (Some(from), Some(to)) = (self.position(flow, id), self.position(flow, before)) else {
             return false;
         };
@@ -95,7 +95,7 @@ impl Order {
         flow.slot(self.0)?.iter().position(|&entry| entry == id)
     }
 
-    fn put(self, flow: &mut Flow, id: Ref, positions: (Option<usize>, Option<usize>)) {
+    fn put(self, flow: &mut Flow<'static>, id: Ref, positions: (Option<usize>, Option<usize>)) {
         flow.replace(self.0, self.1, positions, move |order, (from, to)| {
             if let Some(from) = from {
                 order.remove(from);

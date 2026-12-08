@@ -1,11 +1,12 @@
 mod batch;
+mod readers;
 mod release;
 
 use std::{
     fmt, io,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicBool, Ordering},
         mpsc::channel,
     },
@@ -13,8 +14,8 @@ use std::{
 };
 
 use engine::{
-    Code, CommitMode, EntropyUnavailable, Fault, Reply, Request, Served, Store,
-    application::AfterOutcome, wire::Value,
+    Code, CommitMode, EntropyUnavailable, Fault, Reply, Request, Served, application::AfterOutcome,
+    wire::Value,
 };
 use tokio::{
     sync::{mpsc, oneshot},
@@ -28,20 +29,13 @@ use release::{Answer, Release};
 
 pub(crate) type Entropy = fn(&mut [u8]) -> Result<(), EntropyUnavailable>;
 
-type Local<A> = Box<dyn FnOnce(&mut A, u64, u64) -> Answer + Send>;
+type LocalWrite<A> = Box<dyn FnOnce(&mut A, u64, u64) -> Answer + Send>;
+type LocalRead<A> = Box<dyn FnOnce(&A, u64, u64) -> Answer + Send>;
 
 enum Work<A: 'static> {
     Http(HttpWork<A>),
-    Local(Local<A>),
-}
-
-impl<A> Work<A> {
-    fn may_write(&self) -> bool {
-        match self {
-            Self::Http(work) => work.request.writes,
-            Self::Local(_) => true,
-        }
-    }
+    Local(LocalWrite<A>),
+    Shared(LocalRead<A>),
 }
 
 struct HttpWork<A: 'static> {
@@ -103,34 +97,70 @@ impl std::fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
-#[derive(Default)]
-struct Admission {
-    writes: Mutex<usize>,
-    started: AtomicBool,
-}
-
-impl Admission {
-    fn writes_waiting(&self) -> Result<bool, ServeError> {
-        let writes = self.writes.lock().map_err(|_| ServeError::WriterStopped)?;
-        Ok(*writes != 0)
-    }
-
-    fn take<A>(&self, work: &Work<A>) -> Result<(), ServeError> {
-        if work.may_write() {
-            let mut writes = self.writes.lock().map_err(|_| ServeError::WriterStopped)?;
-            *writes -= 1;
-        }
-        Ok(())
-    }
+struct Senders<A: 'static> {
+    writes: mpsc::Sender<Work<A>>,
+    reads: mpsc::Sender<HttpWork<A>>,
 }
 
 struct Queue<A: 'static> {
-    sender: Mutex<Option<mpsc::Sender<Work<A>>>>,
-    admission: Arc<Admission>,
+    senders: Mutex<Option<Senders<A>>>,
+    started: AtomicBool,
+}
+
+impl<A> Queue<A> {
+    fn close(&self) {
+        if let Ok(mut senders) = self.senders.lock() {
+            senders.take();
+        }
+    }
+
+    fn submit<T>(
+        &self,
+        work: T,
+        queue: impl FnOnce(&Senders<A>) -> &mpsc::Sender<T>,
+    ) -> Result<(), RunError> {
+        self.with_senders(|senders| {
+            queue(senders).try_send(work).map_err(|error| match error {
+                mpsc::error::TrySendError::Closed(_) => RunError::Stopped,
+                mpsc::error::TrySendError::Full(_) => RunError::Full,
+            })
+        })
+    }
+
+    fn with_senders<T>(
+        &self,
+        use_senders: impl FnOnce(&Senders<A>) -> Result<T, RunError>,
+    ) -> Result<T, RunError> {
+        let senders = self.senders.lock().map_err(|_| RunError::Stopped)?;
+        let senders = senders.as_ref().ok_or(RunError::Unavailable)?;
+        if senders.writes.is_closed() || senders.reads.is_closed() {
+            return Err(RunError::Stopped);
+        }
+        if !self.started.load(Ordering::Acquire) {
+            return Err(RunError::Unavailable);
+        }
+        use_senders(senders)
+    }
 }
 
 /// A shared handle to the app writer.
-pub struct WriterHandle<A: 'static>(Arc<Queue<A>>, thread::ThreadId);
+pub struct WriterHandle<A: 'static>(Arc<Handles<A>>, thread::ThreadId);
+
+struct Handles<A: 'static>(Arc<Queue<A>>);
+
+impl<A> std::ops::Deref for Handles<A> {
+    type Target = Queue<A>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<A> Drop for Handles<A> {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
 
 impl<A> Clone for WriterHandle<A> {
     fn clone(&self) -> Self {
@@ -144,32 +174,54 @@ impl<A> WriterHandle<A> {
         &self,
         work: impl FnOnce(&mut A, u64, u64) -> R + Send + 'static,
     ) -> Result<R, RunError> {
+        self.local(|reply| {
+            Work::Local(Box::new(move |app, now, seed| {
+                let value = work(app, now, seed);
+                Box::new(move || {
+                    let _ = reply.send(value);
+                })
+            }))
+        })
+    }
+
+    /// Runs shared work on the writer at a durability barrier.
+    pub fn run_shared<R: Send + 'static>(
+        &self,
+        work: impl FnOnce(&A, u64, u64) -> R + Send + 'static,
+    ) -> Result<R, RunError> {
+        self.local(|reply| {
+            Work::Shared(Box::new(move |app, now, seed| {
+                let value = work(app, now, seed);
+                Box::new(move || {
+                    let _ = reply.send(value);
+                })
+            }))
+        })
+    }
+
+    fn local<R>(
+        &self,
+        work: impl FnOnce(std::sync::mpsc::Sender<R>) -> Work<A>,
+    ) -> Result<R, RunError> {
         if thread::current().id() == self.1 {
             return Err(RunError::Reentrant);
         }
         let (reply, receive) = channel();
-        self.submit(Work::Local(Box::new(move |app, now, seed| {
-            let value = work(app, now, seed);
-            Box::new(move || {
-                let _ = reply.send(value);
-            })
-        })))?;
+        self.0.submit(work(reply), |senders| &senders.writes)?;
         receive.recv().map_err(|_| RunError::Stopped)
     }
 
+    #[cfg(test)]
     pub(crate) fn started(&self) -> bool {
-        self.0.admission.started.load(Ordering::Acquire)
+        self.0.started.load(Ordering::Acquire)
     }
 
     pub(crate) fn close(&self) {
-        if let Ok(mut sender) = self.0.sender.lock() {
-            sender.take();
-        }
+        self.0.close();
     }
 
     pub(crate) fn available(&self) -> Result<(), RunError> {
-        let sender = self.0.sender.lock().map_err(|_| RunError::Stopped)?;
-        self.available_sender(sender.as_ref()).map(|_| ())
+        self.0.with_senders(|_| Ok(()))
     }
 
     pub(crate) async fn dispatch(
@@ -180,46 +232,19 @@ impl<A> WriterHandle<A> {
     ) -> Result<Finished, RunError> {
         let (reply, receive) = oneshot::channel();
         let claimed = Arc::new(AtomicBool::new(false));
-        self.submit(Work::Http(HttpWork {
+        let work = HttpWork {
             request,
             input,
             reply,
             deadline,
             claimed: Arc::clone(&claimed),
-        }))?;
+        };
+        if request.reader().is_some() {
+            self.0.submit(work, |senders| &senders.reads)?;
+        } else {
+            self.0.submit(Work::Http(work), |senders| &senders.writes)?;
+        }
         wait_for_reply(receive, &claimed, deadline).await
-    }
-
-    fn submit(&self, work: Work<A>) -> Result<(), RunError> {
-        let sender = self.0.sender.lock().map_err(|_| RunError::Stopped)?;
-        let sender = self.available_sender(sender.as_ref())?;
-        let mut waiting = self
-            .0
-            .admission
-            .writes
-            .lock()
-            .map_err(|_| RunError::Stopped)?;
-        let writes = work.may_write();
-        sender.try_send(work).map_err(|error| match error {
-            mpsc::error::TrySendError::Closed(_) => RunError::Stopped,
-            mpsc::error::TrySendError::Full(_) => RunError::Full,
-        })?;
-        *waiting += usize::from(writes);
-        Ok(())
-    }
-
-    fn available_sender<'a>(
-        &self,
-        sender: Option<&'a mpsc::Sender<Work<A>>>,
-    ) -> Result<&'a mpsc::Sender<Work<A>>, RunError> {
-        let sender = sender.ok_or(RunError::Unavailable)?;
-        if sender.is_closed() {
-            return Err(RunError::Stopped);
-        }
-        if !self.started() {
-            return Err(RunError::Unavailable);
-        }
-        Ok(sender)
     }
 }
 
@@ -247,34 +272,51 @@ pub(crate) struct Writer<A: 'static> {
 pub(crate) fn spawn<A: Served>(
     start: impl FnOnce(u64, u64, Entropy) -> Result<A, Fault> + Send + 'static,
     queue_size: usize,
+    reader_threads: usize,
     limits: Limits,
-    sources: Sources,
+    mut sources: Sources,
     log: Log,
 ) -> io::Result<Writer<A>> {
-    let (sender, queue) = mpsc::channel(queue_size);
+    let (writes, queue) = mpsc::channel(queue_size);
+    let (reads, read_queue) = mpsc::channel(queue_size);
     let (finished, done) = oneshot::channel();
-    let writer = Arc::new(Admission::default());
     let handle = Arc::new(Queue {
-        sender: Mutex::new(Some(sender)),
-        admission: Arc::clone(&writer),
+        senders: Mutex::new(Some(Senders { writes, reads })),
+        started: AtomicBool::new(false),
     });
+    let admission = Arc::clone(&handle);
     let thread = thread::Builder::new()
         .name("app-writer".into())
         .spawn(move || {
             log.route_panics();
-            let release = Release::new();
-            let batch = Batch::new(limits, &release, &log);
             let result = catch_unwind(AssertUnwindSafe(|| {
-                run(start, &writer, queue, sources, &log, &release, batch)
+                let (now, seed) = sources.next()?;
+                let mut app = start(now, seed, |bytes| {
+                    getrandom::fill(bytes).map_err(|_| EntropyUnavailable)
+                })
+                .map_err(|fault| ServeError::Startup(fault.to_string()))?;
+                app.set_commit_mode(CommitMode::Grouped);
+                let workers = Workers {
+                    app: RwLock::new(app),
+                    turnstile: Mutex::new(()),
+                    sources: Mutex::new(sources),
+                    release: Release::new(),
+                    log: &log,
+                    admission: &admission,
+                };
+                workers.release.advance(workers.read()?.sequences().durable);
+                readers::with_pool(&workers, reader_threads, read_queue, || {
+                    workers.run(queue, limits)
+                })
             }))
             .unwrap_or(Err(ServeError::WriterStopped));
             if result.is_err() {
-                release.fail();
+                admission.close();
                 log.write(format_args!("application writer stopped"));
             }
             let _ = finished.send(result);
         })?;
-    let handle = WriterHandle(handle, thread.thread().id());
+    let handle = WriterHandle(Arc::new(Handles(handle)), thread.thread().id());
     Ok(Writer {
         handle,
         done,
@@ -282,102 +324,170 @@ pub(crate) fn spawn<A: Served>(
     })
 }
 
-fn run<A: Served>(
-    start: impl FnOnce(u64, u64, Entropy) -> Result<A, Fault>,
-    admission: &Admission,
-    mut queue: mpsc::Receiver<Work<A>>,
-    mut sources: Sources,
-    log: &Log,
-    release: &Release,
-    mut batch: Batch<'_>,
-) -> Result<(), ServeError> {
-    let (now, seed) = sources.next()?;
-    let mut app = start(now, seed, |bytes| {
-        getrandom::fill(bytes).map_err(|_| EntropyUnavailable)
-    })
-    .map_err(|fault| ServeError::Startup(fault.to_string()))?;
-    release.advance(app.sequences().durable);
-    app.set_commit_mode(CommitMode::Grouped);
-
-    drain(&mut app, &mut sources, log, &mut batch, admission)?;
-    batch.check(app.sequences(), false, || app.sync())?;
-    admission.started.store(true, Ordering::Release);
-    loop {
-        let work = match queue.try_recv() {
-            Ok(work) => work,
-            Err(_) => {
-                batch.check(app.sequences(), false, || app.sync())?;
-                let Some(work) = queue.blocking_recv() else {
-                    break;
-                };
-                work
-            }
-        };
-        // The dequeued work still counts as waiting until it can run.
-        batch.check(app.sequences(), admission.writes_waiting()?, || app.sync())?;
-        admission.take(&work)?;
-        let (watermark, answer): (_, Answer) = match work {
-            Work::Http(work) => {
-                if work.reply.is_closed() || work.claimed.swap(true, Ordering::AcqRel) {
-                    continue;
-                }
-                if Instant::now() >= work.deadline {
-                    let _ = work.reply.send(None);
-                    continue;
-                }
-                let (now, seed) = sources.next()?;
-                let reply = work.request.run(&mut app, now, seed, &work.input);
-                if let Reply::Faulted(trace) = reply {
-                    log.write(format_args!(
-                        "application fault trace={} request={:?} now={now} seed={seed}",
-                        trace.0, work.request.name,
-                    ));
-                }
-                // A refused or faulted request leaves committed at its starting sequence.
-                (
-                    app.sequences().committed,
-                    Box::new(move || {
-                        let _ = work.reply.send(Some(Finished { reply, now }));
-                    }),
-                )
-            }
-            Work::Local(work) => {
-                batch.check(app.sequences(), false, || app.sync())?;
-                let (now, seed) = sources.next()?;
-                let before = app.sequences().durable;
-                app.set_commit_mode(CommitMode::Immediate);
-                let answer = work(&mut app, now, seed);
-                app.set_commit_mode(CommitMode::Grouped);
-                batch.immediate(before, app.sequences().durable);
-                (app.sequences().committed, answer)
-            }
-        };
-        check_stopped(&app, |message| log.write(message))?;
-        release.register(watermark, answer);
-        batch.check(app.sequences(), admission.writes_waiting()?, || app.sync())?;
-        drain(&mut app, &mut sources, log, &mut batch, admission)?;
-        batch.check(app.sequences(), admission.writes_waiting()?, || app.sync())?;
-    }
-    Ok(())
+struct Workers<'a, A: 'static> {
+    app: RwLock<A>,
+    turnstile: Mutex<()>,
+    sources: Mutex<Sources>,
+    release: Release,
+    log: &'a Log,
+    admission: &'a Queue<A>,
 }
 
-fn drain<A: Served>(
-    app: &mut A,
-    sources: &mut Sources,
-    log: &Log,
-    batch: &mut Batch<'_>,
-    admission: &Admission,
-) -> Result<(), ServeError> {
-    after(
-        app,
-        sources,
-        |message| log.write(message),
-        |store| {
-            batch.check(store.sequences(), admission.writes_waiting()?, || {
-                store.sync()
-            })
-        },
-    )
+impl<A: Served> Workers<'_, A> {
+    fn read(&self) -> Result<RwLockReadGuard<'_, A>, ServeError> {
+        self.app.read().map_err(|_| ServeError::WriterStopped)
+    }
+
+    fn write(&self) -> Result<RwLockWriteGuard<'_, A>, ServeError> {
+        let _turn = self
+            .turnstile
+            .lock()
+            .map_err(|_| ServeError::WriterStopped)?;
+        self.app.write().map_err(|_| ServeError::WriterStopped)
+    }
+
+    fn next(&self) -> Result<(u64, u64), ServeError> {
+        self.sources
+            .lock()
+            .map_err(|_| ServeError::WriterStopped)?
+            .next()
+    }
+
+    fn sync(&self, batch: &mut Batch<'_>, writes_waiting: bool) -> Result<(), ServeError> {
+        let app = self.read()?;
+        batch.check(app.sequences(), writes_waiting, || app.sync())
+    }
+
+    fn run(&self, mut queue: mpsc::Receiver<Work<A>>, limits: Limits) -> Result<(), ServeError> {
+        let mut batch = Batch::new(limits, &self.release, self.log);
+        check_stopped(&*self.read()?, |message| self.log.write(message))?;
+        self.drain(&mut batch, &queue)?;
+        self.sync(&mut batch, false)?;
+        self.admission.started.store(true, Ordering::Release);
+        loop {
+            let work = match queue.try_recv() {
+                Ok(work) => {
+                    self.sync(&mut batch, true)?;
+                    work
+                }
+                Err(_) => {
+                    self.sync(&mut batch, false)?;
+                    let Some(work) = queue.blocking_recv() else {
+                        break;
+                    };
+                    work
+                }
+            };
+            if self.release.failed() {
+                return Err(ServeError::WriterStopped);
+            }
+            let (watermark, answer) = match work {
+                Work::Http(work) => {
+                    if !work.ready() {
+                        let _ = work.reply.send(None);
+                        continue;
+                    }
+                    let (now, seed) = self.next()?;
+                    let mut app = self.write()?;
+                    if !work.claim() {
+                        let _ = work.reply.send(None);
+                        continue;
+                    }
+                    let before = app.sequences().committed;
+                    let reply = work.request.run(&mut app, now, seed, &work.input);
+                    let watermark = match reply {
+                        Reply::Answered(_) | Reply::CommittedError(_) => app.sequences().committed,
+                        Reply::Failed(_) | Reply::Faulted(_) => before,
+                    };
+                    check_stopped(&*app, |message| self.log.write(message))?;
+                    drop(app);
+                    (watermark, work.answer(reply, now, seed, self.log))
+                }
+                Work::Local(work) => {
+                    self.sync(&mut batch, false)?;
+                    let (now, seed) = self.next()?;
+                    let mut app = self.write()?;
+                    let answer = work(&mut app, now, seed);
+                    check_stopped(&*app, |message| self.log.write(message))?;
+                    let watermark = app.sequences().committed;
+                    drop(app);
+                    self.sync(&mut batch, false)?;
+                    (watermark, answer)
+                }
+                Work::Shared(work) => {
+                    self.sync(&mut batch, false)?;
+                    let (now, seed) = self.next()?;
+                    let app = self.read()?;
+                    let answer = work(&app, now, seed);
+                    check_stopped(&*app, |message| self.log.write(message))?;
+                    (app.sequences().committed, answer)
+                }
+            };
+            self.release.register(watermark, answer);
+            self.sync(&mut batch, !queue.is_empty())?;
+            self.drain(&mut batch, &queue)?;
+        }
+        Ok(())
+    }
+
+    fn drain(
+        &self,
+        batch: &mut Batch<'_>,
+        queue: &mpsc::Receiver<Work<A>>,
+    ) -> Result<(), ServeError> {
+        let mut more = self.read()?.has_pending_after();
+        while more {
+            more = false;
+            let mut error = Ok(());
+            let mut supplied = false;
+            let outcomes = {
+                let mut app = self.write()?;
+                let outcomes = app.run_after_with(|_| {
+                    if std::mem::replace(&mut supplied, true) {
+                        more = true;
+                        return None;
+                    }
+                    match self.next() {
+                        Ok(input) => Some(input),
+                        Err(failure) => {
+                            error = Err(failure);
+                            None
+                        }
+                    }
+                });
+                check_stopped(&*app, |message| self.log.write(message))?;
+                outcomes
+            };
+            error?;
+            for outcome in outcomes {
+                log_after(outcome, |message| self.log.write(message));
+            }
+            self.sync(batch, !queue.is_empty())?;
+        }
+        Ok(())
+    }
+}
+
+impl<A> HttpWork<A> {
+    fn ready(&self) -> bool {
+        !self.reply.is_closed() && Instant::now() < self.deadline
+    }
+
+    fn claim(&self) -> bool {
+        self.ready() && !self.claimed.swap(true, Ordering::AcqRel)
+    }
+
+    fn answer(self, reply: Reply<Value, Code>, now: u64, seed: u64, log: &Log) -> Answer {
+        if let Reply::Faulted(trace) = reply {
+            log.write(format_args!(
+                "application fault trace={} request={:?} now={now} seed={seed}",
+                trace.0, self.request.name,
+            ));
+        }
+        Box::new(move || {
+            let _ = self.reply.send(Some(Finished { reply, now }));
+        })
+    }
 }
 
 fn check_stopped<A: Served>(
@@ -391,38 +501,20 @@ fn check_stopped<A: Served>(
     Ok(())
 }
 
-fn after<A: Served>(
-    app: &mut A,
-    sources: &mut Sources,
-    mut log: impl FnMut(fmt::Arguments<'_>),
-    mut before: impl FnMut(&mut Store) -> Result<(), ServeError>,
-) -> Result<(), ServeError> {
-    check_stopped(app, &mut log)?;
-    let mut error = Ok(());
-    let outcomes = app.run_after_with(|store| match before(store).and_then(|()| sources.next()) {
-        Ok(input) => Some(input),
-        Err(failure) => {
-            error = Err(failure);
-            None
-        }
-    });
-    for outcome in outcomes {
-        if let AfterOutcome::Failed {
-            reaction,
-            trace,
-            now,
-            seed,
-            ..
-        } = outcome
-        {
-            log(format_args!(
-                "after reaction={reaction:?} trace={} now={now} seed={seed}",
-                trace.0,
-            ));
-        }
+fn log_after(outcome: AfterOutcome, mut log: impl FnMut(fmt::Arguments<'_>)) {
+    if let AfterOutcome::Failed {
+        reaction,
+        trace,
+        now,
+        seed,
+        ..
+    } = outcome
+    {
+        log(format_args!(
+            "after reaction={reaction:?} trace={} now={now} seed={seed}",
+            trace.0,
+        ));
     }
-    check_stopped(app, &mut log)?;
-    error
 }
 
 #[cfg(test)]

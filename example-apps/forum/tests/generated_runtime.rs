@@ -139,3 +139,8 @@ fn request_wire_shapes_match_the_snapshot() {
         assert_eq!(snapshot, fs::read_to_string(expected).unwrap());
     }
 }
+
+const _: fn() = || {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<App>();
+};

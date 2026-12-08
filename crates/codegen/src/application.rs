@@ -303,13 +303,13 @@ impl App<'_> {
             "_initial"
         };
         let _ = writeln!(out, "impl App {{
-            pub fn start(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static, journal: Option<Box<dyn Journal>>) -> Result<Self, Fault> {{
+            pub fn start(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, journal: Option<Box<dyn Journal>>) -> Result<Self, Fault> {{
                 Self::start_with_aliases(initial, concepts, now, seed, entropy, journal, Aliases::default())
             }}
-            pub fn start_with_origin_aliases(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static, origins: &[OriginAlias<'_>]) -> Result<Self, Fault> {{
+            pub fn start_with_origin_aliases(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, origins: &[OriginAlias<'_>]) -> Result<Self, Fault> {{
                 Self::start_with_aliases(initial, concepts, now, seed, entropy, None, Aliases {{ origins, stored: &[] }})
             }}
-            pub fn start_with_aliases({initial_arg}: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + 'static, journal: Option<Box<dyn Journal>>, aliases: Aliases<'_>) -> Result<Self, Fault> {{
+            pub fn start_with_aliases({initial_arg}: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, journal: Option<Box<dyn Journal>>, aliases: Aliases<'_>) -> Result<Self, Fault> {{
                 let mut store = Store::with_entropy(entropy)?;
                 let states = States {{");
         for i in &self.instances {
@@ -363,10 +363,10 @@ impl App<'_> {
         out.push_str("Ok(())\n}).map_err(|error| match error { Failure::Fault(fault) => fault, Failure::Refused(code) => Fault::execution(code) })?;\n");
         let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire, after, traces: runtime::Traces::default() }})\n}}
             pub fn wire(&self) -> &WireCx {{ &self.wire }}
-            pub fn trace(&self, id: TraceId) -> Option<&Fault> {{ self.traces.get(id) }}
+            pub fn trace(&self, id: TraceId) -> Option<Fault> {{ self.traces.get(id) }}
             pub fn snapshot(&self) -> Result<Snapshot, LoadError> {{ self.store.snapshot(&self.wire) }}
             pub fn log_growth(&self) -> Option<LogGrowth> {{ self.store.log_growth() }}
-            pub fn checkpoint(&mut self) -> Result<(), Fault> {{ self.store.checkpoint() }}
+            pub fn checkpoint(&self) -> Result<(), Fault> {{ self.store.checkpoint() }}
             pub fn stopped(&self) -> Option<&Fault> {{ self.store.stopped() }}
             pub fn schema_description() -> SchemaDescription {{
                 let mut schema = SchemaDescription::default();");
@@ -407,17 +407,34 @@ impl Instance<'_> {
 impl App<'_> {
     fn render_entries(&self, out: &mut String) {
         let context = self.context();
-        if self
-            .program
-            .declarations
-            .iter()
-            .any(|d| matches!(d.body, c::Body::Request(_)))
-        {
-            let _ = writeln!(out, "type RunRequest<I, A> = fn(&Cx<'_>, &mut Flow, I) -> Result<RequestEnd<A, Code>, Exit>;
+        for (path, receiver, flow, clock, execution) in [
+            (
+                "write",
+                "&mut self",
+                "&mut Flow<'static>",
+                "",
+                "self.store.named_flow(name, now, seed,",
+            ),
+            (
+                "read",
+                "&self",
+                "&Flow<'_>",
+                "let now = now.max(self.store.committed_now());",
+                "self.store.read(now,",
+            ),
+        ] {
+            if !self.program.declarations.iter().any(|d| {
+                matches!(&d.body, c::Body::Request(request) if request.writes == (path == "write"))
+            }) {
+                continue;
+            }
+            let name = if path == "write" { "name: &str, " } else { "" };
+            let _ = writeln!(out, "type {ty}Request<I, A> = fn(&Cx<'_>, {flow}, I) -> Result<RequestEnd<A, Code>, Exit>;
             impl App {{
-                fn run_request<I, A, B>(&mut self, name: &str, now: u64, seed: u64, input: I, run: RunRequest<I, A>, answer: impl FnOnce(A, &WireCx, &Flow) -> B) -> Reply<B, Code> {{
+                fn run_{path}_request<I, A, B>({receiver}, {name}now: u64, seed: u64, input: I, run: {ty}Request<I, A>, answer: impl FnOnce(A, &WireCx, &Flow) -> B) -> Reply<B, Code> {{
+                    {clock}
                     let cx = {context};
-                    let result = self.store.named_flow(name, now, seed, |flow| {{
+                    let result = {execution} |flow| {{
                         let result = run(&cx, flow, input);
                         match runtime::request_end(flow, result)? {{
                             RequestEnd::Answer(value) => Ok(RequestEnd::Answer(answer(value, cx.wire, flow))),
@@ -426,16 +443,7 @@ impl App<'_> {
                     }});
                     Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
                 }}
-            }}
-            mod request_runtime {{ use super::*; pub(super) fn dispatch<I: Wire, A: Wire>(app: &mut App, name: &str, now: u64, seed: u64, input: &Value, run: RunRequest<I, A>) -> Reply<Value, Code> {{
-                if let Some(fault) = app.stopped().cloned() {{
-                    return Reply::Faulted(app.traces.record(fault, now, seed));
-                }}
-                let Ok(input) = I::decode(input, app.wire()) else {{ return Reply::Failed(\"BadInput\") }};
-                app.run_request(name, now, seed, input, run, runtime::encode_answer)
-            }}");
-            out.push_str(include_str!("application/request_methods.rs.txt"));
-            out.push_str("}\n");
+            }}", ty = if path == "write" { "Write" } else { "Read" });
         }
         if self
             .program
@@ -444,7 +452,7 @@ impl App<'_> {
             .any(|d| matches!(d.body, c::Body::View(_)))
         {
             let _ = writeln!(out, "impl App {{
-                fn read_view<T>(&mut self, now: u64, read: impl FnOnce(&Cx<'_>, &Flow) -> Result<T, NotFound>) -> Result<T, NotFound> {{
+                fn read_view<T>(&self, now: u64, read: impl FnOnce(&Cx<'_>, &Flow) -> Result<T, NotFound>) -> Result<T, NotFound> {{
                     let cx = {context};
                     self.store.read(now, |flow| read(&cx, flow)).map_err(|error| match error {{
                         Failure::Refused(error) => error,

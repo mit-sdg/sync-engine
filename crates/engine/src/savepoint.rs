@@ -11,7 +11,7 @@ pub struct Mark {
     prefix: usize,
 }
 
-type Restore = Box<dyn FnOnce(&mut Slots)>;
+type Restore = Box<dyn FnOnce(&mut Slots<'static>) + Send + Sync>;
 
 struct Undo {
     restore: Option<Restore>,
@@ -76,7 +76,7 @@ impl UndoLog {
         });
     }
 
-    pub(crate) fn undo_to(&mut self, slots: &mut Slots, namespace: u32, mark: Mark) {
+    pub(crate) fn undo_to(&mut self, slots: &mut Slots<'static>, namespace: u32, mark: Mark) {
         if self.valid(namespace, mark) {
             self.rollback(slots, mark.len);
         }
@@ -121,7 +121,7 @@ impl UndoLog {
             .collect()
     }
 
-    pub(crate) fn rollback(&mut self, slots: &mut Slots, len: usize) {
+    pub(crate) fn rollback(&mut self, slots: &mut Slots<'static>, len: usize) {
         while self.changes.len() > len {
             if let Some(change) = self.changes.pop()
                 && let Some(restore) = change.restore

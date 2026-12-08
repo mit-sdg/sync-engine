@@ -56,6 +56,9 @@ fn serve_with_log<A: Served>(
         .chain(&settings.allowed_origins)
         .map(|origin| origin_header(origin))
         .collect::<Result<Vec<_>, _>>()?;
+    if settings.reader_threads == 0 {
+        return Err(ServeError::Settings("Reader thread count must be nonzero"));
+    }
     if settings.queue_size == 0 || settings.queue_size > Semaphore::MAX_PERMITS {
         return Err(ServeError::Settings(
             "Queue size is outside Tokio's supported range",
@@ -105,6 +108,7 @@ fn serve_with_log<A: Served>(
             } = writer::spawn(
                 start,
                 settings.queue_size,
+                settings.reader_threads,
                 writer::Limits {
                     writes: settings.commit_batch_writes,
                     age: settings.commit_batch_age,

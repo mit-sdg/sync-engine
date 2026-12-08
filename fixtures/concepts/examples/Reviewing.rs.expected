@@ -89,12 +89,18 @@ mod state_access {
             })
         }
 
-        pub fn tx<'a>(&'a self, flow: &'a mut engine::Flow) -> Result<Tx<'a>, engine::Fault> {
+        pub fn tx<'a>(
+            &'a self,
+            flow: &'a mut engine::Flow<'static>,
+        ) -> Result<Tx<'a>, engine::Fault> {
             self.relations.check_store(flow, "Reviewing")?;
             Ok(Tx { state: self, flow })
         }
 
-        pub fn read_tx<'a>(&'a self, flow: &'a engine::Flow) -> Result<ReadTx<'a>, engine::Fault> {
+        pub fn read_tx<'a>(
+            &'a self,
+            flow: &'a engine::Flow<'a>,
+        ) -> Result<ReadTx<'a>, engine::Fault> {
             self.relations.check_read(flow, "Reviewing")?;
             Ok(ReadTx { state: self, flow })
         }
@@ -117,7 +123,7 @@ mod state_access {
     }
     pub struct Tx<'a> {
         state: &'a State,
-        flow: &'a mut engine::Flow,
+        flow: &'a mut engine::Flow<'static>,
     }
 
     impl Tx<'_> {
@@ -141,7 +147,7 @@ mod state_access {
     /// Read-only access to the concept's state.
     pub struct ReadTx<'a> {
         state: &'a State,
-        flow: &'a engine::Flow,
+        flow: &'a engine::Flow<'a>,
     }
 
     impl ReadTx<'_> {

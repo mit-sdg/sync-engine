@@ -1,10 +1,10 @@
 impl App {
-    pub fn pending_after(&mut self) -> Result<Vec<AfterRun>, Fault> {
-        self.after.pending(&mut self.store)
+    pub fn pending_after(&self) -> Result<Vec<AfterRun>, Fault> {
+        self.after.pending(&self.store)
     }
 
-    pub fn failed_after(&mut self) -> Result<Vec<FailedAfter>, Fault> {
-        self.after.failed(&mut self.store)
+    pub fn failed_after(&self) -> Result<Vec<FailedAfter>, Fault> {
+        self.after.failed(&self.store)
     }
 
     pub fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
@@ -14,7 +14,7 @@ impl App {
     fn run_after_with(&mut self, next: impl FnMut(&mut Store) -> Option<(u64, u64)>) -> Vec<AfterOutcome> {
         let cx = Cx { states: &self.states, concepts: &self.concepts, wire: &self.wire, after: &self.after };
         self.after.drain_with(
-            &mut self.store, &mut self.traces, next, &self.wire, AfterRun::reaction,
+            &mut self.store, &self.traces, next, &self.wire, AfterRun::reaction,
             |flow, run| run_after_payload(&cx, flow, run),
         )
     }

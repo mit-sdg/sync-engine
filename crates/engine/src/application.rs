@@ -31,7 +31,7 @@ impl From<NotFound> for Exit {
         Self::Read(error)
     }
 }
-pub fn request_end<T>(flow: &mut Flow, result: Result<T, Exit>) -> Result<T, Code> {
+pub fn request_end<T>(flow: &Flow, result: Result<T, Exit>) -> Result<T, Code> {
     match result {
         Ok(answer) => Ok(answer),
         Err(Exit::Aborted(code) | Exit::Read(NotFound::Member { code, .. })) => Err(code),
@@ -42,7 +42,7 @@ pub fn request_end<T>(flow: &mut Flow, result: Result<T, Exit>) -> Result<T, Cod
         Err(Exit::Faulted) => Err("InternalError"),
     }
 }
-pub fn reaction_end(flow: &mut Flow, result: Result<(), Exit>) -> Result<(), Exit> {
+pub fn reaction_end(flow: &mut Flow<'static>, result: Result<(), Exit>) -> Result<(), Exit> {
     match result {
         Err(Exit::Read(NotFound::Member { call, code })) => {
             flow.record_refusal(call, code);
@@ -79,7 +79,7 @@ pub fn call_end<T>(result: Result<(), Exit>, output: T) -> Call<T, Code> {
         Err(Exit::Read(_) | Exit::Faulted) => Call::Faulted,
     }
 }
-pub fn selection_fault(flow: &mut Flow, error: NotFound) -> Exit {
+pub fn selection_fault(flow: &mut Flow<'static>, error: NotFound) -> Exit {
     match error {
         NotFound::Member { call, code } => flow.record_refusal(call, code),
         NotFound::Fault(fault) => flow.record_fault(fault),
@@ -239,7 +239,7 @@ pub fn same_hash_set<T: Eq + ::std::hash::Hash>(left: &[T], right: &[T]) -> bool
 
 /// Finishes an action, giving the first fault precedence over its refusal.
 pub fn finish_action<T, R>(
-    flow: &mut Flow,
+    flow: &mut Flow<'static>,
     mark: crate::Mark,
     result: Result<T, R>,
     code: fn(R) -> Code,
@@ -269,7 +269,7 @@ pub fn request_action<T>(call: Call<T, Code>) -> Result<T, Exit> {
 }
 
 pub fn reaction_action<T>(
-    flow: &mut Flow,
+    flow: &mut Flow<'static>,
     action: &'static str,
     call: Call<T, Code>,
 ) -> Result<T, Exit> {
@@ -286,7 +286,7 @@ pub struct Siblings {
 }
 
 impl Siblings {
-    pub fn new(_flow: &mut Flow) -> Self {
+    pub fn new(_flow: &mut Flow<'static>) -> Self {
         #[cfg(debug_assertions)]
         _flow.watch_siblings();
         Self {
@@ -297,9 +297,9 @@ impl Siblings {
 
     pub fn run(
         &mut self,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         name: &'static str,
-        execute: impl FnOnce(&mut Flow) -> Result<(), Exit>,
+        execute: impl FnOnce(&mut Flow<'static>) -> Result<(), Exit>,
     ) -> Result<(), Exit> {
         #[cfg(debug_assertions)]
         let mark = flow.savepoint();

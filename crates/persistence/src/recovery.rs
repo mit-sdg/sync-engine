@@ -27,6 +27,7 @@ struct Checkpoint {
     at: JournalLocation,
     snapshot: Snapshot,
     trace: TraceId,
+    now: u64,
     schema: SchemaDescription,
 }
 
@@ -62,6 +63,7 @@ pub(crate) struct History {
     pub active: Option<PathBuf>,
     pub last: u64,
     pub last_trace: Option<TraceId>,
+    pub committed_now: u64,
     pub log_growth: Option<LogGrowth>,
     pub tail: Option<JournalError>,
     pub damaged_snapshots: Vec<JournalError>,
@@ -85,6 +87,7 @@ impl History {
             state,
             last_sequence: self.last,
             last_trace,
+            committed_now: self.committed_now,
             source: Some(source),
         }))
     }
@@ -132,9 +135,11 @@ impl History {
                 schema,
                 snapshot,
                 trace,
+                now,
             } = checkpoint;
             self.begin(at.clone(), schema, scan);
             self.last_trace = Some(trace);
+            self.committed_now = self.committed_now.max(now);
             self.log_growth = None;
             if matches!(scan, Scan::State { .. }) {
                 self.apply(snapshot.state, || at);
@@ -216,7 +221,7 @@ pub(crate) fn scan(
                 continue;
             }
         };
-        let (snapshot, trace) = codec::decode(data)
+        let (snapshot, trace, now) = codec::decode(data)
             .and_then(codec::snapshot)
             .ok_or_else(|| file.corrupt(offset, sequence, "invalid snapshot payload"))?;
         if reader.has_more() {
@@ -228,6 +233,7 @@ pub(crate) fn scan(
                 at: file.at(offset, sequence),
                 snapshot,
                 trace,
+                now,
                 schema: header,
             },
             next,
@@ -379,12 +385,14 @@ fn read_log(
                     at: file.at(offset, sequence),
                     snapshot,
                     trace: commit.trace,
+                    now: commit.now,
                     schema: schema.clone(),
                 },
                 sequence,
                 scan,
             );
         }
+        history.committed_now = history.committed_now.max(commit.now);
         let after_checkpoint = history.retained.is_none_or(|base| sequence > base.sequence);
         if after_checkpoint {
             history.last_trace = Some(commit.trace);

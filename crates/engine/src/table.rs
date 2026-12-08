@@ -1,4 +1,4 @@
-use std::{ops::Deref, rc::Rc};
+use std::sync::Arc;
 
 use rows::{Entry, Rows};
 
@@ -50,14 +50,14 @@ impl<T> Clone for Table<T> {
     }
 }
 
-impl<T: 'static> Table<T> {
+impl<T: Send + Sync + 'static> Table<T> {
     pub fn new(
         store: &mut Store,
         relations: Relations,
         key: Key,
         order: TableOrder,
         source: TableSource,
-        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + 'static,
+        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + Send + Sync + 'static,
     ) -> Result<Self, Fault> {
         let (kind, members) = match source {
             TableSource::Subset(members) => (Kind::Subset, members),
@@ -86,7 +86,7 @@ impl<T: 'static> Table<T> {
             #[cfg(debug_assertions)]
             observe: None,
         };
-        let remove = move |flow: &mut Flow, id| table.erase(flow, id);
+        let remove = move |flow: &mut Flow<'static>, id| table.erase(flow, id);
         members.register(
             store,
             move |flow, id, facts| match table.entry(flow, id) {
@@ -101,7 +101,7 @@ impl<T: 'static> Table<T> {
                 }
                 None => {}
             },
-            matches!(kind, Kind::Subset).then(|| Rc::new(remove) as _),
+            matches!(kind, Kind::Subset).then(|| Arc::new(remove) as _),
         );
         Ok(table)
     }
@@ -130,26 +130,26 @@ impl<T: 'static> Table<T> {
         self.members
     }
 
-    pub fn tx(self, flow: &mut Flow) -> TableTx<'_, T> {
+    pub fn tx<'a>(self, flow: &'a mut Flow<'static>) -> TableTx<'a, T> {
         TableAccess { table: self, flow }
     }
 
-    pub fn read(self, flow: &Flow) -> TableRead<'_, T> {
+    pub fn read<'a>(self, flow: &'a Flow<'a>) -> TableRead<'a, T> {
         TableAccess { table: self, flow }
     }
 
-    pub fn get(self, flow: &Flow, id: Ref) -> Option<&T> {
+    pub fn get<'a>(self, flow: &'a Flow<'_>, id: Ref) -> Option<&'a T> {
         match self.entry(flow, id)? {
             Entry::Filled(row) => Some(row),
             Entry::Reserved => None,
         }
     }
 
-    fn entry(self, flow: &Flow, id: Ref) -> Option<&Entry<T>> {
+    fn entry<'a>(self, flow: &'a Flow<'_>, id: Ref) -> Option<&'a Entry<T>> {
         flow.slot(self.rows)?.get(id)
     }
 
-    fn put(self, flow: &mut Flow, id: Ref, entry: Option<Entry<T>>, _assigned: bool) {
+    fn put(self, flow: &mut Flow<'static>, id: Ref, entry: Option<Entry<T>>, _assigned: bool) {
         #[cfg(debug_assertions)]
         if flow.watch_writes {
             let encode = |row: &T| crate::siblings::Observe::row(self.observe, row);
@@ -172,7 +172,7 @@ impl<T: 'static> Table<T> {
         );
     }
 
-    fn erase(self, flow: &mut Flow, id: Ref) {
+    fn erase(self, flow: &mut Flow<'static>, id: Ref) {
         if self.entry(flow, id).is_some() {
             self.put(flow, id, None, false);
         }
@@ -183,17 +183,17 @@ impl<T: 'static> Table<T> {
 }
 
 /// A flow's write access to a table.
-pub type TableTx<'a, T> = TableAccess<T, &'a mut Flow>;
+pub type TableTx<'a, T> = TableAccess<T, &'a mut Flow<'static>>;
 
 /// A flow's read access to a table.
-pub type TableRead<'a, T> = TableAccess<T, &'a Flow>;
+pub type TableRead<'a, T> = TableAccess<T, &'a Flow<'a>>;
 
 pub struct TableAccess<T, F> {
     table: Table<T>,
     flow: F,
 }
 
-impl<T: 'static> TableTx<'_, T> {
+impl<T: Send + Sync + 'static> TableTx<'_, T> {
     pub fn add(&mut self, row: T) -> Ref {
         let id = self.allocate();
         if !id.is_unissued() {
@@ -303,7 +303,7 @@ impl<T: 'static> TableTx<'_, T> {
     }
 }
 
-impl<T: 'static> TableRead<'_, T> {
+impl<T: Send + Sync + 'static> TableRead<'_, T> {
     pub fn find_parts(&self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
         self.table
             .members
@@ -313,9 +313,9 @@ impl<T: 'static> TableRead<'_, T> {
     }
 }
 
-impl<T: 'static, F: Deref<Target = Flow>> TableAccess<T, F> {
+impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> TableAccess<T, F> {
     pub fn get(&self, id: Ref) -> Option<&T> {
-        self.table.get(&self.flow, id)
+        self.table.get(self.flow.flow(), id)
     }
 
     pub fn contains(&self, id: Ref) -> bool {
@@ -326,7 +326,7 @@ impl<T: 'static, F: Deref<Target = Flow>> TableAccess<T, F> {
         let order = self.table.order;
         order
             .into_iter()
-            .flat_map(|order| order.iter(&self.flow))
+            .flat_map(|order| order.iter(self.flow.flow()))
             .chain(
                 order
                     .is_none()
@@ -337,7 +337,7 @@ impl<T: 'static, F: Deref<Target = Flow>> TableAccess<T, F> {
     }
 
     pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
-        self.table.members.relations.members(&self.flow, key)
+        self.table.members.relations.members(self.flow.flow(), key)
     }
 
     pub fn by_field(
@@ -349,11 +349,11 @@ impl<T: 'static, F: Deref<Target = Flow>> TableAccess<T, F> {
         self.table
             .members
             .relations
-            .by_field(&self.flow, target_set, declaration, id)
+            .by_field(self.flow.flow(), target_set, declaration, id)
     }
 }
 
-impl<T: Clone + 'static> TableTx<'_, T> {
+impl<T: Clone + Send + Sync + 'static> TableTx<'_, T> {
     /// Edits a scalar field and attributes the assigned value to the current sibling.
     pub fn assign<V: crate::wire::Wire>(
         &mut self,

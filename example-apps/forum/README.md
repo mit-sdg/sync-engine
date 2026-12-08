@@ -157,9 +157,10 @@ startup and loses its state on exit.
 | `FORUM_CONNECTION_LIMIT` | `128` | Maximum admitted HTTP connections, including idle keep-alive connections |
 | `FORUM_HEADER_TIMEOUT_MS` | `5000` | Request header deadline and keep-alive idle timeout in milliseconds |
 | `FORUM_BODY_TIMEOUT_MS` | `10000` | Deadline to read the body in milliseconds |
-| `FORUM_QUEUE_TIMEOUT_MS` | `30000` | Deadline for the writer to claim a queued request in milliseconds |
+| `FORUM_QUEUE_TIMEOUT_MS` | `30000` | Deadline for a worker to claim a queued request in milliseconds |
 | `FORUM_RESPONSE_TIMEOUT_MS` | `30000` | Deadline to write a response to the socket in milliseconds |
-| `FORUM_QUEUE_SIZE` | `64` | Maximum number of queued requests |
+| `FORUM_QUEUE_SIZE` | `64` | Maximum queued requests per read or write queue |
+| `FORUM_READER_THREADS` | Available cores minus one, minimum one | Number of threads serving read-only requests. Must be positive |
 | `FORUM_COMMIT_BATCH_WRITES` | `64` | Maximum writes per HTTP journal batch |
 | `FORUM_COMMIT_BATCH_MS` | `2` | Oldest write age that triggers a journal sync between flows, in milliseconds |
 | `FORUM_SETUP_VERIFIER` | Unset | Optional scrypt PHC verifier for the setup secret. Omit it to disable initial admin registration |

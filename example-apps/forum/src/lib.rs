@@ -65,7 +65,7 @@ pub fn start(
     computing: Computing,
     now: u64,
     seed: u64,
-    entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + 'static,
+    entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + Send + Sync + 'static,
 ) -> Result<generated::App, engine::Fault> {
     start_with_journal(computing, now, seed, entropy, None)
 }
@@ -75,7 +75,7 @@ pub fn start_with_journal(
     computing: Computing,
     now: u64,
     seed: u64,
-    entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + 'static,
+    entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + Send + Sync + 'static,
     journal: Option<Box<dyn engine::persistence::Journal>>,
 ) -> Result<generated::App, engine::Fault> {
     let concepts = generated::Concepts {

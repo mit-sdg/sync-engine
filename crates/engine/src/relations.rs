@@ -90,7 +90,7 @@ impl Facts {
         ));
     }
 
-    pub fn unique<T: Clone + Eq + std::hash::Hash + std::fmt::Debug + 'static>(
+    pub fn unique<T: Clone + Eq + std::hash::Hash + std::fmt::Debug + Send + Sync + 'static>(
         &mut self,
         key: Key,
         value: &T,
@@ -103,7 +103,7 @@ impl Facts {
             .push(((key, self.owner.clone(), parts), self.source.clone()));
     }
 
-    pub fn pairs<K: Clone + Eq + std::hash::Hash + std::fmt::Debug + 'static, V>(
+    pub fn pairs<K: Clone + Eq + std::hash::Hash + std::fmt::Debug + Send + Sync + 'static, V>(
         &mut self,
         key: Key,
         pairs: &crate::Pairs<K, V>,
@@ -247,7 +247,7 @@ impl Relations {
         flow.wrote_between(start, end, self.0)
     }
 
-    pub fn check_store(self, flow: &mut Flow, concept: &'static str) -> Result<(), Fault> {
+    pub fn check_store(self, flow: &mut Flow<'static>, concept: &'static str) -> Result<(), Fault> {
         self.check_read(flow, concept)
             .inspect_err(|fault| flow.fault(fault.clone()))
     }
@@ -258,7 +258,11 @@ impl Relations {
             .ok_or_else(|| Fault::at(FaultKind::WrongStore, concept))
     }
 
-    pub fn members<'a>(self, flow: &'a Flow, scope: Key) -> impl Iterator<Item = Ref> + use<'a> {
+    pub fn members<'a>(
+        self,
+        flow: &'a Flow<'_>,
+        scope: Key,
+    ) -> impl Iterator<Item = Ref> + use<'a> {
         flow.slot(self.0)
             .and_then(|graph| graph.members.get(&scope))
             .into_iter()
@@ -266,13 +270,13 @@ impl Relations {
             .copied()
     }
 
-    pub(crate) fn by_field(
+    pub(crate) fn by_field<'a>(
         self,
-        flow: &Flow,
+        flow: &'a Flow<'_>,
         target_set: Option<Key>,
         declaration: &'static str,
         id: Ref,
-    ) -> impl Iterator<Item = Ref> {
+    ) -> impl Iterator<Item = Ref> + use<'a> {
         let target = (target_set, id);
         flow.slot(self.0)
             .into_iter()
@@ -289,7 +293,7 @@ impl Relations {
         }
     }
 
-    pub(crate) fn replace(self, flow: &mut Flow, facts: Facts) {
+    pub(crate) fn replace(self, flow: &mut Flow<'static>, facts: Facts) {
         let root = facts.source.root;
         let Some(graph) = flow.slot(self.0) else {
             return;
@@ -303,7 +307,7 @@ impl Relations {
 
     pub(crate) fn find(
         self,
-        flow: &mut Flow,
+        flow: &mut Flow<'static>,
         scope: Key,
         owner: Option<RowRef>,
         key: Vec<KeyPart>,
@@ -320,24 +324,24 @@ impl Relations {
         Some(first)
     }
 
-    pub(crate) fn find_unique(
+    pub(crate) fn find_unique<'a>(
         self,
-        flow: &Flow,
+        flow: &'a Flow<'_>,
         scope: Key,
         owner: Option<RowRef>,
         key: Vec<KeyPart>,
-    ) -> Option<&RowRef> {
+    ) -> Option<&'a RowRef> {
         let (first, second) = self.lookup(flow, scope, owner, key)?;
         second.is_none().then_some(first)
     }
 
-    fn lookup(
+    fn lookup<'a>(
         self,
-        flow: &Flow,
+        flow: &'a Flow<'_>,
         scope: Key,
         owner: Option<RowRef>,
         key: Vec<KeyPart>,
-    ) -> Option<(&RowRef, Option<&RowRef>)> {
+    ) -> Option<(&'a RowRef, Option<&'a RowRef>)> {
         let members = flow.slot(self.0)?.unique.get(&(scope, owner, key))?;
         let first = members.iter().min_by_key(|member| member.root)?;
         let second = members

@@ -13,18 +13,25 @@ pub struct Request<A> {
     pub input: Shape,
     pub answer: Shape,
     pub writes: bool,
-    invoke: fn(&mut A, u64, u64, &Value) -> Reply<Value, Code>,
+    invoke: Invoke<A>,
+}
+
+pub type ReadRequest<A> = fn(&A, u64, u64, &Value) -> Reply<Value, Code>;
+type WriteRequest<A> = fn(&mut A, u64, u64, &Value) -> Reply<Value, Code>;
+
+enum Invoke<A> {
+    Read(ReadRequest<A>),
+    Write(WriteRequest<A>),
 }
 
 impl<A> Request<A> {
-    pub fn new(
+    pub fn write(
         name: &'static str,
         address: &'static str,
         errors: &'static [Code],
         input: Shape,
         answer: Shape,
-        writes: bool,
-        invoke: fn(&mut A, u64, u64, &Value) -> Reply<Value, Code>,
+        invoke: WriteRequest<A>,
     ) -> Self {
         Self {
             name,
@@ -33,8 +40,35 @@ impl<A> Request<A> {
             committed_errors: &[],
             input,
             answer,
-            writes,
-            invoke,
+            writes: true,
+            invoke: Invoke::Write(invoke),
+        }
+    }
+
+    pub fn read(
+        name: &'static str,
+        address: &'static str,
+        errors: &'static [Code],
+        input: Shape,
+        answer: Shape,
+        invoke: ReadRequest<A>,
+    ) -> Self {
+        Self {
+            name,
+            address,
+            errors,
+            committed_errors: &[],
+            input,
+            answer,
+            writes: false,
+            invoke: Invoke::Read(invoke),
+        }
+    }
+
+    pub fn reader(&self) -> Option<ReadRequest<A>> {
+        match self.invoke {
+            Invoke::Read(read) => Some(read),
+            Invoke::Write(_) => None,
         }
     }
 
@@ -45,7 +79,10 @@ impl<A> Request<A> {
     }
 
     pub fn run(&self, app: &mut A, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {
-        (self.invoke)(app, now, seed, input)
+        match self.invoke {
+            Invoke::Read(read) => read(app, now, seed, input),
+            Invoke::Write(write) => write(app, now, seed, input),
+        }
     }
 }
 
@@ -64,7 +101,10 @@ pub struct CommitSequences {
 }
 
 /// An application that can run wire requests for a transport.
-pub trait Served: Sized + 'static {
+pub trait Served: Sized + Send + Sync + 'static {
+    fn has_pending_after(&self) -> bool {
+        true
+    }
     fn requests() -> &'static [Request<Self>];
     fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
         self.run_after_with(|_| Some((now, seed)))
@@ -78,12 +118,15 @@ pub trait Served: Sized + 'static {
     fn sequences(&self) -> CommitSequences {
         CommitSequences::default()
     }
-    fn sync(&mut self) -> Result<u64, Fault> {
+    fn sync(&self) -> Result<u64, Fault> {
         Ok(0)
     }
     /// The fatal fault that stopped the application, if any.
     fn stopped(&self) -> Option<&Fault> {
         None
     }
-    fn trace(&self, id: TraceId) -> Option<&Fault>;
+    fn trace(&self, id: TraceId) -> Option<Fault>;
+    fn committed_now(&self) -> u64 {
+        0
+    }
 }

@@ -47,7 +47,7 @@ mod tracking;
 #[path = "./concepts/trashing.rs"]
 mod trashing;
 
-fn run<T>(store: &mut Store, now: u64, f: impl FnOnce(&mut Flow) -> T) -> T {
+fn run<T>(store: &mut Store, now: u64, f: impl FnOnce(&mut Flow<'static>) -> T) -> T {
     store.flow(now, 0, |flow| Ok::<_, ()>(f(flow))).unwrap()
 }
 

@@ -12,17 +12,24 @@ impl App<'_> {
             "let _ = next; Vec::new()"
         };
         out.push_str("impl ::engine::Served for App {");
+        let pending = if self.has_after {
+            "self.after.has_pending(&self.store)"
+        } else {
+            "false"
+        };
+        let _ = writeln!(out, "fn has_pending_after(&self) -> bool {{ {pending} }}");
         let _ = writeln!(
             out,
             "fn run_after_with(&mut self, next: impl FnMut(&mut Store) -> Option<(u64, u64)>) -> Vec<AfterOutcome> {{ {after} }}"
         );
         out.push_str("
+            fn committed_now(&self) -> u64 { self.store.committed_now() }
             fn sequences(&self) -> ::engine::CommitSequences { self.store.sequences() }
             fn set_commit_mode(&mut self, mode: ::engine::CommitMode) { self.store.set_commit_mode(mode); }
-            fn sync(&mut self) -> Result<u64, Fault> { self.store.sync() }
+            fn sync(&self) -> Result<u64, Fault> { self.store.sync() }
             fn requests() -> &'static [::engine::Request<Self>] { &REQUESTS }
             fn stopped(&self) -> Option<&Fault> { self.stopped() }
-            fn trace(&self, id: TraceId) -> Option<&Fault> { self.trace(id) }
+            fn trace(&self, id: TraceId) -> Option<Fault> { self.trace(id) }
         }
         impl App {
             pub fn dispatch(&mut self, address: &str, now: u64, seed: u64, input: &Value) -> Option<Reply<Value, Code>> {
@@ -40,7 +47,8 @@ impl App<'_> {
                 ::std::sync::LazyLock::new(|| ::std::boxed::Box::new([]));\n");
             return;
         }
-        let mut registry = String::from("request_runtime::declare! {\n");
+        let mut registry = String::from("pub static REQUESTS: ::std::sync::LazyLock<::std::boxed::Box<[::engine::Request<App>]>> =
+                ::std::sync::LazyLock::new(|| ::std::boxed::Box::new([\n");
         for (index, d) in self.program.declarations.iter().enumerate() {
             let c::Body::Request(request) = &d.body else {
                 continue;
@@ -76,22 +84,39 @@ impl App<'_> {
                 .map(|(part, local)| super::types::initialize(&part.name, local))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let normalize = fields
-                .iter()
-                .filter(|field| field.set)
-                .map(|field| {
-                    let helper = if field.optional {
-                        "normalize_optional_set"
-                    } else {
-                        "normalize_set"
-                    };
-                    format!("{}: runtime::{helper}", field.name)
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
+            let mut normalize = String::new();
+            for field in fields.iter().filter(|field| field.set) {
+                let helper = if field.optional {
+                    "normalize_optional_set"
+                } else {
+                    "normalize_set"
+                };
+                let field = &field.name;
+                let _ = writeln!(
+                    normalize,
+                    "input.{field} = runtime::{helper}(input.{field});"
+                );
+            }
+            let (access, flow_type, path, label) = if request.writes {
+                (
+                    "&mut self",
+                    "&mut Flow<'static>",
+                    "write",
+                    format!("{:?}, ", d.name),
+                )
+            } else {
+                ("&self", "&Flow<'_>", "read", String::new())
+            };
+            let mutable = if normalize.is_empty() { "" } else { "mut " };
             let _ = writeln!(
                 out,
-                "fn request_{function}({cx}: &Cx<'_>, {flow}: &mut Flow, {input} {{ {destructure} }}: {input}) -> Result<RequestEnd<{answer}, Code>, Exit> {{"
+                "impl App {{
+                    pub fn {name}({access}, now: u64, seed: u64, {mutable}input: {input}) -> Reply<{answer}, {error}> {{
+                        {normalize}
+                        self.run_{path}_request({label}now, seed, input, request_{function}, |answer, _, _| answer)
+                    }}
+                }}
+                fn request_{function}({cx}: &Cx<'_>, {flow}: {flow_type}, {input} {{ {destructure} }}: {input}) -> Result<RequestEnd<{answer}, Code>, Exit> {{"
             );
             out.push_str(&steps);
             out.push_str("}\n");
@@ -112,14 +137,23 @@ impl App<'_> {
                 .answer
                 .and_then(|value| self.types.shape(value))
                 .unwrap_or_else(|| format!("<{answer} as Wire>::shape()"));
-            let writes = request.writes;
             let _ = writeln!(
                 registry,
-                "    {name}({input}, {answer}, {error}) => request_{function} {{\n        name: {:?},\n        address: {address:?},\n        errors: {errors:?},\n        committed_errors: {committed_errors:?},\n        answer: {answer_shape},\n        writes: {writes},\n        normalize: [{normalize}],\n    }},",
-                d.name
+                "::engine::Request::{path}(
+                    {:?}, {address:?}, &{errors:?}, <{input} as Wire>::shape(), {answer_shape},
+                    |app: {app}, now, seed, input| {{
+                        if let Some(fault) = app.stopped().cloned() {{
+                            return Reply::Faulted(app.traces.record(fault, now.max(app.store.committed_now()), seed));
+                        }}
+                        let Ok(input) = {input}::decode(input, app.wire()) else {{ return Reply::Failed(\"BadInput\") }};
+                        app.run_{path}_request({label}now, seed, input, request_{function}, runtime::encode_answer)
+                    }},
+                ).with_committed_errors(&{committed_errors:?}),",
+                d.name,
+                app = if request.writes { "&mut App" } else { "&App" }
             );
         }
-        registry.push_str("}\n");
+        registry.push_str("]));\n");
         out.push_str(&registry);
     }
 

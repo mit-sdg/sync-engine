@@ -11,15 +11,13 @@ use crate::tests::{App, WAIT, runtime};
 #[test]
 fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
     runtime().block_on(async {
-        let (sender, mut queued) = mpsc::channel(1);
+        let (writes, _write_queue) = mpsc::channel(1);
+        let (reads, mut queued) = mpsc::channel(1);
         let handle = WriterHandle(
-            Arc::new(Queue {
-                sender: Mutex::new(Some(sender)),
-                admission: Arc::new(Admission {
-                    writes: Mutex::new(0),
-                    started: AtomicBool::new(true),
-                }),
-            }),
+            Arc::new(Handles(Arc::new(Queue {
+                senders: Mutex::new(Some(Senders { writes, reads })),
+                started: AtomicBool::new(true),
+            }))),
             thread::current().id(),
         );
         let expired = Instant::now() - Duration::from_secs(1);
@@ -29,9 +27,7 @@ fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
                 .await,
             Err(RunError::Unavailable)
         ));
-        let Work::Http(work) = queued.try_recv().unwrap() else {
-            panic!("expected HTTP work");
-        };
+        let work = queued.try_recv().unwrap();
         assert!(work.claimed.load(Ordering::Acquire));
         assert!(work.reply.is_closed());
 
@@ -61,6 +57,7 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
     let Writer { handle, thread, .. } = spawn(
         |_, _, _| Ok(App::default()),
         4,
+        1,
         Limits {
             writes: 64,
             age: Duration::from_millis(2),
@@ -75,20 +72,18 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
         thread::yield_now();
     }
     let (reply, receive) = oneshot::channel();
-    handle
-        .submit(Work::Http(HttpWork {
-            request: &App::requests()[0],
-            input: Value::Null,
-            reply,
-            deadline: limit,
-            claimed: Arc::new(AtomicBool::new(false)),
-        }))
-        .unwrap();
-    handle.run(|_, _, _| ()).unwrap();
-    assert!(
-        !receive.is_empty(),
-        "the fault reply must already have been sent"
-    );
+    let work = HttpWork {
+        request: &App::requests()[0],
+        input: Value::Null,
+        reply,
+        deadline: limit,
+        claimed: Arc::new(AtomicBool::new(false)),
+    };
+    handle.0.submit(work, |senders| &senders.reads).unwrap();
+    while receive.is_empty() {
+        assert!(Instant::now() < limit);
+        thread::yield_now();
+    }
     drop(receive);
     let replay = handle
         .run(|app, _, _| app.trace(engine::TraceId(0)).unwrap().replay())
@@ -106,7 +101,7 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
 }
 
 #[test]
-fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
+fn a_drain_keeps_replay_inputs_for_the_latest_256_failures() {
     use engine::{
         Store, TraceId,
         application::{AfterQueue, Exit, Traces},
@@ -129,7 +124,7 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
         ) -> Vec<AfterOutcome> {
             self.queue.drain_with(
                 &mut self.store,
-                &mut self.traces,
+                &self.traces,
                 next,
                 &engine::wire::WireCx::default(),
                 |_| "Fails",
@@ -137,7 +132,7 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
             )
         }
 
-        fn trace(&self, id: TraceId) -> Option<&Fault> {
+        fn trace(&self, id: TraceId) -> Option<Fault> {
             self.traces.get(id)
         }
     }
@@ -152,28 +147,43 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
             Ok::<_, Code>(())
         })
         .unwrap();
-    let mut app = FailingReactions {
+    let app = FailingReactions {
         store,
         queue,
         traces: Traces::default(),
     };
     let mut times = 1..;
     let mut seeds = 1000..;
-    let mut sources = Sources::new(
-        Box::new(move || times.next().unwrap()),
-        Box::new(move || Ok(seeds.next().unwrap())),
+    let log = Log::start(io::sink(), || {}).unwrap();
+    let (writes, queue) = mpsc::channel(1);
+    let (reads, _read_queue) = mpsc::channel(1);
+    let admission = Queue {
+        senders: Mutex::new(Some(Senders { writes, reads })),
+        started: AtomicBool::new(false),
+    };
+    let workers = Workers {
+        app: RwLock::new(app),
+        turnstile: Mutex::new(()),
+        sources: Mutex::new(Sources::new(
+            Box::new(move || times.next().unwrap()),
+            Box::new(move || Ok(seeds.next().unwrap())),
+        )),
+        release: Release::new(),
+        log: &log,
+        admission: &admission,
+    };
+    let mut batch = Batch::new(
+        Limits {
+            writes: 64,
+            age: Duration::from_millis(2),
+        },
+        &workers.release,
+        &log,
     );
-    let mut lines = Vec::new();
-    after(
-        &mut app,
-        &mut sources,
-        |line| lines.push(line.to_string()),
-        |_| Ok(()),
-    )
-    .unwrap();
-
-    assert!(app.queue.pending(&mut app.store).unwrap().is_empty());
-    let failed = app.queue.failed(&mut app.store).unwrap();
+    workers.drain(&mut batch, &queue).unwrap();
+    let app = workers.read().unwrap();
+    assert!(app.queue.pending(&app.store).unwrap().is_empty());
+    let failed = app.queue.failed(&app.store).unwrap();
     assert_eq!(failed.len(), 256);
     assert!(app.trace(TraceId(0)).is_none());
     for (run, failed) in (1..257).zip(failed) {
@@ -183,16 +193,22 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
         assert_eq!((failed.now, failed.seed), (run + 1, run + 1000));
         assert!(app.trace(TraceId(run)).is_some());
     }
-    let expected: Vec<_> = (0..257)
-        .map(|id| {
-            format!(
-                "after reaction=\"Fails\" trace={id} now={} seed={}",
-                id + 1,
-                id + 1000
-            )
-        })
-        .collect();
-    assert_eq!(lines, expected);
+}
+
+#[test]
+fn a_failed_after_run_logs_its_replay_inputs() {
+    let mut line = String::new();
+    log_after(
+        AfterOutcome::Failed {
+            reaction: "Fails",
+            watermark: 0,
+            trace: engine::TraceId(256),
+            now: 257,
+            seed: 1256,
+        },
+        |message| line = message.to_string(),
+    );
+    assert_eq!(line, "after reaction=\"Fails\" trace=256 now=257 seed=1256");
 }
 
 #[test]
@@ -211,7 +227,7 @@ fn the_writer_stops_without_draining_an_app_with_a_fatal_fault() {
             panic!("the stopped app must not drain")
         }
 
-        fn trace(&self, _: engine::TraceId) -> Option<&Fault> {
+        fn trace(&self, _: engine::TraceId) -> Option<Fault> {
             None
         }
 
@@ -220,17 +236,28 @@ fn the_writer_stops_without_draining_an_app_with_a_fatal_fault() {
         }
     }
 
-    let mut app = Stopped(Fault::execution("fatal fault"));
-    let mut sources = Sources::new(Box::new(|| 0), Box::new(|| Ok(0)));
-    let mut lines = Vec::new();
-    let result = after(
-        &mut app,
-        &mut sources,
-        |line| lines.push(line.to_string()),
-        |_| Ok(()),
-    );
-    assert!(matches!(result, Err(ServeError::WriterStopped)));
-    assert_eq!(lines, ["Composition execution failed (fatal fault)"]);
+    let Writer {
+        handle,
+        done,
+        thread,
+    } = spawn(
+        |_, _, _| Ok(Stopped(Fault::execution("fatal fault"))),
+        1,
+        1,
+        Limits {
+            writes: 64,
+            age: Duration::from_millis(2),
+        },
+        Sources::new(Box::new(|| 0), Box::new(|| Ok(0))),
+        Log::start(io::sink(), || {}).unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        runtime().block_on(done).unwrap(),
+        Err(ServeError::WriterStopped)
+    ));
+    drop(handle);
+    thread.join().unwrap();
 }
 
 #[test]
@@ -241,6 +268,7 @@ fn dropping_the_last_handle_stops_an_idle_writer() {
         thread,
     } = spawn(
         |_, _, _| Ok(App::default()),
+        1,
         1,
         Limits {
             writes: 64,

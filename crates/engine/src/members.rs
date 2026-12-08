@@ -1,9 +1,9 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::{Facts, Flow, Key, KeyPart, Ref, Relations, RowRef, Store, flow::Slot};
 
-type Collect = Box<dyn Fn(&Flow, Ref, &mut Facts)>;
-type Remove = Rc<dyn Fn(&mut Flow, Ref)>;
+type Collect = Box<dyn Fn(&Flow, Ref, &mut Facts) + Send + Sync>;
+type Remove = Arc<dyn Fn(&mut Flow<'static>, Ref) + Send + Sync>;
 
 struct Source {
     collect: Collect,
@@ -41,7 +41,7 @@ impl Members {
     pub(crate) fn register(
         self,
         store: &mut Store,
-        collect: impl Fn(&Flow, Ref, &mut Facts) + 'static,
+        collect: impl Fn(&Flow, Ref, &mut Facts) + Send + Sync + 'static,
         remove: Option<Remove>,
     ) {
         if let Some(sources) = store.get_mut(self.sources) {
@@ -59,11 +59,16 @@ impl Members {
         }
     }
 
-    pub(crate) fn find(self, flow: &mut Flow, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
+    pub(crate) fn find(
+        self,
+        flow: &mut Flow<'static>,
+        key: Key,
+        parts: Vec<KeyPart>,
+    ) -> Option<Ref> {
         self.relations.find(flow, key, None, parts)?.id()
     }
 
-    pub(crate) fn refresh(self, flow: &mut Flow, id: Ref) {
+    pub(crate) fn refresh(self, flow: &mut Flow<'static>, id: Ref) {
         let mut facts = Facts::new(RowRef::row(self.key, id));
         if let Some(sources) = flow.slot(self.sources) {
             for source in sources {
@@ -73,7 +78,7 @@ impl Members {
         self.relations.replace(flow, facts);
     }
 
-    pub(crate) fn remove_subsets(self, flow: &mut Flow, id: Ref) {
+    pub(crate) fn remove_subsets(self, flow: &mut Flow<'static>, id: Ref) {
         let removals: Vec<_> = flow
             .slot(self.sources)
             .into_iter()

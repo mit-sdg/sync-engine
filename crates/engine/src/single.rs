@@ -1,4 +1,4 @@
-use std::{ops::Deref, rc::Rc};
+use std::sync::Arc;
 
 use crate::{Facts, Flow, Key, KeyPart, Members, Ref, Relations, RowRef, Store, flow::Slot};
 
@@ -41,7 +41,7 @@ pub type SingleSubset<T> = Single<(Ref, T)>;
 pub type SingleSubsetTx<'a, T> = SingleTx<'a, (Ref, T)>;
 pub type SingleSubsetRead<'a, T> = SingleRead<'a, (Ref, T)>;
 
-impl<T: 'static> SingleSubset<T> {
+impl<T: Send + Sync + 'static> SingleSubset<T> {
     #[cfg(debug_assertions)]
     pub fn observe_subset_wire(mut self, sets: &'static [&'static str]) -> Self
     where
@@ -83,7 +83,7 @@ impl<T: 'static> SingleSubset<T> {
         members: Members,
         key: Key,
         count: Count,
-        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + 'static,
+        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + Send + Sync + 'static,
     ) -> Self {
         let single = Self::install(
             store,
@@ -104,7 +104,7 @@ impl<T: 'static> SingleSubset<T> {
                     collect(row, flow, id, facts);
                 }
             },
-            Some(Rc::new(move |flow, id| {
+            Some(Arc::new(move |flow, id| {
                 if single.get(flow).is_some_and(|row| row.0 == id) {
                     single.replace(flow, None, Some(id), false);
                 }
@@ -114,7 +114,7 @@ impl<T: 'static> SingleSubset<T> {
     }
 }
 
-impl<T: 'static> Single<T> {
+impl<T: Send + Sync + 'static> Single<T> {
     pub fn new(
         store: &mut Store,
         relations: Relations,
@@ -159,8 +159,12 @@ impl<T: 'static> Single<T> {
         store: &mut Store,
         name: &str,
         encode: impl Fn(&T, &crate::wire::WireCx) -> Result<crate::wire::Value, crate::wire::BadInput>
+        + Send
+        + Sync
         + 'static,
         decode: impl Fn(&crate::wire::Value, &crate::wire::WireCx) -> Result<T, crate::wire::BadInput>
+        + Send
+        + Sync
         + 'static,
     ) {
         use crate::{
@@ -202,19 +206,19 @@ impl<T: 'static> Single<T> {
         store.register_storage(storage);
     }
 
-    pub fn tx(self, flow: &mut Flow) -> SingleTx<'_, T> {
+    pub fn tx<'a>(self, flow: &'a mut Flow<'static>) -> SingleTx<'a, T> {
         SingleAccess { single: self, flow }
     }
 
-    pub fn read(self, flow: &Flow) -> SingleRead<'_, T> {
+    pub fn read<'a>(self, flow: &'a Flow<'a>) -> SingleRead<'a, T> {
         SingleAccess { single: self, flow }
     }
 
-    pub fn get(self, flow: &Flow) -> Option<&T> {
+    pub fn get<'a>(self, flow: &'a Flow<'_>) -> Option<&'a T> {
         flow.slot(self.cell)?.as_ref()
     }
 
-    fn put(self, flow: &mut Flow, row: Option<T>, assigned: bool) {
+    fn put(self, flow: &mut Flow<'static>, row: Option<T>, assigned: bool) {
         if let Kind::Subset(members, id, _) = self.kind {
             let previous = self.get(flow).map(id);
             let next = row.as_ref().map(id);
@@ -235,7 +239,13 @@ impl<T: 'static> Single<T> {
         }
     }
 
-    fn replace(self, flow: &mut Flow, row: Option<T>, previous: Option<Ref>, _assigned: bool) {
+    fn replace(
+        self,
+        flow: &mut Flow<'static>,
+        row: Option<T>,
+        previous: Option<Ref>,
+        _assigned: bool,
+    ) {
         #[cfg(debug_assertions)]
         if flow.watch_writes {
             let encode = |row: &T| crate::siblings::Observe::row(self.observe, row);
@@ -263,7 +273,7 @@ impl<T: 'static> Single<T> {
         self.refresh(flow, previous);
     }
 
-    fn refresh(self, flow: &mut Flow, previous: Option<Ref>) {
+    fn refresh(self, flow: &mut Flow<'static>, previous: Option<Ref>) {
         let mut facts = Facts::new(RowRef::singleton(self.key));
         match (self.get(flow), self.kind) {
             (Some(row), Kind::Row(collect)) => collect(row, &mut facts),
@@ -284,15 +294,15 @@ impl<T: 'static> Single<T> {
     }
 }
 
-pub type SingleTx<'a, T> = SingleAccess<T, &'a mut Flow>;
-pub type SingleRead<'a, T> = SingleAccess<T, &'a Flow>;
+pub type SingleTx<'a, T> = SingleAccess<T, &'a mut Flow<'static>>;
+pub type SingleRead<'a, T> = SingleAccess<T, &'a Flow<'a>>;
 
 pub struct SingleAccess<T, F> {
     single: Single<T>,
     flow: F,
 }
 
-impl<T: 'static> SingleTx<'_, T> {
+impl<T: Send + Sync + 'static> SingleTx<'_, T> {
     pub fn set(&mut self, row: T) {
         self.single.put(self.flow, Some(row), true);
     }
@@ -306,32 +316,32 @@ impl<T: 'static> SingleTx<'_, T> {
     }
 }
 
-impl<T: 'static, F: Deref<Target = Flow>> SingleAccess<T, F> {
+impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> SingleAccess<T, F> {
     pub fn get(&self) -> Option<&T> {
-        self.single.get(&self.flow)
+        self.single.get(self.flow.flow())
     }
 }
 
-impl<T: 'static, F: Deref<Target = Flow>> SingleAccess<(Ref, T), F> {
+impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> SingleAccess<(Ref, T), F> {
     pub fn required_identity(&self) -> Ref {
         self.get().map_or_else(
             || {
-                self.flow.fault(crate::Fault::at(
+                self.flow.flow().fault(crate::Fault::at(
                     crate::FaultKind::UnsetAtStartup,
                     self.single.key.declaration(),
                 ));
-                Ref::unissued(self.flow.slots.namespace, 0)
+                Ref::unissued(self.flow.flow().slots.namespace, 0)
             },
             |(id, _)| *id,
         )
     }
 
     pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
-        self.single.relations.members(&self.flow, key)
+        self.single.relations.members(self.flow.flow(), key)
     }
 }
 
-impl<T: 'static> SingleSubsetRead<'_, T> {
+impl<T: Send + Sync + 'static> SingleSubsetRead<'_, T> {
     pub fn find_parts(&self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
         self.single
             .relations
@@ -340,7 +350,7 @@ impl<T: 'static> SingleSubsetRead<'_, T> {
     }
 }
 
-impl<T: 'static> SingleSubsetTx<'_, T> {
+impl<T: Send + Sync + 'static> SingleSubsetTx<'_, T> {
     pub fn find_parts(&mut self, key: Key, parts: Vec<KeyPart>) -> Option<Ref> {
         self.single
             .relations

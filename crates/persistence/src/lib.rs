@@ -78,6 +78,7 @@ struct Active {
     durable: u64,
     publication: Option<Publication>,
     trace: TraceId,
+    committed_now: u64,
     schema: SchemaDescription,
     checkpoint: Option<Boundary>,
     log_growth: Option<LogGrowth>,
@@ -186,6 +187,7 @@ impl<L: FileLayer> FileJournal<L> {
             durable: sequence,
             publication: None,
             trace: history.last_trace.ok_or(JournalError::Unavailable)?,
+            committed_now: history.committed_now,
             schema,
             checkpoint,
             log_growth,
@@ -250,7 +252,11 @@ impl<L: FileLayer> FileJournal<L> {
             return Ok(());
         }
         let next = successor(sequence)?;
-        let payload = codec::encode(&codec::snapshot_value(snapshot, active.trace))?;
+        let payload = codec::encode(&codec::snapshot_value(
+            snapshot,
+            active.trace,
+            active.committed_now,
+        ))?;
         let data = frame::encode(sequence, &payload)?;
         let snapshot_header = header(active.id, Kind::Snapshot, &active.schema, sequence)?;
         let successor = self.segment(
@@ -330,7 +336,7 @@ fn append_file(path: &Path) -> Result<File, JournalError> {
         .map_err(|error| io_error(path, "open for append", error))
 }
 
-impl<L: FileLayer> Journal for FileJournal<L> {
+impl<L: FileLayer + Send> Journal for FileJournal<L> {
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         if !matches!(self.state, State::Unloaded) {
             return Err(LoadError::Journal(JournalError::Unavailable));
@@ -406,6 +412,7 @@ impl<L: FileLayer> Journal for FileJournal<L> {
                 durable: 0,
                 publication: Some(Publication::Create),
                 trace: commit.trace,
+                committed_now: commit.now,
                 schema: schema.clone(),
                 checkpoint: None,
                 log_growth: None,
@@ -423,6 +430,7 @@ impl<L: FileLayer> Journal for FileJournal<L> {
                 }
                 active.sequence = sequence;
                 active.trace = commit.trace;
+                active.committed_now = active.committed_now.max(commit.now);
                 active
             }
             _ => return Err(JournalError::Unavailable),

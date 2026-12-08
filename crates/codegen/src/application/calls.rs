@@ -167,7 +167,7 @@ impl App<'_> {
         allow_arity(out, call.inputs.len() + 2);
         let _ = writeln!(
             out,
-            "fn {checked}(cx: &Cx<'_>, flow: &mut Flow{parts}) -> Call<{returns}, Code> {{"
+            "fn {checked}(cx: &Cx<'_>, flow: &mut Flow<'static>{parts}) -> Call<{returns}, Code> {{"
         );
         out.push_str("if flow.faulted() { return Call::Faulted; }\n");
         if checked == name {
@@ -226,7 +226,7 @@ impl App<'_> {
         allow_arity(out, call.inputs.len() + 2);
         let _ = writeln!(
             out,
-            "fn {name}(cx: &Cx<'_>, flow: &mut Flow{parts}) -> Call<{returns}, Code> {{"
+            "fn {name}(cx: &Cx<'_>, flow: &mut Flow<'static>{parts}) -> Call<{returns}, Code> {{"
         );
         normalize_sets(call, &params, out);
         let kept = params

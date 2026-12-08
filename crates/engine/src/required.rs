@@ -1,11 +1,11 @@
-use std::{ops::Deref, rc::Rc};
+use std::sync::Arc;
 
 use crate::{Facts, Flow, Key, Relations, RowRef, Store, flow::Slot};
 
 /// A singleton whose row is present at installation and cannot be cleared.
 pub struct Required<T> {
     replacement: Slot<Option<T>>,
-    initial: Rc<T>,
+    initial: Arc<T>,
     pub(crate) relations: Relations,
     pub(crate) key: Key,
     collect: fn(&T, &mut Facts),
@@ -22,7 +22,7 @@ impl<T> Clone for Required<T> {
     }
 }
 
-impl<T: 'static> Required<T> {
+impl<T: Send + Sync + 'static> Required<T> {
     pub fn new(
         store: &mut Store,
         relations: Relations,
@@ -30,7 +30,7 @@ impl<T: 'static> Required<T> {
         row: T,
         collect: fn(&T, &mut Facts),
     ) -> Self {
-        let initial = Rc::new(row);
+        let initial = Arc::new(row);
         let single = Self {
             replacement: store.slot(None),
             initial,
@@ -93,15 +93,15 @@ impl<T: 'static> Required<T> {
         ));
     }
 
-    pub fn tx<'a>(&'a self, flow: &'a mut Flow) -> RequiredTx<'a, T> {
+    pub fn tx<'a>(&'a self, flow: &'a mut Flow<'static>) -> RequiredTx<'a, T> {
         RequiredAccess { single: self, flow }
     }
 
-    pub fn read<'a>(&'a self, flow: &'a Flow) -> RequiredRead<'a, T> {
+    pub fn read<'a>(&'a self, flow: &'a Flow<'a>) -> RequiredRead<'a, T> {
         RequiredAccess { single: self, flow }
     }
 
-    pub(crate) fn get<'a>(&'a self, flow: &'a Flow) -> &'a T {
+    pub(crate) fn get<'a>(&'a self, flow: &'a Flow<'_>) -> &'a T {
         // Until the first replacement, the installed row is the current row.
         flow.slot(self.replacement)
             .and_then(Option::as_ref)
@@ -115,21 +115,21 @@ impl<T: 'static> Required<T> {
     }
 }
 
-pub type RequiredTx<'a, T> = RequiredAccess<'a, T, &'a mut Flow>;
-pub type RequiredRead<'a, T> = RequiredAccess<'a, T, &'a Flow>;
+pub type RequiredTx<'a, T> = RequiredAccess<'a, T, &'a mut Flow<'static>>;
+pub type RequiredRead<'a, T> = RequiredAccess<'a, T, &'a Flow<'a>>;
 
 pub struct RequiredAccess<'a, T, F> {
     single: &'a Required<T>,
     flow: F,
 }
 
-impl<T: 'static, F: Deref<Target = Flow>> RequiredAccess<'_, T, F> {
+impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> RequiredAccess<'_, T, F> {
     pub fn get(&self) -> &T {
-        self.single.get(&self.flow)
+        self.single.get(self.flow.flow())
     }
 }
 
-impl<T: 'static> RequiredTx<'_, T> {
+impl<T: Send + Sync + 'static> RequiredTx<'_, T> {
     pub fn set(&mut self, row: T) {
         self.write(row, true);
     }

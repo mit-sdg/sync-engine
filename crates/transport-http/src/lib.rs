@@ -40,6 +40,7 @@ pub struct Settings<A: 'static> {
     pub connection_limit: usize,
     pub body_limit: usize,
     pub json_value_limit: usize,
+    pub reader_threads: usize,
     pub queue_size: usize,
     pub commit_batch_writes: u64,
     pub commit_batch_age: Duration,
@@ -63,6 +64,8 @@ impl<A> Default for Settings<A> {
             connection_limit: 128,
             body_limit: 1024 * 1024,
             json_value_limit: 16_384,
+            reader_threads: std::thread::available_parallelism()
+                .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
             queue_size: 64,
             commit_batch_writes: 64,
             commit_batch_age: Duration::from_millis(2),

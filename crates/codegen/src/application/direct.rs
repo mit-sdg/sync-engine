@@ -33,7 +33,7 @@ impl App<'_> {
             let ty = format!("Direct{}", stem(fragment(&i.name)));
             let _ = writeln!(
                 out,
-                "pub struct {ty}<'a, 'flow> {{ cx: &'a Cx<'a>, flow: &'a ::std::cell::RefCell<&'flow mut Flow> }}\nimpl {ty}<'_, '_> {{"
+                "pub struct {ty}<'a, 'flow> {{ cx: &'a Cx<'a>, flow: &'a ::std::cell::RefCell<&'flow mut Flow<'static>> }}\nimpl {ty}<'_, '_> {{"
             );
             for (name, action) in i
                 .schema

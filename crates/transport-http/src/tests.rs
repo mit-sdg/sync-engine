@@ -16,14 +16,13 @@ pub struct App {
 impl Served for App {
     fn requests() -> &'static [Request<Self>] {
         static REQUESTS: std::sync::LazyLock<[Request<App>; 1]> = std::sync::LazyLock::new(|| {
-            [Request::new(
+            [Request::read(
                 "fault",
                 "fault",
                 &[],
                 Shape::Null,
                 Shape::Null,
-                false,
-                |app: &mut App, now, seed, _| {
+                |app: &App, now, seed, _| {
                     Reply::Faulted(app.traces.record(Fault::execution("test"), now, seed))
                 },
             )]
@@ -38,7 +37,7 @@ impl Served for App {
         Vec::new()
     }
 
-    fn trace(&self, id: TraceId) -> Option<&Fault> {
+    fn trace(&self, id: TraceId) -> Option<Fault> {
         self.traces.get(id)
     }
 }

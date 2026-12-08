@@ -72,7 +72,7 @@ impl App<'_> {
                     let _ = writeln!(
                         out,
                         "impl App {{
-                        pub fn {name}(&mut self, now: u64{signature}) -> {returns} {{
+                        pub fn {name}(&self, now: u64{signature}) -> {returns} {{
                             self.read_view(now, {read})
                         }}
                     }}"
@@ -138,7 +138,7 @@ impl App<'_> {
     fn code_reads(&self, reads: &[String], handle: &str, out: &mut String) {
         let _ = writeln!(
             out,
-            "pub struct {handle}<'a> {{ cx: &'a Cx<'a>, flow: &'a Flow }}\nimpl<'a> {handle}<'a> {{"
+            "pub struct {handle}<'a> {{ cx: &'a Cx<'a>, flow: &'a Flow<'a> }}\nimpl<'a> {handle}<'a> {{"
         );
         for name in reads {
             let instance = self.instance(name);
@@ -156,7 +156,7 @@ impl App<'_> {
             let ty = stem(bare(state));
             let _ = writeln!(
                 out,
-                "pub struct {handle}{ty}<'a> {{ cx: &'a Cx<'a>, flow: &'a Flow }}\nimpl {handle}{ty}<'_> {{"
+                "pub struct {handle}{ty}<'a> {{ cx: &'a Cx<'a>, flow: &'a Flow<'a> }}\nimpl {handle}{ty}<'_> {{"
             );
             let mut names = crate::names::Names::default();
             for query in &instance.schema.queries {

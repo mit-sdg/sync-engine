@@ -78,6 +78,7 @@ pub struct Replay {
     pub changes: Vec<ChangeSet>,
     pub last_sequence: u64,
     pub last_trace: TraceId,
+    pub committed_now: u64,
     /// The file containing the replay schema, when available.
     pub source: Option<JournalLocation>,
 }
@@ -91,7 +92,7 @@ pub struct LogGrowth {
 }
 
 /// The application's synchronous persistence boundary.
-pub trait Journal {
+pub trait Journal: Send {
     /// Loads and checks an existing store, or returns `None` for a new store.
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError>;
 

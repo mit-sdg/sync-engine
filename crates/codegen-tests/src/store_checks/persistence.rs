@@ -250,6 +250,7 @@ fn loading_reports_every_broken_promise_in_declaration_order() {
             snapshot: Some(snapshot),
             changes: vec![],
             last_sequence: 1,
+            committed_now: 0,
             last_trace: engine::TraceId(0),
             source: None,
         },

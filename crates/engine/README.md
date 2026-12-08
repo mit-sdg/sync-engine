@@ -35,7 +35,7 @@ When a flow commits, the store checks the five promises of the state:
 Early, unpublished, and still changing.
 
 - **Today:** in-memory state, single-writer flows, savepoints, commit-time promise checks, stable wire names, and an optional file-backed journal.
-- **Planned:** parallel flows.
+- **Read-only flows:** concurrent shared reads of committed state.
 
 ## Example
 
@@ -47,12 +47,16 @@ In a `store.flow(now, seed, …)` callback, actions use `state.tx(flow)` and
 queries use `state.read_tx(flow)`. Both check that the state belongs to
 the flow's store.
 
+Use `store.read(now, …)` to run a shared read. Its time is at least the
+latest committed time known to the store. A read sees one committed state
+and has its own fault record.
+
 For example, a Publishing query can read the public items:
 
 ```rust
 use codegen_tests::publishing::{Publishing, Queries};
 
-let published = store.flow(42, 0, |flow| {
+let published = store.read(42, |flow| {
     let read = state.read_tx(flow)?;
     Ok::<_, engine::Fault>(Publishing.published(&read))
 })?;

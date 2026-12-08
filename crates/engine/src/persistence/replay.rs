@@ -14,7 +14,7 @@ use super::{
 
 pub(crate) fn restore(
     storage: &[Storage],
-    flow: &mut Flow,
+    flow: &mut Flow<'static>,
     wire: &WireCx,
     current: &SchemaDescription,
     mut state: StoredState,

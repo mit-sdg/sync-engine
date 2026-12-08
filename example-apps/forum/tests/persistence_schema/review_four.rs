@@ -42,7 +42,7 @@ fn checkpoint_requires_a_commit_before_publishing_the_new_schema() {
         }
         let aliases = aliases.as_slice();
         let (upgrade, _) = install!(directory, new_listing, instance, aliases);
-        let mut upgrade = upgrade.unwrap();
+        let upgrade = upgrade.unwrap();
         assert!(matches!(
             upgrade.checkpoint().unwrap_err().persistence_error(),
             Some(LoadError::CheckpointPendingCommit)

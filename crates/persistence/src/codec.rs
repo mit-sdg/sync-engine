@@ -109,14 +109,15 @@ pub(crate) fn commit(value: Value) -> Option<(ChangeSet, Option<Snapshot>)> {
     ))
 }
 
-pub(crate) fn snapshot_value(snapshot: &Snapshot, trace: TraceId) -> Value {
+pub(crate) fn snapshot_value(snapshot: &Snapshot, trace: TraceId, now: u64) -> Value {
     object_from([
         ("trace", number(trace.0)),
         ("state", changes_value(&snapshot.state)),
+        ("time", number(now)),
     ])
 }
 
-pub(crate) fn snapshot(value: Value) -> Option<(Snapshot, TraceId)> {
+pub(crate) fn snapshot(value: Value) -> Option<(Snapshot, TraceId, u64)> {
     let Value::Object(mut fields) = value else {
         return None;
     };
@@ -125,6 +126,10 @@ pub(crate) fn snapshot(value: Value) -> Option<(Snapshot, TraceId)> {
             state: changes(take_field(&mut fields, "state")?)?,
         },
         TraceId(unsigned(&take_field(&mut fields, "trace")?)?),
+        match take_field(&mut fields, "time") {
+            Some(time) => unsigned(&time)?,
+            None => 0,
+        },
     ))
 }
 

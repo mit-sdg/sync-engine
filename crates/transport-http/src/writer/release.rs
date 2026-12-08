@@ -24,37 +24,38 @@ impl Release {
     }
 
     pub(super) fn register(&self, watermark: u64, answer: Answer) {
-        {
-            let mut state = self.lock();
-            let Some(durable) = state.as_mut() else {
-                return;
-            };
-            if watermark > durable.sequence {
-                durable.pending.entry(watermark).or_default().push(answer);
-                return;
-            }
+        let mut state = self.lock();
+        let Some(durable) = state.as_mut() else {
+            return;
+        };
+        if watermark > durable.sequence {
+            durable.pending.entry(watermark).or_default().push(answer);
+        } else {
+            answer();
         }
-        answer();
     }
 
     pub(super) fn advance(&self, sequence: u64) {
-        let ready = {
-            let mut state = self.lock();
-            let Some(durable) = state.as_mut() else {
-                return;
-            };
-            if sequence <= durable.sequence {
-                return;
-            }
-            durable.sequence = sequence;
-            let later = sequence
-                .checked_add(1)
-                .map_or_else(BTreeMap::new, |next| durable.pending.split_off(&next));
-            std::mem::replace(&mut durable.pending, later)
+        let mut state = self.lock();
+        let Some(durable) = state.as_mut() else {
+            return;
         };
-        for answer in ready.into_values().flatten() {
-            answer();
+        if sequence <= durable.sequence {
+            return;
         }
+        durable.sequence = sequence;
+        while let Some(entry) = durable.pending.first_entry() {
+            if *entry.key() > sequence {
+                break;
+            }
+            for answer in entry.remove() {
+                answer();
+            }
+        }
+    }
+
+    pub(super) fn failed(&self) -> bool {
+        self.lock().is_none()
     }
 
     pub(super) fn fail(&self) {

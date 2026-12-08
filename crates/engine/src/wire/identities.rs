@@ -1,4 +1,8 @@
-use std::{any::TypeId, collections::BTreeMap};
+use std::{
+    any::TypeId,
+    collections::BTreeMap,
+    sync::{Mutex, PoisonError},
+};
 
 use crate::{Origin, Ref};
 
@@ -7,7 +11,7 @@ use super::{BadInput, Shape, Value, Wire};
 type Kinds = BTreeMap<TypeId, Vec<Ref>>;
 
 /// Stable origin names and the kinds allowed by the current wire shape.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct WireCx {
     names: BTreeMap<String, Ref>,
     canonical: BTreeMap<Ref, String>,
@@ -15,9 +19,32 @@ pub struct WireCx {
     stored_kinds: BTreeMap<String, Kinds>,
     stored_scope: Option<String>,
     counter_limits: Option<BTreeMap<Ref, u64>>,
-    invalid: Option<std::cell::RefCell<Option<BadInput>>>,
+    invalid: Option<Mutex<Option<BadInput>>>,
     #[cfg(debug_assertions)]
     compare: bool,
+}
+
+impl Clone for WireCx {
+    fn clone(&self) -> Self {
+        Self {
+            names: self.names.clone(),
+            canonical: self.canonical.clone(),
+            kinds: self.kinds.clone(),
+            stored_kinds: self.stored_kinds.clone(),
+            stored_scope: self.stored_scope.clone(),
+            counter_limits: self.counter_limits.clone(),
+            invalid: self.invalid.as_ref().map(|invalid| {
+                Mutex::new(
+                    invalid
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone(),
+                )
+            }),
+            #[cfg(debug_assertions)]
+            compare: self.compare,
+        }
+    }
 }
 
 impl WireCx {
@@ -215,7 +242,7 @@ pub(crate) fn compare_value(value: &impl Wire) -> Value {
 impl WireCx {
     pub(crate) fn for_persistence(&self) -> Self {
         Self {
-            invalid: Some(std::cell::RefCell::new(None)),
+            invalid: Some(Mutex::new(None)),
             ..self.clone()
         }
     }
@@ -239,12 +266,20 @@ impl WireCx {
 
     fn note_invalid(&self, error: BadInput) {
         if let Some(invalid) = &self.invalid {
-            invalid.borrow_mut().get_or_insert(error);
+            invalid
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_or_insert(error);
         }
     }
 
     pub(crate) fn invalid_encoding(&self) -> Option<BadInput> {
-        self.invalid.as_ref().and_then(|invalid| invalid.take())
+        self.invalid.as_ref().and_then(|invalid| {
+            invalid
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+        })
     }
 
     pub(crate) fn persisted_name(&self, id: Ref) -> Result<String, BadInput> {
