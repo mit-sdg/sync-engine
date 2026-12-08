@@ -178,12 +178,13 @@ are decided.
 Plan: [07-http-transport.md](07-http-transport.md) (advisor rounds 24 and
 25; approved, `POST` only). Steps: 1, identity spelling `~`, wire shapes,
 and a generic registry (`engine::Request<A>`, `engine::Served`): done.
-2, the `transport-http` crate: done (about 1,560 lines; 21 HTTP tests and
-a 180-client soak test); two fresh reviewers asked for fixes (bounded
+2, the `transport-http` crate, and its first review's fixes (bounded
 connections, non-blocking logs, numbers JavaScript holds exactly, failures
-after commit, startup checks): running. 3, the generated `client.ts`: done
-(forum and Blog snapshots, `tsc --strict`, a live Bun test). 4, the forum
-served, with commons' 411 fixture steps over real HTTP: running. Then fresh GPT reviews until happy. Also done: `crates/examples`
+after commit, startup checks): done (about 1,830 lines; 35 HTTP tests). 3,
+the generated `client.ts`: done (forum and Blog snapshots, `tsc --strict`,
+a live Bun test). 4, the forum served: done; commons' 411 fixture steps
+replay over real HTTP, 410 match (the commons fixture bug asserted). 508
+tests. Running: a second, whole-transport review (Astra, Sol). Then fresh GPT reviews until happy. Also done: `crates/examples`
 renamed to `crates/codegen-tests`.
 
 After it, for a forum a class can use: persistence; then accounts by
