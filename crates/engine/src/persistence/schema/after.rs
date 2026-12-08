@@ -79,6 +79,12 @@ fn compatible_type(stored: &Value, current: &Value) -> bool {
                 && old_name == new_name
                 && old_values.iter().all(|value| new_values.contains(value))
         }
+        (
+            [Value::String(old_tag), Value::List(old_origins)],
+            [Value::String(new_tag), Value::List(new_origins)],
+        ) if old_tag == "identity" && new_tag == "identity" => old_origins
+            .iter()
+            .all(|origin| new_origins.contains(origin)),
         // Row fields and collection elements carry their type descriptions in nested lists.
         _ => {
             stored.len() == current.len()

@@ -219,10 +219,87 @@ impl Wire for Name {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Label(String);
+
+impl Wire for Label {
+    fn shape() -> Shape {
+        Shape::Text
+    }
+
+    fn encode(&self, wire: &WireCx) -> Value {
+        self.0.to_ascii_lowercase().encode(wire)
+    }
+
+    fn decode(value: &Value, wire: &WireCx) -> Result<Self, BadInput> {
+        String::decode(value, wire).map(Self)
+    }
+}
+
+#[allow(dead_code)]
+mod encoding_listing {
+    mod values {
+        pub use super::super::Label as Text;
+    }
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/persistence_schema/old/listing.rs"
+    ));
+}
+
+#[test]
+fn a_row_whose_encoder_changes_its_value_faults_before_acknowledgement() {
+    let directory = Directory::new();
+    let (store, state) = install!(directory, encoding_listing, "Listing", &[]);
+    let mut store = store.unwrap();
+    store
+        .startup(1, 0, |flow| {
+            state.tx(flow)?.items().add(encoding_listing::Item {
+                name: Label("ada".into()),
+            });
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+    let Failure::Fault(error) = store
+        .flow(2, 0, |flow| {
+            state.tx(flow)?.items().add(encoding_listing::Item {
+                name: Label("Ada".into()),
+            });
+            Ok::<_, Fault>(())
+        })
+        .unwrap_err()
+    else {
+        panic!("expected a journal fault")
+    };
+    let error = error.to_string();
+    assert!(
+        error.contains("Listing.Items") && error.contains("name") && error.contains("Label"),
+        "{error}"
+    );
+    drop(store);
+
+    let (reopened, state) = install!(directory, encoding_listing, "Listing", &[]);
+    reopened
+        .unwrap()
+        .read(3, |flow| {
+            let tx = state.read_tx(flow)?;
+            let items = tx.items();
+            assert_eq!(
+                items
+                    .iter()
+                    .map(|id| items.get(id).unwrap().name().0.as_str())
+                    .collect::<Vec<_>>(),
+                ["ada"]
+            );
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Run<T>(T);
 
-impl<T: Wire> Wire for Run<T> {
+impl<T: Wire + PartialEq> Wire for Run<T> {
     fn shape() -> Shape {
         Shape::Any
     }
@@ -244,7 +321,10 @@ impl<T: Wire> Wire for Run<T> {
         .map(Self)
     }
 
-    fn changed_on_reload(&self, reloaded: &Self, wire: &WireCx) -> Option<BadInput> {
+    fn changed_on_reload(&self, reloaded: &Self, wire: &WireCx) -> Option<BadInput>
+    where
+        Self: PartialEq,
+    {
         self.0
             .changed_on_reload(&reloaded.0, wire)
             .map(|error| BadInput::StoredField("label", Box::new(error)))
@@ -266,13 +346,13 @@ fn delivery_schema<T: Wire>() -> Vec<AfterPayload> {
     }]
 }
 
-fn delivery_queue<T: Wire + Clone + 'static>(
+fn delivery_queue<T: Wire + Clone + PartialEq + 'static>(
     directory: &Directory,
 ) -> (Result<Store, LoadError>, AfterQueue<Run<T>>) {
     delivery_queue_with_schema(directory, delivery_schema::<T>())
 }
 
-fn delivery_queue_with_schema<T: Wire + Clone + 'static>(
+fn delivery_queue_with_schema<T: Wire + Clone + PartialEq + 'static>(
     directory: &Directory,
     payloads: Vec<AfterPayload>,
 ) -> (Result<Store, LoadError>, AfterQueue<Run<T>>) {
@@ -310,16 +390,17 @@ fn a_pending_value_type_normalization_cannot_change_on_upgrade() {
     assert_eq!(pending[0].0, "Ada");
 }
 
-engine::wire_fields! {
-    @stored;
-    #[derive(Clone, PartialEq, Eq)]
-    struct Delivery {
-        label: Name => required("label"),
-    }
+#[test]
+fn singleton_and_pending_writes_that_would_normalize_are_rolled_back() {
+    check_singleton_and_pending(Name, |name| &name.0, "Name");
+    check_singleton_and_pending(Label, |label| &label.0, "Label");
 }
 
-#[test]
-fn singleton_and_pending_writes_that_compare_equal_but_would_normalize_are_rolled_back() {
+fn check_singleton_and_pending<T: Wire + Clone + PartialEq + 'static>(
+    value: fn(String) -> T,
+    text: fn(&T) -> &str,
+    type_name: &str,
+) {
     use engine::Single;
 
     let directory = Directory::new();
@@ -327,9 +408,9 @@ fn singleton_and_pending_writes_that_compare_equal_but_would_normalize_are_rolle
         const LATEST: Key = Key::new("Latest");
         let mut store = Store::new().unwrap();
         let relations = Relations::new(&mut store, &[LATEST]);
-        let latest = Single::<Delivery>::new(&mut store, relations, LATEST, |_, _| {});
+        let latest = Single::<Run<T>>::new(&mut store, relations, LATEST, |_, _| {});
         latest.persist(&mut store, "Latest");
-        let queue = AfterQueue::<Run<Name>>::new(&mut store).unwrap();
+        let queue = AfterQueue::<Run<T>>::new(&mut store).unwrap();
         let mut wire = WireCx::default();
         queue.persist(&mut store, &mut wire).unwrap();
         let mut schema = SchemaDescription::default();
@@ -338,21 +419,19 @@ fn singleton_and_pending_writes_that_compare_equal_but_would_normalize_are_rolle
             kind: BlockKind::Singleton { required: false },
             row: Default::default(),
         });
-        AfterQueue::<Run<Name>>::describe(&mut schema, delivery_schema::<Name>());
+        AfterQueue::<Run<T>>::describe(&mut schema, delivery_schema::<T>());
         (
             directory.open(store, &wire, schema, &[]).unwrap(),
             latest,
             queue,
         )
     };
-    let delivery = |name: &str| Delivery {
-        label: Name(name.into()),
-    };
+    let delivery = |label: &str| Run(value(label.into()));
     let (mut store, latest, queue) = install();
     store
         .startup(1, 0, |flow| {
             latest.tx(flow).set(delivery("ada"));
-            queue.enqueue(flow, Run(Name("ada".into())));
+            queue.enqueue(flow, delivery("ada"));
             Ok::<_, Fault>(())
         })
         .unwrap();
@@ -362,7 +441,7 @@ fn singleton_and_pending_writes_that_compare_equal_but_would_normalize_are_rolle
                 if write_singleton {
                     latest.tx(flow).set(delivery("Ada"));
                 } else {
-                    queue.enqueue(flow, Run(Name("Ada".into())));
+                    queue.enqueue(flow, delivery("Ada"));
                 }
                 Ok::<_, Fault>(())
             })
@@ -372,7 +451,7 @@ fn singleton_and_pending_writes_that_compare_equal_but_would_normalize_are_rolle
         };
         let error = error.to_string();
         assert!(
-            error.contains(block) && error.contains("label") && error.contains("Name"),
+            error.contains(block) && error.contains("label") && error.contains(type_name),
             "{error}"
         );
     }
@@ -381,13 +460,13 @@ fn singleton_and_pending_writes_that_compare_equal_but_would_normalize_are_rolle
     let (mut reopened, latest, queue) = install();
     reopened
         .read(3, |flow| {
-            assert_eq!(latest.read(flow).get().unwrap().label.0, "ada");
+            assert_eq!(text(&latest.read(flow).get().unwrap().0), "ada");
             Ok::<_, Fault>(())
         })
         .unwrap();
     let pending = queue.pending(&mut reopened).unwrap();
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].0.0, "ada");
+    assert_eq!(text(&pending[0].0), "ada");
 }
 
 #[test]
@@ -444,4 +523,42 @@ fn pending_classifications_can_gain_values_at_any_depth() {
             [Run(payload)]
         );
     }
+}
+
+#[test]
+fn pending_identity_origins_can_grow_but_cannot_narrow() {
+    let directory = Directory::new();
+    let text = |name: &str| Value::String(name.into());
+    let open = |origins: &[&str]| {
+        let mut payloads = delivery_schema::<Value>();
+        let identity = Value::List(vec![
+            text("identity"),
+            Value::List(origins.iter().map(|name| text(name)).collect()),
+        ]);
+        payloads[0].fields[0].1 = Value::List(vec![text("optional"), identity]);
+        delivery_queue_with_schema::<Value>(&directory, payloads)
+    };
+    let original = ["$after.pending"];
+    let extended = ["$after.pending", "School.Students"];
+    let pending = Run(text("$after.pending~1"));
+    let (stored, queue) = open(&original);
+    stored
+        .unwrap()
+        .startup(1, 0, |flow| {
+            assert!(queue.enqueue(flow, pending.clone()));
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+
+    let (upgrade, _) = open(&extended);
+    upgrade
+        .unwrap()
+        .startup(2, 0, |_| Ok::<_, Fault>(()))
+        .unwrap();
+
+    let error = open(&original).0.err().unwrap().to_string();
+    assert!(error.contains("pending field Deliver.label"), "{error}");
+
+    let (reopened, queue) = open(&extended);
+    assert_eq!(queue.pending(&mut reopened.unwrap()).unwrap(), [pending]);
 }

@@ -131,13 +131,19 @@ pub trait Wire: Sized {
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput>;
 
     #[doc(hidden)]
-    fn changed_on_reload(&self, reloaded: &Self, cx: &WireCx) -> Option<BadInput> {
-        (self.encode(cx) != reloaded.encode(cx))
+    fn changed_on_reload(&self, reloaded: &Self, cx: &WireCx) -> Option<BadInput>
+    where
+        Self: PartialEq,
+    {
+        (self != reloaded || self.encode(cx) != reloaded.encode(cx))
             .then(|| BadInput::ChangedValue(std::any::type_name::<Self>()))
     }
 }
 
-pub(crate) fn encode_stored<T: Wire>(value: &T, cx: &WireCx) -> Result<Value, BadInput> {
+pub(crate) fn encode_stored<T: Wire + PartialEq>(
+    value: &T,
+    cx: &WireCx,
+) -> Result<Value, BadInput> {
     let encoded = value.encode(cx);
     if let Some(error) = cx.invalid_encoding() {
         return Err(error);
@@ -147,7 +153,7 @@ pub(crate) fn encode_stored<T: Wire>(value: &T, cx: &WireCx) -> Result<Value, Ba
     if let Some(error) = cx.invalid_encoding() {
         return Err(error);
     }
-    if encoded == reencoded {
+    if value == &reloaded && encoded == reencoded {
         Ok(encoded)
     } else {
         Err(value

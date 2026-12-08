@@ -56,7 +56,7 @@ impl<T: 'static> SingleSubset<T> {
 
     pub fn persist_subset(self, store: &mut Store, name: &str)
     where
-        T: crate::wire::Wire,
+        T: crate::wire::Wire + PartialEq,
     {
         use crate::wire::{BadInput, Value};
 
@@ -149,7 +149,7 @@ impl<T: 'static> Single<T> {
 
     pub fn persist(self, store: &mut Store, name: &str)
     where
-        T: crate::wire::Wire,
+        T: crate::wire::Wire + PartialEq,
     {
         self.persist_with(store, name, crate::wire::encode_stored, T::decode);
     }
