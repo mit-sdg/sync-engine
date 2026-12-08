@@ -1,10 +1,12 @@
 # Persistence
 
-**Status: proposed (2026-12-08), for the lead designer.** From advisor round
+**Status: approved by the lead designer (2026-12-08).** From advisor round
 26 ([../advisors/26-persistence/](../advisors/26-persistence/): Opus 5.5 and
 GPT-6.2 Astra; Gemini 4 Neon could not answer, its sign-in had expired).
-Where the two agree, the recommendation is theirs; the four places where
-they differ are marked **Open**, with a recommendation.
+Where the two agreed, the design is theirs; the four places where they
+differed were decided by the lead designer, who took every recommendation:
+additive changes between runs, backups while running, one sync per writing
+flow, and the newest valid snapshot.
 
 ## What it is for
 
@@ -107,7 +109,7 @@ Truncating a torn tail is the only repair the system ever makes on its own.
 Every file records the schema it was written with; a start compares it with
 the app's.
 
-**Open (1): what version one accepts.**
+**Decided (1): what version one accepts: (b), additive changes.**
 
 - **(a) Exact match** (Astra): any change in stored shape refuses to start
   with a precise message, until declared migrations exist. Simplest, but
@@ -141,7 +143,7 @@ systems are unreliable).
 
 ## Backups and inspection
 
-**Open (2): how to back up.**
+**Decided (2): how to back up: (b), while running, with `verify`.**
 
 - **(a) Stop, copy, verify** (Astra): stop the server, copy the directory,
   verify the copy with the reader, restart. Simple and obviously safe.
@@ -160,7 +162,7 @@ restricted permissions.
 
 ## Durability and speed
 
-**Open (3): when to sync.**
+**Decided (3): when to sync: (a), one sync per writing flow, shaped so (b) can replace it.**
 
 - **(a) One sync per writing flow** (Astra): the writer appends, syncs
   (`fdatasync`, a few milliseconds on an SSD), then answers. Measure before
@@ -198,14 +200,14 @@ a test, from a command-line tool, or behind HTTP is persisted the same way
   clients one at a time, an HTTP concern). Faults and traces stay out of the
   data log (they changed no state): best effort, to stderr or a trace file.
 
-Group commit (open question 3, option b) would later need the code that runs
+Group commit (option 3b) would later need the code that runs
 flows and the journal to cooperate (answers held until their batch is
 synced); one sync per flow needs only the trait.
 
 No new dependencies: CRC32C by hand, the lock and files from the standard
 library, JSON through the shared wire codec.
 
-**Open (4), a detail: finding the current snapshot.** Either the newest
+**Decided (4): finding the current snapshot: the newest valid one.** Either the newest
 snapshot whose checksum passes (Opus), or a small manifest file naming the
 current snapshot and log, replaced atomically (Astra). Recommendation:
 Opus's (one fewer file to keep consistent), unless you prefer the manifest.
