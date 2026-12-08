@@ -168,3 +168,20 @@ these, now decided:
   fails if reads are released early. Hand-written concept or computation
   code with its own interior mutability could change state on a read;
   the forum has none.
+
+## After the re-review (decided 2026-12-08)
+
+- **What a client hears when the server stops with its answer waiting.**
+  With group commit a flow can commit in memory and the server stop before
+  the sync, so "nothing was committed" is no longer always true. A request
+  whose flow did not commit (a read, a refusal) still gets the 500. A
+  request whose flow committed gets `"committed": true` with the 500 if its
+  commit is durable, and otherwise its connection is closed with no
+  answer, which the client already treats as an unknown outcome (never
+  retried blindly). This amends the transport's "Outcomes" rule.
+- **Time never goes backwards across a restart:** the writer's clock starts
+  at the recovered last committed time, so writes and `after` runs are
+  clamped like reads, and the time the transport reports for a read is the
+  clamped one.
+- **`Served::has_pending_after` has no default:** an app adapter must say how
+  to see its pending runs, so none can skip them silently.

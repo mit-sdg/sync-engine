@@ -234,7 +234,9 @@ Two fresh reviewers read the whole transport; these follow from them:
   interrupted by a fault or a dead writer did not commit). Only the client
   can face an unknown outcome (a lost connection after sending, a malformed
   reply); the client's documentation says never to retry a write blindly
-  then.
+  then. (Amended with group commit: a committed write whose durability is
+  unknown when the server stops gets a closed connection; see
+  [09](09-group-commit-and-parallel-reads.md), "After the re-review".)
 - **The generated client checks every successful answer** against the
   request's answer shape (from the same registry) and answers
   `InvalidResponse` if it does not match; malformed error envelopes are
