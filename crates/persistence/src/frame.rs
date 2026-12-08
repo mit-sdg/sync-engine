@@ -44,26 +44,52 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Frame<'_>, &'static str> {
     })
 }
 
-const TABLE: [u32; 256] = {
-    let mut table = [0; 256];
+const TABLES: [[u32; 256]; 8] = {
+    let mut tables = [[0; 256]; 8];
     let mut index = 0;
-    while index < table.len() {
+    while index < 256 {
         let mut crc = index as u32;
         let mut bit = 0;
         while bit < 8 {
             crc = (crc >> 1) ^ (0x82f6_3b78 & 0_u32.wrapping_sub(crc & 1));
             bit += 1;
         }
-        table[index] = crc;
+        tables[0][index] = crc;
         index += 1;
     }
-    table
+    let mut table = 1;
+    while table < tables.len() {
+        let mut index = 0;
+        while index < 256 {
+            let crc = tables[table - 1][index];
+            tables[table][index] = (crc >> 8) ^ tables[0][(crc & 0xff) as usize];
+            index += 1;
+        }
+        table += 1;
+    }
+    tables
 };
 
 fn crc32c<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> u32 {
     let mut crc = !0;
-    for byte in parts.into_iter().flatten() {
-        crc = (crc >> 8) ^ TABLE[((crc as u8) ^ byte) as usize];
+    for part in parts {
+        let (words, rest) = part.as_chunks::<8>();
+        for word in words {
+            let [a, b, c, d, e, f, g, h] = (u64::from_le_bytes(*word) ^ u64::from(crc))
+                .to_le_bytes()
+                .map(usize::from);
+            crc = TABLES[7][a]
+                ^ TABLES[6][b]
+                ^ TABLES[5][c]
+                ^ TABLES[4][d]
+                ^ TABLES[3][e]
+                ^ TABLES[2][f]
+                ^ TABLES[1][g]
+                ^ TABLES[0][h];
+        }
+        for &byte in rest {
+            crc = (crc >> 8) ^ TABLES[0][((crc as u8) ^ byte) as usize];
+        }
     }
     !crc
 }

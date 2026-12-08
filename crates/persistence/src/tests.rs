@@ -1,6 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
+    fs,
     io::{Read, Seek},
     os::unix::fs::{MetadataExt, PermissionsExt},
     rc::Rc,

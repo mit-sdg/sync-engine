@@ -122,6 +122,7 @@ fn render_app(
         "schema_description",
         "snapshot",
         "checkpoint",
+        "log_growth",
         "stopped",
         "run_after",
         "without_reactions",
@@ -211,7 +212,7 @@ fn render_app(
         #[allow(unused_imports)]
         use runtime::Exit;
         pub use runtime::{{Aliases, NotFound, OriginAlias}};
-        use ::engine::persistence::{{Journal, LoadError, SchemaDescription, Snapshot}};
+        use ::engine::persistence::{{Journal, LoadError, LogGrowth, SchemaDescription, Snapshot}};
         {out}
     }}\npub use generated_app::*;\n")
 }
@@ -370,6 +371,7 @@ impl App<'_> {
             pub fn wire(&self) -> &WireCx {{ &self.wire }}
             pub fn trace(&self, id: TraceId) -> Option<&Fault> {{ self.traces.get(id) }}
             pub fn snapshot(&self) -> Result<Snapshot, LoadError> {{ self.store.snapshot(&self.wire) }}
+            pub fn log_growth(&self) -> Option<LogGrowth> {{ self.store.log_growth() }}
             pub fn checkpoint(&mut self) -> Result<(), Fault> {{ self.store.checkpoint() }}
             pub fn stopped(&self) -> Option<&Fault> {{ self.store.stopped() }}
             pub fn schema_description() -> SchemaDescription {{

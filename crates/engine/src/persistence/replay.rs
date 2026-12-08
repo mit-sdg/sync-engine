@@ -20,15 +20,14 @@ struct BlockState {
 
 impl BlockState {
     fn apply(&mut self, change: Change, wire: &WireCx) -> Result<(), LoadError> {
-        let block = change.block().to_owned();
         match change {
-            Change::Counter { last, .. } => {
+            Change::Counter { block, last } => {
                 if self.counter.is_some_and(|previous| previous > last) {
                     return Err(state_error(&block, "Identity counter went backwards"));
                 }
                 self.counter = Some(last);
             }
-            Change::Row { id, value, .. } => {
+            Change::Row { block, id, value } => {
                 let id = wire
                     .persisted_identity(&id)
                     .and_then(|id| wire.persisted_name(id))
@@ -66,7 +65,7 @@ pub(crate) fn restore(
         .iter()
         .map(|block| (block.name.as_str(), schema::renamed(&block.name, aliases)))
         .collect();
-    let mut blocks = BTreeMap::<String, BlockState>::new();
+    let mut blocks = BTreeMap::<&str, BlockState>::new();
     let changes = replay
         .snapshot
         .into_iter()
@@ -81,7 +80,7 @@ pub(crate) fn restore(
             ));
         };
         blocks
-            .entry(current_name.clone())
+            .entry(current_name.as_str())
             .or_default()
             .apply(change, wire)?;
     }
@@ -89,7 +88,7 @@ pub(crate) fn restore(
     let mut stored = BTreeMap::new();
     for old in &replay.schema.blocks {
         let name = schema::renamed(&old.name, aliases);
-        let state = blocks.get(&name);
+        let state = blocks.get(name.as_str());
         if matches!(old.kind, BlockKind::Owned(_))
             && state.is_none_or(|state| state.counter.is_none())
         {
@@ -180,7 +179,7 @@ pub(crate) fn restore(
             || state.counter.is_some()
             || state.order.is_some()
         {
-            return Err(state_error(&name, "No storage for declaration"));
+            return Err(state_error(name, "No storage for declaration"));
         }
     }
     Ok(())

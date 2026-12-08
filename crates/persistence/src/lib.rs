@@ -10,21 +10,25 @@ mod frame;
 mod recovery;
 
 use std::{
-    fs::{self, File, TryLockError},
+    fs::{DirBuilder, File, TryLockError},
     io::{self, Write},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
 };
 
 use engine::{
     TraceId,
-    persistence::{ChangeSet, Journal, JournalError, Replay, SchemaDescription, Snapshot},
+    persistence::{
+        ChangeSet, Journal, JournalError, LogGrowth, Replay, SchemaDescription, Snapshot,
+    },
 };
 
 use codec::{Kind, StoreId};
 use files::{Disk, FileLayer, catalog, io_error, path, restricted, sync_directory};
+use recovery::Retain;
 
 /// Takes the exclusive lock on a journal directory.
-pub fn open(directory: impl AsRef<Path>) -> Result<Box<dyn Journal>, JournalError> {
+pub fn open(directory: impl AsRef<Path>) -> Result<Box<dyn Journal + Send>, JournalError> {
     Ok(Box::new(FileJournal::open(directory.as_ref(), Disk)?))
 }
 
@@ -50,11 +54,12 @@ struct Active {
     trace: TraceId,
     schema: SchemaDescription,
     snapshot: Option<u64>,
+    log_growth: Option<LogGrowth>,
 }
 
 impl<L: FileLayer> FileJournal<L> {
     fn open(directory: &Path, layer: L) -> Result<Self, JournalError> {
-        match fs::create_dir(directory) {
+        match DirBuilder::new().mode(0o700).create(directory) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(io_error(directory, "create directory", error)),
@@ -87,9 +92,9 @@ impl<L: FileLayer> FileJournal<L> {
         })
     }
 
-    fn recover(&self) -> Result<(State, Option<Replay>), JournalError> {
+    fn recover(&self, retain: Retain) -> Result<(State, Option<Replay>), JournalError> {
         let catalog = catalog(&self.directory)?;
-        let history = recovery::scan(&self.directory, &catalog)?;
+        let history = recovery::scan(&self.directory, &catalog, retain)?;
         let Some(path) = history.active.clone() else {
             return Ok((State::Empty, None));
         };
@@ -128,6 +133,7 @@ impl<L: FileLayer> FileJournal<L> {
             .snapshots
             .last()
             .map(|snapshot| snapshot.at.sequence);
+        let log_growth = history.log_growth;
         let replay = history.replay(sequence).ok_or(JournalError::Unavailable)?;
         let active = Active {
             id,
@@ -137,8 +143,19 @@ impl<L: FileLayer> FileJournal<L> {
             trace: replay.last_trace,
             schema: replay.schema.clone(),
             snapshot,
+            log_growth,
         };
         Ok((State::Loaded(active), Some(replay)))
+    }
+
+    fn load_as(&mut self, retain: Retain) -> Result<Option<Replay>, JournalError> {
+        if !matches!(self.state, State::Unloaded) {
+            return Err(JournalError::Unavailable);
+        }
+        self.state = State::Failed;
+        let (state, replay) = self.recover(retain)?;
+        self.state = state;
+        Ok(replay)
     }
 
     fn sync(&self, file: &File, path: &Path) -> Result<(), JournalError> {
@@ -198,6 +215,7 @@ impl<L: FileLayer> FileJournal<L> {
         self.publish(&snapshot_path, &header, &data)?;
         self.prune(sequence, active.snapshot)?;
         active.snapshot = Some(sequence);
+        active.log_growth = None;
         Ok(())
     }
 
@@ -254,13 +272,11 @@ fn append_file(path: &Path) -> Result<File, JournalError> {
 
 impl<L: FileLayer> Journal for FileJournal<L> {
     fn load(&mut self) -> Result<Option<Replay>, JournalError> {
-        if !matches!(self.state, State::Unloaded) {
-            return Err(JournalError::Unavailable);
-        }
-        self.state = State::Failed;
-        let (state, replay) = self.recover()?;
-        self.state = state;
-        Ok(replay)
+        self.load_as(Retain::History)
+    }
+
+    fn load_for_startup(&mut self) -> Result<Option<Replay>, JournalError> {
+        self.load_as(Retain::Startup)
     }
 
     fn append(
@@ -295,6 +311,7 @@ impl<L: FileLayer> Journal for FileJournal<L> {
                     trace: commit.trace,
                     schema: schema.clone(),
                     snapshot: None,
+                    log_growth: None,
                 }
             }
             State::Loaded(mut active) => {
@@ -314,11 +331,19 @@ impl<L: FileLayer> Journal for FileJournal<L> {
             }
             _ => return Err(JournalError::Unavailable),
         };
+        recovery::record_growth(&mut active.log_growth, commit.now, record.len());
         if let Some(snapshot) = checkpoint {
             self.save(&mut active, snapshot)?;
         }
         self.state = State::Loaded(active);
         Ok(())
+    }
+
+    fn log_growth(&self) -> Option<LogGrowth> {
+        match &self.state {
+            State::Loaded(active) => active.log_growth,
+            _ => None,
+        }
     }
 
     fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError> {

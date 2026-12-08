@@ -89,8 +89,11 @@ pub(crate) fn commit_value(commit: &ChangeSet, checkpoint: Option<&Snapshot>) ->
     object_from(fields)
 }
 
-pub(crate) fn commit(value: &Value) -> Option<(ChangeSet, Option<Snapshot>)> {
-    let checkpoint = match field(value, "checkpoint") {
+pub(crate) fn commit(value: Value) -> Option<(ChangeSet, Option<Snapshot>)> {
+    let Value::Object(mut fields) = value else {
+        return None;
+    };
+    let checkpoint = match take_field(&mut fields, "checkpoint") {
         Some(data) => Some(Snapshot {
             state: changes(data)?,
         }),
@@ -98,10 +101,10 @@ pub(crate) fn commit(value: &Value) -> Option<(ChangeSet, Option<Snapshot>)> {
     };
     Some((
         ChangeSet {
-            request: text(field(value, "request")?)?.into(),
-            now: unsigned(field(value, "time")?)?,
-            trace: TraceId(unsigned(field(value, "trace")?)?),
-            changes: changes(field(value, "changes")?)?,
+            request: into_text(take_field(&mut fields, "request")?)?,
+            now: unsigned(&take_field(&mut fields, "time")?)?,
+            trace: TraceId(unsigned(&take_field(&mut fields, "trace")?)?),
+            changes: changes(take_field(&mut fields, "changes")?)?,
         },
         checkpoint,
     ))
@@ -114,12 +117,15 @@ pub(crate) fn snapshot_value(snapshot: &Snapshot, trace: TraceId) -> Value {
     ])
 }
 
-pub(crate) fn snapshot(value: &Value) -> Option<(Snapshot, TraceId)> {
+pub(crate) fn snapshot(value: Value) -> Option<(Snapshot, TraceId)> {
+    let Value::Object(mut fields) = value else {
+        return None;
+    };
     Some((
         Snapshot {
-            state: changes(field(value, "state")?)?,
+            state: changes(take_field(&mut fields, "state")?)?,
         },
-        TraceId(unsigned(field(value, "trace")?)?),
+        TraceId(unsigned(&take_field(&mut fields, "trace")?)?),
     ))
 }
 
@@ -145,36 +151,59 @@ fn entry(block: &str, target: (&str, Value), value: &Option<Value>) -> Value {
     object_from(fields)
 }
 
-fn changes(value: &Value) -> Option<Vec<Change>> {
-    read_list(value, |value| {
-        let block = text(field(value, "block")?)?.into();
-        let payload = field(value, "value").cloned();
-        match [
-            field(value, "counter"),
-            field(value, "id"),
-            field(value, "singleton"),
-            field(value, "order"),
-        ] {
-            [Some(last), None, None, None] if payload.is_none() => Some(Change::Counter {
-                block,
-                last: unsigned(last)?,
-            }),
-            [None, Some(id), None, None] => Some(Change::Row {
-                block,
-                id: text(id)?.into(),
-                value: payload,
-            }),
-            [None, None, Some(Bool(true)), None] => Some(Change::Singleton {
-                block,
-                value: payload,
-            }),
-            [None, None, None, Some(members)] if payload.is_none() => Some(Change::Order {
-                block,
-                members: strings(members)?,
-            }),
-            _ => None,
-        }
-    })
+fn changes(value: Value) -> Option<Vec<Change>> {
+    let List(values) = value else {
+        return None;
+    };
+    values
+        .into_iter()
+        .map(|value| {
+            let Value::Object(mut fields) = value else {
+                return None;
+            };
+            let block = into_text(take_field(&mut fields, "block")?)?;
+            let payload = take_field(&mut fields, "value");
+            match [
+                take_field(&mut fields, "counter"),
+                take_field(&mut fields, "id"),
+                take_field(&mut fields, "singleton"),
+                take_field(&mut fields, "order"),
+            ] {
+                [Some(last), None, None, None] if payload.is_none() => Some(Change::Counter {
+                    block,
+                    last: unsigned(&last)?,
+                }),
+                [None, Some(id), None, None] => Some(Change::Row {
+                    block,
+                    id: into_text(id)?,
+                    value: payload,
+                }),
+                [None, None, Some(Bool(true)), None] => Some(Change::Singleton {
+                    block,
+                    value: payload,
+                }),
+                [None, None, None, Some(List(members))] if payload.is_none() => {
+                    Some(Change::Order {
+                        block,
+                        members: members.into_iter().map(into_text).collect::<Option<_>>()?,
+                    })
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+fn take_field(fields: &mut Vec<(String, Value)>, key: &str) -> Option<Value> {
+    let index = fields.iter().position(|(name, _)| name == key)?;
+    Some(fields.swap_remove(index).1)
+}
+
+fn into_text(value: Value) -> Option<String> {
+    match value {
+        Text(text) => Some(text),
+        _ => None,
+    }
 }
 
 pub(crate) fn number(value: u64) -> Value {

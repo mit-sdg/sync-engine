@@ -14,7 +14,7 @@ use engine::{
 use crate::{
     codec,
     files::{self, catalog},
-    recovery::scan,
+    recovery::{Retain, scan},
 };
 
 const USAGE: &str = "Usage: persistence (dump|log|verify) <directory> [--until <sequence>]";
@@ -33,7 +33,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         _ => return Err(USAGE.into()),
     };
     let directory = Path::new(directory);
-    let history = scan(directory, &catalog(directory)?)?;
+    let history = scan(directory, &catalog(directory)?, Retain::History)?;
     if history.active.is_none() {
         return Err(files::io_error(directory, "verify", "missing store creation (log-1)").into());
     }

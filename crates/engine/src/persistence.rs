@@ -74,10 +74,23 @@ pub struct Replay {
     pub source: Option<JournalLocation>,
 }
 
+/// Committed records since the latest snapshot.
+#[derive(Clone, Copy, Debug)]
+pub struct LogGrowth {
+    pub bytes: u64,
+    /// Wall clock time of the oldest record, in milliseconds since the epoch.
+    pub since: u64,
+}
+
 /// The application's synchronous persistence boundary.
 pub trait Journal {
     /// Loads an existing store, or returns `None` for a new store.
     fn load(&mut self) -> Result<Option<Replay>, JournalError>;
+
+    /// Loads the state for startup. The journal may omit overwritten row values.
+    fn load_for_startup(&mut self) -> Result<Option<Replay>, JournalError> {
+        self.load()
+    }
 
     /// Publishes a commit durably.
     ///
@@ -89,6 +102,11 @@ pub trait Journal {
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError>;
+
+    /// Committed records since the latest snapshot, if tracked and nonempty.
+    fn log_growth(&self) -> Option<LogGrowth> {
+        None
+    }
 
     /// Saves the current state without creating another commit.
     fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError>;

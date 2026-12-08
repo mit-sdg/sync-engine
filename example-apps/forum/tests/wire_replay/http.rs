@@ -1,6 +1,7 @@
 use std::{
     error::Error,
     net::SocketAddr,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
@@ -24,10 +25,10 @@ use hyper::{
 use hyper_util::rt::TokioIo;
 use serde_json::{Number, Value as Json};
 use tokio::{net::TcpStream, runtime::Runtime, sync::oneshot};
-use transport_http::{Settings, WriterHandle, serve};
+use transport_http::{ServeError, Settings, WriterHandle, serve};
 
 use super::{
-    Operation, SEED, START, Step, direct, start_replay_app,
+    JournalDirectory, Operation, SEED, START, Step, direct, start_journal_app,
     support::{check_numbers, wire, wire_shaped},
 };
 use crate::generated::App;
@@ -37,17 +38,62 @@ const READY_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) fn replay(steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
-    with_forum(|forum| forum.replay(steps))
+    let directory = JournalDirectory::new("http-replay");
+    with_forum(Some(directory.0.clone()), |forum| forum.replay(steps))
 }
 
 fn with_forum<T>(
-    test: impl FnOnce(&Forum) -> Result<T, Box<dyn Error>>,
+    data: Option<PathBuf>,
+    test: impl FnOnce(&mut Forum) -> Result<T, Box<dyn Error>>,
 ) -> Result<T, Box<dyn Error>> {
-    thread::scope(|scope| {
+    let mut forum = Forum::start(data, Arc::new(AtomicU64::new(START)), Arc::default())?;
+    let result = test(&mut forum);
+    forum.server.stop()?;
+    result
+}
+
+struct Server {
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<thread::JoinHandle<Result<(), ServeError>>>,
+}
+
+impl Server {
+    fn stop(&mut self) -> Result<(), Box<dyn Error>> {
+        self.stop.take();
+        if let Some(thread) = self.thread.take() {
+            thread.join().map_err(|_| "forum server panicked")??;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+struct Forum {
+    server: Server,
+    addr: SocketAddr,
+    writer: WriterHandle<App>,
+    client: Runtime,
+    data: Option<PathBuf>,
+    entropy: Arc<AtomicU64>,
+    now: Arc<AtomicU64>,
+}
+
+impl Forum {
+    fn start(
+        data: Option<PathBuf>,
+        now: Arc<AtomicU64>,
+        entropy: Arc<AtomicU64>,
+    ) -> Result<Self, Box<dyn Error>> {
         let (listening, bound) = sync_channel(1);
         let (stop, shutdown) = oneshot::channel::<()>();
-        let now = Arc::new(AtomicU64::new(START));
         let clock = Arc::clone(&now);
+        let draw = Arc::clone(&entropy);
+        let journal = data.as_ref().map(persistence::open).transpose()?;
         let settings = Settings {
             bind: ([127, 0, 0, 1], 0).into(),
             clock: Box::new(move || clock.load(Relaxed)),
@@ -57,9 +103,16 @@ fn with_forum<T>(
             }),
             ..Settings::default()
         };
-        let server = scope.spawn(move || {
+        let thread = thread::spawn(move || {
             serve(
-                |now, seed, _| start_replay_app(now, seed),
+                |now, seed, _| {
+                    start_journal_app(
+                        now,
+                        seed,
+                        draw,
+                        journal.map(|journal| journal as Box<dyn engine::persistence::Journal>),
+                    )
+                },
                 crate::http(),
                 settings,
                 async {
@@ -67,34 +120,37 @@ fn with_forum<T>(
                 },
             )
         });
-        let result = (|| {
-            let (addr, writer) = bound.recv_timeout(READY_TIMEOUT)?;
-            let client = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            let forum = Forum {
-                addr,
-                writer,
-                client,
-                now,
-            };
-            forum.wait_ready()?;
-            test(&forum)
-        })();
-        drop(stop);
-        server.join().map_err(|_| "forum server panicked")??;
-        result
-    })
-}
+        let server = Server {
+            stop: Some(stop),
+            thread: Some(thread),
+        };
+        let (addr, writer) = bound.recv_timeout(READY_TIMEOUT)?;
+        let client = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let forum = Self {
+            server,
+            addr,
+            writer,
+            client,
+            data,
+            entropy,
+            now,
+        };
+        forum.wait_ready()?;
+        Ok(forum)
+    }
 
-struct Forum {
-    addr: SocketAddr,
-    writer: WriterHandle<App>,
-    client: Runtime,
-    now: Arc<AtomicU64>,
-}
+    fn restart(&mut self) -> Result<(), Box<dyn Error>> {
+        self.server.stop()?;
+        *self = Self::start(
+            self.data.clone(),
+            Arc::clone(&self.now),
+            Arc::clone(&self.entropy),
+        )?;
+        Ok(())
+    }
 
-impl Forum {
     fn wait_ready(&self) -> Result<(), Box<dyn Error>> {
         let deadline = Instant::now() + READY_TIMEOUT;
         loop {
@@ -107,7 +163,7 @@ impl Forum {
         }
     }
 
-    fn replay(&self, steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
+    fn replay(&mut self, steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
         let answer = self.send(Method::POST, "/api/forum", None, "{}".into())?;
         let request = App::requests()
             .iter()
@@ -125,7 +181,15 @@ impl Forum {
                     answer.status, answer.body
                 )
             })?;
-        Ok(super::replay(steps, forum, &[], |step, now, _, input| {
+        let mut random = 17_u64;
+        let mut restarts = 0;
+        let differences = super::replay(steps, forum, &[], |step, now, _, input| {
+            random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+            if random.is_multiple_of(7) {
+                self.restart()
+                    .map_err(|error| format!("restart failed: {error}"))?;
+                restarts += 1;
+            }
             let clock = Arc::clone(&self.now);
             if let Operation::Request(request) = step.operation {
                 self.writer
@@ -143,7 +207,9 @@ impl Forum {
                     })
                     .map_err(|error| error.to_string())?
             }
-        }))
+        });
+        assert!(restarts > 0);
+        Ok(differences)
     }
 
     fn step(
@@ -420,7 +486,7 @@ fn json(value: &Value) -> Result<Json, &'static str> {
 fn password_change_preserves_the_browser_session_until_it_succeeds() {
     use serde_json::json;
 
-    with_forum(|forum| {
+    with_forum(None, |forum| {
         forum.writer.run(|app, now, seed| {
             let input = wire(&json!({
                 "username": "alice", "password": "password123",
