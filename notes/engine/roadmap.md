@@ -232,6 +232,12 @@ soak verified 1,443 acknowledged writes). The second review (Astra, and
 Opus in place of Sol, whose provider flagged the review) found counters not
 saved for identities stored elsewhere, zero-filled crash tails refused, and
 identity kinds unchecked before writing: fixed, with the fault model stated
-(595 tests; 150 kills verified 725 acknowledged writes). Running: a third
-review (Astra, Opus). 3, the forum with a data
+(595 tests; 150 kills verified 725 acknowledged writes). The third review:
+Opus HAPPY; Astra found two upgrades that changed stored meaning: fixed
+with a structural compatibility check, added constraints checked on
+start, and explicit store creation (format 3; 604 tests; 150 kills and 233
+snapshots verified 1,299 acknowledged writes, 163 live backups restored).
+Running: a fourth, verification round (Astra, Opus); in parallel, the
+one-to-one benchmark against commons for the lead designer's group
+meeting. 3, the forum with a data
 directory (kill tests under load, scale). Then fresh reviews until happy.
