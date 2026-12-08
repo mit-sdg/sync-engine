@@ -2,7 +2,8 @@
 
 The harness is `example-apps/forum/bench/` (read its `README.md` and
 `results.md`); the earlier numbers are in `notes/engine/forum-comparison.md`
-section 4. Group commit and parallel reads are merged. Rerun so the lead
+section 4. Group commit and parallel reads are merged, with the review fixes
+(b29b36b4; journal format v4, so seed fresh stores). Rerun so the lead
 designer's slides can show the new numbers honestly, all measured the same
 day under the same conditions.
 
@@ -19,7 +20,12 @@ time limit as before, all at 1, 10, 50, and 100 users:
 4. The ported commons version is not rerun; reuse its earlier numbers and
    label them as earlier.
 
-Report per configuration: throughput; read and write p50/p95/p99; for the
+Run nothing else on the machine meanwhile (no builds, no other agents'
+tests); start only when the harness's idle check passes, and say if any
+run missed it. Two runs per configuration at 100 users.
+
+Report per configuration: throughput; read and write p50/p95/p99, over the
+whole window and over requests started after its first 2 s; for the
 Rust forum, writes per sync, syncs per second, and the share of writer time
 in `fdatasync`; CPU used. Also the 1-user latency table (latest threads,
 open a thread, inbox, reply) for the Rust forum, against the earlier one.
