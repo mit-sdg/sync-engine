@@ -302,6 +302,11 @@ already synced (media corruption) is outside the model; in the very last
 record it cannot be told apart from a torn append, so it is truncated with
 a loud warning, and anywhere else it refuses to start.
 
+**With group commit (2026-12-08):** a crash may damage anything appended
+after the last completed sync, in any pattern; frames record what was
+synced when they were written, and the tail rule follows from that (see
+[09](09-group-commit-and-parallel-reads.md), "After the review").
+
 ## After the second review (decided 2026-12-08)
 
 - **Every advanced identity counter is saved** with the commit that

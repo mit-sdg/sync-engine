@@ -120,3 +120,51 @@ failure handling; they differed on who syncs, decided below.
   answer shows state missing after restart; the benchmark at one and four
   cores with syncs per second, mean batch size, and the latency
   distribution.
+
+## After the review (decided 2026-12-08)
+
+Two reviewers (Astra, Opus) read both steps
+([task](tasks/concurrency-review-fixes.md)); both confirmed the release
+rule, the failure path, and the compile-time read guarantee, and found
+these, now decided:
+
+- **Time order:** the writer takes a flow's `now` after taking the write
+  lock, so no reader can answer at a later time without a write that then
+  commits at an earlier one. Reads take only the clock (a read flow cannot
+  use a seed).
+- **The batching rule:** under a backlog, sync after 64 writes or 10 ms (2
+  ms synced about two writes at a time; measured: 425 against 393 req/s
+  at four cores, read p99 unchanged). A pending `after` run counts as a
+  waiting write.
+- **A torn batch.** A crash can now damage any part of what was appended
+  after the last sync, so a damaged frame followed by an intact one is a
+  normal outcome. Each frame records the durable sequence when it was
+  appended ("synced through", inside the checksum; format v4; v3 stores
+  are refused with a message to recreate them). At the first damaged
+  frame k of the last segment, recovery examines every later valid frame:
+  if any says synced through k or later, k was acknowledged and recovery
+  refuses; otherwise it truncates from k (an unsynced batch) and the
+  warning names the dropped sequences. Segments rotate only at a barrier,
+  so a batch never spans two. Damage to the last synced batch, outside
+  the fault model, cannot be told from a torn one and costs up to a batch
+  rather than one record. Considered: one frame per batch written at sync
+  (Opus's preference; it keeps today's tail rule but changes append, sync,
+  and the frame-to-record mapping, while the forward scan, the checksummed
+  prefix, and the synced truncation that make this rule safe already
+  exist).
+- **A request's `after` runs finish before its answer is released:** the
+  writer runs them (and the runs they queue) before registering the
+  answer, whose watermark then includes them; the same for committed
+  errors and `WriterHandle::run`. A read sent after the answer sees the
+  runs' writes. Other clients may see the state between a flow and its
+  runs, as between any two flows (Opus suggested holding the write lock
+  through the runs; declined, since runs are separate flows by design and
+  a long chain would then block every read). A run that can neither
+  finish nor record its failure fails the waiting answer and stops the
+  server with an error.
+- **Smaller:** a sync inside in-process work brings the release up to
+  date; no app thread can wait on the writer; the turnstile stays (the
+  standard `RwLock`'s policy depends on the platform); the kill test now
+  fails if reads are released early. Hand-written concept or computation
+  code with its own interior mutability could change state on a read;
+  the forum has none.
