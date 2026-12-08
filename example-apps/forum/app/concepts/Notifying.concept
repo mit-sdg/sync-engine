@@ -46,6 +46,12 @@ queries
   getInbox(recipient: Person) : many (Notification, Kind, Subject, link: optional Link, createdAt: Time, read: Boolean)
     Answers the recipient's notifications newest first, with later arrivals breaking equal-time ties.
 
+  getNotification(Notification, recipient: Person) : optional (Subject, link: optional Link)
+    Answers the subject and link when the notification belongs to the recipient.
+
+  getUnread(recipient: Person) : many (Notification, Subject, link: optional Link)
+    Answers the recipient's unread notifications in arrival order.
+
   hasFor(user: Person, Subject) : (notified: Boolean)
     Answers whether the user has a notification about the subject.
 

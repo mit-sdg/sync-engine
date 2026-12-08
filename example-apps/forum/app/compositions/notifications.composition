@@ -100,8 +100,17 @@ reaction AcceptNotifiesAnswerAuthor
     author is not by
   then Notifying.notify(recipient: author, kind: "accepted", subject: answer, link: answer, at)
 
+view readableNotificationEntry(subject, optional link: Posting.Post)
+  readable(subject)
+  no link or link is subject or readable(link)
+
+view readableNotification(notification, user)
+  entry = Notifying.getNotification(notification, recipient: user)
+  readableNotificationEntry(entry.subject, entry.link)
+
 view theNotificationsOf(user) : many (notification, kind, subject, optional link, createdAt, read)
   each entry in Notifying.getInbox(recipient: user)
+  readableNotificationEntry(entry.subject, entry.link)
   include notification, kind, subject, link, createdAt, read from entry
 
 view theNotificationPresentationOf(item) : optional (post, actor)
@@ -113,6 +122,7 @@ view theNotificationPresentationOf(item) : optional (post, actor)
 
 view theInboxOf(user) : many (notification, kind, optional link, createdAt, read, optional post, optional actor)
   each entry in Notifying.getInbox(recipient: user)
+  readableNotificationEntry(entry.subject, entry.link)
   include notification, kind, link, createdAt, read from entry
   include post, actor from theNotificationPresentationOf(entry.link) otherwise none
 
@@ -126,19 +136,23 @@ request readInbox(session) at "/notifications/inbox"
 
 request unreadNotificationCount(session) at "/notifications/unreadCount"
   user = activeUser(session) otherwise Unauthorized
-  answer (count: Notifying.getUnreadCount(recipient: user))
+  answer (count: count(each entry in Notifying.getUnread(recipient: user) where readableNotificationEntry(entry.subject, entry.link) select entry.notification))
 
 request markRead(session, notification) at "/notifications/markRead"
   user = activeUser(session) otherwise Unauthorized
+  check readableNotification(notification, user) otherwise NotificationNotFound
   Notifying.markRead(notification, recipient: user)
   answer (notification)
 
 request markAllRead(session) at "/notifications/markAllRead"
   user = activeUser(session) otherwise Unauthorized
-  recipient = Notifying.markAllRead(recipient: user)
-  answer (recipient)
+  for each entry in Notifying.getUnread(recipient: user) where readableNotificationEntry(entry.subject, entry.link)
+    Notifying.markRead(entry.notification, recipient: user)
+      on NotificationNotFound: ignore
+  answer (recipient: user)
 
 request dismiss(session, notification) at "/notifications/dismiss"
   user = activeUser(session) otherwise Unauthorized
+  check readableNotification(notification, user) otherwise NotificationNotFound
   Notifying.dismiss(notification, recipient: user)
   answer (notification)

@@ -54,6 +54,31 @@ fn notify_lands_unread_in_the_recipients_inbox() {
 }
 
 #[test]
+fn get_notification_answers_subject_and_link_only_to_the_recipient() {
+    let (mut store, state, [mara, noah], [post, ..], [link, ..]) = setup();
+    run(&mut store, 0, |flow| {
+        let id = Notifying.notify(
+            &mut state.tx(flow).unwrap(),
+            mara,
+            kind("reply"),
+            post,
+            Some(link),
+            Time(10),
+        );
+        let read = state.read_tx(flow).unwrap();
+        let row = Notifying.get_notification(&read, id, mara).unwrap();
+        assert_eq!((row.subject, row.link), (post, Some(link)));
+        assert!(Notifying.get_notification(&read, id, noah).is_none());
+
+        Notifying
+            .dismiss(&mut state.tx(flow).unwrap(), id, mara)
+            .unwrap();
+        let read = state.read_tx(flow).unwrap();
+        assert!(Notifying.get_notification(&read, id, mara).is_none());
+    });
+}
+
+#[test]
 fn mark_read_keeps_the_notification_and_drops_the_unread_count() {
     let (mut store, state, [mara, _], [post, ..], _) = setup();
     run(&mut store, 0, |flow| {

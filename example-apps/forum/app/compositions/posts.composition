@@ -1,5 +1,5 @@
 view readable(post)
-  exists Posting.getPost(post)
+  post in Posting.Posts
   intact(post)
 
 view publicPostsBy(author) : many (post)

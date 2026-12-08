@@ -96,6 +96,37 @@ impl Queries for Notifying {
         rows
     }
 
+    fn get_notification(
+        &self,
+        tx: &ReadTx<'_>,
+        notification: NotificationId,
+        recipient: Person,
+    ) -> Option<GetNotificationRow> {
+        let notifications = tx.notifications();
+        let row = notifications.get(notification)?;
+        (*row.recipient() == recipient).then(|| GetNotificationRow {
+            subject: *row.subject(),
+            link: *row.link(),
+        })
+    }
+
+    fn get_unread(&self, tx: &ReadTx<'_>, recipient: Person) -> Vec<GetUnreadRow> {
+        let notifications = tx.notifications();
+        let unread = tx.unread_notifications();
+        notifications
+            .by_recipient(recipient)
+            .filter(|id| unread.contains(*id))
+            .filter_map(|notification| {
+                let row = notifications.get(notification)?;
+                Some(GetUnreadRow {
+                    notification,
+                    subject: *row.subject(),
+                    link: *row.link(),
+                })
+            })
+            .collect()
+    }
+
     fn has_for(&self, tx: &ReadTx<'_>, user: Person, subject: Subject) -> Boolean {
         let notifications = tx.notifications();
         notifications
