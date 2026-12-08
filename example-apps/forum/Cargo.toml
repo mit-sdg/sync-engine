@@ -34,3 +34,5 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 # Drive the replay client and signal server shutdown.
 tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
+# Exercise the file journal across the Commons replay.
+persistence = { path = "../../crates/persistence" }

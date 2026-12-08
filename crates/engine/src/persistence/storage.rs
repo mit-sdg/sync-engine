@@ -166,21 +166,21 @@ impl Persistence {
             Selection::Written(slots)
         };
         let changes = collect(storage, flow, &mut self.wire, &selection, None)
-            .map_err(|error| Fault::persistence(FaultKind::Journal, error.to_string()))?;
+            .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
         if changes.state.is_empty() && matches!(startup, Startup::Existing) {
             return Ok(());
         }
         let checkpoint = if matches!(startup, Startup::Checkpoint) {
             Some(
                 collect(storage, flow, &mut self.wire, &Selection::All, None)
-                    .map_err(|error| Fault::persistence(FaultKind::Journal, error.to_string()))?,
+                    .map_err(|error| Fault::persistence(FaultKind::Journal, error))?,
             )
         } else {
             None
         };
-        let trace = self.next_trace.ok_or_else(|| {
-            Fault::persistence(FaultKind::Journal, "Commit trace numbers exhausted".into())
-        })?;
+        let trace = self
+            .next_trace
+            .ok_or_else(|| Fault::persistence(FaultKind::Journal, LoadError::TraceExhausted))?;
         let commit = ChangeSet {
             request: request.into(),
             now: flow.now().0,
@@ -189,7 +189,7 @@ impl Persistence {
         };
         self.journal
             .append(&self.schema, &commit, checkpoint.as_ref())
-            .map_err(|detail| Fault::persistence(FaultKind::Journal, detail))?;
+            .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))?;
         self.next_trace = trace.checked_add(1);
         for entry in storage {
             if let Some(origin) = entry.origin
@@ -200,6 +200,15 @@ impl Persistence {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn checkpoint(&mut self, storage: &[Storage], flow: &Flow) -> Result<(), Fault> {
+        let snapshot = self
+            .snapshot(storage, flow)
+            .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
+        self.journal
+            .checkpoint(&snapshot)
+            .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))
     }
 
     pub(crate) fn snapshot(&self, storage: &[Storage], flow: &Flow) -> Result<Snapshot, LoadError> {

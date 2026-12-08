@@ -1,0 +1,192 @@
+use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row, Stage};
+
+use super::*;
+
+pub(super) fn encode(schema: &SchemaDescription) -> Value {
+    object_from([
+        (
+            "concepts",
+            pairs(&schema.concepts, |value| Text(value.clone())),
+        ),
+        (
+            "normalizations",
+            pairs(&schema.normalizations, |value| number(*value)),
+        ),
+        (
+            "parameters",
+            pairs(&schema.parameters, |value| {
+                list(value, |name| Text(name.clone()))
+            }),
+        ),
+        ("blocks", list(&schema.blocks, block_value)),
+    ])
+}
+
+pub(super) fn decode(value: &Value) -> Option<SchemaDescription> {
+    Some(SchemaDescription {
+        concepts: read_pairs(field(value, "concepts")?, |value| Some(text(value)?.into()))?,
+        normalizations: read_pairs(field(value, "normalizations")?, unsigned)?,
+        parameters: read_pairs(field(value, "parameters")?, strings)?,
+        blocks: read_list(field(value, "blocks")?, block)?,
+    })
+}
+
+fn pairs<T>(items: &[(String, T)], encode: impl Fn(&T) -> Value) -> Value {
+    list(items, |(key, value)| {
+        List(vec![Text(key.clone()), encode(value)])
+    })
+}
+
+fn read_pairs<T>(items: &Value, decode: impl Fn(&Value) -> Option<T>) -> Option<Vec<(String, T)>> {
+    read_list(items, |entry| {
+        let [key, value] = entry.as_list().ok()? else {
+            return None;
+        };
+        Some((text(key)?.into(), decode(value)?))
+    })
+}
+
+fn block_value(block: &Block) -> Value {
+    let (kind, shape) = match block.kind {
+        BlockKind::Owned(collection) => ("owned", collection_value(collection)),
+        BlockKind::Parameter(collection) => ("parameter", collection_value(collection)),
+        BlockKind::Subset(collection) => ("subset", collection_value(collection)),
+        BlockKind::Singleton { required } => ("singleton", Bool(required)),
+        BlockKind::SingletonSubset { required } => ("singleton-subset", Bool(required)),
+    };
+    object_from([
+        ("name", Text(block.name.clone())),
+        ("kind", List(vec![Text(kind.into()), shape])),
+        ("row", row_value(&block.row)),
+    ])
+}
+
+fn block(value: &Value) -> Option<Block> {
+    let [kind, shape] = field(value, "kind")?.as_list().ok()? else {
+        return None;
+    };
+    let kind = match (text(kind)?, shape) {
+        ("owned", shape) => BlockKind::Owned(collection(shape)?),
+        ("parameter", shape) => BlockKind::Parameter(collection(shape)?),
+        ("subset", shape) => BlockKind::Subset(collection(shape)?),
+        ("singleton", Bool(required)) => BlockKind::Singleton {
+            required: *required,
+        },
+        ("singleton-subset", Bool(required)) => BlockKind::SingletonSubset {
+            required: *required,
+        },
+        _ => return None,
+    };
+    Some(Block {
+        name: text(field(value, "name")?)?.into(),
+        kind,
+        row: row(field(value, "row")?)?,
+    })
+}
+
+fn collection_value(collection: Collection) -> Value {
+    Text(
+        match collection {
+            Collection::Set => "set",
+            Collection::Seq => "seq",
+        }
+        .into(),
+    )
+}
+
+fn collection(value: &Value) -> Option<Collection> {
+    match text(value)? {
+        "set" => Some(Collection::Set),
+        "seq" => Some(Collection::Seq),
+        _ => None,
+    }
+}
+
+fn row_value(row: &Row) -> Value {
+    object_from([
+        ("fields", list(&row.fields, field_value)),
+        (
+            "unique",
+            list(&row.unique, |key| list(key, |name| Text(name.clone()))),
+        ),
+    ])
+}
+
+fn row(value: &Value) -> Option<Row> {
+    Some(Row {
+        fields: read_list(field(value, "fields")?, read_field)?,
+        unique: read_list(field(value, "unique")?, strings)?,
+    })
+}
+
+fn field_value(field: &Field) -> Value {
+    let atom = match &field.atom {
+        Atom::Value(name) => vec![Text("value".into()), Text(name.clone())],
+        Atom::Identity(name) => vec![Text("identity".into()), Text(name.clone())],
+        Atom::Classification { name, values } => vec![
+            Text("classification".into()),
+            Text(name.clone()),
+            list(values, |value| Text(value.clone())),
+        ],
+    };
+    let mut fields = vec![
+        ("name", Text(field.name.clone())),
+        ("optional", Bool(field.optional)),
+        ("atom", List(atom)),
+    ];
+    if let Some(collection) = field.collection {
+        fields.push(("collection", collection_value(collection)));
+    }
+    if let Some(pair) = &field.pair {
+        fields.push(("pair", row_value(pair)));
+    }
+    if !field.stages.is_empty() {
+        fields.push((
+            "stages",
+            list(&field.stages, |stage| {
+                List(vec![Text(stage.name.clone()), row_value(&stage.row)])
+            }),
+        ));
+    }
+    object_from(fields)
+}
+
+fn read_field(value: &Value) -> Option<Field> {
+    let Bool(optional) = field(value, "optional")? else {
+        return None;
+    };
+    let atom = match field(value, "atom")?.as_list().ok()? {
+        [kind, name] if text(kind)? == "value" => Atom::Value(text(name)?.into()),
+        [kind, name] if text(kind)? == "identity" => Atom::Identity(text(name)?.into()),
+        [kind, name, values] if text(kind)? == "classification" => Atom::Classification {
+            name: text(name)?.into(),
+            values: strings(values)?,
+        },
+        _ => return None,
+    };
+    Some(Field {
+        name: text(field(value, "name")?)?.into(),
+        optional: *optional,
+        atom,
+        collection: match field(value, "collection") {
+            Some(value) => Some(collection(value)?),
+            None => None,
+        },
+        pair: match field(value, "pair") {
+            Some(value) => Some(row(value)?),
+            None => None,
+        },
+        stages: match field(value, "stages") {
+            Some(value) => read_list(value, |stage| {
+                let [name, value] = stage.as_list().ok()? else {
+                    return None;
+                };
+                Some(Stage {
+                    name: text(name)?.into(),
+                    row: row(value)?,
+                })
+            })?,
+            None => Vec::new(),
+        },
+    })
+}

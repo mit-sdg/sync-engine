@@ -121,6 +121,7 @@ fn render_app(
         "start_with_aliases",
         "schema_description",
         "snapshot",
+        "checkpoint",
         "stopped",
         "run_after",
         "without_reactions",
@@ -369,6 +370,7 @@ impl App<'_> {
             pub fn wire(&self) -> &WireCx {{ &self.wire }}
             pub fn trace(&self, id: TraceId) -> Option<&Fault> {{ self.traces.get(id) }}
             pub fn snapshot(&self) -> Result<Snapshot, LoadError> {{ self.store.snapshot(&self.wire) }}
+            pub fn checkpoint(&mut self) -> Result<(), Fault> {{ self.store.checkpoint() }}
             pub fn stopped(&self) -> Option<&Fault> {{ self.store.stopped() }}
             pub fn schema_description() -> SchemaDescription {{
                 let mut schema = SchemaDescription::default();");

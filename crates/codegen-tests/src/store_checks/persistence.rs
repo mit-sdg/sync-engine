@@ -227,6 +227,7 @@ fn loading_reports_every_broken_promise_in_declaration_order() {
             snapshot: Some(snapshot),
             changes: vec![],
             last_trace: engine::TraceId(0),
+            source: None,
         },
         &[],
     ) else {

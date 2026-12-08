@@ -34,8 +34,8 @@ When a flow commits, the store checks the five promises of the state:
 
 Early, unpublished, and still changing.
 
-- **Today:** in-memory store, single-writer flows with savepoints and commit-time promise checks, and stable wire names for identities.
-- **Planned:** parallel flows and a file-backed journal.
+- **Today:** in-memory state, single-writer flows, savepoints, commit-time promise checks, stable wire names, and an optional file-backed journal.
+- **Planned:** parallel flows.
 
 ## Example
 
@@ -91,10 +91,13 @@ argument to the generated `App::start`. The app restores the journal's
 snapshot and changes, checks the promises over the whole store, and runs
 startup. A writing flow answers after the journal confirms its commit.
 A journal failure faults the flow and stops the app. Hosts can read the
-fatal fault through `Served::stopped`.
+fatal fault through `Served::stopped` and its typed cause through
+`Fault::persistence_error`. The file-backed implementation is in
+[`persistence`](../persistence/README.md).
 
-Use `App::snapshot` to export committed state and
-`App::schema_description` to describe its stored shape. Supply former
+Use `App::snapshot` to export committed state, `App::checkpoint` to save
+a checkpoint to an installed journal, and `App::schema_description` to
+describe the stored shape. Supply former
 names through `App::start_with_aliases`. A value type that changes its
 normalization must bump `Wire::NORMALIZATION_VERSION`.
 

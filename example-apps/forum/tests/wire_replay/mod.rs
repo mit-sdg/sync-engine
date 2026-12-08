@@ -1,14 +1,10 @@
 //! Replays Commons fixtures through a live forum server.
 //! The JSON copies are from Commons 78d716747dfba439d5ad15270bed5709306c0f4d.
 
-use std::{cell::Cell, collections::BTreeMap, rc::Rc};
+use std::{cell::Cell, collections::BTreeMap, fs, path::PathBuf, rc::Rc};
 
 use crate::generated::{App, REQUESTS};
-use engine::{
-    EntropyUnavailable, Fault, Request,
-    persistence::{Journal, MemoryJournal},
-    wire::Value,
-};
+use engine::{EntropyUnavailable, Fault, Request, persistence::Journal, wire::Value};
 use serde_json::Value as Json;
 
 #[path = "direct.rs"]
@@ -302,62 +298,108 @@ fn execute(
     }
 }
 
+struct JournalDirectory(PathBuf);
+
+impl JournalDirectory {
+    fn new(purpose: &str) -> Self {
+        let root = std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        let directory = root.join(format!(
+            "forum-{purpose}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        Self(directory)
+    }
+
+    fn open(&self) -> Box<dyn Journal> {
+        persistence::open(&self.0).unwrap()
+    }
+
+    fn copy_from(&self, source: &Self) {
+        for entry in fs::read_dir(&self.0).unwrap() {
+            fs::remove_file(entry.unwrap().path()).unwrap();
+        }
+        for entry in fs::read_dir(&source.0).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_name() != "LOCK" {
+                fs::copy(entry.path(), self.0.join(entry.file_name())).unwrap();
+            }
+        }
+    }
+}
+
+impl Drop for JournalDirectory {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
 fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
     let draw = Rc::default();
-    let mut journal = MemoryJournal::default();
-    let mut live = start_journal_app(
-        START,
-        SEED,
-        Rc::clone(&draw),
-        Some(Box::new(journal.clone())),
-    )
-    .unwrap();
-    let mut uninterrupted = start_replay_app(START, SEED).unwrap();
-    let creation = journal.load().unwrap().unwrap();
+    let directory = JournalDirectory::new("journal");
+    let copy = JournalDirectory::new("backup");
+    let live = start_journal_app(START, SEED, Rc::clone(&draw), Some(directory.open())).unwrap();
+    let initial = live.snapshot().unwrap();
+    drop(live);
+    let creation = directory.open().load().unwrap().unwrap();
     assert_eq!(creation.changes.len(), 1);
     assert_eq!(creation.changes[0].request, "startup");
-    assert_eq!(creation.changes[0].changes, live.snapshot().unwrap().state);
+    assert_eq!(creation.changes[0].changes, initial.state);
+    let live = start_journal_app(START, SEED, Rc::clone(&draw), Some(directory.open())).unwrap();
+    let mut uninterrupted = start_replay_app(START, SEED).unwrap();
     let mut random = 17_u64;
     let mut restarts = 0;
+    let mut live = Some(live);
     let differences = replay(steps, "Hosting.Forums~1", &[], |step, now, seed, input| {
-        let answer = execute(&mut live, step, now, seed, input);
+        let mut app = live.take().unwrap();
+        let answer = execute(&mut app, step, now, seed, input);
         assert_eq!(
             answer,
             execute(&mut uninterrupted, step, now, seed, input),
             "{}",
             step.id
         );
-
-        let mut rebuilt =
-            start_journal_app(now, seed, Rc::clone(&draw), Some(Box::new(journal.clone())))
-                .unwrap();
+        copy.copy_from(&directory);
+        let rebuilt = start_journal_app(now, seed, Rc::clone(&draw), Some(copy.open())).unwrap();
         assert_eq!(
             rebuilt.snapshot().unwrap(),
-            live.snapshot().unwrap(),
+            app.snapshot().unwrap(),
             "{}",
             step.id
         );
+        drop(rebuilt);
 
         random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
         if random.is_multiple_of(7) {
-            std::mem::swap(&mut rebuilt, &mut live);
+            app.checkpoint().unwrap();
+            let expected = app.snapshot().unwrap();
+            drop(app);
+            app = start_journal_app(now, seed, Rc::clone(&draw), Some(directory.open())).unwrap();
+            assert_eq!(
+                app.snapshot().unwrap(),
+                expected,
+                "{} after restart",
+                step.id
+            );
             restarts += 1;
         }
         assert_eq!(
-            live.run_after(now, seed),
+            app.run_after(now, seed),
             uninterrupted.run_after(now, seed),
             "{}",
             step.id
         );
-        let drained =
-            start_journal_app(now, seed, Rc::clone(&draw), Some(Box::new(journal.clone())))
-                .unwrap();
+        copy.copy_from(&directory);
+        let drained = start_journal_app(now, seed, Rc::clone(&draw), Some(copy.open())).unwrap();
         assert_eq!(
             drained.snapshot().unwrap(),
-            live.snapshot().unwrap(),
+            app.snapshot().unwrap(),
             "{} after drain",
             step.id
         );
+        drop(drained);
+        live = Some(app);
         answer
     });
     assert!(restarts > 0);
@@ -426,4 +468,111 @@ fn forum_links_pins_unread_account() {
         64,
         &[],
     );
+}
+
+#[test]
+fn file_startup_checkpoints_an_added_optional_field() {
+    use engine::{TraceId, persistence::ChangeSet};
+
+    let directory = JournalDirectory::new("add-field");
+    let initial = start_replay_app(START, SEED).unwrap().snapshot().unwrap();
+    let mut former = App::schema_description();
+    let posts = former
+        .blocks
+        .iter_mut()
+        .find(|block| block.name == "Posting.Posts")
+        .unwrap();
+    assert!(
+        posts
+            .row
+            .fields
+            .iter()
+            .any(|field| field.name == "editedAt" && field.optional)
+    );
+    posts.row.fields.retain(|field| field.name != "editedAt");
+    let mut journal = directory.open();
+    assert_eq!(journal.load().unwrap(), None);
+    journal
+        .append(
+            &former,
+            &ChangeSet {
+                request: "startup".into(),
+                now: START,
+                trace: TraceId(0),
+                changes: initial.state.clone(),
+            },
+            None,
+        )
+        .unwrap();
+    drop(journal);
+
+    let app = start_journal_app(START, SEED, Rc::default(), Some(directory.open())).unwrap();
+    assert_eq!(app.snapshot().unwrap(), initial);
+    drop(app);
+    let replay = directory.open().load().unwrap().unwrap();
+    assert_eq!(replay.schema, App::schema_description());
+    assert_eq!(replay.snapshot, Some(initial));
+    assert!(replay.changes.is_empty());
+    assert!(directory.0.join("snap-2").exists());
+}
+
+#[test]
+fn file_startup_preserves_typed_schema_and_promise_failures() {
+    use engine::{
+        FaultKind, Promise, TraceId,
+        persistence::{Change, ChangeSet, LoadError, SchemaIssue},
+    };
+
+    for incompatible in [true, false] {
+        let directory = JournalDirectory::new(if incompatible {
+            "schema-error"
+        } else {
+            "promise-error"
+        });
+        let mut schema = App::schema_description();
+        let mut snapshot = start_replay_app(START, SEED).unwrap().snapshot().unwrap();
+        if incompatible {
+            let mut former = schema.blocks[0].clone();
+            former.name = "Removed.Declaration".into();
+            schema.blocks.push(former);
+        } else {
+            snapshot.state.retain(
+                |change| !matches!(change, Change::Row { block, .. } if block == "Hosting.Forums"),
+            );
+        }
+        let mut journal = directory.open();
+        assert_eq!(journal.load().unwrap(), None);
+        journal
+            .append(
+                &schema,
+                &ChangeSet {
+                    request: "startup".into(),
+                    now: START,
+                    trace: TraceId(0),
+                    changes: snapshot.state,
+                },
+                None,
+            )
+            .unwrap();
+        drop(journal);
+
+        let Err(fault) = start_journal_app(START, SEED, Rc::default(), Some(directory.open()))
+        else {
+            panic!("invalid stored state unexpectedly loaded");
+        };
+        let Some(LoadError::At { location, error }) = fault.persistence_error() else {
+            panic!("missing typed persistence failure: {fault}");
+        };
+        assert_eq!(location.file, directory.0.join("log-1"));
+        assert_eq!((location.offset, location.sequence), (0, 1));
+        if incompatible {
+            assert!(
+                matches!(error.as_ref(), LoadError::Schema(issues) if issues == &[SchemaIssue::RemovedBlock("Removed.Declaration".into())])
+            );
+        } else {
+            assert!(
+                matches!(error.as_ref(), LoadError::Promises(faults) if faults.iter().any(|fault| fault.kind == FaultKind::Promise(Promise::SetMember)))
+            );
+        }
+    }
 }

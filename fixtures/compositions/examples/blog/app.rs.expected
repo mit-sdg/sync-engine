@@ -731,6 +731,9 @@ mod generated_app {
         pub fn snapshot(&self) -> Result<Snapshot, LoadError> {
             self.store.snapshot(&self.wire)
         }
+        pub fn checkpoint(&mut self) -> Result<(), Fault> {
+            self.store.checkpoint()
+        }
         pub fn stopped(&self) -> Option<&Fault> {
             self.store.stopped()
         }

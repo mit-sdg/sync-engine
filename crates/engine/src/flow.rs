@@ -209,14 +209,23 @@ impl Store {
         deferred: &BTreeSet<(usize, Key)>,
     ) -> Result<(), LoadError> {
         let flow = &mut self.transaction;
-        persistence::restore(&self.storage, flow, wire, schema, replay, aliases)?;
+        let location = replay.source.clone();
+        let located = |error| match location.clone() {
+            Some(location) => LoadError::At {
+                location,
+                error: Box::new(error),
+            },
+            None => error,
+        };
+        persistence::restore(&self.storage, flow, wire, schema, replay, aliases)
+            .map_err(&located)?;
         let faults: Vec<_> = self
             .relations
             .iter()
             .flat_map(|relations| relations.check_all(flow, deferred))
             .collect();
         if !faults.is_empty() {
-            return Err(LoadError::Promises(faults));
+            return Err(located(LoadError::Promises(faults)));
         }
         flow.touched.clear();
         Ok(())
@@ -225,7 +234,10 @@ impl Store {
     /// Exports the committed store state.
     pub fn snapshot(&self, wire: &WireCx) -> Result<Snapshot, LoadError> {
         if let Some(fault) = &self.stopped {
-            return Err(LoadError::Journal(fault.to_string()));
+            return Err(fault
+                .persistence_error()
+                .cloned()
+                .unwrap_or(LoadError::Journal(persistence::JournalError::Unavailable)));
         }
         match &self.persistence {
             Some(persistence) => persistence.snapshot(&self.storage, &self.transaction),
@@ -237,6 +249,20 @@ impl Store {
                 None,
             ),
         }
+    }
+
+    /// Checkpoints the current committed state when a journal is installed.
+    pub fn checkpoint(&mut self) -> Result<(), Fault> {
+        if let Some(fault) = &self.stopped {
+            return Err(fault.clone());
+        }
+        if let Some(persistence) = &mut self.persistence
+            && let Err(fault) = persistence.checkpoint(&self.storage, &self.transaction)
+        {
+            self.stopped = Some(fault.clone());
+            return Err(fault);
+        }
+        Ok(())
     }
 
     pub fn stopped(&self) -> Option<&Fault> {

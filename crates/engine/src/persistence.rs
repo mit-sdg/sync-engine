@@ -1,11 +1,13 @@
 //! Owned state exchanged between a store and its journal.
 
+mod error;
 mod replay;
 mod schema;
 mod storage;
 
 use std::{error::Error, fmt};
 
+pub use error::{JournalError, JournalLocation};
 pub(crate) use replay::restore;
 pub use schema::{Alias, Atom, Block, BlockKind, Collection, Field, Row, SchemaDescription, Stage};
 pub(crate) use storage::{Persistence, Selection, Storage, collect};
@@ -68,12 +70,14 @@ pub struct Replay {
     pub changes: Vec<ChangeSet>,
     /// The latest durable commit, including commits covered by the checkpoint.
     pub last_trace: TraceId,
+    /// The file containing the replay schema, when available.
+    pub source: Option<JournalLocation>,
 }
 
 /// The application's synchronous persistence boundary.
 pub trait Journal {
     /// Loads an existing store, or returns `None` for a new store.
-    fn load(&mut self) -> Result<Option<Replay>, String>;
+    fn load(&mut self) -> Result<Option<Replay>, JournalError>;
 
     /// Publishes a commit durably.
     ///
@@ -84,7 +88,10 @@ pub trait Journal {
         schema: &SchemaDescription,
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
-    ) -> Result<(), String>;
+    ) -> Result<(), JournalError>;
+
+    /// Saves the current state without creating another commit.
+    fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError>;
 }
 
 /// A shareable journal for in-process tests.
@@ -92,7 +99,7 @@ pub trait Journal {
 pub struct MemoryJournal(std::rc::Rc<std::cell::RefCell<Option<Replay>>>);
 
 impl Journal for MemoryJournal {
-    fn load(&mut self) -> Result<Option<Replay>, String> {
+    fn load(&mut self) -> Result<Option<Replay>, JournalError> {
         Ok(self.0.borrow().clone())
     }
 
@@ -101,13 +108,14 @@ impl Journal for MemoryJournal {
         schema: &SchemaDescription,
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
-    ) -> Result<(), String> {
+    ) -> Result<(), JournalError> {
         let mut history = self.0.borrow_mut();
         let replay = history.get_or_insert_with(|| Replay {
             schema: schema.clone(),
             snapshot: None,
             changes: Vec::new(),
             last_trace: commit.trace,
+            source: None,
         });
         if let Some(checkpoint) = checkpoint {
             replay.schema = schema.clone();
@@ -119,13 +127,29 @@ impl Journal for MemoryJournal {
         replay.last_trace = commit.trace;
         Ok(())
     }
+
+    fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError> {
+        let mut history = self.0.borrow_mut();
+        let replay = history.as_mut().ok_or(JournalError::Unavailable)?;
+        replay.snapshot = Some(snapshot.clone());
+        replay.changes.clear();
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadError {
-    Journal(String),
+    Journal(JournalError),
+    At {
+        location: JournalLocation,
+        error: Box<LoadError>,
+    },
+    TraceExhausted,
     Schema(Vec<SchemaIssue>),
-    State { block: String, detail: String },
+    State {
+        block: String,
+        detail: String,
+    },
     Promises(Vec<Fault>),
 }
 
@@ -165,7 +189,9 @@ impl fmt::Display for SchemaIssue {
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Journal(detail) => write!(f, "Journal load failed: {detail}"),
+            Self::At { location, error } => write!(f, "{location}: {error}"),
+            Self::TraceExhausted => f.write_str("Commit trace numbers exhausted"),
+            Self::Journal(error) => error.fmt(f),
             Self::State { block, detail } => write!(f, "Cannot load {block}: {detail}"),
             Self::Schema(issues) => {
                 f.write_str("Incompatible stored schema")?;
@@ -185,4 +211,12 @@ impl fmt::Display for LoadError {
     }
 }
 
-impl Error for LoadError {}
+impl Error for LoadError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Journal(error) => Some(error),
+            Self::At { error, .. } => Some(error.as_ref()),
+            _ => None,
+        }
+    }
+}
