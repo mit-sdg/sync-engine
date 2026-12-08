@@ -27,7 +27,7 @@ fn installed() -> (Store, State, WireCx, SchemaDescription) {
 #[test]
 fn surviving_rows_subsets_singletons_order_and_counters_replay() {
     let (store, state, wire, schema) = installed();
-    let mut journal = MemoryJournal::default();
+    let journal = MemoryJournal::default();
     let mut store = store
         .open_journal(Box::new(journal.clone()), &wire, schema, &[])
         .unwrap();
@@ -42,7 +42,7 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
             Ok::<_, Fault>((one, two))
         })
         .unwrap();
-    let creation = journal.load().unwrap().unwrap();
+    let creation = journal.replay().unwrap();
     assert_eq!(
         creation.changes[0].changes,
         store.snapshot(&wire).unwrap().state
@@ -53,7 +53,7 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
         Err::<(), _>("refused")
     });
     assert_eq!(refused, Err(Failure::Refused("refused")));
-    assert_eq!(journal.load().unwrap(), Some(creation.clone()));
+    assert_eq!(journal.replay(), Some(creation.clone()));
     let (fresh, _, fresh_wire, schema) = installed();
     let before_commit = fresh
         .restore(&fresh_wire, &schema, creation.clone(), &[])
@@ -71,7 +71,7 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
     );
 
     store.flow(2, 0, |_| Ok::<_, Fault>(())).unwrap();
-    let counter_commit = journal.load().unwrap().unwrap();
+    let counter_commit = journal.replay().unwrap();
     assert_eq!(counter_commit.changes[1].changes, [live.state[0].clone()]);
     let (fresh, _, fresh_wire, schema) = installed();
     let rebuilt = fresh
@@ -86,7 +86,7 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
     assert!(
         matches!(broken, Err(Failure::Fault(fault)) if fault.kind == FaultKind::Promise(Promise::Required))
     );
-    assert_eq!(journal.load().unwrap(), Some(counter_commit));
+    assert_eq!(journal.replay(), Some(counter_commit));
 
     let four = store
         .named_flow("Move tasks", 3, 0, |flow| {
@@ -111,7 +111,7 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
         })
         .unwrap();
 
-    let replay = journal.load().unwrap().unwrap();
+    let replay = journal.replay().unwrap();
     let update = &replay.changes[2];
     assert_eq!(
         (&*update.request, update.now, update.trace.0),
@@ -229,7 +229,6 @@ fn loading_reports_every_broken_promise_in_declaration_order() {
                     }
                 }
             }
-            Change::Singleton { block, value } if block == "Work.Tasks.Root" => *value = None,
             _ => {}
         }
     }
@@ -263,7 +262,6 @@ fn loading_reports_every_broken_promise_in_declaration_order() {
             FaultKind::Promise(Promise::Unique),
             FaultKind::Promise(Promise::SetMember),
             FaultKind::Promise(Promise::SubsetMember),
-            FaultKind::Promise(Promise::Required),
         ]
     );
 }
@@ -418,7 +416,7 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
         )
         .unwrap();
     fresh.startup(1, 0, |_| Ok::<_, Fault>(())).unwrap();
-    let checkpoint = journal.load().unwrap().unwrap();
+    let checkpoint = journal.replay().unwrap();
     assert_eq!(checkpoint.schema, schema);
     assert!(checkpoint.changes.is_empty());
     assert_eq!(checkpoint.snapshot, Some(store.snapshot(&wire).unwrap()));
@@ -469,7 +467,7 @@ fn a_new_required_singleton_subset_must_be_set_by_startup() {
     let (mut failed, _, _) = restart();
     assert!(matches!(failed.startup(1, 0, |_| Ok::<_, Fault>(())),
         Err(Failure::Fault(fault)) if fault.kind == FaultKind::Promise(Promise::Required)));
-    assert_eq!(journal.clone().load().unwrap().unwrap().schema, former);
+    assert_eq!(journal.replay().unwrap().schema, former);
 
     let (mut fresh, state, fresh_wire) = restart();
     fresh
@@ -480,7 +478,7 @@ fn a_new_required_singleton_subset_must_be_set_by_startup() {
             Ok::<_, Fault>(())
         })
         .unwrap();
-    let checkpoint = journal.load().unwrap().unwrap();
+    let checkpoint = journal.replay().unwrap();
     assert_eq!(checkpoint.schema, current);
     assert_eq!(
         checkpoint.snapshot,

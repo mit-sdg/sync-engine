@@ -23,6 +23,9 @@ impl fmt::Display for JournalLocation {
 /// A failure at the journal boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JournalError {
+    MissingStore {
+        directory: PathBuf,
+    },
     Locked {
         file: PathBuf,
     },
@@ -45,6 +48,11 @@ pub enum JournalError {
 impl fmt::Display for JournalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MissingStore { directory } => write!(
+                f,
+                "No store at {}; explicit creation required",
+                directory.display()
+            ),
             Self::Locked { file } => write!(f, "{} is locked by another process", file.display()),
             Self::Io {
                 file,

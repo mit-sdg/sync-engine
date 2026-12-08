@@ -222,13 +222,16 @@ mod state_access {
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row, Stage};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Items"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Item"),
+                },
                 row: Row {
                     fields: vec![Field {
                         name: "status".into(),
                         optional: false,
                         atom: Atom::Classification {
-                            name: "Status".into(),
+                            name: format!("{instance}.{}", "Status"),
                             values: vec!["Draft".into(), "Published".into(), "Archived".into()],
                         },
                         collection: None,
@@ -247,7 +250,7 @@ mod state_access {
                                     fields: vec![Field {
                                         name: "publishedAt".into(),
                                         optional: false,
-                                        atom: Atom::Value("Time".into()),
+                                        atom: Atom::Value(format!("{instance}.{}", "Time")),
                                         collection: None,
                                         pair: None,
                                         stages: vec![],

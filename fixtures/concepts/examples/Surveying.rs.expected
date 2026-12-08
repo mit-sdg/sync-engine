@@ -335,12 +335,18 @@ mod state_access {
                             stages: vec![],
                         },
                     ],
-                    unique: vec![vec!["respondent".into(), "question".into()]],
+                    unique: vec![vec![
+                        format!("{instance}.{}", "Responses.respondent"),
+                        format!("{instance}.{}", "Responses.question"),
+                    ]],
                 },
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Respondents"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Respondent"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -348,7 +354,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Questions"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Question"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -356,7 +365,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Options"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Option"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],

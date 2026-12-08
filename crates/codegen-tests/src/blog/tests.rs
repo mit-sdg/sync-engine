@@ -1031,15 +1031,15 @@ fn a_journal_failure_stops_typed_wire_and_direct_calls() {
     use engine::{
         Served,
         persistence::{
-            ChangeSet, Journal, JournalError, LoadError, MemoryJournal, Replay, SchemaDescription,
-            Snapshot,
+            ChangeSet, Journal, JournalError, LoadError, LoadedState, MemoryJournal,
+            SchemaDescription, Snapshot,
         },
     };
 
     struct FailAfterStartup(MemoryJournal);
     impl Journal for FailAfterStartup {
-        fn load(&mut self) -> Result<Option<Replay>, JournalError> {
-            self.0.load()
+        fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
+            self.0.load_state()
         }
 
         fn append(
@@ -1064,7 +1064,7 @@ fn a_journal_failure_stops_typed_wire_and_direct_calls() {
         }
     }
 
-    let mut durable = MemoryJournal::default();
+    let durable = MemoryJournal::default();
     let mut app = start(
         Aliases::default(),
         Some(Box::new(FailAfterStartup(durable.clone()))),
@@ -1108,14 +1108,14 @@ fn a_journal_failure_stops_typed_wire_and_direct_calls() {
     ));
     assert_eq!(app.pending_after(), Err(stopped));
     assert!(app.snapshot().is_err());
-    assert_eq!(durable.load().unwrap().unwrap().changes.len(), 1);
+    assert_eq!(durable.replay().unwrap().changes.len(), 1);
 }
 
 #[test]
 fn queued_failed_and_finished_after_runs_survive_restart() {
-    use engine::persistence::{Change, Journal, MemoryJournal};
+    use engine::persistence::{Change, MemoryJournal};
 
-    let mut journal = MemoryJournal::default();
+    let journal = MemoryJournal::default();
     let restart = || start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
     let mut app = restart();
     let author = register(&mut app, "ari");
@@ -1134,7 +1134,7 @@ fn queued_failed_and_finished_after_runs_survive_restart() {
     assert_eq!(restarted.failed_after().unwrap().len(), 1);
     assert!(restarted.run_after(23, 3).is_empty());
 
-    let records = journal.load().unwrap().unwrap().changes;
+    let records = journal.replay().unwrap().changes;
     let enqueue = records
         .iter()
         .find(|record| record.request == "createPost")
@@ -1179,7 +1179,7 @@ fn an_unknown_pending_payload_refuses_startup() {
     let mut app = start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
     let author = register(&mut app, "ari");
     create(&mut app, author, "first");
-    let replay = journal.load().unwrap().unwrap();
+    let replay = journal.replay().unwrap();
     let pending = replay.changes.iter().flat_map(|commit| &commit.changes).find(|change| {
         matches!(change, Change::Row { block, value: Some(_), .. } if block == "$after.pending")
     }).unwrap();

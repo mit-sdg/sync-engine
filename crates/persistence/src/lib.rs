@@ -20,8 +20,8 @@ use std::{
 use engine::{
     TraceId,
     persistence::{
-        ChangeSet, Journal, JournalError, LoadError, LoadedState, LogGrowth, Replay,
-        SchemaDescription, Snapshot,
+        ChangeSet, Journal, JournalError, LoadError, LoadedState, LogGrowth, SchemaDescription,
+        Snapshot,
     },
 };
 
@@ -32,14 +32,25 @@ use recovery::{Boundary, History, Scan};
 #[doc(hidden)]
 pub use inspection::run as run_inspection;
 
+/// Whether opening a journal may create a store.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OpenMode {
+    Existing,
+    CreateIfMissing,
+}
+
 /// Takes the exclusive lock on a journal directory.
-pub fn open(directory: impl AsRef<Path>) -> Result<Box<dyn Journal + Send>, JournalError> {
-    Ok(Box::new(FileJournal::open(directory.as_ref(), Disk)?))
+pub fn open(
+    directory: impl AsRef<Path>,
+    mode: OpenMode,
+) -> Result<Box<dyn Journal + Send>, JournalError> {
+    Ok(Box::new(FileJournal::open(directory.as_ref(), mode, Disk)?))
 }
 
 struct FileJournal<L> {
     directory: PathBuf,
     layer: L,
+    mode: OpenMode,
     state: State,
     _lock: Lock,
 }
@@ -71,15 +82,23 @@ struct Active {
 }
 
 impl<L: FileLayer> FileJournal<L> {
-    fn open(directory: &Path, layer: L) -> Result<Self, JournalError> {
-        match DirBuilder::new().mode(0o700).create(directory) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(io_error(directory, "create directory", error)),
+    fn open(directory: &Path, mode: OpenMode, layer: L) -> Result<Self, JournalError> {
+        if mode == OpenMode::CreateIfMissing {
+            match DirBuilder::new().mode(0o700).create(directory) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(io_error(directory, "create directory", error)),
+            }
         }
-        let directory = directory
-            .canonicalize()
-            .map_err(|error| io_error(directory, "resolve directory", error))?;
+        let directory = directory.canonicalize().map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound && mode == OpenMode::Existing {
+                JournalError::MissingStore {
+                    directory: directory.into(),
+                }
+            } else {
+                io_error(directory, "resolve directory", error)
+            }
+        })?;
         let lock_path = directory.join("LOCK");
         let lock = restricted()
             .create(true)
@@ -101,16 +120,22 @@ impl<L: FileLayer> FileJournal<L> {
         Ok(Self {
             directory,
             layer,
+            mode,
             state: State::Unloaded,
             _lock: lock,
         })
     }
 
-    fn recover(&self, scan: Scan) -> Result<(State, History), JournalError> {
+    fn recover(&self) -> Result<(State, History), JournalError> {
         let catalog = catalog(&self.directory)?;
-        let history = recovery::scan(&self.directory, &catalog, scan)?;
+        let history = recovery::scan(&self.directory, &catalog, Scan::State { until: u64::MAX })?;
         let Some(path) = history.active.clone() else {
-            return Ok((State::Empty, history));
+            return match self.mode {
+                OpenMode::CreateIfMissing => Ok((State::Empty, history)),
+                OpenMode::Existing => Err(JournalError::MissingStore {
+                    directory: self.directory.clone(),
+                }),
+            };
         };
         let file = append_file(&path)?;
         if let Some(warning @ JournalError::Corrupt { at, .. }) = &history.tail {
@@ -157,16 +182,6 @@ impl<L: FileLayer> FileJournal<L> {
             log_growth,
         };
         Ok((State::Loaded(Box::new(active)), history))
-    }
-
-    fn load_as(&mut self, scan: Scan) -> Result<History, JournalError> {
-        if !matches!(self.state, State::Unloaded) {
-            return Err(JournalError::Unavailable);
-        }
-        self.state = State::Failed;
-        let (state, history) = self.recover(scan)?;
-        self.state = state;
-        Ok(history)
     }
 
     fn sync(&self, file: &File, path: &Path) -> Result<(), JournalError> {
@@ -300,19 +315,23 @@ fn append_file(path: &Path) -> Result<File, JournalError> {
 }
 
 impl<L: FileLayer> Journal for FileJournal<L> {
-    fn load(&mut self) -> Result<Option<Replay>, JournalError> {
-        Ok(self.load_as(Scan::Replay)?.replay())
-    }
-
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
-        let history = self
-            .load_as(Scan::State { until: u64::MAX })
-            .map_err(LoadError::Journal)?;
-        let loaded = history.into_state();
-        if loaded.is_err() {
-            self.state = State::Failed;
+        if !matches!(self.state, State::Unloaded) {
+            return Err(LoadError::Journal(JournalError::Unavailable));
         }
-        loaded
+        self.state = State::Failed;
+        let (state, history) = self.recover().map_err(LoadError::Journal)?;
+        let loaded = history.into_state()?;
+        if let State::Loaded(active) = &state {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "loaded the store at {} through sequence {}",
+                self.directory.display(),
+                active.sequence
+            );
+        }
+        self.state = state;
+        Ok(loaded)
     }
 
     fn append(
@@ -356,6 +375,7 @@ impl<L: FileLayer> Journal for FileJournal<L> {
                 return Err(error);
             }
         };
+        let creating = matches!(self.state, State::Empty);
         let mut active = match (std::mem::replace(&mut self.state, State::Failed), header) {
             (State::Empty, Some(header)) => {
                 let (file, path) = self.segment(sequence, &header, &record)?;
@@ -398,6 +418,13 @@ impl<L: FileLayer> Journal for FileJournal<L> {
             recovery::record_growth(&mut active.log_growth, commit.now, record.len());
         }
         self.state = State::Loaded(active);
+        if creating {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "created a new store at {}",
+                self.directory.display()
+            );
+        }
         Ok(())
     }
 

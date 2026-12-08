@@ -93,7 +93,10 @@ impl Forum {
         let (stop, shutdown) = oneshot::channel::<()>();
         let clock = Arc::clone(&now);
         let draw = Arc::clone(&entropy);
-        let journal = data.as_ref().map(persistence::open).transpose()?;
+        let journal = data
+            .as_ref()
+            .map(|path| persistence::open(path, persistence::OpenMode::CreateIfMissing))
+            .transpose()?;
         let settings = Settings {
             bind: ([127, 0, 0, 1], 0).into(),
             clock: Box::new(move || clock.load(Relaxed)),

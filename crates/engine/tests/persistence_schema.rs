@@ -52,7 +52,10 @@ fn accepts_additive_concepts_sets_subsets_singletons_fields_and_unique_keys() {
         .row
         .fields
         .push(field("description", true));
-    current.blocks[0].row.unique.push(vec!["name".into()]);
+    current.blocks[0]
+        .row
+        .unique
+        .push(vec!["Topics.Categories.name".into()]);
     assert_eq!(current.compatibility(&stored, &[]), Ok(()));
 }
 
@@ -165,7 +168,10 @@ fn refuses_replaced_concepts_removed_constraints_and_changed_bindings() {
         "Topics.Categories".into(),
         "Topics.Categories.Visible".into(),
     ));
-    stored.blocks[0].row.unique.push(vec!["name".into()]);
+    stored.blocks[0]
+        .row
+        .unique
+        .push(vec!["Topics.Categories.name".into()]);
     let mut current = stored.clone();
     current.concepts[0].1 = "Different".into();
     current.parameters.clear();
@@ -191,10 +197,7 @@ fn refuses_replaced_concepts_removed_constraints_and_changed_bindings() {
 
     let mut current = stored.clone();
     current.parameters[0].1[0] = "Other.Items".into();
-    current.containments.push((
-        "Topics.Categories".into(),
-        "Topics.Categories.Highlighted".into(),
-    ));
+    current.containments[0].1 = "Topics.Categories.Highlighted".into();
     assert!(matches!(
         current.compatibility(&stored, &[]).unwrap_err().as_slice(),
         [
@@ -214,7 +217,10 @@ fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
         "Topics.Categories".into(),
         "Topics.Categories.Visible".into(),
     ));
-    stored.blocks[0].row.unique.push(vec!["name".into()]);
+    stored.blocks[0]
+        .row
+        .unique
+        .push(vec!["Topics.Categories.name".into()]);
     let mut current = stored.clone();
     current.concepts[0].0 = "Sections".into();
     current.normalizations[0].0 = "Sections.Text".into();
@@ -226,7 +232,7 @@ fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
     let block = &mut current.blocks[0];
     block.name = "Sections.Categories".into();
     block.row.fields[0].name = "title".into();
-    block.row.unique[0][0] = "title".into();
+    block.row.unique[0][0] = "Sections.Categories.title".into();
     let aliases = [
         Alias {
             original: "Topics",
@@ -353,6 +359,35 @@ fn refuses_a_field_rename_that_reuses_the_original_name() {
 }
 
 #[test]
+fn aliases_cannot_merge_two_parameters_with_the_same_origins() {
+    let mut stored = schema();
+    let origins = vec!["Topics.Categories".into()];
+    stored.parameters = vec![
+        ("Topics.First".into(), origins.clone()),
+        ("Topics.Second".into(), origins.clone()),
+    ];
+    let mut current = stored.clone();
+    current.parameters = vec![("Topics.Combined".into(), origins)];
+    let aliases = [
+        Alias {
+            original: "Topics.First",
+            current: "Topics.Combined",
+        },
+        Alias {
+            original: "Topics.Second",
+            current: "Topics.Combined",
+        },
+    ];
+    assert_eq!(
+        current.compatibility(&stored, &aliases),
+        Err(vec![SchemaIssue::InvalidAlias {
+            original: "Topics.Second".into(),
+            current: "Topics.Combined".into(),
+        }])
+    );
+}
+
+#[test]
 fn accepts_containment_between_new_subsets_in_an_existing_instance() {
     let stored = schema();
     let mut current = stored.clone();
@@ -374,7 +409,7 @@ fn accepts_containment_between_new_subsets_in_an_existing_instance() {
 }
 
 #[test]
-fn refuses_new_containment_of_an_existing_classification_subset() {
+fn accepts_new_containment_of_an_existing_classification_subset() {
     let mut stored = schema();
     stored.blocks[0].row.fields.push(Field {
         atom: Atom::Classification {
@@ -391,9 +426,6 @@ fn refuses_new_containment_of_an_existing_classification_subset() {
     });
     let subject = "Topics.Categories.Published".to_owned();
     let target = "Topics.Categories.Shared".to_owned();
-    current.containments.push((subject.clone(), target.clone()));
-    assert_eq!(
-        current.compatibility(&stored, &[]),
-        Err(vec![SchemaIssue::ChangedContainment { subject, target },])
-    );
+    current.containments.push((subject, target));
+    assert_eq!(current.compatibility(&stored, &[]), Ok(()));
 }

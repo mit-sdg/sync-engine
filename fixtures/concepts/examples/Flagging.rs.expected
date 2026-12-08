@@ -351,7 +351,7 @@ mod state_access {
                         Field {
                             name: "reason".into(),
                             optional: false,
-                            atom: Atom::Value("Reason".into()),
+                            atom: Atom::Value(format!("{instance}.{}", "Reason")),
                             collection: None,
                             pair: None,
                             stages: vec![],
@@ -360,7 +360,7 @@ mod state_access {
                             name: "stage".into(),
                             optional: false,
                             atom: Atom::Classification {
-                                name: "Stage".into(),
+                                name: format!("{instance}.{}", "Stage"),
                                 values: vec!["Open".into(), "Upheld".into(), "Dismissed".into()],
                             },
                             collection: None,
@@ -370,7 +370,10 @@ mod state_access {
                                     name: "Open".into(),
                                     row: Row {
                                         fields: vec![],
-                                        unique: vec![vec!["reporter".into(), "target".into()]],
+                                        unique: vec![vec![
+                                            format!("{instance}.{}", "Flags.reporter"),
+                                            format!("{instance}.{}", "Flags.target"),
+                                        ]],
                                     },
                                 },
                                 Stage {
@@ -386,7 +389,10 @@ mod state_access {
                                         fields: vec![Field {
                                             name: "explanation".into(),
                                             optional: false,
-                                            atom: Atom::Value("Explanation".into()),
+                                            atom: Atom::Value(format!(
+                                                "{instance}.{}",
+                                                "Explanation"
+                                            )),
                                             collection: None,
                                             pair: None,
                                             stages: vec![],
@@ -402,7 +408,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Reporters"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Reporter"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -410,7 +419,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Targets"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Target"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],

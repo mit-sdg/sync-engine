@@ -231,7 +231,10 @@ mod state_access {
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Wholes"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Whole"),
+                },
                 row: Row {
                     fields: vec![Field {
                         name: "parts".into(),
@@ -242,7 +245,7 @@ mod state_access {
                             fields: vec![Field {
                                 name: "amount".into(),
                                 optional: false,
-                                atom: Atom::Value("Amount".into()),
+                                atom: Atom::Value(format!("{instance}.{}", "Amount")),
                                 collection: None,
                                 pair: None,
                                 stages: vec![],
@@ -256,7 +259,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Parts"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Part"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],

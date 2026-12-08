@@ -1,9 +1,11 @@
-# Journal format version 2
+# Journal format version 3
 
 A store is a directory of log segments and checkpoints. Each numbered file
 starts with a header frame. All binary integers are unsigned and
 little-endian. The unpublished version 1 format used a different frame
-prefix and schema description.
+prefix and schema description. Version 2 lacked the identity source of
+parameter blocks and the declaring field paths of unique keys. The reader
+requires version 3.
 
 ## Files and frames
 
@@ -30,7 +32,7 @@ XOR `0xffffffff`. Check the complemented size before trusting the frame
 extent.
 
 The header frame uses the sequence in the file name. Its JSON object
-has `version` (2), `kind` (`"log"` or `"snapshot"`), `store` (16 random
+has `version` (3), `kind` (`"log"` or `"snapshot"`), `store` (16 random
 bytes rendered as 32 hexadecimal digits), and `schema`.
 
 ## JSON and values
@@ -78,24 +80,24 @@ nested name. A block is `{"name": path, "kind": kind, "row": row}`. The
 | Form | Meaning |
 | --- | --- |
 | `["owned", collection]` | Allocating set or sequence |
-| `["parameter", collection]` | Set or sequence using outside identities |
+| `["parameter", [collection, parameterPath]]` | Set or sequence using the named parameter’s allowed origins |
 | `["subset", collection]` | Subset with its own rows or membership |
 | `["singleton", required]` | Singleton |
 | `["singleton-subset", required]` | Singleton subset with one member identity when present |
 
 A collection is `"set"` or `"seq"`. A `required` value is a boolean.
 
-A row description is `{"fields":[field, …],"unique":[[fieldName, …], …]}`.
+A row description is `{"fields":[field, …],"unique":[[declaringFieldPath, …], …]}`.
 Each field has `name` (string), `optional` (boolean), and `atom` (tuple).
 It may also have `collection`, `pair` (a row description on each
 owner–element pair), or `stages` (an array of `[classificationValue, row]`
-tuples). Omission means that the field has no such property.
+tuples). The containing field defines each listed stage, including nested stages. Omission means that the field has no such property.
 
 | Atom form | Meaning |
 | --- | --- |
-| `["value", typeName]` | Named value type, with its app-defined wire codec |
+| `["value", instanceTypePath]` | Named value type, with its app-defined wire codec |
 | `["identity", declarationPath]` | Member of the named declaration |
-| `["classification", typeName, [valueName, …]]` | Named classification and its possible values |
+| `["classification", instanceTypePath, [valueName, …]]` | Named classification and its possible values |
 
 ## Changes and row layouts
 

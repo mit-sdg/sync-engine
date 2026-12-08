@@ -2,7 +2,10 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use engine::{
     TraceId,
-    persistence::{ChangeSet, Journal, JournalError, Replay, SchemaDescription, Snapshot},
+    persistence::{
+        Change, ChangeSet, Journal, JournalError, LoadError, LoadedState, SchemaDescription,
+        Snapshot,
+    },
     wire::{Value as WireValue, Wire, WireCx},
 };
 use forum::{Computing, authenticating::values::PasswordVerifier};
@@ -19,7 +22,12 @@ const STARTUP_BUDGET: Duration = Duration::from_secs(5);
 fn release_scale() {
     let scratch = Scratch::new("scale");
     let verifier = setup_verifier();
-    let mut seed = Server::spawn(&scratch, u64::MAX, Some(&verifier));
+    let mut seed = Server::spawn(
+        &scratch,
+        u64::MAX,
+        Some(&verifier),
+        OpenMode::CreateIfMissing,
+    );
     let client = seed.ready(&scratch);
     let user = register(&client);
     let cookie = client.post("/api/auth/login", None, credentials()).cookie();
@@ -36,19 +44,30 @@ fn release_scale() {
     }
     seed.kill();
 
-    let mut journal = persistence::open(scratch.data()).unwrap();
-    let replay = journal.load().unwrap().unwrap();
-    let initial = replay.changes.len();
-    let [first, second] = &replay.changes[initial - 2..] else {
+    let mut journal =
+        persistence::open(scratch.data(), persistence::OpenMode::CreateIfMissing).unwrap();
+    let loaded = journal.load_state().unwrap().unwrap();
+    let initial = loaded.last_trace.0 as usize + 1;
+    let block = "Profiling.Users";
+    let id = user.as_str().unwrap();
+    let WireValue::Object(mut profile) = loaded.state.blocks[block].rows[id].clone() else {
         unreachable!();
     };
-    let mut commit = first.clone();
+    let bio = profile.iter().position(|(key, _)| key == "bio").unwrap();
     let build = Instant::now();
     for index in initial..RECORDS {
-        let template = if index % 2 == 0 { first } else { second };
-        commit.trace = TraceId(replay.last_trace.0 + (index - initial + 1) as u64);
-        commit.changes.clone_from(&template.changes);
-        journal.append(&replay.schema, &commit, None).unwrap();
+        profile[bio].1 = WireValue::String(bios[index % bios.len()].into());
+        let commit = ChangeSet {
+            trace: TraceId(index as u64),
+            now: 0,
+            request: "setBio".into(),
+            changes: vec![Change::Row {
+                block: block.into(),
+                id: id.into(),
+                value: Some(WireValue::Object(profile.clone())),
+            }],
+        };
+        journal.append(&loaded.state.schema, &commit, None).unwrap();
     }
     drop(journal);
     let log = fs::File::open(scratch.data().join("log-1")).unwrap();
@@ -61,7 +80,7 @@ fn release_scale() {
     );
 
     let start = Instant::now();
-    let mut server = Server::spawn(&scratch, 1, None);
+    let mut server = Server::spawn(&scratch, 1, None, OpenMode::Existing);
     let client = server.ready(&scratch);
     let startup = start.elapsed();
     let profile = client
@@ -99,8 +118,8 @@ struct TimedJournal {
 }
 
 impl Journal for TimedJournal {
-    fn load(&mut self) -> Result<Option<Replay>, JournalError> {
-        self.file.load()
+    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
+        self.file.load_state()
     }
 
     fn append(
@@ -122,7 +141,7 @@ impl Journal for TimedJournal {
 
 fn measure_sync_latency(verifier: &str) {
     let scratch = Scratch::new("sync-latency");
-    let file = persistence::open(scratch.data()).unwrap();
+    let file = persistence::open(scratch.data(), persistence::OpenMode::CreateIfMissing).unwrap();
     let samples = Arc::new(Mutex::new(Vec::new()));
     let timed = TimedJournal {
         file,

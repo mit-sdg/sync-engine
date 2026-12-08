@@ -7,7 +7,7 @@ use std::{
 
 use engine::{
     persistence::StoredState,
-    wire::{Value, object_from},
+    wire::{Value, json, object_from},
 };
 
 use crate::{
@@ -49,7 +49,20 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         _ => Scan::State { until: u64::MAX },
     };
     let directory = Path::new(directory);
-    let history = scan(directory, &catalog(directory)?, mode)?;
+    let catalog = catalog(directory)?;
+    if let Command::Dump(Some(until)) = command
+        && let Some(first) = catalog
+            .logs
+            .first()
+            .into_iter()
+            .chain(catalog.snapshots.first())
+            .map(|file| file.sequence)
+            .min()
+        && until < first
+    {
+        return Err(format!("Sequence {until} precedes the retained store history").into());
+    }
+    let history = scan(directory, &catalog, mode)?;
     if history.last == 0 && !matches!(command, Command::Dump(Some(_))) {
         return Err(files::io_error(directory, "verify", "missing store creation (log-1)").into());
     }
@@ -71,10 +84,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 )
                 .into());
             }
-            let loaded = history
-                .into_state()?
-                .ok_or_else(|| format!("Sequence {until} precedes the retained store history"))?;
-            write_json(&mut output, &state(loaded.state, until))?;
+            let loaded = history.into_state()?.ok_or("missing recoverable state")?;
+            let value = state(loaded.state, until);
+            output.write_all(
+                &json::encode_dump(&value).ok_or(engine::persistence::JournalError::Encoding)?,
+            )?;
+            output.write_all(b"\n")?;
         }
         Command::Log => {
             for record in history.records {
@@ -82,9 +97,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &mut output,
                     &object_from([
                         ("sequence", codec::number(record.sequence)),
-                        ("request", Value::String(record.commit.request)),
-                        ("time", codec::number(record.commit.now)),
-                        ("trace", codec::number(record.commit.trace.0)),
+                        ("request", Value::String(record.request)),
+                        ("time", codec::number(record.now)),
+                        ("trace", codec::number(record.trace.0)),
                     ]),
                 )?;
             }

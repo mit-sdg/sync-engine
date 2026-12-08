@@ -8,7 +8,7 @@ use engine::{
 
 use Value::{Bool, Integer, List, String as Text};
 
-const VERSION: i128 = 2;
+const VERSION: i128 = 3;
 
 pub(crate) type StoreId = [u8; 16];
 

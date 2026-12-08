@@ -157,7 +157,10 @@ mod state_access {
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Items"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Item"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -170,7 +173,7 @@ mod state_access {
                     fields: vec![Field {
                         name: "featuredAt".into(),
                         optional: false,
-                        atom: Atom::Value("Time".into()),
+                        atom: Atom::Value(format!("{instance}.{}", "Time")),
                         collection: None,
                         pair: None,
                         stages: vec![],

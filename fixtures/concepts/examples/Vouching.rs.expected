@@ -480,12 +480,15 @@ mod state_access {
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Users"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "User"),
+                },
                 row: Row {
                     fields: vec![Field {
                         name: "reputation".into(),
                         optional: false,
-                        atom: Atom::Value("Reputation".into()),
+                        atom: Atom::Value(format!("{instance}.{}", "Reputation")),
                         collection: None,
                         pair: None,
                         stages: vec![],
@@ -515,7 +518,10 @@ mod state_access {
                             stages: vec![],
                         },
                     ],
-                    unique: vec![vec!["sponsor".into(), "candidate".into()]],
+                    unique: vec![vec![
+                        format!("{instance}.{}", "Vouches.sponsor"),
+                        format!("{instance}.{}", "Vouches.candidate"),
+                    ]],
                 },
             });
             schema.blocks.push(Block {
@@ -525,7 +531,7 @@ mod state_access {
                     fields: vec![Field {
                         name: "verifiedOn".into(),
                         optional: false,
-                        atom: Atom::Value("Time".into()),
+                        atom: Atom::Value(format!("{instance}.{}", "Time")),
                         collection: None,
                         pair: None,
                         stages: vec![],

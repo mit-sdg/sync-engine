@@ -190,12 +190,12 @@ mod state_access {
                     fields: vec![Field {
                         name: "name".into(),
                         optional: false,
-                        atom: Atom::Value("Name".into()),
+                        atom: Atom::Value(format!("{instance}.{}", "Name")),
                         collection: None,
                         pair: None,
                         stages: vec![],
                     }],
-                    unique: vec![vec!["name".into()]],
+                    unique: vec![vec![format!("{instance}.{}", "Users.name")]],
                 },
             });
         }

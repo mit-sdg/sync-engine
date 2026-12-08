@@ -54,12 +54,18 @@ fn read_pairs<T>(items: &Value, decode: impl Fn(&Value) -> Option<T>) -> Option<
 }
 
 fn block_value(block: &Block) -> Value {
-    let (kind, shape) = match block.kind {
-        BlockKind::Owned(collection) => ("owned", collection_value(collection)),
-        BlockKind::Parameter(collection) => ("parameter", collection_value(collection)),
-        BlockKind::Subset(collection) => ("subset", collection_value(collection)),
-        BlockKind::Singleton { required } => ("singleton", Bool(required)),
-        BlockKind::SingletonSubset { required } => ("singleton-subset", Bool(required)),
+    let (kind, shape) = match &block.kind {
+        BlockKind::Owned(collection) => ("owned", collection_value(*collection)),
+        BlockKind::Parameter {
+            collection,
+            parameter,
+        } => (
+            "parameter",
+            List(vec![collection_value(*collection), Text(parameter.clone())]),
+        ),
+        BlockKind::Subset(collection) => ("subset", collection_value(*collection)),
+        BlockKind::Singleton { required } => ("singleton", Bool(*required)),
+        BlockKind::SingletonSubset { required } => ("singleton-subset", Bool(*required)),
     };
     object_from([
         ("name", Text(block.name.clone())),
@@ -74,7 +80,15 @@ fn block(value: &Value) -> Option<Block> {
     };
     let kind = match (text(kind)?, shape) {
         ("owned", shape) => BlockKind::Owned(collection(shape)?),
-        ("parameter", shape) => BlockKind::Parameter(collection(shape)?),
+        ("parameter", List(parts)) => {
+            let [shape, parameter] = parts.as_slice() else {
+                return None;
+            };
+            BlockKind::Parameter {
+                collection: collection(shape)?,
+                parameter: text(parameter)?.into(),
+            }
+        }
         ("subset", shape) => BlockKind::Subset(collection(shape)?),
         ("singleton", Bool(required)) => BlockKind::Singleton {
             required: *required,

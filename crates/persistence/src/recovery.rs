@@ -6,8 +6,8 @@ use std::{
 use engine::{
     TraceId,
     persistence::{
-        ChangeSet, JournalError, JournalLocation, LoadError, LoadedState, LogGrowth, Replay,
-        SchemaDescription, Snapshot, StateBuilder,
+        JournalError, JournalLocation, LoadError, LoadedState, LogGrowth, SchemaDescription,
+        Snapshot, StateBuilder,
     },
 };
 
@@ -30,14 +30,15 @@ struct Checkpoint {
     schema: SchemaDescription,
 }
 
-pub(crate) struct Record {
+pub(crate) struct LogRecord {
     pub sequence: u64,
-    pub commit: ChangeSet,
+    pub request: String,
+    pub now: u64,
+    pub trace: TraceId,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Scan {
-    Replay,
     State { until: u64 },
     Log,
 }
@@ -46,7 +47,7 @@ impl Scan {
     fn until(self) -> u64 {
         match self {
             Self::State { until } => until,
-            Self::Log | Self::Replay => u64::MAX,
+            Self::Log => u64::MAX,
         }
     }
 }
@@ -54,8 +55,7 @@ impl Scan {
 #[derive(Default)]
 pub(crate) struct History {
     pub id: Option<StoreId>,
-    pub records: Vec<Record>,
-    snapshot: Option<Snapshot>,
+    pub records: Vec<LogRecord>,
     state: Option<Result<StateBuilder, LoadError>>,
     pub retained: Option<Boundary>,
     base: Option<(JournalLocation, SchemaDescription)>,
@@ -70,21 +70,6 @@ pub(crate) struct History {
 impl History {
     pub fn schema(&self) -> Option<&SchemaDescription> {
         self.base.as_ref().map(|(_, schema)| schema)
-    }
-
-    pub fn replay(self) -> Option<Replay> {
-        let (source, schema) = self.base?;
-        Some(Replay {
-            schema,
-            snapshot: self.snapshot,
-            last_trace: self.last_trace?,
-            changes: self
-                .records
-                .into_iter()
-                .map(|record| record.commit)
-                .collect(),
-            source: Some(source),
-        })
     }
 
     pub fn into_state(self) -> Result<Option<LoadedState>, LoadError> {
@@ -150,13 +135,8 @@ impl History {
             self.begin(at.clone(), schema, scan);
             self.last_trace = Some(trace);
             self.log_growth = None;
-            match scan {
-                Scan::Replay => {
-                    self.records.clear();
-                    self.snapshot = Some(snapshot);
-                }
-                Scan::State { .. } => self.apply(snapshot.state, || at),
-                Scan::Log => {}
+            if matches!(scan, Scan::State { .. }) {
+                self.apply(snapshot.state, || at);
             }
         }
     }
@@ -370,7 +350,7 @@ fn read_log(
                 break;
             }
         };
-        let (mut commit, checkpoint) = codec::decode(frame.payload)
+        let (commit, checkpoint) = codec::decode(frame.payload)
             .and_then(codec::commit)
             .ok_or_else(|| file.corrupt(offset, sequence, "invalid change set payload"))?;
         if (first && changed && checkpoint.is_none())
@@ -411,16 +391,17 @@ fn read_log(
         }
         match scan {
             Scan::Log => {
-                commit.changes.clear();
-                history.records.push(Record { sequence, commit });
+                history.records.push(LogRecord {
+                    sequence,
+                    request: commit.request,
+                    now: commit.now,
+                    trace: commit.trace,
+                });
             }
             Scan::State { .. } if after_checkpoint => {
                 history.apply(commit.changes, || file.at(offset, sequence));
             }
-            Scan::Replay if after_checkpoint => {
-                history.records.push(Record { sequence, commit });
-            }
-            Scan::State { .. } | Scan::Replay => {}
+            Scan::State { .. } => {}
         }
         first = false;
         sequence = sequence

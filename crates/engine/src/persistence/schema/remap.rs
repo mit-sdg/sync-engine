@@ -1,4 +1,4 @@
-use super::{Alias, Field, Row, field_name, stage_row};
+use super::{Alias, Field, Row, compatibility::field_name, stage_row};
 use crate::wire::Value;
 
 pub(in crate::persistence) fn remap_row(
@@ -62,13 +62,6 @@ fn remap_field(
                         remap_row(row, old, new, old_path, new_path, aliases);
                     }
                 }
-                (Some(old), None) if old.fields.is_empty() => {
-                    if let Value::List(pair) = item
-                        && let [key, Value::Null] = pair.as_mut_slice()
-                    {
-                        *item = std::mem::replace(key, Value::Null);
-                    }
-                }
                 _ => {}
             }
         }
@@ -80,14 +73,7 @@ fn remap_field(
             .map(|(_, value)| value)
     {
         let variant = variant.clone();
-        if new.stages.is_empty() {
-            if fields
-                .iter()
-                .any(|(key, value)| key == "fields" && *value == Value::Object(vec![]))
-            {
-                *value = Value::String(variant);
-            }
-        } else if let Some((_, fields)) = fields.iter_mut().find(|(key, _)| key == "fields") {
+        if let Some((_, fields)) = fields.iter_mut().find(|(key, _)| key == "fields") {
             let empty = Row::default();
             remap_row(
                 fields,
