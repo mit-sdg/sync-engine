@@ -131,28 +131,27 @@ pub trait Wire: Sized {
     fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput>;
 
     #[doc(hidden)]
-    fn changed_on_reload(&self, reloaded: &Self) -> Option<BadInput>
-    where
-        Self: PartialEq,
-    {
-        (self != reloaded).then(|| BadInput::ChangedValue(std::any::type_name::<Self>()))
+    fn changed_on_reload(&self, reloaded: &Self, cx: &WireCx) -> Option<BadInput> {
+        (self.encode(cx) != reloaded.encode(cx))
+            .then(|| BadInput::ChangedValue(std::any::type_name::<Self>()))
     }
 }
 
-pub(crate) fn encode_stored<T: Wire + PartialEq>(
-    value: &T,
-    cx: &WireCx,
-) -> Result<Value, BadInput> {
+pub(crate) fn encode_stored<T: Wire>(value: &T, cx: &WireCx) -> Result<Value, BadInput> {
     let encoded = value.encode(cx);
     if let Some(error) = cx.invalid_encoding() {
         return Err(error);
     }
     let reloaded = T::decode(&encoded, cx).map_err(unreadable_value::<T>)?;
-    if value == &reloaded {
+    let reencoded = reloaded.encode(cx);
+    if let Some(error) = cx.invalid_encoding() {
+        return Err(error);
+    }
+    if encoded == reencoded {
         Ok(encoded)
     } else {
         Err(value
-            .changed_on_reload(&reloaded)
+            .changed_on_reload(&reloaded, cx)
             .unwrap_or_else(|| BadInput::ChangedValue(std::any::type_name::<T>())))
     }
 }

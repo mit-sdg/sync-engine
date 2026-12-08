@@ -138,7 +138,7 @@ mod normalizing_listing {
 }
 
 #[test]
-fn a_row_that_would_normalize_faults_before_acknowledgement() {
+fn a_row_that_compares_equal_but_would_normalize_faults_before_acknowledgement() {
     let directory = Directory::new();
     let (store, state) = install!(directory, normalizing_listing, "Listing", &[]);
     let mut store = store.unwrap();
@@ -186,8 +186,22 @@ fn a_row_that_would_normalize_faults_before_acknowledgement() {
         .unwrap();
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 pub struct Name(String);
+
+impl PartialEq for Name {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
+}
+
+impl Eq for Name {}
+
+impl std::hash::Hash for Name {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.to_ascii_lowercase().hash(state);
+    }
+}
 
 impl Wire for Name {
     const NORMALIZATION_VERSION: u64 = 2;
@@ -201,14 +215,14 @@ impl Wire for Name {
     }
 
     fn decode(value: &Value, wire: &WireCx) -> Result<Self, BadInput> {
-        String::decode(value, wire).map(|name| Self(name.to_lowercase()))
+        String::decode(value, wire).map(|name| Self(name.to_ascii_lowercase()))
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Run<T>(T);
 
-impl<T: Wire + PartialEq> Wire for Run<T> {
+impl<T: Wire> Wire for Run<T> {
     fn shape() -> Shape {
         Shape::Any
     }
@@ -230,9 +244,9 @@ impl<T: Wire + PartialEq> Wire for Run<T> {
         .map(Self)
     }
 
-    fn changed_on_reload(&self, reloaded: &Self) -> Option<BadInput> {
+    fn changed_on_reload(&self, reloaded: &Self, wire: &WireCx) -> Option<BadInput> {
         self.0
-            .changed_on_reload(&reloaded.0)
+            .changed_on_reload(&reloaded.0, wire)
             .map(|error| BadInput::StoredField("label", Box::new(error)))
     }
 }
@@ -252,15 +266,22 @@ fn delivery_schema<T: Wire>() -> Vec<AfterPayload> {
     }]
 }
 
-fn delivery_queue<T: Wire + Clone + PartialEq + 'static>(
+fn delivery_queue<T: Wire + Clone + 'static>(
     directory: &Directory,
+) -> (Result<Store, LoadError>, AfterQueue<Run<T>>) {
+    delivery_queue_with_schema(directory, delivery_schema::<T>())
+}
+
+fn delivery_queue_with_schema<T: Wire + Clone + 'static>(
+    directory: &Directory,
+    payloads: Vec<AfterPayload>,
 ) -> (Result<Store, LoadError>, AfterQueue<Run<T>>) {
     let mut store = Store::new().unwrap();
     let queue = AfterQueue::new(&mut store).unwrap();
     let mut wire = WireCx::default();
     queue.persist(&mut store, &mut wire).unwrap();
     let mut schema = SchemaDescription::default();
-    AfterQueue::<Run<T>>::describe(&mut schema, delivery_schema::<T>());
+    AfterQueue::<Run<T>>::describe(&mut schema, payloads);
     (directory.open(store, &wire, schema, &[]), queue)
 }
 
@@ -298,7 +319,7 @@ engine::wire_fields! {
 }
 
 #[test]
-fn singleton_and_pending_writes_that_would_normalize_are_rolled_back() {
+fn singleton_and_pending_writes_that_compare_equal_but_would_normalize_are_rolled_back() {
     use engine::Single;
 
     let directory = Directory::new();
@@ -367,4 +388,60 @@ fn singleton_and_pending_writes_that_would_normalize_are_rolled_back() {
     let pending = queue.pending(&mut reopened).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].0.0, "ada");
+}
+
+#[test]
+fn pending_classifications_can_gain_values_at_any_depth() {
+    let text = |name: &str| Value::String(name.into());
+    for (wrap_type, payload) in [
+        (false, text("Draft")),
+        (
+            true,
+            Value::List(vec![Value::Object(vec![("status".into(), text("Draft"))])]),
+        ),
+    ] {
+        let directory = Directory::new();
+        let open = |variants: &[&str]| {
+            let classification = Value::List(vec![
+                text("classification"),
+                text("Listing"),
+                text("Status"),
+                Value::List(variants.iter().map(|name| text(name)).collect()),
+            ]);
+            let field_type = if wrap_type {
+                let row = Value::List(vec![
+                    text("row"),
+                    Value::List(vec![Value::List(vec![text("status"), classification])]),
+                ]);
+                Value::List(vec![text("optional"), Value::List(vec![text("seq"), row])])
+            } else {
+                classification
+            };
+            let mut payloads = delivery_schema::<Value>();
+            payloads[0].fields[0].1 = field_type;
+            delivery_queue_with_schema::<Value>(&directory, payloads)
+        };
+
+        let (stored, queue) = open(&["Draft", "Sent"]);
+        stored
+            .unwrap()
+            .startup(1, 0, |flow| {
+                assert!(queue.enqueue(flow, Run(payload.clone())));
+                Ok::<_, Fault>(())
+            })
+            .unwrap();
+
+        assert!(open(&["Draft", "Archived"]).0.is_err());
+        let (upgrade, queue) = open(&["Draft", "Sent", "Archived"]);
+        let mut upgrade = upgrade.unwrap();
+        assert_eq!(queue.pending(&mut upgrade).unwrap(), [Run(payload.clone())]);
+        upgrade.startup(2, 0, |_| Ok::<_, Fault>(())).unwrap();
+        drop(upgrade);
+
+        let (reopened, queue) = open(&["Draft", "Sent", "Archived"]);
+        assert_eq!(
+            queue.pending(&mut reopened.unwrap()).unwrap(),
+            [Run(payload)]
+        );
+    }
 }

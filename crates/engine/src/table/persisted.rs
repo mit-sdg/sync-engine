@@ -8,7 +8,7 @@ use crate::{
 
 use super::{Entry, Table};
 
-impl<T: Wire + PartialEq + 'static> Table<T> {
+impl<T: Wire + 'static> Table<T> {
     /// Registers the table's stored rows, counter and sequence order.
     pub fn persist(self, store: &mut Store, name: &str) {
         let block = name.to_owned();

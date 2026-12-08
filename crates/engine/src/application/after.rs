@@ -67,7 +67,7 @@ impl<T: Clone + 'static> AfterQueue<T> {
 
     pub fn persist(&self, store: &mut Store, wire: &mut WireCx) -> Result<(), Fault>
     where
-        T: Wire + PartialEq,
+        T: Wire,
     {
         let origin = self
             .pending

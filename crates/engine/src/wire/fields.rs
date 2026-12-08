@@ -171,8 +171,8 @@ macro_rules! wire_fields {
     };
     (@reload [] $($field:ident: $key:literal),*) => {};
     (@reload [stored] $($field:ident: $key:literal),*) => {
-        fn changed_on_reload(&self, _reloaded: &Self) -> ::core::option::Option<$crate::wire::BadInput> {
-            $(if let ::core::option::Option::Some(error) = $crate::wire::Wire::changed_on_reload(&self.$field, &_reloaded.$field) {
+        fn changed_on_reload(&self, _reloaded: &Self, _cx: &$crate::wire::WireCx) -> ::core::option::Option<$crate::wire::BadInput> {
+            $(if let ::core::option::Option::Some(error) = $crate::wire::Wire::changed_on_reload(&self.$field, &_reloaded.$field, _cx) {
                 return ::core::option::Option::Some($crate::wire::BadInput::StoredField($key, ::std::boxed::Box::new(error)));
             })*
             ::core::option::Option::None

@@ -38,7 +38,7 @@ pub(in crate::persistence) fn check_after_payloads(
             if !after
                 .fields
                 .iter()
-                .any(|(field, current)| name == field && ty == current)
+                .any(|(field, current)| name == field && compatible_type(ty, current))
             {
                 return Err(state_error(
                     PENDING_AFTER,
@@ -54,6 +54,40 @@ pub(in crate::persistence) fn check_after_payloads(
         }
     }
     Ok(())
+}
+
+fn compatible_type(stored: &Value, current: &Value) -> bool {
+    let (Value::List(stored), Value::List(current)) = (stored, current) else {
+        return stored == current;
+    };
+    match (stored.as_slice(), current.as_slice()) {
+        (
+            [
+                Value::String(old_tag),
+                Value::String(old_concept),
+                Value::String(old_name),
+                Value::List(old_values),
+            ],
+            [
+                Value::String(new_tag),
+                Value::String(new_concept),
+                Value::String(new_name),
+                Value::List(new_values),
+            ],
+        ) if old_tag == "classification" && new_tag == "classification" => {
+            old_concept == new_concept
+                && old_name == new_name
+                && old_values.iter().all(|value| new_values.contains(value))
+        }
+        // Row fields and collection elements carry their type descriptions in nested lists.
+        _ => {
+            stored.len() == current.len()
+                && stored
+                    .iter()
+                    .zip(current)
+                    .all(|(old, new)| compatible_type(old, new))
+        }
+    }
 }
 
 impl SchemaDescription {

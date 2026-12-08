@@ -195,7 +195,7 @@ fn stage_codec(out: &mut String, model: &Model<'_>, stage: &Stages<'_>) {
             out.push_str("}),\n");
         }
     }
-    out.push_str("}\n}\nfn changed_on_reload(&self, reloaded: &Self) -> ::core::option::Option<BadInput> { match (self, reloaded) {\n");
+    out.push_str("}\n}\nfn changed_on_reload(&self, reloaded: &Self, _cx: &WireCx) -> ::core::option::Option<BadInput> { match (self, reloaded) {\n");
     for (_, variant, fields) in &variants {
         reload_arm(out, variant, fields);
     }
@@ -260,7 +260,7 @@ pub(crate) fn reload_arm(out: &mut String, variant: &str, fields: &[Field]) {
     );
     for (index, field) in fields.iter().enumerate() {
         let _ = writeln!(out,
-            "if let ::core::option::Option::Some(error) = live_{index}.changed_on_reload(reloaded_{index}) {{
+            "if let ::core::option::Option::Some(error) = live_{index}.changed_on_reload(reloaded_{index}, _cx) {{
                 return ::core::option::Option::Some(BadInput::StoredField({:?}, ::std::boxed::Box::new(error)));
             }}", field.key
         );

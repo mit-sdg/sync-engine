@@ -589,7 +589,11 @@ mod state_access {
                     }),
                 }
             }
-            fn changed_on_reload(&self, reloaded: &Self) -> ::core::option::Option<BadInput> {
+            fn changed_on_reload(
+                &self,
+                reloaded: &Self,
+                _cx: &WireCx,
+            ) -> ::core::option::Option<BadInput> {
                 match (self, reloaded) {
                     (Self::Open, Self::Open) => ::core::option::Option::None,
                     (Self::Upheld, Self::Upheld) => ::core::option::Option::None,
@@ -602,7 +606,7 @@ mod state_access {
                         },
                     ) => {
                         if let ::core::option::Option::Some(error) =
-                            live_0.changed_on_reload(reloaded_0)
+                            live_0.changed_on_reload(reloaded_0, _cx)
                         {
                             return ::core::option::Option::Some(BadInput::StoredField(
                                 "explanation",

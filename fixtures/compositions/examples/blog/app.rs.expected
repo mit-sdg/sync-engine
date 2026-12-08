@@ -5956,7 +5956,7 @@ mod generated_app {
             }
         }
 
-        fn changed_on_reload(&self, _reloaded: &Self) -> Option<BadInput> {
+        fn changed_on_reload(&self, _reloaded: &Self, _cx: &WireCx) -> Option<BadInput> {
             match (self, _reloaded) {
                 (
                     Self::LabelPublishedPosts {
@@ -5969,7 +5969,7 @@ mod generated_app {
                     },
                 ) => {
                     if let ::core::option::Option::Some(error) =
-                        live_0.changed_on_reload(reloaded_0)
+                        live_0.changed_on_reload(reloaded_0, _cx)
                     {
                         return ::core::option::Option::Some(BadInput::StoredField(
                             "post",
@@ -5977,7 +5977,7 @@ mod generated_app {
                         ));
                     }
                     if let ::core::option::Option::Some(error) =
-                        live_1.changed_on_reload(reloaded_1)
+                        live_1.changed_on_reload(reloaded_1, _cx)
                     {
                         return ::core::option::Option::Some(BadInput::StoredField(
                             "publishedAt",
@@ -5993,7 +5993,7 @@ mod generated_app {
                     },
                 ) => {
                     if let ::core::option::Option::Some(error) =
-                        live_0.changed_on_reload(reloaded_0)
+                        live_0.changed_on_reload(reloaded_0, _cx)
                     {
                         return ::core::option::Option::Some(BadInput::StoredField(
                             "choices",
@@ -6007,7 +6007,7 @@ mod generated_app {
                     Self::ParentRecordsLabel { post: reloaded_0 },
                 ) => {
                     if let ::core::option::Option::Some(error) =
-                        live_0.changed_on_reload(reloaded_0)
+                        live_0.changed_on_reload(reloaded_0, _cx)
                     {
                         return ::core::option::Option::Some(BadInput::StoredField(
                             "post",
@@ -6021,7 +6021,7 @@ mod generated_app {
                     Self::ChildRemovesLabel { post: reloaded_0 },
                 ) => {
                     if let ::core::option::Option::Some(error) =
-                        live_0.changed_on_reload(reloaded_0)
+                        live_0.changed_on_reload(reloaded_0, _cx)
                     {
                         return ::core::option::Option::Some(BadInput::StoredField(
                             "post",
@@ -6032,7 +6032,7 @@ mod generated_app {
                 }
                 (Self::AfterZFails { body: live_0 }, Self::AfterZFails { body: reloaded_0 }) => {
                     if let ::core::option::Option::Some(error) =
-                        live_0.changed_on_reload(reloaded_0)
+                        live_0.changed_on_reload(reloaded_0, _cx)
                     {
                         return ::core::option::Option::Some(BadInput::StoredField(
                             "body",
@@ -6046,7 +6046,7 @@ mod generated_app {
                     Self::AfterZZContinues { body: reloaded_0 },
                 ) => {
                     if let ::core::option::Option::Some(error) =
-                        live_0.changed_on_reload(reloaded_0)
+                        live_0.changed_on_reload(reloaded_0, _cx)
                     {
                         return ::core::option::Option::Some(BadInput::StoredField(
                             "body",

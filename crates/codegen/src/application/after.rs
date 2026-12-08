@@ -45,7 +45,7 @@ impl App<'_> {
         let mut describe =
             String::from("fn describe() -> Vec<::engine::persistence::AfterPayload> { vec![\n");
         let mut reload = String::from(
-            "fn changed_on_reload(&self, _reloaded: &Self) -> Option<BadInput> { match (self, _reloaded) {\n",
+            "fn changed_on_reload(&self, _reloaded: &Self, _cx: &WireCx) -> Option<BadInput> { match (self, _reloaded) {\n",
         );
         let mut variants = 0;
         let mut names = String::from("pub fn reaction(&self) -> &'static str { match *self {\n");
@@ -154,7 +154,7 @@ impl App<'_> {
         if !self.has_after {
             run.clear();
             reload =
-                "fn changed_on_reload(&self, _: &Self) -> Option<BadInput> { match *self {".into();
+                "fn changed_on_reload(&self, _: &Self, _: &WireCx) -> Option<BadInput> { match *self {".into();
             encode = "fn encode(&self, _: &WireCx) -> Value { match *self {".into();
             decode = "fn decode(_: &Value, _: &WireCx) -> Result<Self, BadInput> {
                 Err(BadInput::Expected(\"known after reaction\"))
