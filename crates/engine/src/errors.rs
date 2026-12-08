@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use crate::{DispatchTrace, RowRef, TraceId};
+use crate::{DispatchTrace, RowRef, TraceId, persistence::LoadError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Promise {
@@ -56,7 +56,7 @@ pub struct Fault {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct FaultDetails {
-    persistence: Option<String>,
+    persistence: Option<Box<LoadError>>,
     replay: Option<FaultReplay>,
 }
 
@@ -99,10 +99,15 @@ impl Fault {
         }
     }
 
-    pub(crate) fn persistence(kind: FaultKind, detail: String) -> Self {
+    pub(crate) fn persistence(kind: FaultKind, detail: LoadError) -> Self {
         let mut fault = Self::at(kind, "persistence");
-        fault.details.get_or_insert_with(Box::default).persistence = Some(detail);
+        fault.details.get_or_insert_with(Box::default).persistence = Some(Box::new(detail));
         fault
+    }
+
+    /// The typed persistence failure, if this fault came from persistence.
+    pub fn persistence_error(&self) -> Option<&LoadError> {
+        self.details.as_ref()?.persistence.as_deref()
     }
 
     pub(crate) fn unhandled(trace: DispatchTrace) -> Self {
@@ -162,10 +167,14 @@ impl fmt::Display for Fault {
     }
 }
 
-impl Error for Fault {}
+impl Error for Fault {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.persistence_error().map(|error| error as &dyn Error)
+    }
+}
 
-impl From<crate::persistence::LoadError> for Fault {
-    fn from(error: crate::persistence::LoadError) -> Self {
-        Self::persistence(FaultKind::PersistenceLoad, error.to_string())
+impl From<LoadError> for Fault {
+    fn from(error: LoadError) -> Self {
+        Self::persistence(FaultKind::PersistenceLoad, error)
     }
 }

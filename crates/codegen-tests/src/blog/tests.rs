@@ -1028,12 +1028,15 @@ fn the_engine_serves_an_app_through_the_registry() {
 fn a_journal_failure_stops_typed_wire_and_direct_calls() {
     use engine::{
         Served,
-        persistence::{ChangeSet, Journal, MemoryJournal, Replay, SchemaDescription, Snapshot},
+        persistence::{
+            ChangeSet, Journal, JournalError, LoadError, MemoryJournal, Replay, SchemaDescription,
+            Snapshot,
+        },
     };
 
     struct FailAfterStartup(MemoryJournal);
     impl Journal for FailAfterStartup {
-        fn load(&mut self) -> Result<Option<Replay>, String> {
+        fn load(&mut self) -> Result<Option<Replay>, JournalError> {
             self.0.load()
         }
 
@@ -1042,12 +1045,20 @@ fn a_journal_failure_stops_typed_wire_and_direct_calls() {
             schema: &SchemaDescription,
             commit: &ChangeSet,
             checkpoint: Option<&Snapshot>,
-        ) -> Result<(), String> {
+        ) -> Result<(), JournalError> {
             if commit.request == "startup" {
                 self.0.append(schema, commit, checkpoint)
             } else {
-                Err("sync failed".into())
+                Err(JournalError::Io {
+                    file: "log-1".into(),
+                    operation: "sync data",
+                    detail: "sync failed".into(),
+                })
             }
+        }
+
+        fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError> {
+            self.0.checkpoint(snapshot)
         }
     }
 
@@ -1070,8 +1081,15 @@ fn a_journal_failure_stops_typed_wire_and_direct_calls() {
     assert_eq!(stopped.kind, FaultKind::Journal);
     assert_eq!(
         stopped.to_string(),
-        "Application journal failed (persistence): sync failed"
+        "Application journal failed (persistence): Cannot sync data log-1: sync failed"
     );
+    assert!(matches!(
+        stopped.persistence_error(),
+        Some(LoadError::Journal(JournalError::Io {
+            operation: "sync data",
+            ..
+        }))
+    ));
     assert_eq!(app.trace(trace).unwrap().kind, FaultKind::Journal);
     assert!(matches!(app.topic_names(12), Err(NotFound::Fault(fault)) if fault == stopped));
     assert!(

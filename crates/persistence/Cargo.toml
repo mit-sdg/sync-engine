@@ -1,0 +1,12 @@
+[package]
+name = "persistence"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The journal contract and strict wire JSON.
+engine = { path = "../engine" }
+# Store identities from the same OS entropy source used by transport-http.
+getrandom = "0.4"
