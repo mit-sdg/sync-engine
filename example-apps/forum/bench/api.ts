@@ -24,7 +24,7 @@ type Check = string | ((value: Answer) => boolean);
 
 export class Api {
   readonly adapter;
-  constructor(readonly side: Side, readonly origin: string) {
+  constructor(readonly side: Side, readonly origin: string, readonly commonsMain = false) {
     this.adapter = adapters[side];
   }
 

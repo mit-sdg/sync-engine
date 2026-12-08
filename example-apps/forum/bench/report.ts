@@ -1,10 +1,17 @@
 import { type idleCheck } from "./cpu.ts";
 import { type measure, percentiles } from "./measure.ts";
 
-const configurations = ["rust", "commons-single", "commons-multi"] as const;
-const names = ["Rust · 1 core", "Commons · 1 core", "Commons · 4 cores"];
-const [label, ...extra] = Bun.argv.slice(2);
-if (!label || extra.length) throw new Error("usage: bun report.ts LABEL");
+const [label, portSourceLabel, ...extra] = Bun.argv.slice(2);
+if (!label || extra.length) throw new Error("usage: bun report.ts LABEL [PORT_SOURCE_LABEL]");
+
+const files = [
+  { file: `${label}-rust`, name: "Rust · 1 core", affinity: "0" },
+  { file: `${label}-commons-single`, name: portSourceLabel ? "Commons main · 1 core" : "Commons · 1 core", affinity: "0" },
+  ...(portSourceLabel ? [{ file: `${portSourceLabel}-commons-single`, name: "Commons port source · 1 core", affinity: "0" }] : []),
+  { file: `${label}-commons-multi`, name: portSourceLabel ? "Commons main · 4 cores" : "Commons · 4 cores", affinity: "0-3" },
+  ...(portSourceLabel ? [{ file: `${portSourceLabel}-commons-multi`, name: "Commons port source · 4 cores", affinity: "0-3" }] : []),
+];
+const names = files.map(({ name }) => name);
 
 type Phase = Awaited<ReturnType<typeof measure>>;
 type Level = {
@@ -28,11 +35,16 @@ type Run = {
   levels: Level[];
 };
 
-const runs: Run[] = await Promise.all(configurations.map((name) =>
-  Bun.file(new URL(`./${label}-${name}.json`, import.meta.url)).json()));
-const [rust, commonsSingle, commonsMulti] = runs;
+const runs: Run[] = await Promise.all(files.map(async (entry) => {
+  const json = new URL(`./${entry.file}.json`, import.meta.url);
+  if (await Bun.file(json).exists()) return Bun.file(json).json();
+  entry.file += ".json.gz";
+  const compressed = await Bun.file(new URL(`./${entry.file}`, import.meta.url)).arrayBuffer();
+  return JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(compressed))));
+}));
+const [rust] = runs;
 for (const [i, run] of runs.entries()) {
-  if (run.affinity.client !== "4-7" || run.affinity.servers !== (i === 2 ? "0-3" : "0")) {
+  if (run.affinity.client !== "4-7" || run.affinity.servers !== files[i].affinity) {
     throw new Error(`${run.configuration} used the wrong CPU allocation`);
   }
   if (!run.valid) throw new Error(`${run.configuration} is invalid: ${run.error}`);
@@ -69,9 +81,9 @@ The Rust forum runs flows one at a time on one writer thread and serves
 HTTP and JSON with a separate asynchronous I/O thread. Both processes in the
 single-core Commons configuration shared CPU 0, the same CPU assigned to
 Rust in its run. Four-core Commons could use any of CPUs 0–3. The Bun load
-generator used CPUs 4–7 in all three runs.
+generator used CPUs 4–7 throughout.
 
-The single-core results compare both stacks under the same CPU budget.
+The single-core results use the same CPU budget.
 Each level used a ${rust.workload.warmSeconds} s warm-up and admitted new requests
 for ${rust.workload.seconds} s before draining in-flight requests. Throughput includes
 the drain. All HTTP population, sign-in, warm-up, and measured calls succeeded.
@@ -83,13 +95,20 @@ dispatch. Feed admission wait and unsent counts are reported below.
 ` : ""}
 ## Throughput
 
-| VUs | Rust 1 core req/s | Commons 1 core req/s | Rust / Commons at 1 core | Commons 4 cores req/s | Writes %, Rust / Commons 1 core / Commons 4 cores |
-| ---: | ---: | ---: | ---: | ---: | --- |`);
+Rates are completed HTTP requests per second. The next table shows the
+percentage of completed requests that were writes.
+
+| VUs | ${names.join(" | ")} |
+| ---: | ${names.map(() => "---:").join(" | ")} |`);
 for (const [i, level] of rust.levels.entries()) {
-  const a = totals(level);
-  const b = totals(commonsSingle.levels[i]);
-  const c = totals(commonsMulti.levels[i]);
-  console.log(`| ${level.concurrency} | ${n(a.rps)} | ${n(b.rps)} | ${n(a.rps / b.rps)}× | ${n(c.rps)} | ${n(a.writes)} / ${n(b.writes)} / ${n(c.writes)} |`);
+  console.log(`| ${level.concurrency} | ${runs.map((run) => n(totals(run.levels[i]).rps)).join(" | ")} |`);
+}
+
+console.log(`
+| VUs | ${names.join(" | ")} |
+| ---: | ${names.map(() => "---:").join(" | ")} |`);
+for (const [i, level] of rust.levels.entries()) {
+  console.log(`| ${level.concurrency} | ${runs.map((run) => n(totals(run.levels[i]).writes) + "%").join(" | ")} |`);
 }
 
 console.log(`
@@ -101,8 +120,8 @@ the JSON body. The 1-VU rows give sequential single-request latency in the
 same mix. Every per-operation error count is zero. With small sample counts,
 p95 and p99 often both equal the largest observed latency.
 
-| VUs | Operation | Rust · 1 core | Commons · 1 core | Commons · 4 cores |
-| ---: | --- | --- | --- | --- |`);
+| VUs | Operation | ${names.join(" | ")} |
+| ---: | --- | ${names.map(() => "---").join(" | ")} |`);
 for (const [i, level] of rust.levels.entries()) {
   for (const [key, name] of Object.entries(operations) as [keyof typeof operations, string][]) {
     const cells = runs.map((run) => {
@@ -120,8 +139,8 @@ if (rust.workload.feedInFlightLimit === 1) {
 Each cell gives p50 wait before dispatch in milliseconds and the number of
 unsent latest-feed intents at the end of the measured window.
 
-| VUs | Rust · 1 core | Commons · 1 core | Commons · 4 cores |
-| ---: | --- | --- | --- |`);
+| VUs | ${names.join(" | ")} |
+| ---: | ${names.map(() => "---").join(" | ")} |`);
   for (const [i, level] of rust.levels.entries()) {
     const cells = runs.map((run) => {
       const { feedWaitMs, unsentFeedIntents } = run.levels[i].measurement;
@@ -187,5 +206,6 @@ for (const [i, run] of runs.entries()) {
 
 console.log("\nRaw results and run start times.\n");
 for (const [i, run] of runs.entries()) {
-  console.log(`- ${names[i]}, ${run.startedAt}. [Raw JSON](${label}-${run.configuration}.json)`);
+  const file = files[i].file;
+  console.log(`- ${names[i]}, ${run.startedAt}. [Raw JSON](${file.endsWith(".json.gz") ? file : file + ".json"})`);
 }

@@ -2,6 +2,8 @@ import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { homedir, loadavg, release, totalmem } from "node:os";
 import { resolve, join } from "node:path";
 import { Api, type Side } from "./api.ts";
+import { profileFeed } from "./profile-feed.ts";
+import { syncTrace } from "./sync-trace.ts";
 import { idleCheck } from "./cpu.ts";
 import { accounts } from "./accounts.ts";
 import { concurrencies, kinds, measure, percentiles, signIn } from "./measure.ts";
@@ -9,8 +11,9 @@ import { type Dataset, populate, seed } from "./populate.ts";
 
 const scratch = "/mnt/dev-temporary/sync-engine/scratch/bench";
 const repo = resolve(import.meta.dir, "../../..");
-const commonsSource = join(homedir(), "Dev/commons");
-const commons = join(scratch, "commons");
+const commonsMain = process.env.BENCH_COMMONS_MAIN === "1";
+const commons = join(scratch, commonsMain ? "commons-main" : "commons");
+const commonsSource = commonsMain ? commons : join(homedir(), "Dev/commons");
 const mongod = join(homedir(), ".cache/mongodb-binaries/mongod-x64-ubuntu-8.2.6");
 const cargo = join(homedir(), ".cargo/bin/cargo");
 const target = process.env.CARGO_TARGET_DIR!;
@@ -22,6 +25,12 @@ if ((configuration !== "commons-single" && configuration !== "commons-multi" && 
 const side: Side = configuration === "rust" ? "rust" : "commons";
 const serverCpus = configuration === "commons-multi" ? "0-3" : "0";
 const clientCpus = "4-7";
+const diagnostic = process.env.BENCH_DIAGNOSTIC;
+const diagnostics = side === "commons" ? ["feed-profile"] : ["sync-trace", "no-sync", "sync-control"];
+const levelsToRun = diagnostic === "feed-profile" ? [1] : diagnostic ? [100] : concurrencies;
+if (diagnostic && (!baselineArg || !diagnostics.includes(diagnostic))) {
+  throw new Error("diagnostics require an existing seed and a matching server configuration");
+}
 if (baselineArg && !/^[a-zA-Z0-9][a-zA-Z0-9-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9-]*)*$/.test(baselineArg)) {
   throw new Error("baseline must name a directory in benchmark scratch");
 }
@@ -31,7 +40,7 @@ const baseline = baselineArg ? join(scratch, baselineArg) : join(root, "baseline
 const origin = "http://127.0.0.1:37180";
 const dbPort = 37182;
 const dataName = side === "commons" ? "mongo" : "store";
-const api = new Api(side, origin);
+const api = new Api(side, origin, side === "commons" && commonsMain);
 const seconds = Number(process.env.BENCH_SECONDS ?? "30");
 const warmSeconds = Number(process.env.BENCH_WARMUP_SECONDS ?? "8");
 const serialFeed = process.env.BENCH_SERIAL_FEED === "1";
@@ -51,12 +60,15 @@ function disk(directory: string) {
   return { allocatedBytes: bytes([]), apparentBytes: bytes(["--apparent-size"]) };
 }
 
+const databaseUri = `mongodb://127.0.0.1:${dbPort}/forumbench`;
 const commonsEnv = {
   PATH: process.env.PATH,
   TMPDIR: process.env.TMPDIR,
-  MONGODB_URI: `mongodb://127.0.0.1:${dbPort}/forumbench`,
+  MONGODB_URI: databaseUri + (diagnostic === "feed-profile" ? "?appName=forum-bench-http" : ""),
+  ...(diagnostic === "feed-profile" ? { SLOW_REQUEST_MS: "1" } : {}),
   PUBLIC_ORIGIN: origin,
   INVITATION_SECRET: "forum-benchmark-local-setting-only",
+  VOUCHER_SECRET: "forum-benchmark-local-voucher-setting-only",
   NODE_ENV: "production",
   HOST: "127.0.0.1",
   PORT: "37180",
@@ -111,12 +123,15 @@ async function startHttp(directory: string, mongo?: ReturnType<typeof Bun.spawn>
   const start = performance.now();
   const proc = side === "commons"
     ? spawn(["bun", "--no-env-file", "src/start.ts"], commons, join(directory, "server.log"), commonsEnv)
-    : spawn([rustServer], directory, join(directory, "server.log"), {
+    : spawn(diagnostic === "sync-trace"
+      ? ["strace", "-D", "-ff", "-ttt", "-T", "-e", "trace=fdatasync,fsync", "-o", join(directory, "sync"), rustServer]
+      : [rustServer], directory, join(directory, "server.log"), {
       FORUM_BIND: "127.0.0.1:37180",
       FORUM_PUBLIC_ORIGIN: origin,
       FORUM_DATA_DIR: join(directory, "store"),
       FORUM_CREATE_STORE: "1",
       FORUM_QUEUE_SIZE: "128",
+      ...(diagnostic === "no-sync" ? { LD_PRELOAD: join(root, "no-sync.so") } : {}),
     });
   await ready(async () => {
     const response = await fetch(origin + "/health/ready", {
@@ -140,7 +155,7 @@ async function startHttp(directory: string, mongo?: ReturnType<typeof Bun.spawn>
 
 function installCommons() {
   mkdirSync(commons, { recursive: true });
-  command([
+  if (!commonsMain) command([
     "rsync", "-a", "--delete", "--exclude=.git", "--exclude=node_modules",
     "--exclude=.env", "--exclude=.env.*", commonsSource + "/", commons + "/",
   ]);
@@ -181,7 +196,7 @@ async function makeBaseline() {
     mkdirSync(join(baseline, "mongo"));
     mongo = await startMongo(baseline);
     const seedProc = spawn(
-      ["bun", "--no-env-file", join(import.meta.dir, "seed-commons.ts"), commons, userFile],
+      ["bun", "--no-env-file", join(import.meta.dir, "seed-commons.ts"), commons, userFile, commonsMain ? "main" : "port-source"],
       commons, join(baseline, "accounts.log"), commonsEnv,
     );
     if (await seedProc.exited !== 0) throw new Error("Commons account seeding failed; see accounts.log");
@@ -210,7 +225,9 @@ function allowedCpus(pid: number) {
 const output = join(import.meta.dir, `${label}-${configuration}.json`);
 if (existsSync(output)) throw new Error("result already exists: " + output);
 const result = {
-  side, configuration, label,
+  side, configuration, label, diagnostic: diagnostic ?? null,
+  durable: diagnostic !== "no-sync",
+  feedProfile: null as Awaited<ReturnType<typeof profileFeed>> | null,
   affinity: { client: clientCpus, servers: serverCpus },
   startedAt: new Date().toISOString(),
   finishedAt: null as string | null,
@@ -218,7 +235,7 @@ const result = {
   finalLoadAverage: null as number[] | null,
   valid: false,
   error: null as string | null,
-  workload: { seed, concurrencies, seconds, warmSeconds, feedInFlightLimit: serialFeed ? 1 : null, profile: "own", loopback: origin },
+  workload: { seed, concurrencies: levelsToRun, seconds, warmSeconds, feedInFlightLimit: serialFeed ? 1 : null, profile: "own", loopback: origin },
   machine: {
     cpuModel: readFileSync("/proc/cpuinfo", "utf8").match(/^model name\s*:\s*(.*)$/m)?.[1],
     logicalCpus: Number(command(["nproc", "--all"]).trim()),
@@ -257,7 +274,7 @@ try {
     listener.stop(true);
   }
   if (side === "commons") {
-    if (!baselineArg || !existsSync(join(commons, "node_modules"))) installCommons();
+    if ((!baselineArg && !commonsMain) || !existsSync(join(commons, "node_modules"))) installCommons();
     result.versions.mongod = command([mongod, "--version"]).split("\n")[0];
     for (const pkg of ["@mit-sdg/sync-engine", "@mit-sdg/sync-engine-http", "mongodb"]) {
       result.versions[pkg] = (await Bun.file(join(commons, "node_modules", pkg, "package.json")).json()).version;
@@ -267,6 +284,9 @@ try {
     await buildRust(!baselineArg);
     result.versions.serveSha256 = command(["sha256sum", rustServer]).split(/\s/)[0];
   }
+  if (diagnostic === "no-sync") {
+    command(["cc", "-shared", "-fPIC", join(import.meta.dir, "no-sync.c"), "-o", join(root, "no-sync.so")]);
+  }
   if (!baselineArg) await makeBaseline();
   const data: Dataset = await Bun.file(join(baseline, "dataset.json")).json();
   result.baseline.inventory = data.inventory;
@@ -274,7 +294,7 @@ try {
   result.initialIdleCheck = await idleCheck();
   console.log("Reserved CPU activity before launch", result.initialIdleCheck);
   const invalidLevels: string[] = [];
-  for (const concurrency of concurrencies) {
+  for (const concurrency of levelsToRun) {
     const directory = join(root, `c${concurrency}`);
     mkdirSync(directory);
     command(["cp", "-a", "--reflink=auto", join(baseline, dataName), join(directory, dataName)]);
@@ -283,6 +303,11 @@ try {
     const mongo = side === "commons" ? await startMongo(directory) : undefined;
     const { processes, httpReadyMs } = await startHttp(directory, mongo);
     const stackReadyMs = performance.now() - start;
+    if (diagnostic === "feed-profile") {
+      result.feedProfile = await profileFeed(api, data, commons, databaseUri);
+      await stop();
+      break;
+    }
     const sessions = await signIn(api, data, concurrency);
     const latenciesMs = sessions.map((sample) => sample.ms);
     const login = { latenciesMs, ...percentiles(latenciesMs), errors: 0 };
@@ -291,6 +316,8 @@ try {
     const level = { concurrency, httpReadyMs, stackReadyMs, processes, login, warmup,
       measurement: null as Awaited<ReturnType<typeof measure>> | null,
       diskAfter: null as ReturnType<typeof disk> | null,
+      syncTrace: null as ReturnType<typeof syncTrace> | null,
+      skippedSyncCalls: null as { fdatasync: number; fsync: number } | null,
     };
     result.levels.push(level);
     if (warmup.errorCount) {
@@ -301,8 +328,19 @@ try {
       await save();
       continue;
     }
+    const measurementStart = Date.now();
     level.measurement = await measure(api, data, sessions, processes, seconds, true, serialFeed);
+    const measurementEnd = Date.now();
     await stop();
+    if (diagnostic === "sync-trace") {
+      level.syncTrace = syncTrace(directory, measurementStart, measurementEnd);
+    }
+    if (diagnostic === "no-sync") {
+      const log = readFileSync(join(directory, "server.log.stderr"), "utf8");
+      const calls = log.match(/skipped (\d+) fdatasync and (\d+) fsync calls/);
+      if (!calls || Number(calls[1]) === 0) throw new Error("No-sync shim did not intercept journal syncs");
+      level.skippedSyncCalls = { fdatasync: Number(calls[1]), fsync: Number(calls[2]) };
+    }
     level.diskAfter = disk(join(directory, dataName));
     await save();
     const missing = kinds.filter((kind) => level.measurement!.results[kind].successes === 0);

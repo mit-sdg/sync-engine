@@ -36,6 +36,52 @@ When all three JSON files have `"valid":true`, regenerate the tables with Bun.
 ~/.local/node-v24.19.0/bin/bun example-apps/forum/bench/report.ts trial
 ```
 
+## Compare current Commons main with the port source
+
+Clone Commons into the separate scratch checkout. The launcher installs the
+locked dependencies there if needed. Set `BENCH_COMMONS_MAIN=1` for both runs
+against that checkout.
+
+```sh
+git clone https://github.com/mit-sdg/commons.git /mnt/dev-temporary/sync-engine/scratch/bench/commons-main
+export BENCH_SERIAL_FEED=1 BENCH_SECONDS=15 BENCH_WARMUP_SECONDS=5
+BENCH_COMMONS_MAIN=1 ./example-apps/forum/bench/run.sh commons-single current
+BENCH_COMMONS_MAIN=1 ./example-apps/forum/bench/run.sh commons-multi current current-commons-single/baseline
+./example-apps/forum/bench/run.sh rust current
+./example-apps/forum/bench/run.sh commons-single port
+./example-apps/forum/bench/run.sh commons-multi port port-commons-single/baseline
+~/.local/node-v24.19.0/bin/bun example-apps/forum/bench/report.ts current port
+```
+
+Main needs active student seats to publish to its Everyone audience. Its
+seed also uses the current administrator assignment, profile fields,
+migration setup and discussion-pin endpoint. Timed operation paths and the
+seed's random choices are shared across versions. The report checks that
+the three configurations and two port-source runs used the same timing and
+seed inventory before printing a comparison. It accepts raw JSON or
+gzip-compressed JSON.
+
+## Profile the feed and journal sync
+
+Use existing seeds and new labels. The profiler runs three sequential
+latest-feed requests after one warm request. It enables MongoDB profiling
+only inside the disposable database copy. The Rust trace runs the 100-user
+mix and records time inside `fdatasync` and `fsync` on the writer.
+
+```sh
+BENCH_COMMONS_MAIN=1 BENCH_DIAGNOSTIC=feed-profile ./example-apps/forum/bench/run.sh commons-single main-profile current-commons-single/baseline
+BENCH_DIAGNOSTIC=feed-profile ./example-apps/forum/bench/run.sh commons-single port-profile port-commons-single/baseline
+BENCH_DIAGNOSTIC=sync-trace ./example-apps/forum/bench/run.sh rust sync-profile current-rust/baseline
+BENCH_DIAGNOSTIC=no-sync ./example-apps/forum/bench/run.sh rust no-sync current-rust/baseline
+BENCH_DIAGNOSTIC=sync-control ./example-apps/forum/bench/run.sh rust durable-control current-rust/baseline
+```
+
+The trace uses Linux `strace`. The no-sync run compiles a C shim that
+returns success for the two sync calls in the disposable forum process.
+This control keeps journal encoding and file writes and is **not durable**.
+The durable control runs the same 100-user mix without a trace or shim.
+Keep all diagnostic results separate from the main throughput table.
+
 ## Change timing or repeat from a seed
 
 Each configuration defaults to 8 seconds of warm-up and 30 seconds of request

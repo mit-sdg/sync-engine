@@ -37,6 +37,7 @@ export async function populate(api: Api, users: string[]) {
   for (let t = 0; t < 100; t++) {
     const row = await send(student(), "/threads/create", {
       content: `# Week ${1 + (t % 12)} discussion ${t + 1}\n\nCan someone explain **example ${t + 1}** from the reading?`,
+      ...(api.commonsMain ? { holders: ["standing:everyone"] } : {}),
     }, "conversation");
     if (!api.adapter.identity.test(row.node) || !api.adapter.identity.test(row.post)) {
       throw new Error("create thread returned invalid node or post");
@@ -44,7 +45,7 @@ export async function populate(api: Api, users: string[]) {
     threads.push({ conversation: row.conversation, node: row.node, post: row.post });
   }
 
-  const scope = await api.forum();
+  const scope = api.commonsMain ? null : await api.forum();
   for (let i = 0; i < 150; i++) {
     await send(i + 1, "/subscriptions/subscribe", {
       target: threads[pick(threads.length)].conversation,
@@ -57,7 +58,11 @@ export async function populate(api: Api, users: string[]) {
   for (const [index, thread] of threads.entries()) {
     await send(0, "/tags/add", { target: thread.post, tag: tags[pick(tags.length)] }, "target");
     if (index < 5) {
-      await send(0, "/pins/pin", { item: thread.post, scope, priority: index + 1 }, "pin");
+      if (api.commonsMain) {
+        await send(0, "/discussions/pin", { conversation: thread.conversation }, "conversation");
+      } else {
+        await send(0, "/pins/pin", { item: thread.post, scope, priority: index + 1 }, "pin");
+      }
     }
   }
 
