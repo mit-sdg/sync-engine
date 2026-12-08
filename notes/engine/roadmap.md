@@ -228,6 +228,10 @@ restarts, a million change sets in 2.87 s; numbers in the plan). The first revie
 found two release blockers (a damaged middle frame truncated with the
 frames after it; an acknowledged write that made the store refuse to
 reopen) and lossy round trips: fixed (format v2; 583 tests; the 300-kill
-soak verified 1,443 acknowledged writes). Running: a second review of the
-whole milestone (Astra, Sol). 3, the forum with a data
+soak verified 1,443 acknowledged writes). The second review (Astra, and
+Opus in place of Sol, whose provider flagged the review) found counters not
+saved for identities stored elsewhere, zero-filled crash tails refused, and
+identity kinds unchecked before writing: fixed, with the fault model stated
+(595 tests; 150 kills verified 725 acknowledged writes). Running: a third
+review (Astra, Opus). 3, the forum with a data
 directory (kill tests under load, scale). Then fresh reviews until happy.
