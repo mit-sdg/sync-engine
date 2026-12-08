@@ -188,11 +188,13 @@ tests. The second, whole-transport review's fixes: done (cookie clearing,
 a dead writer stops the server, response write deadline, decoded-input
 budget, browser-stable paths, the client checks answers, capped faults;
 42 transport tests; 517 in all; the transport about 2,500 lines with the
-client generator). The third review round: Astra's findings being fixed
-(client number checks on raw text, failed `after` runs bounded, exits that
-never wait on stderr, stricter error forms, `committed` only for writing
-requests); Sol was blocked by its provider's safety filter, so Opus reviews
-in its place. Then fresh GPT reviews until happy. Also done: `crates/examples`
+client generator). The third review round's fixes: done (Astra and Opus,
+Sol being blocked by its provider's safety filter): plain integers checked
+on raw text, cookies read as bytes and cleared only on logout or a password
+change, canonical origins, the client ignoring added fields, exits that
+never wait on stderr, bounded failed `after` runs; 49 transport tests, 527
+in all; the forum replay strict on all 370 HTTP answers. Running: a fourth,
+verification round (Astra, Opus). Then fresh GPT reviews until happy. Also done: `crates/examples`
 renamed to `crates/codegen-tests`.
 
 After it, for a forum a class can use: persistence; then accounts by
