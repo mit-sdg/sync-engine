@@ -260,6 +260,26 @@ now say exactly:
 - `verify --expect <seq>` checks a backup against an independently recorded
   sequence.
 
+## After the third review (decided 2026-12-08)
+
+Opus was happy; Astra found two upgrades that started and changed what
+stored data meant (a parameter block's identity kind; a stage's defining
+field). So:
+
+- **Compatibility is structural.** The schema description records
+  everything that bears meaning (the parameter supplying a block's
+  identities, the field defining each stage, nested containment, each
+  unique key's owning declaration). The stored description, mapped through
+  declared aliases, must reappear **identically** in the new one, except a
+  classification's values or an identity's allowed origins may grow; new
+  declarations are allowed.
+- **Added constraints are accepted and checked:** a new unique key or
+  containment rule over existing data passes if the full promise check on
+  start passes; removing or relaxing one stays refused.
+- **A store is created only when asked** (an explicit setting); otherwise a
+  missing or empty data directory refuses to start, and every start logs
+  whether it created or loaded the store, and through which sequence.
+
 ## The fault model (decided 2026-12-08, after the second review)
 
 Persistence is built for a **local file system that honors `fsync`**. A
