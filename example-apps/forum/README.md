@@ -130,7 +130,7 @@ write the diagnostic to stderr.
 | `FORUM_ALLOWED_ORIGINS` | Empty | Comma-separated additional browser origins. A distinct origin enables cross-origin credentials and `SameSite=None` cookies |
 | `FORUM_BODY_LIMIT` | `1048576` | Maximum request body in bytes |
 | `FORUM_CONNECTION_LIMIT` | `128` | Maximum admitted HTTP connections, including idle keep-alive connections |
-| `FORUM_HEADER_TIMEOUT_MS` | `5000` | Deadline to read request headers in milliseconds |
+| `FORUM_HEADER_TIMEOUT_MS` | `5000` | Request header deadline and keep-alive idle timeout in milliseconds |
 | `FORUM_BODY_TIMEOUT_MS` | `10000` | Deadline to read the body in milliseconds |
 | `FORUM_QUEUE_TIMEOUT_MS` | `30000` | Deadline for the writer to claim a queued request in milliseconds |
 | `FORUM_RESPONSE_TIMEOUT_MS` | `30000` | Deadline to write a response to the socket in milliseconds |
@@ -145,8 +145,9 @@ can require updating both the bind address and the public origin. With a setup v
 scrypt `ln=14,r=8,p=1`, a 16-byte salt, and a 32-byte output.
 
 `POST /api/auth/login` sets the `__Host-forum` cookie using the issued
-session and expiry. Use that cookie on authenticated requests. A successful or committed
-logout or password change clears it. The cookie expires with the session.
+session and expiry. Use that cookie on authenticated requests. Logout and
+password change clear it on success, a committed error, or `Unauthorized`.
+The cookie expires with the session.
 
 The forum uses the transport's status convention with these overrides.
 
@@ -171,6 +172,22 @@ Set deadlines in both directions. Bound client uploads and response writes,
 and bound the wait for the upstream response. Close the upstream connection
 if the downstream reader stalls. Keep the proxy's total upstream connection
 budget, including keep-alive connections, below `FORUM_CONNECTION_LIMIT`.
+
+Set the proxy's upstream keep-alive idle timeout shorter than
+`FORUM_HEADER_TIMEOUT_MS`, which also controls how long the forum keeps
+idle connections open. With the default 5-second timeout, use
+`keepalive_timeout 4s;` in the nginx `upstream` block or put this transport
+block inside Caddy's `reverse_proxy` block.
+
+```caddyfile
+transport http {
+    keepalive 4s
+}
+```
+
+If the proxy sends a POST as the server closes the connection, it returns
+a 502 without retrying the request.
+
 Disable automatic POST retries. Rate-limit sign-in at the proxy since password
 verification runs on the same writer as other requests. In the release
 build measured during review, a login took about 90 ms of writer time,

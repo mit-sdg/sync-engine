@@ -44,12 +44,15 @@ cookies. Call a request with `client.call(address, input, signal?)` or
 `client.requests[address](input, signal?)`. Both accept an optional
 `AbortSignal` and return a result with an `ok` tag. A successful payload
 must match its declared answer fields, including unique set members and
-plain safe integers in the response text. New fields are accepted. The
+plain safe integers in the response text. Replies use `application/json`
+and valid UTF-8 with unique JSON field names. Successful replies use
+HTTP 200. New answer fields are accepted. The
 client checks error codes, statuses, traces and whether the route and code
 can keep writes. A malformed payload or error envelope returns
-`InvalidResponse` with the HTTP `status`. After sending a write, a
-`NetworkError` or `InvalidResponse` can leave its outcome unknown. Check the
-outcome before retrying.
+`InvalidResponse` with the HTTP `status`. Older clients also return
+`InvalidResponse` for error codes introduced in a later deploy. After
+sending a write, a `NetworkError` or `InvalidResponse` can leave its outcome
+unknown. Check the outcome before retrying.
 Integers use safe JSON numbers. Decimal answers use branded strings, and
 decimal inputs also accept safe integers.
 
@@ -96,8 +99,7 @@ issuing a cookie fails after a request that may write succeeds, the 500
 answer includes `"committed": true`.
 
 Session cookies carry text tokens. Clearing routes clear the cookie on
-success or a committed error. Requests that return 401 because a session
-is absent, invalid or expired leave the cookie alone.
+success, a committed error, or `Unauthorized`.
 
 The logging thread writes to stderr. The server drops log lines when the
 256-line handoff fills and reports the count when the sink resumes. Shutdown

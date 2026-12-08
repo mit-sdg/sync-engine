@@ -323,12 +323,15 @@ fn sessions_issue_inject_and_clear() {
             let second = post(addr, "beginSession", json!({"subject": user})).await;
             assert_ne!(second.headers["set-cookie"], issue.headers["set-cookie"]);
 
-            // Another tab's stale request can arrive after the fresh login.
-            for path in ["/api/sessionUser", "/api/logout"] {
-                let unauthorized = send(addr, Method::POST, path, &headers, "{}").await;
-                unauthorized.error(401, "Unauthorized");
-                assert!(!unauthorized.headers.contains_key("set-cookie"));
-            }
+            let unauthorized = send(addr, Method::POST, "/api/sessionUser", &headers, "{}").await;
+            unauthorized.error(401, "Unauthorized");
+            assert!(!unauthorized.headers.contains_key("set-cookie"));
+            let stale_logout = send(addr, Method::POST, "/api/logout", &headers, "{}").await;
+            stale_logout.error(401, "Unauthorized");
+            assert_eq!(stale_logout.headers["set-cookie"], empty_cookie);
+            let absent_logout = post(addr, "logout", json!({})).await;
+            absent_logout.error(401, "Unauthorized");
+            assert_eq!(absent_logout.headers["set-cookie"], empty_cookie);
             for cookie in ["theme=café".to_owned(), format!("{SESSION}=café")] {
                 let unauthorized = send(
                     addr,

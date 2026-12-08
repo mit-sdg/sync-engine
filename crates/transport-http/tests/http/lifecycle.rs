@@ -48,15 +48,31 @@ fn health_is_live_during_startup_and_ready_afterward() {
             },
         );
         entered(&startup).await;
-        assert_eq!(get(server.addr, "/health/live").await.status, 200);
+        let live = get(server.addr, "/health/live").await;
+        assert_eq!(live.status, 200);
         let ready = get(server.addr, "/health/ready").await;
         ready.error(503, "Unavailable");
         assert_eq!(ready.headers["retry-after"], "1");
+        for (path, get) in [("/health/live", live), ("/health/ready", ready)] {
+            let head = send(server.addr, Method::HEAD, path, &[], "").await;
+            assert_eq!(head.status, get.status);
+            assert_eq!(head.headers["content-type"], get.headers["content-type"]);
+            assert_eq!(
+                head.headers.get("retry-after"),
+                get.headers.get("retry-after")
+            );
+            assert!(head.body.is_null());
+        }
         let early = post(server.addr, "register", json!({"name": "too early"})).await;
         early.error(503, "Unavailable");
         assert_eq!(early.headers["retry-after"], "1");
         startup.release();
         server.ready().await;
+        let head = send(server.addr, Method::HEAD, "/health/ready", &[], "").await;
+        assert_eq!(head.status, 200);
+        assert_eq!(head.headers["content-type"], "application/json");
+        assert!(!head.headers.contains_key("retry-after"));
+        assert!(head.body.is_null());
         server.finish().unwrap();
     });
 }

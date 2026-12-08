@@ -77,7 +77,7 @@ impl<A: Served> Http<A> {
         has_origin: bool,
         body: Incoming,
     ) -> Answer {
-        if method == Method::GET {
+        if method == Method::GET || method == Method::HEAD {
             match path {
                 "/health/live" => return Answer::json(StatusCode::OK, b"{}".as_slice()),
                 "/health/ready" => {
@@ -147,6 +147,7 @@ impl<A: Served> Http<A> {
         {
             return if code == "Unauthorized" {
                 Answer::error(StatusCode::UNAUTHORIZED, code, false)
+                    .cookie(self.clear_cookie(route))
             } else {
                 bad_input()
             };
@@ -176,14 +177,12 @@ impl<A: Served> Http<A> {
     fn render(&self, route: &Route<A>, finished: Finished) -> Answer {
         let binding = self.session.as_ref();
         let writes = route.request.writes;
-        let clear = matches!(route.cookie, CookieAction::Clear)
-            && matches!(
-                finished.reply,
-                Reply::Answered(_) | Reply::CommittedError(_)
-            );
-        let cleared = binding
-            .filter(|_| clear)
-            .and_then(|binding| session::clear(binding, self.credentials));
+        let cleared = match finished.reply {
+            Reply::Answered(_) | Reply::CommittedError(_) | Reply::Failed("Unauthorized") => {
+                self.clear_cookie(route)
+            }
+            _ => None,
+        };
         let (answer, issued) = match finished.reply {
             Reply::Answered(mut value) => {
                 let mut cookie = None;
@@ -205,6 +204,13 @@ impl<A: Served> Http<A> {
             Reply::Faulted(trace) => (Answer::fault(Trace::Engine(trace), false), None),
         };
         answer.cookie(cleared.or(issued))
+    }
+
+    fn clear_cookie(&self, route: &Route<A>) -> Option<HeaderValue> {
+        self.session
+            .as_ref()
+            .filter(|_| matches!(route.cookie, CookieAction::Clear))
+            .and_then(|binding| session::clear(binding, self.credentials))
     }
 
     fn application_error(&self, code: Code, committed: bool) -> Answer {

@@ -167,6 +167,19 @@ export type Requests = {
     }>;
     error: keyof (typeof routes)["setAnswer"]["errors"] | "InternalError";
   };
+  "decimalSetAnswer": {
+    input: Record<string, never>;
+    answer: {
+      "counts": Array<Decimal>;
+      "items": Array<{
+        "label": string;
+        "amount": {
+          "count": Decimal;
+        };
+      }>;
+    };
+    error: keyof (typeof routes)["decimalSetAnswer"]["errors"] | "InternalError";
+  };
   "unsafeChoices": {
     input: Record<string, never>;
     answer: {
@@ -369,6 +382,11 @@ const routes = {
     errors: {  },
     answer: ["set", ["row", [["label", "text"], ["count", "integer"]]]],
   },
+  ["decimalSetAnswer"]: {
+    path: "/api/decimalSetAnswer",
+    errors: {  },
+    answer: ["row", [["counts", ["set", "decimal"]], ["items", ["set", ["row", [["label", "text"], ["amount", ["row", [["count", "decimal"]]]]]]]]]],
+  },
   ["unsafeChoices"]: {
     path: "/api/unsafeChoices",
     errors: {  },
@@ -538,9 +556,7 @@ function matchesShape(value: unknown, shape: Shape): boolean {
       const seen = new Set<string>();
       return value.every((item) => {
         if (!matchesShape(item, shape[1])) return false;
-        const key = JSON.stringify(item, (_name, part: unknown) => isObject(part)
-          ? Object.fromEntries(Object.keys(part).sort().map((name) => [name, part[name]]))
-          : part);
+        const key = JSON.stringify(setMemberValue(item, shape[1]));
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -565,15 +581,65 @@ function matchesShape(value: unknown, shape: Shape): boolean {
   }
 }
 
-function hasSafeWireNumbers(text: string): boolean {
-  // JSON.parse checks the grammar. Scan its source to check numbers without rounding.
-  const tokens = /"|\\[\s\S]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+function setMemberValue(value: unknown, shape: Shape = "any"): unknown {
+  if (shape === "decimal" && typeof value === "string") {
+    const [integer, fraction = ""] = value.split(".");
+    const digits = integer.replace(/^-?0*/, "") || "0";
+    const places = fraction.replace(/0+$/, "");
+    const sign = value.startsWith("-") && (digits !== "0" || places !== "") ? "-" : "";
+    return sign + digits + (places ? "." + places : "");
+  }
+  const compound = typeof shape === "string" ? undefined : shape;
+  if (compound) {
+    switch (compound[0]) {
+      case "optional":
+      case "nullable":
+        return setMemberValue(value, compound[1]);
+      case "oneOf":
+        return setMemberValue(value, compound[1].find((item) => matchesShape(value, item)));
+    }
+  }
+  if (Array.isArray(value)) {
+    if (compound?.[0] === "tuple") {
+      return value.map((item, index) => setMemberValue(item, compound[1][index]));
+    }
+    const element = compound?.[0] === "list" || compound?.[0] === "set" ? compound[1] : "any";
+    return value.map((item) => setMemberValue(item, element));
+  }
+  if (isObject(value)) {
+    const fields = compound?.[0] === "row" ? new Map(compound[1]) : undefined;
+    return Object.fromEntries(Object.keys(value).sort().map((name) => [
+      name, setMemberValue(value[name], fields?.get(name)),
+    ]));
+  }
+  return value;
+}
+
+function hasValidWireTokens(text: string): boolean {
+  // JSON.parse checks the grammar. Scan the source for repeated keys and rounded numbers.
+  const tokens = /"|\\[\s\S]|[{}:]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
   const integer = /^-?(?:0|[1-9]\d{0,15})$/;
+  const objects: Set<string>[] = [];
   let inString = false;
-  for (const [token] of text.matchAll(tokens)) {
+  let stringStart = 0;
+  let stringEnd = 0;
+  for (const { 0: token, index } of text.matchAll(tokens)) {
     if (token === '"') {
+      if (inString) stringEnd = index + 1;
+      else stringStart = index;
       inString = !inString;
-    } else if (!inString && (!integer.test(token) || !Number.isSafeInteger(Number(token)))) {
+    } else if (inString) {
+      continue;
+    } else if (token === "{") {
+      objects.push(new Set());
+    } else if (token === "}") {
+      objects.pop();
+    } else if (token === ":") {
+      const fields = objects.at(-1);
+      const name = JSON.parse(text.slice(stringStart, stringEnd)) as string;
+      if (!fields || fields.has(name)) return false;
+      fields.add(name);
+    } else if (!integer.test(token) || !Number.isSafeInteger(Number(token))) {
       return false;
     }
   }
@@ -634,7 +700,7 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     if (body === undefined) return { ok: false, error: "InvalidInput" };
 
     let response: Response;
-    let text: string;
+    let bytes: ArrayBuffer;
     try {
       response = await fetch(base + route.path, {
         method: "POST",
@@ -644,16 +710,19 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
         signal: args[2] ?? null,
         body,
       });
-      text = await response.text();
+      bytes = await response.arrayBuffer();
     } catch {
       return { ok: false, error: "NetworkError" };
     }
 
     const invalid = { ok: false, error: "InvalidResponse", status: response.status } as const;
+    const mediaType = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+    if (mediaType !== "application/json") return invalid;
     try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       const data: unknown = JSON.parse(text);
-      if (!hasSafeWireNumbers(text)) return invalid;
-      if (response.ok) {
+      if (!hasValidWireTokens(text)) return invalid;
+      if (response.status === 200) {
         return matchesShape(data, route.answer)
           ? { ok: true, value: data as Requests[Address]["answer"] }
           : invalid;

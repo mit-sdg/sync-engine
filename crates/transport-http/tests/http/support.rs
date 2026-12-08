@@ -242,6 +242,29 @@ impl Served for Fixture {
                     |_, _, _, _| Reply::Answered(Value::List(vec![])),
                 ),
                 Request::<Fixture>::new(
+                    "decimalSetAnswer",
+                    "decimalSetAnswer",
+                    &[],
+                    empty(),
+                    Shape::Row(vec![
+                        ("counts", Shape::Set(Box::new(Shape::Decimal))),
+                        (
+                            "items",
+                            Shape::Set(Box::new(Shape::Row(vec![
+                                ("label", Shape::Text),
+                                ("amount", Shape::Row(vec![("count", Shape::Decimal)])),
+                            ]))),
+                        ),
+                    ]),
+                    false,
+                    |_, _, _, _| {
+                        Reply::Answered(object_from([
+                            ("counts", Value::List(vec![])),
+                            ("items", Value::List(vec![])),
+                        ]))
+                    },
+                ),
+                Request::<Fixture>::new(
                     "unsafeChoices",
                     "unsafeChoices",
                     &[],

@@ -1,5 +1,73 @@
 import assert from "node:assert/strict";
-import { createClient, type Decimal } from "./client";
+import { createClient, type Decimal, type PostingPostsId } from "./client";
+
+const jsonHeaders = { "Content-Type": "application/json" };
+const jsonText = (text: string) => new Response(text, { headers: jsonHeaders });
+const invalidResponse = (status: number) => ({ ok: false, error: "InvalidResponse", status });
+
+async function checkWireResponses(post: PostingPostsId) {
+  let response: Response;
+  const responder = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => response,
+  });
+  const client = createClient({ baseUrl: responder.url.origin });
+  const publish = () => client.requests["/posts/publish"]({ post });
+  const read = () => client.requests.readPost({ post });
+  const decimals = () => client.requests.decimalSetAnswer({});
+  const send = (body: string | Uint8Array, status = 200, contentType = "application/json") => {
+    const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
+    response = new Response(bytes, { status, headers: { "Content-Type": contentType } });
+  };
+  try {
+    send('{"publishedAt":1}', 202);
+    assert.deepEqual(await publish(), invalidResponse(202));
+    send('{"publishedAt":1}', 200, "text/plain");
+    assert.deepEqual(await publish(), invalidResponse(200));
+    send('{"error":"PostMissing"}', 404, "text/plain");
+    assert.deepEqual(await read(), invalidResponse(404));
+    send('{"publishedAt":1}', 200, "Application/JSON; charset=utf-8");
+    assert.deepEqual(await publish(), { ok: true, value: { publishedAt: 1 } });
+
+    send(Buffer.concat([
+      Buffer.from('{"author":null,"body":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}'),
+    ]));
+    assert.deepEqual(await read(), invalidResponse(200));
+    send('{"publishedAt":1,"publishedAt":2}');
+    assert.deepEqual(await publish(), invalidResponse(200));
+    send(String.raw`{"publishedAt":1,"extra":[{"field":0,"\u0066ield":1}]}`);
+    assert.deepEqual(await publish(), invalidResponse(200));
+    send('{"error":"BadInput","error":"PostMissing"}', 404);
+    assert.deepEqual(await read(), invalidResponse(404));
+    send('{"error":"AddedAfterDeploy"}', 409);
+    assert.deepEqual(await read(), invalidResponse(409));
+    send('{"publishedAt":1,"extra":[{"field":0},{"field":1}]}');
+    assert.deepEqual(await publish(), {
+      ok: true, value: { publishedAt: 1, extra: [{ field: 0 }, { field: 1 }] },
+    });
+
+    send('{"counts":["1","1.0"],"items":[]}');
+    assert.deepEqual(await decimals(), invalidResponse(200));
+    send('{"counts":["-000.00","0"],"items":[]}');
+    assert.deepEqual(await decimals(), invalidResponse(200));
+    send('{"counts":[],"items":[{"label":"item","amount":{"count":"-001.20"}},'
+      + '{"amount":{"count":"-1.2"},"label":"item"}]}');
+    assert.deepEqual(await decimals(), invalidResponse(200));
+
+    const distinct = {
+      counts: ["9007199254740992", "9007199254740993.00", "-0.001", "0.0010"],
+      items: [
+        { label: "1", amount: { count: "01.00" } },
+        { label: "1.0", amount: { count: "1.0" } },
+      ],
+    };
+    send(JSON.stringify(distinct));
+    assert.deepEqual(await decimals(), { ok: true, value: distinct });
+  } finally {
+    responder.stop(true);
+  }
+}
 
 const baseUrl = Bun.argv[2];
 const originalFetch = globalThis.fetch;
@@ -64,7 +132,6 @@ try {
   assert.deepEqual(await client.requests.logout({}), { ok: true, value: { ok: true } });
   assert.equal(cookie, undefined);
 
-  const invalidResponse = (status: number) => ({ ok: false, error: "InvalidResponse", status });
   const invalid = invalidResponse(200);
   for (const status of [429, 502, 504]) {
     globalThis.fetch = async () => new Response("<html>Proxy error</html>", { status });
@@ -133,17 +200,17 @@ try {
     assert.deepEqual(await client.requests.postCount({}), invalid);
   }
   for (const text of ["9007199254740990.5", "1e-400", "-1e-400", "9007199254740992"]) {
-    globalThis.fetch = async () => new Response(text);
+    globalThis.fetch = async () => jsonText(text);
     assert.deepEqual(await client.requests.postCount({}), invalid);
-    globalThis.fetch = async () => new Response(`{"publishedAt":${text}}`);
+    globalThis.fetch = async () => jsonText(`{"publishedAt":${text}}`);
     assert.deepEqual(await client.requests["/posts/publish"]({ post }), invalid);
   }
   for (const text of ["1e2", "-120.00e-1", "0e-99999", "90071992547409910e-1", "1.0", "01", "-01"]) {
-    globalThis.fetch = async () => new Response(text);
+    globalThis.fetch = async () => jsonText(text);
     assert.deepEqual(await client.requests.postCount({}), invalid);
   }
   for (const value of [100, -12, 0, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]) {
-    globalThis.fetch = async () => new Response(String(value));
+    globalThis.fetch = async () => jsonText(String(value));
     assert.deepEqual(await client.requests.postCount({}), { ok: true, value });
   }
   const numericText = 'An escaped "1e-400" and backslash \\';
@@ -221,6 +288,9 @@ try {
   assert.equal(attempts, 0);
   assert.deepEqual(await client.requests.readPost({ post }), { ok: false, error: "NetworkError" });
   assert.equal(attempts, 1);
+
+  globalThis.fetch = originalFetch;
+  await checkWireResponses(post);
 } finally {
   clearTimeout(deadline);
   globalThis.fetch = originalFetch;
