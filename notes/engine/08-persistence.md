@@ -340,3 +340,33 @@ process, replication, encryption at rest, compaction beyond snapshots.
 About 1,000 to 1,500 lines across `engine` (change sets, snapshots, schema
 descriptions) and `persistence`, plus tests; reviewed until two fresh
 reviewers are happy, as the transport was.
+
+## Order edits (decided 2026-12-08, advisor round 28)
+
+Measured on the forum benchmark: a reply's change set averaged 67 KB
+(reactions and bookmarks under 300 bytes) because touching a `seq` set's
+order recorded the whole order, here every `Conversing.Nodes` id. The log
+then filled a 64 MB segment every ~20 s under load, each followed by a
+checkpoint (a 14 MB snapshot, about a 1 s pause for writes).
+
+- **A change set records a `seq`'s order as the flow's committed positional
+  edits,** in the order they happened: `{id, from, to}`, `from` absent for
+  an insert, `to` absent for a removal, `to` an index after removing
+  `from` (as the undo log applies them). No coalescing; edits rolled back
+  to a savepoint are not recorded. Snapshots keep whole orders. Format v5;
+  v4 stores are refused with the recreate message.
+- **The check, at commit before acknowledging and again at replay,** costs
+  O(k) for k touched identities: for each identity touched by a row change
+  or an order edit, its presence in the order starts as its row membership
+  before the change set; an insert must find it absent, a removal or move
+  must find it at exactly `from`, every destination is in bounds; after
+  all edits each such identity is present exactly when its row exists.
+  This also catches a row created or deleted without its order edit, and a
+  duplicate insert. Loading ends with one full check that each order is a
+  permutation of its rows.
+- **Not now:** a whole-order fallback for large edits (no bulk reorder
+  exists), an index from identity to position (a scan is microseconds at
+  forum size), orders kept per parent.
+- **Next of the same kind, to measure first:** rows whose fields are
+  collections are rewritten whole on every touch; history kept without
+  limit (failed `after` runs, expired sessions) grows every snapshot.
