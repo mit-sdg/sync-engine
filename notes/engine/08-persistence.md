@@ -273,6 +273,19 @@ already synced (media corruption) is outside the model; in the very last
 record it cannot be told apart from a torn append, so it is truncated with
 a loud warning, and anywhere else it refuses to start.
 
+## After the second review (decided 2026-12-08)
+
+- **Every advanced identity counter is saved** with the commit that
+  follows (not only for rows of the owning set), and startup and `verify`
+  apply one identity rule.
+- **Pure extensions are accepted between runs:** a new classification
+  value, an identity field or parameter accepting more kinds (every stored
+  row stays valid and means the same). **Relaxing a promise stays refused**
+  until declared migrations exist: a required field or singleton made
+  optional, a removed unique key or containment.
+- An encoding failure (nothing written) faults only its flow; an
+  input/output failure still stops the app.
+
 ## Measured (2026-12-08, release build, ext4)
 
 One million change sets (a 250 MB log) start to HTTP readiness in 2.87 s;
