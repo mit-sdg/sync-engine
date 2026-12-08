@@ -298,3 +298,212 @@ error-free 15-second protocol with its one-feed limit. The short-run results
 remain separate from claims about sustained or unrestricted traffic.
 [Earlier single-core unrestricted trial](reserved-default-commons-single.json.gz)
 · [Earlier four-core unrestricted trial](reserved-default-commons-multi.json.gz)
+
+
+## 2026-12-08 · Group commit and parallel reads
+
+At 100 users the Rust forum completed **343.76 requests/s on one core** and
+**380.14 requests/s on four**. Commons main completed 16.97 and 23.65
+under the respective CPU budgets. The four-core budget raised Rust throughput
+by 10.6% and Commons main throughput by 39.4% in this run set.
+
+### Throughput
+
+Rates are completed requests per second. The 100-user cells pool two runs
+by dividing total completions by total elapsed time. The port-source
+columns reuse the earlier measurements above.
+
+| Users | Rust · 1 core | Rust · 4 cores | Commons main · 1 core | Commons main · 4 cores | Port source · 1 core (earlier) | Port source · 4 cores (earlier) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 212.27 | 194.06 | 5.21 | 5.99 | 0.96 | 0.89 |
+| 10 | 325.05 | 371.46 | 6.79 | 10.14 | 2.48 | 3.15 |
+| 50 | 343.82 | 407.87 | 11.94 | 14.21 | 10.00 | 7.42 |
+| 100 | 343.76 | 380.14 | 16.97 | 23.65 | 12.06 | 14.47 |
+
+### Read and write latency
+
+Latency cells show p50 / p95 / p99 in milliseconds. Reads pool latest
+threads, open thread, unread count, inbox, and own profile. Writes pool
+reply, reaction, and bookmark. The after-2-s columns select requests by
+their dispatch offset. Their throughput denominator subtracts 2 s from
+elapsed time, including the drain. The archived port-source runs precede dispatch-offset recording, so the
+table includes their whole-window latency and CPU. Each virtual user waits
+for its previous call. Different completion rates and the one-feed limit
+can leave the stacks with different mixes of dispatched requests. The
+percentiles pool those requests as observed.
+
+| Configuration | Users | Req/s whole | Req/s after 2 s | Read whole (ms) | Write whole (ms) | Read after 2 s (ms) | Write after 2 s (ms) | Server CPU (cores) |
+| --- | ---: | ---: | ---: | --- | --- | --- | --- | ---: |
+| Rust · 1 core | 1 | 212.27 | 211.62 | 1.25 / 10.89 / 12.32 | 12.51 / 18.33 / 26.04 | 1.25 / 10.90 / 12.38 | 12.49 / 18.36 / 26.27 | 0.55 |
+| Rust · 1 core | 10 | 325.05 | 321.44 | 14.69 / 35.79 / 47.63 | 27.03 / 57.90 / 102.18 | 14.57 / 35.59 / 60.04 | 27.10 / 59.75 / 104.88 | 0.77 |
+| Rust · 1 core | 50 | 343.82 | 344.10 | 14.88 / 35.65 / 49.08 | 25.44 / 56.50 / 104.44 | 14.62 / 35.65 / 49.05 | 25.23 / 46.28 / 72.48 | 0.80 |
+| Rust · 1 core | 100 | 343.76 | 329.28 | 15.70 / 39.46 / 57.53 | 29.92 / 312.71 / 460.24 | 14.30 / 36.99 / 44.37 | 27.43 / 62.06 / 85.75 | 0.82 |
+| Rust · 4 cores | 1 | 194.06 | 195.76 | 1.53 / 11.88 / 13.99 | 12.68 / 19.03 / 28.29 | 1.55 / 11.88 / 13.98 | 12.68 / 19.04 / 27.87 | 0.56 |
+| Rust · 4 cores | 10 | 371.46 | 358.24 | 6.96 / 27.33 / 35.35 | 19.25 / 38.18 / 224.70 | 6.29 / 27.61 / 35.47 | 19.50 / 38.40 / 871.06 | 1.01 |
+| Rust · 4 cores | 50 | 407.87 | 398.79 | 9.44 / 29.44 / 35.04 | 19.92 / 201.12 / 989.81 | 9.15 / 29.92 / 35.31 | 20.64 / 224.56 / 1001.99 | 1.08 |
+| Rust · 4 cores | 100 | 380.14 | 362.96 | 11.60 / 34.96 / 71.74 | 24.55 / 329.81 / 849.57 | 10.68 / 33.62 / 41.67 | 23.23 / 412.88 / 884.69 | 1.12 |
+| Commons main · 1 core | 1 | 5.21 | 4.71 | 69.50 / 984.02 / 1194.80 | 60.64 / 145.73 / 145.73 | 69.50 / 1126.66 / 1194.80 | 30.90 / 145.73 / 145.73 | 0.99 |
+| Commons main · 1 core | 10 | 6.79 | 6.47 | 472.98 / 1702.40 / 2990.84 | 760.16 / 1708.35 / 1734.26 | 398.65 / 1643.43 / 2077.36 | 665.40 / 1176.81 / 1198.93 | 1.00 |
+| Commons main · 1 core | 50 | 11.94 | 9.31 | 858.14 / 3260.88 / 7861.31 | 864.28 / 2353.25 / 2504.45 | 616.38 / 1830.17 / 3258.84 | 809.75 / 2241.80 / 2324.28 | 1.00 |
+| Commons main · 1 core | 100 | 16.97 | 12.12 | 3468.62 / 8990.97 / 16975.70 | 1794.03 / 6499.42 / 8411.10 | 2807.31 / 7104.58 / 9257.16 | 1293.38 / 4210.26 / 4909.05 | 1.00 |
+| Commons main · 4 cores | 1 | 5.99 | 5.68 | 79.86 / 794.84 / 817.93 | 49.88 / 171.77 / 171.77 | 78.76 / 794.84 / 809.10 | 49.88 / 171.77 / 171.77 | 1.61 |
+| Commons main · 4 cores | 10 | 10.14 | 9.34 | 252.99 / 1107.23 / 1514.55 | 341.96 / 729.46 / 748.58 | 234.82 / 1107.23 / 1514.55 | 320.09 / 655.50 / 681.80 | 1.87 |
+| Commons main · 4 cores | 50 | 14.21 | 11.55 | 566.92 / 3009.86 / 6124.04 | 576.14 / 1945.00 / 2306.11 | 427.11 / 1546.19 / 2506.41 | 466.65 / 1561.78 / 1668.90 | 1.84 |
+| Commons main · 4 cores | 100 | 23.65 | 18.96 | 2016.17 / 6049.35 / 15238.39 | 1297.01 / 3517.70 / 4301.86 | 1742.97 / 4955.79 / 6578.42 | 1052.39 / 2515.26 / 3067.74 | 1.76 |
+| Port source · 1 core (earlier) | 1 | 0.96 | — | 73.35 / 6926.51 / 6926.51 | 27.60 / 117.09 / 117.09 | — | — | 1.00 |
+| Port source · 1 core (earlier) | 10 | 2.48 | — | 164.72 / 6016.63 / 8644.31 | 90.63 / 399.15 / 399.15 | — | — | 1.00 |
+| Port source · 1 core (earlier) | 50 | 10.00 | — | 845.10 / 5113.70 / 10571.04 | 336.85 / 1562.61 / 1681.96 | — | — | 1.00 |
+| Port source · 1 core (earlier) | 100 | 12.06 | — | 2508.11 / 12005.87 / 17646.10 | 1705.19 / 5748.88 / 6903.05 | — | — | 1.00 |
+| Port source · 4 cores (earlier) | 1 | 0.89 | — | 87.03 / 9158.27 / 9158.27 | 39.71 / 77.06 / 77.06 | — | — | 1.17 |
+| Port source · 4 cores (earlier) | 10 | 3.15 | — | 135.64 / 1724.13 / 9226.57 | 52.01 / 351.61 / 351.61 | — | — | 1.29 |
+| Port source · 4 cores (earlier) | 50 | 7.42 | — | 548.06 / 3584.37 / 7590.23 | 334.88 / 1156.61 / 1197.00 | — | — | 1.43 |
+| Port source · 4 cores (earlier) | 100 | 14.47 | — | 1786.26 / 7705.48 / 15690.74 | 905.93 / 4006.19 / 4600.69 | — | — | 1.73 |
+
+### Independent 100-user runs
+
+Server CPU is process CPU time divided by wall time. Commons shares each
+server CPU budget between Bun and MongoDB. The split below is Bun / MongoDB.
+
+| Configuration | Run | Req/s | Read p50 / p95 / p99 (ms) | Write p50 / p95 / p99 (ms) | CPU (cores) |
+| --- | ---: | ---: | --- | --- | --- |
+| Rust · 1 core | 1 | 349.77 | 15.65 / 40.06 / 62.52 | 30.30 / 318.02 / 467.33 | 0.81 |
+| Rust · 1 core | 2 | 338.07 | 15.81 / 38.93 / 49.32 | 29.65 / 303.72 / 401.18 | 0.83 |
+| Rust · 4 cores | 1 | 383.23 | 11.67 / 35.13 / 41.59 | 25.71 / 355.30 / 972.33 | 1.15 |
+| Rust · 4 cores | 2 | 377.03 | 11.49 / 34.72 / 97.16 | 23.55 / 329.72 / 693.83 | 1.10 |
+| Commons main · 1 core | 1 | 18.32 | 3033.67 / 8184.14 / 16798.18 | 1746.60 / 5669.71 / 6966.54 | 0.83 / 0.17 |
+| Commons main · 1 core | 2 | 15.70 | 3765.44 / 9189.11 / 17893.54 | 1872.48 / 6687.47 / 9010.78 | 0.83 / 0.17 |
+| Commons main · 4 cores | 1 | 23.45 | 2021.15 / 5799.86 / 15468.55 | 1266.60 / 3256.72 / 4125.54 | 1.25 / 0.49 |
+| Commons main · 4 cores | 2 | 23.86 | 1975.28 / 6612.01 / 15238.39 | 1298.49 / 3805.59 / 4720.60 | 1.26 / 0.52 |
+
+### Rust journal sync
+
+Writes per sync divides committed journal records by writer `fdatasync`
+calls for commit batches in the indicated interval. Syncs/s counts those
+calls by start time. Checkpoint publication calls are identified by their
+following directory `fsync` and excluded from these two batch metrics.
+The share in `fdatasync` includes all writer data sync calls overlapping
+the interval, divided by interval wall time. The scratch harness measured
+the real calls through a forwarding libc interposer. It buffered timestamps
+and wrote them at process exit. Call timing includes interposer overhead.
+Journal record times use milliseconds, so boundary counts can differ by a
+record. The raw files also retain the shutdown batch counters for each
+whole process, including sign-in and warm-up.
+
+| Server cores | Users | Writes/sync whole | Syncs/s whole | Writer wall time in fdatasync whole | Writes/sync after 2 s | Syncs/s after 2 s | Writer wall time in fdatasync after 2 s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1.00 | 42.6 | 29.5% | 1.00 | 42.4 | 29.6% |
+| 1 | 10 | 1.56 | 41.8 | 38.9% | 1.56 | 41.2 | 39.5% |
+| 1 | 50 | 1.58 | 43.4 | 35.0% | 1.55 | 44.2 | 34.3% |
+| 1 | 100 | 1.75 | 39.8 | 31.8% | 1.63 | 40.1 | 32.0% |
+| 4 | 1 | 1.00 | 38.9 | 27.5% | 1.00 | 39.1 | 26.7% |
+| 4 | 10 | 1.61 | 46.4 | 39.4% | 1.60 | 44.9 | 39.0% |
+| 4 | 50 | 1.75 | 47.1 | 36.9% | 1.75 | 46.1 | 36.0% |
+| 4 | 100 | 1.87 | 40.7 | 32.9% | 1.78 | 40.2 | 32.3% |
+
+At 100 users, removing the first 2 s cut one-core Rust write p99 from
+460.24 to 85.75 ms. Four-core Rust write p99 remained at 884.69 ms after the
+cut. Both four-core runs recorded a late checkpoint, with writer pauses
+of 1,100 ms and 847 ms and publication near 13.8 s and 14.1 s,
+respectively. The after-2-s read p99 was 41.67 ms on four cores. The
+CPU and data-sync shares include checkpoint work.
+
+### Rust latency at one user
+
+Cells show p50 / p95 / p99 in milliseconds. The earlier Rust run used
+one core and the format-3 journal with a sync per write.
+
+| Operation | Earlier Rust · 1 core | Current Rust · 1 core | Current Rust · 4 cores |
+| --- | --- | --- | --- |
+| Latest threads | 13.29 / 17.98 / 21.04 | 10.20 / 12.39 / 14.88 | 11.15 / 14.10 / 18.61 |
+| Open a thread | 1.66 / 4.84 / 8.90 | 1.34 / 2.53 / 4.46 | 1.65 / 3.16 / 5.57 |
+| Notification inbox | 1.57 / 2.50 / 4.41 | 1.36 / 2.38 / 2.82 | 1.68 / 2.78 / 3.45 |
+| Reply | 17.52 / 27.54 / 44.92 | 15.57 / 19.29 / 27.02 | 15.57 / 23.90 / 37.57 |
+
+
+### Conditions and raw data
+
+The runs used the same loopback workload and logical seed inventory as the
+earlier comparison. The client used CPUs 4–7. One-core servers used CPU 0
+and four-core servers used CPUs 0–3. The VM reported 16 vCPUs on an Intel Xeon E5-2699 v4 at 2.20 GHz
+with ext4 on `/dev/vdb`. The Rust release build at `b29b36b4` used a fresh
+format-4 seed, one or three reader threads, and the 64-write or 10 ms batch
+limits. Commons main at `7d5b55b2` used a copy of the earlier stopped seed
+and the same locked production setup with Bun 1.4.0 and MongoDB 8.2.6.
+The MongoDB durability caveat above still applies. Each level used a
+separate copy of its stopped seed, a 5 s warm-up, and 15 s of request
+admission. The one-request latest-feed limit stayed in effect.
+
+All sign-ins, warm-ups, and measured requests succeeded. The reserved
+CPU idle check passed before every trial and stack launch. There were
+7 busy preflight samples before those passes. During
+measurement, CPU activity outside the sampled client and server processes
+ranged from 0.06 to 0.21 cores. Results
+describe one VM, one seeded workload, and these pinned CPU budgets.
+
+- Rust · 1 core. [Full run](concurrency-r1-rust.json.gz) · [100-user repeat](concurrency-r1-repeat-rust.json.gz)
+- Rust · 4 cores. [Full run](concurrency-r4-rust.json.gz) · [100-user repeat](concurrency-r4-repeat-rust.json.gz)
+- Commons main · 1 core. [Full run](concurrency-c1-commons-single.json.gz) · [100-user repeat](concurrency-c1-repeat-commons-single.json.gz)
+- Commons main · 4 cores. [Full run](concurrency-c4-commons-multi.json.gz) · [100-user repeat](concurrency-c4-repeat-commons-multi.json.gz)
+
+
+### Rust-only diagnostic · concurrent latest-feed requests
+
+**Not comparable to Commons, which fails concurrent feed requests.**
+Four Rust trials used the same release binary and format-4 seed as the
+bounded workload. Each trial used 100 users, a 5 s warm-up, a 15 s
+admission window, and the same CPU pinning. The harness let every latest-feed
+request dispatch as soon as its user reached it. All four trials passed
+the reserved-core idle checks before launch and finished with zero errors.
+There were 3 busy preflight samples before those passes.
+
+The table pools two trials per CPU budget. The after-2-s rows select
+requests by dispatch offset and subtract 2 s from elapsed time, which
+includes in-flight drain. Batch metrics use the writer sync observations
+and journal records in each interval. CPU is total server CPU time divided
+by elapsed time. The after-2-s estimates interpolate the CPU sample at the
+2 s boundary.
+
+| Server cores | Window | Req/s | Read p50 / p95 / p99 (ms) | Write p50 / p95 / p99 (ms) | Writes/sync | Server CPU (cores) |
+| ---: | --- | ---: | --- | --- | ---: | ---: |
+| 1 | Whole | 544.59 | 53.05 / 116.29 / 165.38 | 677.62 / 1304.80 / 1543.45 | 3.65 | 0.95 |
+| 1 | After 2 s | 497.63 | 50.35 / 94.50 / 121.96 | 719.60 / 1348.04 / 1548.16 | 3.53 | 0.94 |
+| 4 | Whole | 597.94 | 39.04 / 93.41 / 141.84 | 604.37 / 1208.24 / 1411.20 | 4.17 | 1.66 |
+| 4 | After 2 s | 569.44 | 39.17 / 83.64 / 118.47 | 634.07 / 1314.93 / 1414.35 | 4.13 | 1.64 |
+
+Removing the feed limit raised pooled throughput by 58.4% on one core
+and 57.3% on four cores relative to the bounded Rust runs. Four cores
+still added 9.8% throughput over one core with concurrent feeds. Both
+CPU budgets also saw higher read and write latency. After the first 2 s,
+write p99 remained above 1.4 s with concurrent feeds.
+
+#### Checkpoint trigger and estimated interval
+
+The default checkpoint threshold is 64,000,000 appended journal bytes.
+The scheduler checks about once per second and checkpoints when the byte
+limit is reached or the oldest retained log record is a day old. The table
+below uses format-4 frame sizes, including their prefixes, for commits
+inside the measured windows. Estimated intervals divide 64,000,000 bytes
+by each measured growth rate. They assume an empty log after checkpoint
+and sustained growth at that rate. Sign-ins and warm-up had already
+appended part of the log when each measured window began.
+
+| Workload at 100 users | Server cores | Journal records/s | Log growth (decimal MB/s) | Estimated seconds per 64 MB |
+| --- | ---: | ---: | ---: | ---: |
+| One feed at a time | 1 | 69.6 | 3.14 | 20.4 |
+| One feed at a time | 4 | 76.1 | 3.46 | 18.5 |
+| Concurrent feeds | 1 | 110.9 | 5.40 | 11.8 |
+| Concurrent feeds | 4 | 121.8 | 6.10 | 10.5 |
+
+
+The bounded four-core checkpoint pauses came from crossing the byte limit
+during measurement. Journal frames put the crossings at 12.35 s and
+12.46 s, and the scheduler reported 65.23 MB and 66.96 MB when it ran.
+The oldest log records were about 4 and 11 minutes old at the crossings,
+well below the one-day age limit. Both concurrent-feed runs on each CPU
+budget also crossed the byte limit during measurement and each saved one
+checkpoint. Crossings occurred at 5.15–5.85 s on one core and 4.45–4.53 s
+on four. The observed checkpoint pauses were 0.71–0.87 s and 0.75–0.85 s,
+respectively.
+
+- Rust · 1 core. [Run 1](concurrency-unrestricted-one-1-rust.json.gz) · [Run 2](concurrency-unrestricted-one-2-rust.json.gz)
+- Rust · 4 cores. [Run 1](concurrency-unrestricted-four-1-rust.json.gz) · [Run 2](concurrency-unrestricted-four-2-rust.json.gz)
