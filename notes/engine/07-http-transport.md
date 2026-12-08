@@ -35,8 +35,9 @@ networking lives in `transport-http`.
 
 ## The server and the one writer
 
-- **Stack.** `hyper` 1.x with `hyper-util` and `http-body-util`, on `tokio`
-  with only `rt-multi-thread`, `net`, `time`, `signal`, and `sync`. Routing
+- **Stack.** `hyper` 1.x with `hyper-util` and `http-body-util`, on a
+  current-thread `tokio` runtime (`rt`, `macros`, `net`, `time`, `signal`,
+  `sync`). Routing
   is an exact lookup of the path in the registry, so `axum`'s router,
   extractors, and middleware are not needed (Astra would have used `axum`
   for its body limits and responses; the others judged them not worth the
