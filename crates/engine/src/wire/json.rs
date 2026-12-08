@@ -124,6 +124,11 @@ pub fn encode_exact(value: &Value) -> Option<Vec<u8>> {
     encode_with(value, Encoding::Journal)
 }
 
+/// Encodes inspected journal values with one extra level for the dump envelope.
+pub fn encode_dump(value: &Value) -> Option<Vec<u8>> {
+    encode_with(value, Encoding::Dump)
+}
+
 /// Decodes journal values, including escaped objects and tagged numbers.
 pub fn decode_exact(bytes: &[u8], remaining: usize) -> Option<Value> {
     let mut value = decode(bytes, remaining)?;
@@ -135,6 +140,7 @@ pub fn decode_exact(bytes: &[u8], remaining: usize) -> Option<Value> {
 enum Encoding {
     Wire,
     Journal,
+    Dump,
 }
 
 fn encode_with(value: &Value, encoding: Encoding) -> Option<Vec<u8>> {
@@ -188,6 +194,10 @@ fn restore_fields(fields: &mut [(String, Value)]) -> Option<()> {
 }
 
 impl Encoding {
+    fn max_depth(self) -> usize {
+        MAX_DEPTH + usize::from(self == Self::Dump)
+    }
+
     fn write(self, bytes: &mut Vec<u8>, value: &Value, depth: usize) -> Option<()> {
         match value {
             Value::Null => bytes.extend(b"null"),
@@ -196,18 +206,18 @@ impl Encoding {
             Value::Integer(number) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(number) => {
                 serde_json::to_writer(bytes, number).ok()?;
             }
-            Value::Integer(number) if self == Self::Journal => {
-                write_tag(bytes, "$integer", &number.to_string(), depth)?;
+            Value::Integer(number) if self != Self::Wire => {
+                self.write_tag(bytes, "$integer", &number.to_string(), depth)?;
             }
             Value::Integer(_) => return None,
-            Value::Decimal(text) if self == Self::Journal => {
-                write_tag(bytes, "$decimal", text, depth)?;
+            Value::Decimal(text) if self != Self::Wire => {
+                self.write_tag(bytes, "$decimal", text, depth)?;
             }
             Value::Decimal(text) | Value::String(text) => {
                 serde_json::to_writer(bytes, text).ok()?
             }
             Value::List(items) => {
-                if depth >= MAX_DEPTH {
+                if depth >= self.max_depth() {
                     return None;
                 }
                 bytes.push(b'[');
@@ -219,8 +229,8 @@ impl Encoding {
                 }
                 bytes.push(b']');
             }
-            Value::Object(fields) if self == Self::Journal && tagged(fields) => {
-                if depth >= MAX_DEPTH {
+            Value::Object(fields) if self != Self::Wire && tagged(fields) => {
+                if depth >= self.max_depth() {
                     return None;
                 }
                 bytes.extend(br#"{"$object":"#);
@@ -238,7 +248,7 @@ impl Encoding {
         fields: &[(String, Value)],
         depth: usize,
     ) -> Option<()> {
-        if depth >= MAX_DEPTH {
+        if depth >= self.max_depth() {
             return None;
         }
         let mut keys =
@@ -262,18 +272,18 @@ impl Encoding {
         bytes.push(b'}');
         Some(())
     }
-}
 
-fn write_tag(bytes: &mut Vec<u8>, tag: &str, text: &str, depth: usize) -> Option<()> {
-    if depth >= MAX_DEPTH {
-        return None;
+    fn write_tag(self, bytes: &mut Vec<u8>, tag: &str, text: &str, depth: usize) -> Option<()> {
+        if depth >= self.max_depth() {
+            return None;
+        }
+        bytes.push(b'{');
+        serde_json::to_writer(&mut *bytes, tag).ok()?;
+        bytes.push(b':');
+        serde_json::to_writer(&mut *bytes, text).ok()?;
+        bytes.push(b'}');
+        Some(())
     }
-    bytes.push(b'{');
-    serde_json::to_writer(&mut *bytes, tag).ok()?;
-    bytes.push(b':');
-    serde_json::to_writer(&mut *bytes, text).ok()?;
-    bytes.push(b'}');
-    Some(())
 }
 
 #[cfg(test)]

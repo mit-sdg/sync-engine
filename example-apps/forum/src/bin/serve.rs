@@ -16,6 +16,7 @@ use std::{
 
 use engine::wire::{Value, Wire, WireCx};
 use forum::{Computing, authenticating::values::PasswordVerifier};
+use persistence::OpenMode;
 use transport_http::{Settings, install_panic_hook, report_fatal, serve};
 
 fn main() -> ExitCode {
@@ -62,12 +63,24 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     let computing = Computing::new(settings.public_origin.clone(), verifier);
     let directory = data_directory()?;
+    let mode = match env::var("FORUM_CREATE_STORE") {
+        Ok(value) if value == "1" && directory.is_some() => OpenMode::CreateIfMissing,
+        Ok(value) if value == "1" => {
+            return Err(invalid_setting(
+                "FORUM_CREATE_STORE",
+                "set FORUM_DATA_DIR to create a store",
+            )
+            .into());
+        }
+        Err(env::VarError::NotPresent) => OpenMode::Existing,
+        _ => return Err(invalid_setting("FORUM_CREATE_STORE", "expected 1 or unset").into()),
+    };
     let (journal, _schedule) = if let Some(directory) = directory {
         let limit = setting("FORUM_SNAPSHOT_LOG_BYTES", 64_000_000_u64)?;
         if limit == 0 {
             return Err(invalid_setting("FORUM_SNAPSHOT_LOG_BYTES", "must be positive").into());
         }
-        let journal = persistence::open(directory)?;
+        let journal = persistence::open(directory, mode)?;
         let schedule = snapshots::Schedule::start(&mut settings, limit)?;
         (Some(journal), Some(schedule))
     } else {

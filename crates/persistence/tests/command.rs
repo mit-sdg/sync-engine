@@ -6,6 +6,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+use persistence::OpenMode;
+
 use engine::{
     TraceId,
     persistence::{
@@ -49,7 +51,7 @@ fn cli(command: &str, path: &Path, args: &[&str]) -> Output {
 #[test]
 fn refuses_a_lock_held_by_another_process() {
     let dir = Directory::new();
-    let held = persistence::open(&dir.0).unwrap();
+    let held = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
     let result = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "lock_child", "--nocapture"])
         .env("PERSISTENCE_TEST_LOCK", &dir.0)
@@ -62,14 +64,14 @@ fn refuses_a_lock_held_by_another_process() {
             .contains("child confirmed lock")
     );
     drop(held);
-    assert!(persistence::open(&dir.0).is_ok());
+    assert!(persistence::open(&dir.0, OpenMode::CreateIfMissing).is_ok());
 }
 
 #[test]
 fn lock_child() {
     if let Some(directory) = std::env::var_os("PERSISTENCE_TEST_LOCK") {
         assert!(matches!(
-            persistence::open(Path::new(&directory)),
+            persistence::open(Path::new(&directory), OpenMode::CreateIfMissing),
             Err(JournalError::Locked { file }) if file == Path::new(&directory).join("LOCK")
         ));
         println!("child confirmed lock");
@@ -121,8 +123,8 @@ fn inspects_and_recovers_a_copy_taken_during_append() {
         }],
         ..Default::default()
     };
-    let mut journal = persistence::open(&source.0).unwrap();
-    assert_eq!(journal.load().unwrap(), None);
+    let mut journal = persistence::open(&source.0, OpenMode::CreateIfMissing).unwrap();
+    assert_eq!(journal.load_state().unwrap(), None);
     append(journal.as_mut(), &schema, 1);
     journal.checkpoint(&Snapshot { state: changes(1) }).unwrap();
     append(journal.as_mut(), &schema, 2);
@@ -166,10 +168,10 @@ fn inspects_and_recovers_a_copy_taken_during_append() {
     assert!(dump.status.success(), "{dump:?}");
     assert_eq!(dump.stdout, b"{\"sequence\":1,\"state\":{\"Example.Items\":{\"counter\":1,\"rows\":{\"Example.Items~1\":{\"number\":1}}}}}\n");
     assert!(!cli("dump", &backup.0, &["--until", "3"]).status.success());
-    let mut journal = persistence::open(&backup.0).unwrap();
-    let replay = journal.load().unwrap().unwrap();
+    let mut journal = persistence::open(&backup.0, OpenMode::CreateIfMissing).unwrap();
+    let replay = journal.load_state().unwrap().unwrap();
     assert_eq!(replay.last_trace, TraceId(1));
-    assert_eq!(replay.changes.len(), 1);
+    assert_eq!(replay.state.blocks["Example.Items"].rows.len(), 2);
     assert_eq!(fs::read(backup.0.join("log-2")).unwrap(), acknowledged);
     drop(journal);
 
@@ -198,7 +200,7 @@ fn drop_unlocks_while_a_forked_child_still_holds_the_descriptor() {
     }
 
     let dir = Directory::new();
-    let held = persistence::open(&dir.0).unwrap();
+    let held = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
     let (mut parent, child) = UnixStream::pair().unwrap();
     let fd = child.as_raw_fd();
     // After fork the child waits using only async-signal-safe system calls.
@@ -214,7 +216,7 @@ fn drop_unlocks_while_a_forked_child_still_holds_the_descriptor() {
     assert!(pid > 0);
 
     drop(held);
-    let reopened = persistence::open(&dir.0);
+    let reopened = persistence::open(&dir.0, OpenMode::CreateIfMissing);
     let sent = parent.write_all(b"x");
     let mut status = 0;
     assert_eq!(unsafe { waitpid(pid, &mut status, 0) }, pid);
@@ -234,8 +236,8 @@ fn historical_dump_stops_before_the_next_frame_and_distinguishes_singleton_prese
         }],
         ..Default::default()
     };
-    let mut journal = persistence::open(&dir.0).unwrap();
-    journal.load().unwrap();
+    let mut journal = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
+    journal.load_state().unwrap();
     for (sequence, value, expected) in [
         (1, None, r#"{"singleton":false}"#),
         (2, Some(Value::Null), r#"{"singleton":true,"value":null}"#),
@@ -292,8 +294,8 @@ fn verify_checks_owned_identity_counters() {
             }],
             ..Default::default()
         };
-        let mut journal = persistence::open(&directory.0).unwrap();
-        journal.load().unwrap();
+        let mut journal = persistence::open(&directory.0, OpenMode::CreateIfMissing).unwrap();
+        journal.load_state().unwrap();
         let mut state = changes(2);
         match counter {
             None => {
@@ -355,8 +357,8 @@ fn verifies_the_target_sequence_of_a_copy_interleaved_with_pruning() {
         }
         Snapshot { state }
     };
-    let mut journal = persistence::open(&source.0).unwrap();
-    journal.load().unwrap();
+    let mut journal = persistence::open(&source.0, OpenMode::CreateIfMissing).unwrap();
+    journal.load_state().unwrap();
     for sequence in 1..=2 {
         append(journal.as_mut(), &schema, sequence);
         journal.checkpoint(&snapshot(sequence)).unwrap();
@@ -369,6 +371,12 @@ fn verifies_the_target_sequence_of_a_copy_interleaved_with_pruning() {
     }
     assert!(!source.0.join("snap-2").exists());
     assert!(!source.0.join("log-3").exists());
+    let old = cli("dump", &source.0, &["--until", "1"]);
+    assert!(!old.status.success(), "{old:?}");
+    assert!(
+        String::from_utf8_lossy(&old.stderr)
+            .contains("Sequence 1 precedes the retained store history")
+    );
 
     assert!(
         !cli("verify", &backup.0, &["--expect", "3"])
@@ -395,6 +403,63 @@ fn verifies_the_target_sequence_of_a_copy_interleaved_with_pruning() {
         String::from_utf8(stale.stderr)
             .unwrap()
             .contains("Expected sequence 4; last recoverable sequence is 3")
+    );
+}
+
+#[test]
+fn moving_out_the_damaged_generation_recovers_through_the_newer_snapshot() {
+    let dir = Directory::new();
+    let removed = Directory::new();
+    let schema = SchemaDescription {
+        blocks: vec![Block {
+            name: "Example.Items".into(),
+            kind: BlockKind::Owned(Collection::Set),
+            row: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let mut journal = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
+    journal.load_state().unwrap();
+    for sequence in 1..=6 {
+        append(journal.as_mut(), &schema, sequence);
+        if [2, 4].contains(&sequence) {
+            let state = changes(sequence)
+                .into_iter()
+                .take(1)
+                .chain((1..=sequence).flat_map(|number| changes(number).into_iter().skip(1)))
+                .collect();
+            journal.checkpoint(&Snapshot { state }).unwrap();
+        }
+    }
+    drop(journal);
+
+    let old_log = dir.0.join("log-3");
+    let mut bytes = fs::read(&old_log).unwrap();
+    let header_size = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    bytes[20 + header_size + 4] ^= 1;
+    fs::write(old_log, bytes).unwrap();
+    let bad = cli("verify", &dir.0, &[]);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("sequence 3"));
+
+    for name in ["snap-2", "log-3"] {
+        fs::rename(dir.0.join(name), removed.0.join(name)).unwrap();
+    }
+    let report = cli("verify", &dir.0, &["--expect", "6"]);
+    assert_eq!(
+        report.stdout, b"Recoverable through sequence 6\n",
+        "{report:?}"
+    );
+    let loaded = persistence::open(&dir.0, OpenMode::Existing)
+        .unwrap()
+        .load_state()
+        .unwrap()
+        .unwrap();
+    let items = &loaded.state.blocks["Example.Items"];
+    assert_eq!(items.rows.len(), 6);
+    assert_eq!(
+        items.rows["Example.Items~6"],
+        Value::Object(vec![("number".into(), Value::Integer(6))])
     );
 }
 
@@ -438,13 +503,24 @@ fn verify_and_startup_agree_on_a_parameter_rows_origin_counter() {
             }],
             ..Default::default()
         };
+        description
+            .parameters
+            .push(("Example.Item".into(), vec!["Example.Items".into()]));
         description.blocks.push(Block {
             name: "Example.Cache".into(),
-            kind: BlockKind::Parameter(Collection::Set),
+            kind: BlockKind::Parameter {
+                collection: Collection::Set,
+                parameter: "Example.Item".into(),
+            },
             row: Default::default(),
         });
         (
-            store.open_journal(persistence::open(&dir.0).unwrap(), &wire, description, &[]),
+            store.open_journal(
+                persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap(),
+                &wire,
+                description,
+                &[],
+            ),
             owner,
             cache,
             wire,
@@ -491,16 +567,39 @@ fn verify_and_startup_agree_on_a_parameter_rows_origin_counter() {
     drop(store);
 
     let invalid = Directory::new();
-    let mut original = persistence::open(&dir.0).unwrap();
-    let replay = original.load().unwrap().unwrap();
-    let mut invalid_journal = persistence::open(&invalid.0).unwrap();
-    invalid_journal.load().unwrap();
-    for mut commit in replay.changes.into_iter().take(2) {
-        commit
-            .changes
-            .retain(|change| commit.trace.0 == 0 || !matches!(change, Change::Counter { .. }));
+    let mut original = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
+    let replay = original.load_state().unwrap().unwrap();
+    let mut invalid_journal = persistence::open(&invalid.0, OpenMode::CreateIfMissing).unwrap();
+    invalid_journal.load_state().unwrap();
+    let cache = &replay.state.blocks["Example.Cache"].rows;
+    for (trace, changes) in [
+        (
+            0,
+            vec![Change::Counter {
+                block: "Example.Items".into(),
+                last: 0,
+            }],
+        ),
+        (
+            1,
+            vec![Change::Row {
+                block: "Example.Cache".into(),
+                id: "Example.Items~1".into(),
+                value: Some(cache["Example.Items~1"].clone()),
+            }],
+        ),
+    ] {
         invalid_journal
-            .append(&replay.schema, &commit, None)
+            .append(
+                &replay.state.schema,
+                &ChangeSet {
+                    request: "test".into(),
+                    now: trace,
+                    trace: TraceId(trace),
+                    changes,
+                },
+                None,
+            )
             .unwrap();
     }
     drop(invalid_journal);
@@ -560,7 +659,12 @@ fn origin_alias_keeps_the_stored_row_and_counter_under_the_same_name() {
             ..Default::default()
         };
         let store = store
-            .open_journal(persistence::open(&dir.0).unwrap(), &wire, schema, aliases)
+            .open_journal(
+                persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap(),
+                &wire,
+                schema,
+                aliases,
+            )
             .unwrap();
         (store, items, wire)
     };
@@ -611,4 +715,113 @@ fn origin_alias_keeps_the_stored_row_and_counter_under_the_same_name() {
             },
         ]
     );
+}
+
+#[test]
+fn dump_has_room_for_a_storable_row_with_61_nested_lists() {
+    let dir = Directory::new();
+    let schema = SchemaDescription {
+        blocks: vec![Block {
+            name: "Example.Items".into(),
+            kind: BlockKind::Owned(Collection::Set),
+            row: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let mut journal = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
+    journal.load_state().unwrap();
+    let value = (0..61).fold(Value::Null, |value, _| Value::List(vec![value]));
+    let mut changes = changes(1);
+    let Change::Row { value: row, .. } = &mut changes[1] else {
+        unreachable!();
+    };
+    *row = Some(value.clone());
+    journal
+        .append(
+            &schema,
+            &ChangeSet {
+                changes,
+                now: 0,
+                trace: TraceId(0),
+                request: "deep row".into(),
+            },
+            None,
+        )
+        .unwrap();
+    drop(journal);
+
+    let loaded = persistence::open(&dir.0, OpenMode::CreateIfMissing)
+        .unwrap()
+        .load_state()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        loaded.state.blocks["Example.Items"].rows["Example.Items~1"],
+        value
+    );
+    assert!(cli("verify", &dir.0, &[]).status.success());
+    let dump = cli("dump", &dir.0, &[]);
+    assert!(dump.status.success(), "{dump:?}");
+    assert_eq!(
+        String::from_utf8(dump.stdout).unwrap(),
+        format!(
+            "{{\"sequence\":1,\"state\":{{\"Example.Items\":{{\"counter\":1,\"rows\":{{\"Example.Items~1\":{}null{}}}}}}}}}\n",
+            "[".repeat(61),
+            "]".repeat(61)
+        ),
+    );
+}
+
+#[test]
+fn verify_and_startup_both_refuse_a_cleared_required_singleton() {
+    use engine::{Key, Relations, Required, Store, wire::WireCx};
+    let dir = Directory::new();
+    let schema = SchemaDescription {
+        blocks: vec![Block {
+            name: "Config".into(),
+            kind: BlockKind::Singleton { required: true },
+            row: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let mut journal = persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap();
+    journal.load_state().unwrap();
+    for (trace, value) in [(0, Some(Value::Null)), (1, None)] {
+        journal
+            .append(
+                &schema,
+                &ChangeSet {
+                    request: "test".into(),
+                    now: trace,
+                    trace: TraceId(trace),
+                    changes: vec![Change::Singleton {
+                        block: "Config".into(),
+                        value,
+                    }],
+                },
+                None,
+            )
+            .unwrap();
+    }
+    drop(journal);
+
+    let report = cli("verify", &dir.0, &["--expect", "2"]);
+    assert!(!report.status.success(), "{report:?}");
+    let reason = "Cannot load Config: Expected a required singleton row";
+    assert!(String::from_utf8_lossy(&report.stderr).contains(reason));
+
+    let mut store = Store::new().unwrap();
+    const CONFIG: Key = Key::new("Config");
+    let relations = Relations::new(&mut store, &[CONFIG]);
+    Required::new(&mut store, relations, CONFIG, (), |_, _| {}).persist(&mut store, "Config");
+    let error = store
+        .open_journal(
+            persistence::open(&dir.0, OpenMode::CreateIfMissing).unwrap(),
+            &WireCx::default(),
+            schema,
+            &[],
+        )
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains(reason), "{error}");
 }

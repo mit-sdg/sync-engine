@@ -353,7 +353,7 @@ mod state_access {
                         Field {
                             name: "rating".into(),
                             optional: false,
-                            atom: Atom::Value("Rating".into()),
+                            atom: Atom::Value(format!("{instance}.{}", "Rating")),
                             collection: None,
                             pair: None,
                             stages: vec![],
@@ -361,18 +361,24 @@ mod state_access {
                         Field {
                             name: "note".into(),
                             optional: true,
-                            atom: Atom::Value("Note".into()),
+                            atom: Atom::Value(format!("{instance}.{}", "Note")),
                             collection: None,
                             pair: None,
                             stages: vec![],
                         },
                     ],
-                    unique: vec![vec!["item".into(), "reviewer".into()]],
+                    unique: vec![vec![
+                        format!("{instance}.{}", "Reviews.item"),
+                        format!("{instance}.{}", "Reviews.reviewer"),
+                    ]],
                 },
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Reviewers"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Reviewer"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -380,7 +386,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Items"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Item"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],

@@ -290,7 +290,7 @@ mod state_access {
                             name: "kind".into(),
                             optional: false,
                             atom: Atom::Classification {
-                                name: "Kind".into(),
+                                name: format!("{instance}.{}", "Kind"),
                                 values: vec!["Direct".into(), "Group".into()],
                             },
                             collection: None,
@@ -338,7 +338,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Items"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Item"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -346,7 +349,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Persons"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Person"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -354,7 +360,10 @@ mod state_access {
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Circles"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Circle"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],

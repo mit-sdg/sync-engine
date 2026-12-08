@@ -16,6 +16,7 @@ use hyper::{
     header::{self, HeaderMap},
 };
 use hyper_util::rt::TokioIo;
+use persistence::OpenMode;
 use serde_json::{Value, json};
 use tokio::{net::TcpStream, runtime::Runtime};
 
@@ -33,13 +34,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(label: &str) -> Self {
-        let root = Path::new("/mnt/dev-temporary/sync-engine/scratch");
-        let root = if root.is_dir() {
-            root.to_owned()
-        } else {
-            std::env::temp_dir()
-        };
-        let path = root.join(format!(
+        let path = std::env::temp_dir().join(format!(
             "forum-{label}-{}-{:?}",
             std::process::id(),
             thread::current().id()
@@ -77,7 +72,7 @@ impl Server {
         command
     }
 
-    fn spawn(scratch: &Scratch, limit: u64, verifier: Option<&str>) -> Self {
+    fn spawn(scratch: &Scratch, limit: u64, verifier: Option<&str>, mode: OpenMode) -> Self {
         let mut command = Self::command(scratch);
         command
             .env("FORUM_BIND", "127.0.0.1:0")
@@ -90,6 +85,9 @@ impl Server {
                     .open(scratch.0.join("server.log"))
                     .unwrap(),
             );
+        if mode == OpenMode::CreateIfMissing {
+            command.env("FORUM_CREATE_STORE", "1");
+        }
         if let Some(verifier) = verifier {
             command.env("FORUM_SETUP_VERIFIER", verifier);
         }
@@ -293,11 +291,40 @@ fn requires_explicit_storage_mode() {
 }
 
 #[test]
+fn creating_a_store_requires_an_explicit_setting() {
+    let scratch = Scratch::new("creation");
+    for existing in [false, true] {
+        if existing {
+            fs::create_dir(scratch.data()).unwrap();
+        }
+        let output = Server::command(&scratch).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("explicit creation required"), "{stderr}");
+        assert_eq!(scratch.data().exists(), existing);
+        assert!(!scratch.data().join("log-1").exists());
+    }
+    let mut server = Server::spawn(&scratch, u64::MAX, None, OpenMode::CreateIfMissing);
+    let client = server.ready(&scratch);
+    let forum = client.post("/api/forum", None, json!({})).json;
+    assert!(scratch.log().contains("created a new store at"));
+    server.kill();
+
+    let mut server = Server::spawn(&scratch, u64::MAX, None, OpenMode::Existing);
+    let client = server.ready(&scratch);
+    assert_eq!(client.post("/api/forum", None, json!({})).json, forum);
+    let log = scratch.log();
+    assert!(log.contains("loaded the store at"));
+    assert!(log.contains("through sequence 1"));
+    assert_eq!(log.matches("created a new store at").count(), 1);
+}
+
+#[test]
 fn checkpoints_at_size_limit_and_exits_on_journal_failure() {
     use std::os::unix::fs::PermissionsExt;
 
     let scratch = Scratch::new("checkpoints");
-    let mut server = Server::spawn(&scratch, 1, None);
+    let mut server = Server::spawn(&scratch, 1, None, OpenMode::CreateIfMissing);
     let client = server.ready(&scratch);
     let forum = client.post("/api/forum", None, json!({})).json;
     assert_eq!(
@@ -317,13 +344,13 @@ fn checkpoints_at_size_limit_and_exits_on_journal_failure() {
     fs::remove_file(&saved).unwrap();
     let blocked = scratch.data().join(".pending");
     fs::create_dir(&blocked).unwrap();
-    let mut server = Server::spawn(&scratch, 1, None);
+    let mut server = Server::spawn(&scratch, 1, None, OpenMode::Existing);
     assert_eq!(server.wait().code(), Some(1));
     let log = scratch.log();
     assert!(log.contains("Application journal failed"), "{log}");
     assert!(log.contains("Application writer stopped"), "{log}");
     fs::remove_dir(blocked).unwrap();
-    let mut server = Server::spawn(&scratch, 1, None);
+    let mut server = Server::spawn(&scratch, 1, None, OpenMode::Existing);
     let client = server.ready(&scratch);
     assert_eq!(client.post("/api/forum", None, json!({})).json, forum);
 
@@ -333,7 +360,8 @@ fn checkpoints_at_size_limit_and_exits_on_journal_failure() {
 #[test]
 fn checkpoints_old_commits_after_a_restart() {
     let scratch = Scratch::new("daily");
-    let journal = persistence::open(scratch.data()).unwrap();
+    let journal =
+        persistence::open(scratch.data(), persistence::OpenMode::CreateIfMissing).unwrap();
     // Write the first commit with an old clock, then start the binary with normal time.
     let app = forum::start_with_journal(
         forum::Computing::new("http://localhost:8080".into(), None),
@@ -346,7 +374,7 @@ fn checkpoints_old_commits_after_a_restart() {
     drop(app);
     assert!(!scratch.data().join("snap-1").exists());
 
-    let mut server = Server::spawn(&scratch, u64::MAX, None);
+    let mut server = Server::spawn(&scratch, u64::MAX, None, OpenMode::Existing);
     server.ready(&scratch);
     wait_for_snapshot(&scratch);
 }

@@ -6,7 +6,7 @@ use super::{
     BlockKind, Change, Collection, LoadError, Replay, SchemaDescription, storage::state_error,
 };
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct BlockState {
     pub counter: Option<u64>,
     pub rows: BTreeMap<String, Value>,
@@ -14,12 +14,14 @@ pub struct BlockState {
     pub order: Option<Vec<String>>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct StoredState {
     pub schema: SchemaDescription,
     pub blocks: BTreeMap<String, BlockState>,
 }
 
 /// The latest stored state and its replay metadata.
+#[derive(Debug, PartialEq, Eq)]
 pub struct LoadedState {
     pub state: StoredState,
     pub last_trace: crate::TraceId,
@@ -125,6 +127,14 @@ impl StateBuilder {
             if singleton(&declaration.kind) && block.is_none_or(|block| block.singleton.is_none()) {
                 return Err(state_error(name, "Missing singleton value"));
             }
+            if matches!(
+                declaration.kind,
+                BlockKind::Singleton { required: true }
+                    | BlockKind::SingletonSubset { required: true }
+            ) && matches!(block.and_then(|block| block.singleton.as_ref()), Some(None))
+            {
+                return Err(state_error(name, "Expected a required singleton row"));
+            }
             if sequence(&declaration.kind) {
                 let block = block.ok_or_else(|| state_error(name, "Missing sequence order"))?;
                 let order = block
@@ -203,7 +213,10 @@ fn sequence(kind: &BlockKind) -> bool {
     matches!(
         kind,
         BlockKind::Owned(Collection::Seq)
-            | BlockKind::Parameter(Collection::Seq)
+            | BlockKind::Parameter {
+                collection: Collection::Seq,
+                ..
+            }
             | BlockKind::Subset(Collection::Seq)
     )
 }

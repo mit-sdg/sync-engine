@@ -7,16 +7,16 @@ use concept::{
     written::Collection,
 };
 
-use crate::model::{Block, BlockKind, MemberField, Model};
+use crate::model::{BlockId, BlockKind, Model};
 
 pub(crate) fn render(model: &Model<'_>, out: &mut String) {
     out.push_str(
         "impl State {
         pub fn persist(&self, _store: &mut engine::Store, _instance: &str) {\n",
     );
-    for block in &model.blocks {
+    for (id, block) in model.blocks.iter().enumerate() {
         if let Some(access) = &block.access {
-            let path = path(model, block);
+            let path = path(model, id);
             let method = if matches!(block.kind, BlockKind::SingletonSubset(_)) {
                 "persist_subset"
             } else {
@@ -55,7 +55,11 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
             "schema.containments.push((format!(\"{{instance}}.{{}}\", {subject:?}), format!(\"{{instance}}.{{}}\", {target:?})));"
         );
     }
-    if model.blocks.iter().any(|block| kind(block.kind).is_some()) {
+    if model
+        .blocks
+        .iter()
+        .any(|block| !matches!(block.kind, BlockKind::Stage { .. } | BlockKind::Pair { .. }))
+    {
         out.push_str("use engine::persistence::{Block, BlockKind, Row");
         let mut items = vec![];
         if model.blocks.iter().any(|b| {
@@ -85,12 +89,12 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
         }
         out.push_str("};\n");
     }
-    for block in &model.blocks {
-        let Some(kind) = kind(block.kind) else {
+    for id in 0..model.blocks.len() {
+        let Some(kind) = kind(model, id) else {
             continue;
         };
-        let path = path(model, block);
-        let row = row(model, Some(block));
+        let path = path(model, id);
+        let row = row(model, Some(id));
         let _ = writeln!(
             out,
             "schema.blocks.push(Block {{
@@ -103,19 +107,39 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
     out.push_str("}\n}\n");
 }
 
-fn path(model: &Model<'_>, block: &Block<'_>) -> String {
-    match (block.base, block.qualifier) {
-        (Some(base), Some(qualifier)) => format!("{}.{qualifier}", model.blocks[base].declaration),
-        _ => block.declaration.clone(),
+fn path(model: &Model<'_>, id: BlockId) -> String {
+    let block = &model.blocks[id];
+    match block.kind {
+        BlockKind::Stage { owner, field, .. } => {
+            let field = &model.blocks[owner].fields[field].ssf.name;
+            let qualifier = block.qualifier.unwrap_or_default();
+            format!("{}.{field}.{qualifier}", path(model, owner))
+        }
+        BlockKind::Pair { owner, field, .. } => {
+            let field = &model.blocks[owner].fields[field].ssf.name;
+            format!("{}.{field}", path(model, owner))
+        }
+        _ => match (block.base, block.qualifier) {
+            (Some(base), Some(qualifier)) => {
+                format!("{}.{qualifier}", model.blocks[base].declaration)
+            }
+            _ => block.declaration.clone(),
+        },
     }
 }
 
-fn kind(kind: BlockKind<'_>) -> Option<String> {
+fn kind(model: &Model<'_>, id: BlockId) -> Option<String> {
     let name = |kind, collection| format!("BlockKind::{kind}(Collection::{collection:?})");
-    Some(match kind {
+    let parameter = |collection| {
+        let parameter = crate::model::member(&model.schema.sets[id]);
+        format!(
+            "BlockKind::Parameter {{ collection: Collection::{collection:?}, parameter: format!(\"{{instance}}.{{}}\", {parameter:?}) }}"
+        )
+    };
+    Some(match model.blocks[id].kind {
         BlockKind::OwnedSet(collection) => name("Owned", collection),
-        BlockKind::ImplicitSet => name("Parameter", Collection::Set),
-        BlockKind::ParameterSet(collection) => name("Parameter", collection),
+        BlockKind::ImplicitSet => parameter(Collection::Set),
+        BlockKind::ParameterSet(collection) => parameter(collection),
         BlockKind::Subset(collection) => name("Subset", collection),
         BlockKind::Singleton(count) => format!(
             "BlockKind::Singleton {{ required: {} }}",
@@ -129,19 +153,22 @@ fn kind(kind: BlockKind<'_>) -> Option<String> {
     })
 }
 
-fn row(model: &Model<'_>, block: Option<&Block<'_>>) -> String {
+fn row(model: &Model<'_>, id: Option<BlockId>) -> String {
     let mut out = String::from("Row { fields: vec![\n");
-    if let Some(block) = block {
-        for field in &block.fields {
-            let _ = writeln!(out, "{},", describe_field(model, field));
+    if let Some(id) = id {
+        for field in 0..model.blocks[id].fields.len() {
+            let _ = writeln!(out, "{},", describe_field(model, id, field));
         }
     }
     out.push_str("], unique: vec![");
-    if let Some(block) = block {
-        for key in block.uniques {
+    if let Some(id) = id {
+        for key in model.blocks[id].uniques {
             out.push_str("vec![");
-            for field in &key.fields {
-                let _ = write!(out, "{field:?}.into(),");
+            for name in &key.fields {
+                if let Some((owner, _)) = model.key_field(id, name) {
+                    let path = format!("{}.{name}", path(model, owner));
+                    let _ = write!(out, "format!(\"{{instance}}.{{}}\", {path:?}),");
+                }
             }
             out.push_str("],");
         }
@@ -150,7 +177,8 @@ fn row(model: &Model<'_>, block: Option<&Block<'_>>) -> String {
     out
 }
 
-fn describe_field(model: &Model<'_>, field: &MemberField<'_>) -> String {
+fn describe_field(model: &Model<'_>, id: BlockId, index: usize) -> String {
+    let field = &model.blocks[id].fields[index];
     let name = &field.ssf.name;
     let optional = field.ssf.optional;
     let (atom, collection) = match &field.ssf.ty {
@@ -162,13 +190,15 @@ fn describe_field(model: &Model<'_>, field: &MemberField<'_>) -> String {
         atom => (atom, "None".into()),
     };
     let atom = match atom {
-        Type::Value(name) => format!("Atom::Value({name:?}.into())"),
+        Type::Value(name) => format!("Atom::Value(format!(\"{{instance}}.{{}}\", {name:?}))"),
         Type::Member { set } => format!("Atom::Identity(format!(\"{{instance}}.{{}}\", {set:?}))"),
         Type::SubsetMember { set, qualifier } => {
             format!("Atom::Identity(format!(\"{{instance}}.{{}}.{{}}\", {set:?}, {qualifier:?}))")
         }
         Type::Classification(name) => {
-            let mut out = format!("Atom::Classification {{ name: {name:?}.into(), values: vec![");
+            let mut out = format!(
+                "Atom::Classification {{ name: format!(\"{{instance}}.{{}}\", {name:?}), values: vec!["
+            );
             if let Some(classification) = model
                 .schema
                 .classifications
@@ -186,7 +216,7 @@ fn describe_field(model: &Model<'_>, field: &MemberField<'_>) -> String {
     };
     let pair = field.pair.map_or_else(
         || "None".into(),
-        |id| format!("Some({})", row(model, Some(&model.blocks[id]))),
+        |id| format!("Some({})", row(model, Some(id))),
     );
     let mut out = format!(
         "Field {{ name: {name:?}.into(), optional: {optional}, atom: {atom}, collection: {collection}, pair: {pair}, stages: vec!["
@@ -194,7 +224,7 @@ fn describe_field(model: &Model<'_>, field: &MemberField<'_>) -> String {
     if let Some(id) = field.stage {
         let stage = &model.stages[id];
         for ((variant, _), block) in stage.kind.variants.iter().zip(&stage.blocks) {
-            let row = row(model, block.map(|index| &model.blocks[index]));
+            let row = row(model, *block);
             let _ = write!(out, "Stage {{ name: {variant:?}.into(), row: {row} }},");
         }
     }

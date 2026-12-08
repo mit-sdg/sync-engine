@@ -323,7 +323,7 @@ impl JournalDirectory {
     }
 
     fn open(&self) -> Box<dyn Journal> {
-        persistence::open(&self.0).unwrap()
+        persistence::open(&self.0, persistence::OpenMode::CreateIfMissing).unwrap()
     }
 
     fn copy_from(&self, source: &Self) {
@@ -352,10 +352,12 @@ fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
     let live = start_journal_app(START, SEED, Arc::clone(&draw), Some(directory.open())).unwrap();
     let initial = live.snapshot().unwrap();
     drop(live);
-    let creation = directory.open().load().unwrap().unwrap();
-    assert_eq!(creation.changes.len(), 1);
-    assert_eq!(creation.changes[0].request, "startup");
-    assert_eq!(creation.changes[0].changes, initial.state);
+    let creation = directory.open().load_state().unwrap().unwrap();
+    assert_eq!(creation.last_trace, engine::TraceId(0));
+    assert_eq!(creation.source.unwrap().sequence, 1);
+    let mut builder = engine::persistence::StateBuilder::new(App::schema_description());
+    builder.apply(initial.state).unwrap();
+    assert_eq!(creation.state, builder.finish().unwrap());
     let live = start_journal_app(START, SEED, Arc::clone(&draw), Some(directory.open())).unwrap();
     let mut uninterrupted = start_replay_app(START, SEED).unwrap();
     let mut random = 17_u64;
@@ -501,7 +503,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
     );
     posts.row.fields.retain(|field| field.name != "editedAt");
     let mut journal = directory.open();
-    assert_eq!(journal.load().unwrap(), None);
+    assert_eq!(journal.load_state().unwrap(), None);
     journal
         .append(
             &former,
@@ -519,10 +521,11 @@ fn file_startup_checkpoints_an_added_optional_field() {
     let app = start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
     assert_eq!(app.snapshot().unwrap(), initial);
     drop(app);
-    let replay = directory.open().load().unwrap().unwrap();
-    assert_eq!(replay.schema, App::schema_description());
-    assert_eq!(replay.snapshot, Some(initial));
-    assert!(replay.changes.is_empty());
+    let replay = directory.open().load_state().unwrap().unwrap();
+    let mut builder = engine::persistence::StateBuilder::new(App::schema_description());
+    builder.apply(initial.state).unwrap();
+    assert_eq!(replay.state, builder.finish().unwrap());
+    assert_eq!(replay.last_trace, TraceId(1));
     assert_eq!(replay.source.unwrap().file, directory.0.join("log-2"));
     assert!(!directory.0.join("snap-2").exists());
 }
@@ -559,7 +562,7 @@ fn file_startup_preserves_typed_schema_and_promise_failures() {
             );
         }
         let mut journal = directory.open();
-        assert_eq!(journal.load().unwrap(), None);
+        assert_eq!(journal.load_state().unwrap(), None);
         journal
             .append(
                 &schema,

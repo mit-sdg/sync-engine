@@ -247,7 +247,7 @@ mod state_access {
                         Field {
                             name: "name".into(),
                             optional: false,
-                            atom: Atom::Value("Name".into()),
+                            atom: Atom::Value(format!("{instance}.{}", "Name")),
                             collection: None,
                             pair: None,
                             stages: vec![],
@@ -261,12 +261,15 @@ mod state_access {
                             stages: vec![],
                         },
                     ],
-                    unique: vec![vec!["name".into()]],
+                    unique: vec![vec![format!("{instance}.{}", "Categories.name")]],
                 },
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Items"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Item"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],

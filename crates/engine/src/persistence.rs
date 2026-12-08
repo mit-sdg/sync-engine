@@ -86,16 +86,8 @@ pub struct LogGrowth {
 
 /// The application's synchronous persistence boundary.
 pub trait Journal {
-    /// Loads an existing store, or returns `None` for a new store.
-    fn load(&mut self) -> Result<Option<Replay>, JournalError>;
-
-    /// Loads the latest stored state for startup.
-    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
-        self.load()
-            .map_err(LoadError::Journal)?
-            .map(Replay::into_loaded)
-            .transpose()
-    }
+    /// Loads and checks an existing store, or returns `None` for a new store.
+    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError>;
 
     /// Publishes a commit durably.
     ///
@@ -121,9 +113,15 @@ pub trait Journal {
 #[derive(Clone, Default)]
 pub struct MemoryJournal(std::rc::Rc<std::cell::RefCell<Option<Replay>>>);
 
+impl MemoryJournal {
+    pub fn replay(&self) -> Option<Replay> {
+        self.0.borrow().clone()
+    }
+}
+
 impl Journal for MemoryJournal {
-    fn load(&mut self) -> Result<Option<Replay>, JournalError> {
-        Ok(self.0.borrow().clone())
+    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
+        self.replay().map(Replay::into_loaded).transpose()
     }
 
     fn append(
@@ -180,6 +178,8 @@ pub enum LoadError {
 pub enum SchemaIssue {
     RemovedBlock(String),
     ChangedBlock(String),
+    ChangedIdentitySource(String),
+    ChangedStage(String),
     RemovedField(String),
     RequiredField(String),
     ChangedType(String),
@@ -201,6 +201,10 @@ impl fmt::Display for SchemaIssue {
         match self {
             Self::RemovedBlock(name) => write!(f, "Removed stored declaration {name}"),
             Self::ChangedBlock(name) => write!(f, "Changed kind of stored declaration {name}"),
+            Self::ChangedIdentitySource(name) => {
+                write!(f, "Changed identity source of stored declaration {name}")
+            }
+            Self::ChangedStage(name) => write!(f, "Changed definition of stored stage {name}"),
             Self::RemovedField(name) => write!(f, "Removed stored field {name}"),
             Self::RequiredField(name) => write!(f, "New required field {name}"),
             Self::ChangedType(name) => write!(f, "Changed type of stored field {name}"),

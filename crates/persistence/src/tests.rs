@@ -28,7 +28,7 @@ impl Directory {
     }
 
     fn journal(&self) -> Box<dyn Journal> {
-        open(&self.0).unwrap()
+        open(&self.0, OpenMode::CreateIfMissing).unwrap()
     }
 }
 
@@ -73,7 +73,7 @@ fn append(journal: &mut dyn Journal, number: u64) {
 
 fn populated(dir: &Directory, count: u64) -> Box<dyn Journal> {
     let mut journal = dir.journal();
-    assert_eq!(journal.load().unwrap(), None);
+    assert_eq!(journal.load_state().unwrap(), None);
     for number in 1..=count {
         append(journal.as_mut(), number);
     }
@@ -82,9 +82,13 @@ fn populated(dir: &Directory, count: u64) -> Box<dyn Journal> {
 
 fn last(dir: &Directory) -> u64 {
     dir.journal()
-        .load()
+        .load_state()
         .unwrap()
         .map_or(0, |replay| replay.last_trace.0 + 1)
+}
+
+fn counter(loaded: &LoadedState) -> u64 {
+    loaded.state.blocks["Example.Items"].counter.unwrap()
 }
 
 #[test]
@@ -99,15 +103,15 @@ fn every_cut_in_the_last_record_discards_only_that_record() {
     for end in start..bytes.len() {
         let data = cut.0.join("log-1");
         fs::write(&data, &bytes[..end]).unwrap();
-        let replay = cut.journal().load().unwrap().unwrap();
-        assert_eq!(replay.changes, vec![commit(1)], "cut at {end}");
+        let replay = cut.journal().load_state().unwrap().unwrap();
+        assert_eq!(counter(&replay), 1, "cut at {end}");
         assert_eq!(fs::metadata(data).unwrap().len() as usize, start);
     }
 }
 
 fn corrupt_at(dir: &Directory, filename: &str, offset: usize, sequence: u64) {
-    let error = dir.journal().load().unwrap_err();
-    let JournalError::Corrupt { at, .. } = error else {
+    let error = dir.journal().load_state().unwrap_err();
+    let LoadError::Journal(JournalError::Corrupt { at, .. }) = error else {
         panic!("{error}")
     };
     assert_eq!(at.file, dir.0.join(filename));
@@ -225,9 +229,10 @@ fn falls_back_to_previous_snapshot_and_retains_two_generations() {
     let last = damaged.len() - 1;
     damaged[last] ^= 1;
     fs::write(path, damaged).unwrap();
-    let replay = dir.journal().load().unwrap().unwrap();
-    assert_eq!(replay.snapshot, Some(snapshot(2)));
-    assert_eq!(replay.changes, vec![commit(3), commit(4)]);
+    let replay = dir.journal().load_state().unwrap().unwrap();
+    assert_eq!(replay.source.as_ref().unwrap().file, dir.0.join("snap-2"));
+    assert_eq!(replay.last_trace, TraceId(3));
+    assert_eq!(counter(&replay), 4);
 }
 
 #[test]
@@ -244,10 +249,11 @@ fn transition_checkpoint_is_retained_without_a_duplicate_snapshot() {
     drop(journal);
     assert!(!dir.0.join("snap-2").exists());
     assert!(!dir.0.join("log-3").exists());
-    let replay = dir.journal().load().unwrap().unwrap();
-    assert_eq!(replay.schema, new);
-    assert_eq!(replay.snapshot, Some(snapshot(2)));
-    assert_eq!(replay.changes, vec![commit(3)]);
+    let replay = dir.journal().load_state().unwrap().unwrap();
+    assert_eq!(replay.state.schema, new);
+    assert_eq!(replay.source.as_ref().unwrap().sequence, 2);
+    assert_eq!(replay.last_trace, TraceId(2));
+    assert_eq!(counter(&replay), 3);
 }
 
 #[test]
@@ -259,9 +265,9 @@ fn a_foreign_segment_or_a_missing_successor_refuses_to_load() {
         journal.checkpoint(&snapshot(1)).unwrap();
     }
     fs::copy(other.0.join("log-2"), dir.0.join("log-2")).unwrap();
-    let error = dir.journal().load().unwrap_err();
+    let error = dir.journal().load_state().unwrap_err();
     assert!(
-        matches!(error, JournalError::OtherStore { at } if at.file == dir.0.join("log-2") && at.offset == 0 && at.sequence == 2)
+        matches!(error, LoadError::Journal(JournalError::OtherStore { at }) if at.file == dir.0.join("log-2") && at.offset == 0 && at.sequence == 2)
     );
     fs::remove_file(dir.0.join("log-2")).unwrap();
     corrupt_at(&dir, "log-2", 0, 2);
@@ -429,8 +435,10 @@ fn crash_points(
             prepare(&dir);
             let layer = CrashDisk::new(&dir.0, boundary, after);
             let written = (|| {
-                let mut journal = FileJournal::open(&dir.0, layer.clone())?;
-                journal.load()?;
+                let mut journal =
+                    FileJournal::open(&dir.0, OpenMode::CreateIfMissing, layer.clone())
+                        .map_err(LoadError::Journal)?;
+                journal.load_state()?;
                 let result = perform(&mut journal);
                 if result.is_err() {
                     let calls = layer.calls.get();
@@ -444,7 +452,7 @@ fn crash_points(
                         "a fatal write or sync was retried"
                     );
                 }
-                result
+                result.map_err(LoadError::Journal)
             })()
             .is_ok();
             layer.crash(Unsynced::Discard);
@@ -466,8 +474,8 @@ fn crash_at_every_initial_publication_boundary() {
             let count = last(dir);
             assert!(count == 1 || (!written && count == 0));
             if count == 1 {
-                let replay = dir.journal().load().unwrap().unwrap();
-                assert_eq!(replay.changes, [commit(1)]);
+                let replay = dir.journal().load_state().unwrap().unwrap();
+                assert_eq!(counter(&replay), 1);
             }
         },
     );
@@ -481,8 +489,8 @@ fn crash_at_every_append_boundary() {
         |dir, written| {
             let count = last(dir);
             assert!(count == 2 || (!written && count == 1));
-            let replay = dir.journal().load().unwrap().unwrap();
-            assert_eq!(replay.changes, (1..=count).map(commit).collect::<Vec<_>>());
+            let replay = dir.journal().load_state().unwrap().unwrap();
+            assert_eq!(counter(&replay), count);
         },
     );
 }
@@ -507,8 +515,8 @@ fn crash_can_persist_a_prefix_zeros_or_garbage_from_an_unsynced_append() {
         drop(file);
         layer.crash(unsynced);
         assert!(fs::metadata(&path).unwrap().len() > good);
-        let replay = dir.journal().load().unwrap().unwrap();
-        assert_eq!(replay.changes, [commit(1), commit(2)]);
+        let replay = dir.journal().load_state().unwrap().unwrap();
+        assert_eq!(counter(&replay), 2);
         assert_eq!(fs::metadata(path).unwrap().len(), good);
     }
 }
@@ -526,18 +534,8 @@ fn crash_at_every_snapshot_and_pruning_boundary() {
         |journal| journal.checkpoint(&snapshot(3)),
         |dir, _| {
             assert_eq!(last(dir), 3);
-            let replay = dir.journal().load().unwrap().unwrap();
-            assert_eq!(
-                replay
-                    .changes
-                    .last()
-                    .map(|commit| commit.changes.as_slice())
-                    .or_else(|| replay
-                        .snapshot
-                        .as_ref()
-                        .map(|snapshot| snapshot.state.as_slice())),
-                Some(snapshot(3).state.as_slice()),
-            );
+            let replay = dir.journal().load_state().unwrap().unwrap();
+            assert_eq!(counter(&replay), 3);
         },
     );
 }
@@ -553,15 +551,15 @@ fn crash_at_every_schema_transition_boundary() {
         },
         |journal| journal.append(&new, &commit(2), Some(&snapshot(2))),
         |dir, written| {
-            let replay = dir.journal().load().unwrap().unwrap();
+            let replay = dir.journal().load_state().unwrap().unwrap();
             if replay.last_trace == TraceId(1) {
-                assert_eq!(replay.schema, new);
-                assert_eq!(replay.snapshot, Some(snapshot(2)));
+                assert_eq!(replay.state.schema, new);
+                assert_eq!(counter(&replay), 2);
             } else {
                 assert!(!written);
                 assert_eq!(replay.last_trace, TraceId(0));
-                assert_eq!(replay.schema, schema());
-                assert_eq!(replay.snapshot, Some(snapshot(1)));
+                assert_eq!(replay.state.schema, schema());
+                assert_eq!(counter(&replay), 1);
             }
         },
     );
@@ -780,13 +778,13 @@ fn recovering_again_after_crashing_between_truncation_and_sync() {
     fs::write(&path, &partial).unwrap();
 
     let layer = CrashDisk::new(&dir.0, 3, false);
-    let mut journal = FileJournal::open(&dir.0, layer.clone()).unwrap();
+    let mut journal = FileJournal::open(&dir.0, OpenMode::CreateIfMissing, layer.clone()).unwrap();
     assert!(matches!(
-        journal.load(),
-        Err(JournalError::Io {
+        journal.load_state(),
+        Err(LoadError::Journal(JournalError::Io {
             operation: "sync data",
             ..
-        })
+        }))
     ));
     assert_eq!(fs::read(&path).unwrap(), good);
     drop(journal);
@@ -972,7 +970,7 @@ fn snapshot_age_uses_the_earliest_commit_time_after_a_clock_correction() {
     let dir = Directory::new();
     let day = 86_400_000;
     let mut journal = dir.journal();
-    journal.load().unwrap();
+    journal.load_state().unwrap();
     for (number, now) in [(1, day * 7), (2, 0)] {
         let mut change = commit(number);
         change.now = now;
@@ -995,7 +993,7 @@ fn snapshot_age_uses_the_earliest_commit_time_after_a_clock_correction() {
 fn metadata_uses_the_exact_integer_encoding() {
     let dir = Directory::new();
     let mut journal = dir.journal();
-    journal.load().unwrap();
+    journal.load_state().unwrap();
     let mut change = commit(1);
     change.now = u64::MAX;
     change.trace = TraceId(u64::MAX - 1);
@@ -1008,5 +1006,8 @@ fn metadata_uses_the_exact_integer_encoding() {
     journal.append(&schema(), &change, None).unwrap();
     drop(journal);
     let mut journal = dir.journal();
-    assert_eq!(journal.load().unwrap().unwrap().changes, [change]);
+    let loaded = journal.load_state().unwrap().unwrap();
+    assert_eq!(loaded.last_trace, change.trace);
+    assert_eq!(journal.log_growth().unwrap().since, change.now);
+    assert_eq!(counter(&loaded), 1);
 }

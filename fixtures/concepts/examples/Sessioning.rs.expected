@@ -313,7 +313,7 @@ mod state_access {
                         Field {
                             name: "token".into(),
                             optional: false,
-                            atom: Atom::Value("Token".into()),
+                            atom: Atom::Value(format!("{instance}.{}", "Token")),
                             collection: None,
                             pair: None,
                             stages: vec![],
@@ -321,7 +321,7 @@ mod state_access {
                         Field {
                             name: "startedAt".into(),
                             optional: false,
-                            atom: Atom::Value("Time".into()),
+                            atom: Atom::Value(format!("{instance}.{}", "Time")),
                             collection: None,
                             pair: None,
                             stages: vec![],
@@ -329,18 +329,21 @@ mod state_access {
                         Field {
                             name: "expiresAt".into(),
                             optional: false,
-                            atom: Atom::Value("Time".into()),
+                            atom: Atom::Value(format!("{instance}.{}", "Time")),
                             collection: None,
                             pair: None,
                             stages: vec![],
                         },
                     ],
-                    unique: vec![vec!["token".into()]],
+                    unique: vec![vec![format!("{instance}.{}", "Sessions.token")]],
                 },
             });
             schema.blocks.push(Block {
                 name: format!("{instance}.{}", "Subjects"),
-                kind: BlockKind::Parameter(Collection::Set),
+                kind: BlockKind::Parameter {
+                    collection: Collection::Set,
+                    parameter: format!("{instance}.{}", "Subject"),
+                },
                 row: Row {
                     fields: vec![],
                     unique: vec![],
@@ -353,7 +356,7 @@ mod state_access {
                     fields: vec![Field {
                         name: "sessionLifetime".into(),
                         optional: false,
-                        atom: Atom::Value("Duration".into()),
+                        atom: Atom::Value(format!("{instance}.{}", "Duration")),
                         collection: None,
                         pair: None,
                         stages: vec![],

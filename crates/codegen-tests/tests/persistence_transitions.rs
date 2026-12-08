@@ -1,6 +1,6 @@
 use engine::{
     Fault, FaultKind, Promise, Store,
-    persistence::{Alias, Journal, LoadError, MemoryJournal, SchemaDescription},
+    persistence::{Alias, LoadError, MemoryJournal, SchemaDescription},
     wire::WireCx,
 };
 
@@ -117,7 +117,7 @@ fn open_new_build_with_aliases(
 
 #[test]
 fn a_new_generated_build_opens_and_checkpoints_additive_changes_and_aliases() {
-    let mut journal = write_old_build(&["One"]);
+    let journal = write_old_build(&["One"]);
     let (mut store, state, wire) = open_new_build(journal.clone()).unwrap();
     store
         .startup(2, 0, |flow| {
@@ -151,7 +151,7 @@ fn a_new_generated_build_opens_and_checkpoints_additive_changes_and_aliases() {
         .unwrap();
 
     let expected = store.snapshot(&wire).unwrap();
-    let replay = journal.load().unwrap().unwrap();
+    let replay = journal.replay().unwrap();
     assert_eq!(replay.snapshot.as_ref(), Some(&expected));
     assert!(replay.changes.is_empty());
     assert!(

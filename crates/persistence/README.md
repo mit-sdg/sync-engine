@@ -6,12 +6,16 @@ the journal. The crate is early and unpublished.
 
 ## Open a journal
 
-Call `persistence::open(directory)` and pass the returned
-`Box<dyn engine::persistence::Journal + Send>` to the generated
-`App::start`. The parent directory must already exist. A new data
-directory is created with owner-only permissions. Startup restores committed
+Call `persistence::open(directory, OpenMode::Existing)` and pass the
+returned `Box<dyn engine::persistence::Journal + Send>` to the generated
+`App::start`. Use `OpenMode::CreateIfMissing` to provision a store.
+The parent directory must already exist. A new data directory is
+created with owner-only permissions. Startup restores committed
 state, checks the application's promises, and publishes any startup
 changes. Request a snapshot with `app.checkpoint()?` between flows.
+Version 3 requires headers that record the identity source of parameter
+blocks and the declaration that owns each unique key component.
+Opening a version 2 directory returns `unsupported journal format version`.
 
 Run the read-only command against a store that has started at least once.
 
@@ -32,12 +36,12 @@ verification to fail. Verification can establish the copied prefix.
 A later commit or file absent from the whole copy leaves no evidence of
 its existence. Pass an independently recorded sequence to `--expect`
 to make a shorter copy fail verification. Verification also checks
-stored identity counters and sequence orders. The app checks its
+stored required singletons, identity counters, and sequence orders. The app checks its
 promises at startup. Keep backups private because they contain application state.
 
 ## Format and development
 
-- [Format version 2](FORMAT.md)
+- [Format version 3](FORMAT.md)
 - [Persistence design](../../notes/engine/08-persistence.md)
 - `cargo test -p persistence` runs the disk, crash, corruption, and command tests. Put Bun on `PATH` for the independent format reader.
 - `cargo test -p forum wire_replay` exercises the Commons fixtures with the file journal.

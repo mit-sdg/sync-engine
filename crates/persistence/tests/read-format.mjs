@@ -67,7 +67,7 @@ for (const file of ["log-1", "snap-1", "log-2"]) {
   const frames = read(file);
   const [number, header] = frames.next().value;
   assert.equal(number, BigInt(file.split("-")[1]));
-  assert.equal(header.version, 2);
+  assert.equal(header.version, 3);
   store ??= header.store;
   assert.equal(header.store, store);
   const previous = schema;

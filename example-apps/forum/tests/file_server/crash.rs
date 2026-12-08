@@ -5,7 +5,7 @@ use std::sync::{
 };
 
 use engine::{
-    persistence::{Change, ChangeSet},
+    persistence::{Change, StoredState},
     wire::Value as StoredValue,
 };
 
@@ -39,15 +39,6 @@ impl Write {
                 json!({ "target": anchor["post"], "kind": format!("kind-{index}") }),
             ),
             Self::Login => ("/api/auth/login", credentials()),
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Thread => "createThread",
-            Self::Reply => "replyToThread",
-            Self::Reaction => "addReaction",
-            Self::Login => "login",
         }
     }
 }
@@ -123,7 +114,8 @@ fn kill_under_load(
     jitter: Duration,
     anchor: &Value,
     cookie: &str,
-) -> Vec<Attempt> {
+    scratch: &Scratch,
+) -> (Vec<Attempt>, (usize, usize)) {
     let writes = [Write::Thread, Write::Reply, Write::Reaction, Write::Login];
     let ready = Barrier::new(writes.len() + 1);
     let killing = AtomicBool::new(false);
@@ -164,6 +156,7 @@ fn kill_under_load(
             })
         });
         drop(started);
+        let backup = scope.spawn(|| backup_during_load(scratch, anchor, &killing));
         ready.wait();
         let result: Result<Vec<_>, _> = (0..writes.len())
             .map(|_| first_acks.recv_timeout(TEST_DEADLINE))
@@ -174,31 +167,12 @@ fn kill_under_load(
         killing.store(true, Relaxed);
         server.kill();
         result.unwrap_or_else(|error| panic!("round {round}: {error}"));
-        workers
+        let attempts = workers
             .into_iter()
             .flat_map(|worker| worker.join().unwrap())
-            .collect()
+            .collect();
+        (attempts, backup.join().unwrap())
     })
-}
-
-fn row<'a>(commit: &'a ChangeSet, block: &str) -> (&'a str, &'a StoredValue) {
-    let mut rows = commit.changes.iter().filter_map(|change| match change {
-        Change::Row {
-            block: name,
-            id,
-            value,
-        } if name == block => Some((id.as_str(), value.as_ref().unwrap())),
-        _ => None,
-    });
-    let row = rows
-        .next()
-        .unwrap_or_else(|| panic!("{} omitted {block}", commit.request));
-    assert!(
-        rows.next().is_none(),
-        "{} wrote duplicate {block} rows",
-        commit.request
-    );
-    row
 }
 
 fn text<'a>(value: &'a StoredValue, field: &str) -> &'a str {
@@ -208,114 +182,270 @@ fn text<'a>(value: &'a StoredValue, field: &str) -> &'a str {
     text
 }
 
-fn verify_thread(write: Write, commit: &ChangeSet, input: &Value, anchor: &Value, user: &Value) {
-    let (post_id, post) = row(commit, "Posting.Posts");
-    assert_eq!(text(post, "content"), input["content"]);
-    assert_eq!(text(post, "author"), *user);
-    let (node_id, node) = row(commit, "Conversing.Nodes");
-    assert_eq!(text(node, "item"), post_id);
-    let conversation_id = if write == Write::Thread {
-        let (id, conversation) = row(commit, "Conversing.Conversations");
-        assert_eq!(text(conversation, "root"), node_id);
-        assert_eq!(node.required_field("parent").unwrap(), &StoredValue::Null);
-        id
-    } else {
-        assert!(!commit.changes.iter().any(|change| matches!(
-            change, Change::Row { block, .. } if block == "Conversing.Conversations"
-        )));
-        assert_eq!(text(node, "parent"), anchor["node"]);
-        anchor["conversation"].as_str().unwrap()
-    };
-    assert_eq!(text(node, "conversation"), conversation_id);
-    assert_eq!(row(commit, "Formatting.Targets").0, post_id);
-    assert_eq!(text(row(commit, "Linking.LinkLists").1, "source"), post_id);
-    assert_eq!(text(row(commit, "Revising.Revisions").1, "item"), post_id);
-    let (_, tracking) = row(commit, "Tracking.Registrations");
-    assert_eq!(text(tracking, "item"), post_id);
-    assert_eq!(text(tracking, "scope"), conversation_id);
+fn rows<'a>(
+    state: &'a StoredState,
+    block: &str,
+) -> impl Iterator<Item = (&'a str, &'a StoredValue)> {
+    state.blocks[block]
+        .rows
+        .iter()
+        .map(|(id, row)| (id.as_str(), row))
 }
 
-fn verify_commits(
+fn one_row<'a>(
+    state: &'a StoredState,
+    block: &str,
+    matches: impl Fn(&str, &StoredValue) -> bool,
+) -> Option<(&'a str, &'a StoredValue)> {
+    let mut found = rows(state, block).filter(|(id, row)| matches(id, row));
+    let row = found.next();
+    assert!(found.next().is_none(), "duplicate effect in {block}");
+    row
+}
+
+fn verify_post(
+    state: &StoredState,
+    post: (&str, &StoredValue),
+    answer: Option<&Value>,
+    anchor: Option<&Value>,
+    user: &Value,
+) {
+    let (post_id, post) = post;
+    assert_eq!(text(post, "author"), *user);
+    let (node_id, node) = one_row(state, "Conversing.Nodes", |_, row| {
+        text(row, "item") == post_id
+    })
+    .unwrap();
+    let conversation = text(node, "conversation");
+    if let Some(anchor) = anchor {
+        assert_eq!(conversation, anchor["conversation"]);
+        assert_eq!(text(node, "parent"), anchor["node"]);
+    } else {
+        let row = &state.blocks["Conversing.Conversations"].rows[conversation];
+        assert_eq!(text(row, "root"), node_id);
+        assert_eq!(node.required_field("parent").unwrap(), &StoredValue::Null);
+    }
+    if let Some(answer) = answer {
+        assert_eq!(node_id, answer["node"]);
+        assert_eq!(post_id, answer["post"]);
+        if anchor.is_none() {
+            assert_eq!(conversation, answer["conversation"]);
+        }
+    }
+    assert!(
+        state.blocks["Formatting.Targets"]
+            .rows
+            .contains_key(post_id)
+    );
+    one_row(state, "Linking.LinkLists", |_, row| {
+        text(row, "source") == post_id
+    })
+    .unwrap();
+    one_row(state, "Revising.Revisions", |_, row| {
+        text(row, "item") == post_id
+    })
+    .unwrap();
+    let (_, tracking) = one_row(state, "Tracking.Registrations", |_, row| {
+        text(row, "item") == post_id
+    })
+    .unwrap();
+    assert_eq!(text(tracking, "scope"), conversation);
+}
+
+fn journal_files(directory: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let name = entry?.file_name();
+        let text = name.to_string_lossy();
+        if text.starts_with("log-") || text.starts_with("snap-") {
+            files.push(name.into());
+        }
+    }
+    files.sort_unstable();
+    Ok(files)
+}
+
+fn copy_journal(source: &Path, destination: &Path) -> std::io::Result<bool> {
+    let files = journal_files(source)?;
+    fs::DirBuilder::new().mode(0o700).create(destination)?;
+    for name in &files {
+        let to = destination.join(name);
+        match fs::copy(source.join(name), &to) {
+            Ok(_) => fs::File::open(&to)?.sync_all()?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+    }
+    fs::File::open(destination)?.sync_all()?;
+    Ok(journal_files(source)? == files)
+}
+
+fn has_snapshot(files: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .any(|name| name.to_string_lossy().starts_with("snap-"))
+}
+
+fn backup_during_load(scratch: &Scratch, anchor: &Value, killing: &AtomicBool) -> (usize, usize) {
+    let mut verified = 0;
+    let mut with_snapshot = 0;
+    let live = scratch.data();
+    while !killing.load(Relaxed) && with_snapshot == 0 {
+        let copy = Scratch::new("live-backup");
+        let data = copy.data();
+        let files = journal_files(&live).unwrap();
+        if copy_journal(&live, &data).unwrap() {
+            let loaded = persistence::open(&data, OpenMode::Existing)
+                .unwrap()
+                .load_state()
+                .unwrap()
+                .unwrap();
+            assert!(
+                loaded.state.blocks["Posting.Posts"]
+                    .rows
+                    .contains_key(anchor["post"].as_str().unwrap())
+            );
+            let app = forum::start_with_journal(
+                forum::Computing::new("http://localhost:8080".into(), None),
+                0,
+                0,
+                |_| Err(engine::EntropyUnavailable),
+                Some(persistence::open(&data, OpenMode::Existing).unwrap()),
+            )
+            .unwrap();
+            assert!(app.snapshot().unwrap().state.iter().any(|change| {
+                matches!(change, Change::Row { block, id, value: Some(_) } if block == "Posting.Posts" && *id == anchor["post"])
+            }));
+            verified += 1;
+            if has_snapshot(&files) && loaded.source.unwrap().sequence > 1 {
+                with_snapshot += 1;
+            }
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    (verified, with_snapshot)
+}
+
+#[derive(Default)]
+struct Counts {
+    posts: usize,
+    threads: usize,
+    reactions: usize,
+    sessions: u64,
+}
+
+fn verify_recovered_state(
     scratch: &Scratch,
-    previous: &mut usize,
-    round: usize,
+    counts: &mut Counts,
     attempts: &[Attempt],
     anchor: &Value,
     user: &Value,
+    cookie: &str,
 ) {
     let copy = Scratch::new("kill-audit");
-    fs::create_dir(copy.data()).unwrap();
-    for file in fs::read_dir(scratch.data()).unwrap() {
-        let file = file.unwrap();
-        fs::copy(file.path(), copy.data().join(file.file_name())).unwrap();
-    }
-    let replay = persistence::open(copy.data())
-        .unwrap()
-        .load()
-        .unwrap()
-        .unwrap();
-    assert!(replay.snapshot.is_none());
-    let commits = &replay.changes[*previous..];
-    *previous = replay.changes.len();
-    for write in [Write::Thread, Write::Reply, Write::Reaction, Write::Login] {
-        let mut commits = commits
-            .iter()
-            .filter(|commit| commit.request == write.name());
-        if write == Write::Thread {
-            verify_thread(
-                write,
-                commits.next().unwrap(),
-                &json!({"content": format!("Anchor {round}")}),
-                anchor,
-                user,
-            );
-        }
-        if round == 0 && write == Write::Login {
-            row(commits.next().unwrap(), "Sessioning.Sessions");
-        }
-        for attempt in attempts.iter().filter(|attempt| attempt.write == write) {
-            let Some(commit) = commits.next() else {
-                assert!(attempt.response.is_none(), "missing acknowledged {write:?}");
-                continue;
-            };
-            match write {
-                Write::Thread | Write::Reply => {
-                    verify_thread(write, commit, &attempt.input, anchor, user)
-                }
-                Write::Reaction => {
-                    let (_, reaction) = row(commit, "Reacting.Reactions");
-                    assert_eq!(text(reaction, "kind"), attempt.input["kind"]);
-                    assert_eq!(text(reaction, "target"), attempt.input["target"]);
-                    assert_eq!(text(reaction, "reactor"), *user);
-                }
-                Write::Login => {
-                    let (_, session) = row(commit, "Sessioning.Sessions");
-                    assert_eq!(text(session, "user"), *user);
-                    if let Some(response) = &attempt.response {
-                        assert_eq!(
-                            text(session, "token"),
-                            response.cookie().split_once('=').unwrap().1
-                        );
-                    }
+    assert!(copy_journal(&scratch.data(), &copy.data()).unwrap());
+    let mut journal = persistence::open(copy.data(), OpenMode::Existing).unwrap();
+    let state = journal.load_state().unwrap().unwrap().state;
+
+    let post_id = anchor["post"].as_str().unwrap();
+    let post = &state.blocks["Posting.Posts"].rows[post_id];
+    verify_post(&state, (post_id, post), Some(anchor), None, user);
+    counts.posts += 1;
+    counts.threads += 1;
+    for attempt in attempts {
+        let answer = attempt.response.as_ref().map(|response| &response.json);
+        match attempt.write {
+            Write::Thread | Write::Reply => {
+                let found = one_row(&state, "Posting.Posts", |_, row| {
+                    text(row, "content") == attempt.input["content"]
+                });
+                if let Some(post) = found {
+                    let parent = (attempt.write == Write::Reply).then_some(anchor);
+                    verify_post(&state, post, answer, parent, user);
+                    counts.posts += 1;
+                    counts.threads += usize::from(attempt.write == Write::Thread);
+                } else {
+                    assert!(answer.is_none(), "missing acknowledged post");
                 }
             }
+            Write::Reaction => {
+                let found = one_row(&state, "Reacting.Reactions", |_, row| {
+                    text(row, "target") == anchor["post"]
+                        && text(row, "kind") == attempt.input["kind"]
+                });
+                if let Some((id, row)) = found {
+                    assert_eq!(text(row, "reactor"), *user);
+                    if let Some(answer) = answer {
+                        assert_eq!(id, answer["reaction"]);
+                    }
+                    counts.reactions += 1;
+                } else {
+                    assert!(answer.is_none(), "missing acknowledged reaction");
+                }
+            }
+            Write::Login => {}
         }
-        assert!(
-            commits.next().is_none(),
-            "extra {write:?} commit in round {round}"
-        );
     }
+    for block in [
+        "Posting.Posts",
+        "Conversing.Nodes",
+        "Formatting.Targets",
+        "Linking.LinkLists",
+        "Revising.Revisions",
+        "Tracking.Registrations",
+    ] {
+        assert_eq!(rows(&state, block).count(), counts.posts, "{block}");
+    }
+    assert_eq!(
+        rows(&state, "Conversing.Conversations").count(),
+        counts.threads
+    );
+    assert_eq!(rows(&state, "Reacting.Reactions").count(), counts.reactions);
+
+    let mut sessions: Vec<_> = rows(&state, "Sessioning.Sessions")
+        .map(|(id, row)| (id.rsplit_once('~').unwrap().1.parse::<u64>().unwrap(), row))
+        .filter(|(number, row)| {
+            *number > counts.sessions && text(row, "token") != cookie.split_once('=').unwrap().1
+        })
+        .collect();
+    sessions.sort_unstable_by_key(|(number, _)| *number);
+    let mut sessions = sessions.into_iter();
+    for attempt in attempts
+        .iter()
+        .filter(|attempt| attempt.write == Write::Login)
+    {
+        if let Some((_, row)) = sessions.next() {
+            assert_eq!(text(row, "user"), *user);
+            if let Some(response) = &attempt.response {
+                assert_eq!(
+                    text(row, "token"),
+                    response.cookie().split_once('=').unwrap().1
+                );
+            }
+        } else {
+            assert!(attempt.response.is_none(), "missing acknowledged session");
+        }
+    }
+    assert!(sessions.next().is_none(), "extra session");
+    counts.sessions = state.blocks["Sessioning.Sessions"].counter.unwrap();
 }
 
 fn crash_rounds(rounds: usize, mut random: u64) {
     let scratch = Scratch::new("kills");
-    // Keep the request records across rounds so each attempt can be checked.
-    let mut server = Server::spawn(&scratch, u64::MAX, Some(&setup_verifier()));
+    const SNAPSHOT_LOG_BYTES: u64 = 3_000;
+    let mut server = Server::spawn(
+        &scratch,
+        SNAPSHOT_LOG_BYTES,
+        Some(&setup_verifier()),
+        OpenMode::CreateIfMissing,
+    );
     let mut client = server.ready(&scratch);
     let user = register(&client);
     let cookie = client.post("/api/auth/login", None, credentials()).cookie();
     let mut checked = Vec::new();
-    let mut previous = 0;
+    let mut counts = Counts::default();
+    let mut backups = 0;
+    let mut checkpoint_backups = 0;
     for round in 0..rounds {
         let anchor = client
             .post(
@@ -326,8 +456,18 @@ fn crash_rounds(rounds: usize, mut random: u64) {
             .json;
 
         random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
-        let jitter = Duration::from_micros(1_000 + (random >> 32) % 80_000);
-        let attempts = kill_under_load(&mut server, client.addr, round, jitter, &anchor, &cookie);
+        let jitter = Duration::from_millis(200 + (random >> 32) % 2_501);
+        let (attempts, (verified, with_snapshot)) = kill_under_load(
+            &mut server,
+            client.addr,
+            round,
+            jitter,
+            &anchor,
+            &cookie,
+            &scratch,
+        );
+        backups += verified;
+        checkpoint_backups += with_snapshot;
         assert!(
             attempts
                 .iter()
@@ -335,8 +475,8 @@ fn crash_rounds(rounds: usize, mut random: u64) {
                 .count()
                 >= 4
         );
-        verify_commits(&scratch, &mut previous, round, &attempts, &anchor, &user);
-        server = Server::spawn(&scratch, u64::MAX, None);
+        verify_recovered_state(&scratch, &mut counts, &attempts, &anchor, &user, &cookie);
+        server = Server::spawn(&scratch, SNAPSHOT_LOG_BYTES, None, OpenMode::Existing);
         // Readiness follows startup's full promise check and the pending after runs.
         client = server.ready(&scratch);
         for attempt in &attempts {
@@ -354,7 +494,19 @@ fn crash_rounds(rounds: usize, mut random: u64) {
         .flat_map(|(_, attempts)| attempts)
         .filter(|attempt| attempt.response.is_some())
         .count();
-    eprintln!("Verified {total} acknowledged writes over {rounds} SIGKILLs");
+    let snapshots = scratch.log().matches("Forum snapshot saved").count();
+    assert!(snapshots >= 2, "kill test did not exercise snapshots");
+    assert!(
+        !scratch.data().join("log-1").exists(),
+        "kill test did not exercise pruning"
+    );
+    assert!(
+        checkpoint_backups >= 2,
+        "live backups did not exercise retained checkpoints"
+    );
+    eprintln!(
+        "Verified {total} acknowledged writes over {rounds} SIGKILLs and {snapshots} snapshots. Restored {backups} live backups, {checkpoint_backups} from checkpoints"
+    );
 }
 
 #[test]

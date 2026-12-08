@@ -114,13 +114,23 @@ to order query results.
 ## Serve the forum
 
 Choose a data directory on local disk. Its parent must already exist and
-be writable by the server account. The server creates a missing directory
-with owner-only permissions. For an existing directory, give the server
-account ownership and set mode `0700`.
+be writable by the server account. Provision a store on its first start.
+
+```sh
+FORUM_DATA_DIR=./forum-data FORUM_CREATE_STORE=1 cargo run -p forum --bin serve
+```
+
+The server creates a missing directory with owner-only permissions. For a
+directory you create yourself, give the server account ownership and set
+mode `0700`. Omit the creation setting on subsequent starts.
 
 ```sh
 FORUM_DATA_DIR=./forum-data cargo run -p forum --bin serve
 ```
+
+Startup reports the store directory and whether it created a store or
+loaded one through a given sequence. A missing or empty data directory
+requires the creation setting.
 
 ```sh
 curl --json '{}' http://localhost:8080/api/forum
@@ -137,6 +147,7 @@ startup and loses its state on exit.
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
 | `FORUM_DATA_DIR` | Required for persistence | Local data directory |
+| `FORUM_CREATE_STORE` | Unset | Set to `1` when provisioning a store |
 | `FORUM_IN_MEMORY` | Unset | Set to `1` to run with temporary state and no data directory |
 | `FORUM_SNAPSHOT_LOG_BYTES` | `64000000` | Snapshot threshold in committed log bytes since the last snapshot. Must be positive |
 | `FORUM_BIND` | `127.0.0.1:8080` | Socket address to listen on |
@@ -193,33 +204,71 @@ can stay running. Run these commands from the repository root with
 (
   set -eu
   umask 077
+  journal_files() (
+    cd "$1"
+    for file in log-* snap-*; do
+      case "${file#*-}" in
+        ''|*[!0-9]*) continue ;;
+      esac
+      if [ -f "$file" ]; then
+        printf '%s\n' "$file"
+      fi
+    done
+  )
   report=$(cargo run -q -p persistence -- verify ./forum-data)
   expected=${report#Recoverable through sequence }
   case "$expected" in
     ''|*[!0-9]*) exit 1 ;;
   esac
+  files=$(journal_files ./forum-data)
   mkdir -m 700 ./forum-backup
-  cp -R ./forum-data/. ./forum-backup/
-  cargo run -q -p persistence -- verify ./forum-backup --expect "$expected"
+  for file in $files; do
+    cp "./forum-data/$file" "./forum-backup/$file"
+  done
+  if [ "$files" != "$(journal_files ./forum-data)" ]; then
+    echo "A snapshot changed the file list during the copy. Retry with a fresh destination." >&2
+    exit 1
+  fi
+  report=$(cargo run -q -p persistence -- verify ./forum-backup --expect "$expected")
+  sequence=${report#Recoverable through sequence }
+  case "$sequence" in
+    ''|*[!0-9]*) exit 1 ;;
+  esac
+  printf '%s\n' "$sequence" > ./forum-backup/SEQUENCE
+  sync
+  printf 'Backup complete through sequence %s\n' "$sequence"
 )
 ```
 
-Keep the backup private because it contains user data, password verifiers,
-and session tokens. A live copy can capture a torn append or race with
-snapshot publication and removal of old files. If any command fails, retry
-into a fresh directory. If the race recurs, stop the server and copy again.
+The copy includes only numbered log and snapshot files, which excludes
+`LOCK` and staging files such as `.pending`. Keep the backup private
+because it contains user data, password verifiers, and session tokens.
+A live copy can capture a torn append. Snapshot publication can also
+remove files while they're being copied. If a snapshot runs during the
+copy or any command fails, retry into a fresh directory. If the race
+recurs, stop the server and copy again.
 
-To restore, verify the backup and copy it into a fresh directory on local
-disk owned by the server account. Stop the old server and wait for it to
+To restore, copy the journal files into a fresh directory on local disk
+owned by the server account. Verify the restored directory against the
+sequence saved with the backup. Stop the old server and wait for it to
 exit before starting the replacement. The process lock covers one directory.
 
 ```sh
 (
   set -eu
   umask 077
-  cargo run -q -p persistence -- verify ./forum-backup
+  sequence=$(cat ./forum-backup/SEQUENCE)
   mkdir -m 700 ./forum-restored
-  cp -R ./forum-backup/. ./forum-restored/
+  for file in ./forum-backup/log-* ./forum-backup/snap-*; do
+    name=${file##*/}
+    case "${name#*-}" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    if [ -f "$file" ]; then
+      cp "$file" ./forum-restored/
+    fi
+  done
+  cargo run -q -p persistence -- verify ./forum-restored --expect "$sequence"
   FORUM_DATA_DIR=./forum-restored cargo run -p forum --bin serve
 )
 ```
@@ -231,14 +280,29 @@ with a sequence from that backup. This prints JSON for inspection.
 
 ### Deployment
 
+Run the server under a supervisor. With systemd, use `Restart=on-failure`
+and set `TimeoutStopSec` long enough for the writer to drain after SIGTERM.
+The example below gives the writer 90 seconds to drain.
+
+```ini
+[Service]
+ExecStart=/srv/forum/serve
+Environment=FORUM_DATA_DIR=/srv/forum/data
+Restart=on-failure
+TimeoutStopSec=90s
+```
+
 Back up and verify the store before deploying a schema change. Stop the old
 server and wait for it to exit before starting the new one. Check
 `GET /health/ready` after starting. Startup replays durable changes and
-checks the application's promises before readiness.
+checks the application's promises before readiness. Check the journal
+format before upgrading a binary. Version 3 refuses version 2 stores.
+See the [journal format](../../crates/persistence/FORMAT.md).
 
 The server accepts additive stored schema changes such as a new set,
-optional field, or classification value, and renames covered by declared
-aliases. It checkpoints a changed schema before serving requests.
+optional field, classification value, or identity origin, and renames covered
+by declared aliases. Added unique keys and containment rules are checked
+against the restored state. It checkpoints a changed schema before serving requests.
 The old binary refuses the newer schema. To roll back after that checkpoint,
 restore the pre-deploy backup and start the old binary against the restored
 directory. The restored store contains writes through the backup's sequence.
@@ -253,12 +317,23 @@ directory. The restored store contains writes through the backup's sequence.
 - For corruption or promise errors, preserve the directory and diagnostic.
   A verified backup can be restored into a fresh directory.
 
-### Recover the prefix before a damaged log record
+### Recover from a damaged log record
 
 The diagnostic for a damaged middle record gives the log file, byte offset,
-and sequence. To keep the preceding records, stop the server and work on a
-private copy of the whole data directory. This procedure discards the
-damaged record and everything after it from the copy.
+and sequence. Stop the server and work on a private copy of the whole data directory.
+Keep the original for retrying.
+
+If the damage is at or before the newest snapshot, try recovering from
+that snapshot first. Move the older generation out of the copy. Keep the
+newest `snap-N` and the log segments starting with `log-(N+1)`. Verify the
+copy with `verify --expect N` (use the last known good sequence if it is
+higher). For example, with `snap-2`, `log-3`, `snap-4`, and `log-5`,
+damage at sequence 3 is covered by `snap-4`. Move out `snap-2` and
+`log-3`. If `log-5` is intact through sequence 6, the recovered store
+includes sequence 6.
+
+If no valid snapshot covers the damage, start with a fresh copy. The
+following steps discard the damaged record and everything after it.
 
 1. Set `log` to the named log file **in the copy** and `offset` to the reported
    byte offset. Cut the file with `truncate -s "$offset" "$log"`.
@@ -338,10 +413,12 @@ See the [engine README](../../crates/engine/README.md) for flows and the
 
 Run the binary crash tests with `cargo test -p forum --test file_server`.
 The default run uses 30 SIGKILL rounds while concurrent clients create
-threads, reply, react, and sign in. Each replacement server must reach
-readiness. The test checks acknowledged responses through the API, counts their effects,
-and checks whether interrupted requests took effect in full. It checks the
-acknowledged responses again after the last restart. The operating system's
+threads, reply, react, and sign in. A 3,000-byte snapshot threshold exercises
+publication and pruning. The test restores live backups taken under load,
+including backups with snapshots. Each replacement server must reach
+readiness. The test checks acknowledged responses through the API, counts
+their effects, and checks whether interrupted requests took effect in full.
+It checks the acknowledged responses again after the last restart. The operating system's
 page cache survives `SIGKILL`, so this test cannot detect a missing `fsync`.
 The persistence crash-disk tests exercise syncing. Use this command for the
 300-round soak.

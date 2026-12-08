@@ -81,9 +81,18 @@ impl<T: Clone + 'static> AfterQueue<T> {
     pub fn describe(schema: &mut crate::persistence::SchemaDescription) {
         use crate::persistence::{Block, BlockKind, Collection, Row};
 
+        schema
+            .parameters
+            .push(("$after.Run".into(), vec!["$after.pending".into()]));
         for (name, kind) in [
             ("$after.pending", BlockKind::Owned(Collection::Seq)),
-            ("$after.failed", BlockKind::Parameter(Collection::Seq)),
+            (
+                "$after.failed",
+                BlockKind::Parameter {
+                    collection: Collection::Seq,
+                    parameter: "$after.Run".into(),
+                },
+            ),
         ] {
             schema.blocks.push(Block {
                 name: name.into(),
