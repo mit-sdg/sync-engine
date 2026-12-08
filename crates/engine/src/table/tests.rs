@@ -168,3 +168,74 @@ fn allocation_defenses_return_an_unissued_identity() {
         FaultKind::NoReservation,
     );
 }
+
+#[test]
+fn inconsistent_order_edits_fault_the_flow_before_appending() {
+    use crate::{
+        persistence::{Block, BlockKind, Collection, MemoryJournal, SchemaDescription},
+        wire::WireCx,
+    };
+
+    const BLOCK: &str = "Example.Things";
+    let mut store = Store::new().unwrap();
+    let things = table(&mut store, TableSource::Owned);
+    let mut wire = WireCx::default();
+    let origin = things.origin().unwrap();
+    wire.register_origin(BLOCK, origin).unwrap();
+    things.persist(&mut store, BLOCK);
+    let schema = SchemaDescription {
+        blocks: vec![Block {
+            name: BLOCK.into(),
+            kind: BlockKind::Owned(Collection::Seq),
+            row: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let journal = MemoryJournal::default();
+    let mut store = store
+        .open_journal(Box::new(journal.clone()), &wire, schema, &[])
+        .unwrap();
+    let [a, b] = store
+        .startup(0, 0, |flow| {
+            let mut rows = things.tx(flow);
+            Ok::<_, ()>([rows.add(1), rows.add(2)])
+        })
+        .unwrap();
+    let durable = journal.replay().unwrap();
+
+    for duplicate in [true, false] {
+        let result = store.flow(0, 0, |flow| {
+            let c = origin.allocate(flow).unwrap();
+            things.put(flow, c, Some(Entry::Filled(3)), false);
+            if duplicate {
+                things.order.unwrap().append(flow, a);
+            } else {
+                things.put(flow, b, None, false);
+            }
+            Ok::<_, ()>(())
+        });
+        let Err(Failure::Fault(fault)) = result else {
+            panic!("inconsistent order committed");
+        };
+        assert_eq!(fault.kind, FaultKind::Journal);
+        assert!(matches!(
+            fault.persistence_error(),
+            Some(crate::persistence::LoadError::State { block, detail })
+            if block == BLOCK && detail.contains(if duplicate { "absent member" } else { "row membership" })
+        ));
+        assert_eq!(journal.replay().unwrap(), durable);
+        store
+            .read(0, |flow| {
+                let rows = things.read(flow);
+                assert_eq!(rows.iter().collect::<Vec<_>>(), [a, b]);
+                assert_eq!(rows.get(b), Some(&2));
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+    }
+
+    store
+        .flow(0, 0, |flow| Ok::<_, ()>(things.tx(flow).add(4)))
+        .unwrap();
+    assert_eq!(journal.replay().unwrap().last_sequence, 2);
+}

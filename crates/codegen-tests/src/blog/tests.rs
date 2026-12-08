@@ -1315,9 +1315,9 @@ fn failed_after_history_survives_a_retired_reaction_and_reused_trace() {
                 request: "startup".into(),
                 now: 1,
                 trace: engine::TraceId(0),
-                changes: snapshot.state,
+                changes: Vec::new(),
             },
-            None,
+            Some(&snapshot),
         )
         .unwrap();
     history.sync().unwrap();

@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     sync::{
         Mutex, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -11,8 +11,9 @@ use super::{
     state::verify_parameter_origin,
 };
 use crate::{
-    Fault, FaultKind, Flow, Key, Origin, Ref, Relations, TraceId,
+    Fault, FaultKind, Flow, Key, Origin, Relations, TraceId,
     application::PENDING_AFTER,
+    savepoint::SlotWrites,
     serving::CommitSequences,
     wire::{BadInput, Value, WireCx},
 };
@@ -31,25 +32,23 @@ pub(crate) struct Storage {
 
 pub(crate) enum Selection {
     All,
-    Written(BTreeMap<usize, BTreeSet<Option<Ref>>>),
+    Create(BTreeMap<usize, SlotWrites>),
+    Written(BTreeMap<usize, SlotWrites>),
 }
 
 impl Selection {
     pub(crate) fn selected(&self, slot: usize) -> bool {
         match self {
-            Self::All => true,
+            Self::All | Self::Create(_) => true,
             Self::Written(slots) => slots.contains_key(&slot),
         }
     }
 
-    pub(crate) fn rows(&self, slot: usize) -> impl Iterator<Item = Ref> + '_ {
+    pub(crate) fn writes(&self, slot: usize) -> Option<&SlotWrites> {
         match self {
             Self::All => None,
-            Self::Written(slots) => slots.get(&slot),
+            Self::Create(slots) | Self::Written(slots) => slots.get(&slot),
         }
-        .into_iter()
-        .flatten()
-        .filter_map(|id| *id)
     }
 }
 
@@ -178,10 +177,10 @@ impl Persistence {
         request: &str,
     ) -> Result<(), Fault> {
         let startup = &self.startup;
+        let mut slots = flow.journal.written();
         let selection = if matches!(startup, Startup::Create) {
-            Selection::All
+            Selection::Create(slots)
         } else {
-            let mut slots = flow.journal.written();
             for origin in storage.iter().filter_map(|entry| entry.owned) {
                 let slot = origin.counter.index;
                 if flow.slot(origin.counter) != self.counters.get(&slot) {

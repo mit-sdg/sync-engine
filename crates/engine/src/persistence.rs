@@ -2,6 +2,7 @@
 
 mod error;
 mod memory;
+mod order;
 mod parameters;
 mod replay;
 mod schema;
@@ -12,6 +13,8 @@ use std::{error::Error, fmt};
 
 pub use error::{JournalError, JournalLocation};
 pub use memory::MemoryJournal;
+pub use order::OrderEdit;
+pub(crate) use order::{OrderMembership, check_permutation};
 pub(crate) use replay::restore;
 pub(crate) use schema::renamed;
 pub use schema::{
@@ -38,6 +41,10 @@ pub enum Change {
         block: String,
         value: Option<Value>,
     },
+    OrderEdits {
+        block: String,
+        edits: Vec<OrderEdit>,
+    },
     Order {
         block: String,
         members: Vec<String>,
@@ -50,6 +57,7 @@ impl Change {
             Self::Counter { block, .. }
             | Self::Row { block, .. }
             | Self::Singleton { block, .. }
+            | Self::OrderEdits { block, .. }
             | Self::Order { block, .. } => block,
         }
     }

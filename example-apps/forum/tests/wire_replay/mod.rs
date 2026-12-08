@@ -12,7 +12,11 @@ use std::{
 };
 
 use crate::generated::{App, REQUESTS};
-use engine::{EntropyUnavailable, Fault, Request, persistence::Journal, wire::Value};
+use engine::{
+    EntropyUnavailable, Fault, Request,
+    persistence::{Change, Journal, OrderEdit, Snapshot},
+    wire::Value,
+};
 use serde_json::Value as Json;
 
 #[path = "direct.rs"]
@@ -345,6 +349,29 @@ impl Drop for JournalDirectory {
     }
 }
 
+fn creation_changes(snapshot: Snapshot) -> Vec<Change> {
+    snapshot
+        .state
+        .into_iter()
+        .filter_map(|change| match change {
+            Change::Order { members, .. } if members.is_empty() => None,
+            Change::Order { block, members } => Some(Change::OrderEdits {
+                block,
+                edits: members
+                    .into_iter()
+                    .enumerate()
+                    .map(|(to, id)| OrderEdit {
+                        id,
+                        from: None,
+                        to: Some(to),
+                    })
+                    .collect(),
+            }),
+            change => Some(change),
+        })
+        .collect()
+}
+
 fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
     let draw = Arc::default();
     let directory = JournalDirectory::new("journal");
@@ -356,7 +383,7 @@ fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
     assert_eq!(creation.last_trace, engine::TraceId(0));
     assert_eq!(creation.source.unwrap().sequence, 1);
     let mut builder = engine::persistence::StateBuilder::new(App::schema_description());
-    builder.apply(initial.state).unwrap();
+    builder.apply_snapshot(initial.state).unwrap();
     assert_eq!(creation.state, builder.finish().unwrap());
     let live = start_journal_app(START, SEED, Arc::clone(&draw), Some(directory.open())).unwrap();
     let mut uninterrupted = start_replay_app(START, SEED).unwrap();
@@ -512,7 +539,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
                 request: "startup".into(),
                 now: START,
                 trace: TraceId(0),
-                changes: initial.state.clone(),
+                changes: creation_changes(initial.clone()),
             },
             None,
         )
@@ -525,7 +552,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
     drop(app);
     let replay = directory.open().load_state().unwrap().unwrap();
     let mut builder = engine::persistence::StateBuilder::new(App::schema_description());
-    builder.apply(initial.state).unwrap();
+    builder.apply_snapshot(initial.state).unwrap();
     assert_eq!(replay.state, builder.finish().unwrap());
     assert_eq!(replay.last_trace, TraceId(1));
     assert_eq!(replay.source.unwrap().file, directory.0.join("log-2"));
@@ -536,7 +563,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
 fn file_startup_preserves_typed_schema_and_promise_failures() {
     use engine::{
         FaultKind, Promise, TraceId,
-        persistence::{Block, BlockKind, Change, ChangeSet, Collection, LoadError, SchemaIssue},
+        persistence::{Block, BlockKind, ChangeSet, Collection, LoadError, SchemaIssue},
     };
 
     for incompatible in [true, false] {
@@ -573,7 +600,7 @@ fn file_startup_preserves_typed_schema_and_promise_failures() {
                     request: "startup".into(),
                     now: START,
                     trace: TraceId(0),
-                    changes: snapshot.state,
+                    changes: creation_changes(snapshot),
                 },
                 None,
             )

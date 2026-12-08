@@ -7,8 +7,8 @@ use std::{
 use engine::{
     TraceId,
     persistence::{
-        JournalError, JournalLocation, LoadError, LoadedState, LogGrowth, SchemaDescription,
-        Snapshot, StateBuilder,
+        Change, JournalError, JournalLocation, LoadError, LoadedState, LogGrowth,
+        SchemaDescription, Snapshot, StateBuilder,
     },
 };
 
@@ -37,18 +37,20 @@ pub(crate) struct LogRecord {
     pub request: String,
     pub now: u64,
     pub trace: TraceId,
+    pub edits: Vec<Change>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Scan {
     State { until: u64 },
+    Inspect { until: u64 },
     Log,
 }
 
 impl Scan {
     fn until(self) -> u64 {
         match self {
-            Self::State { until } => until,
+            Self::State { until } | Self::Inspect { until } => until,
             Self::Log => u64::MAX,
         }
     }
@@ -114,21 +116,20 @@ impl History {
         }))
     }
 
-    fn begin(&mut self, mut at: JournalLocation, schema: SchemaDescription, scan: Scan) {
-        if matches!(scan, Scan::State { .. }) {
+    fn begin(&mut self, at: JournalLocation, schema: SchemaDescription, scan: Scan) {
+        if !matches!(scan, Scan::Log) {
             self.state = Some(Ok(StateBuilder::new(schema.clone())));
         }
-        at.offset = 0;
         self.base = Some((at, schema));
     }
 
     fn apply(
         &mut self,
-        changes: Vec<engine::persistence::Change>,
+        apply: impl FnOnce(&mut StateBuilder) -> Result<(), LoadError>,
         at: impl FnOnce() -> JournalLocation,
     ) {
         if let Some(Ok(state)) = &mut self.state
-            && let Err(error) = state.apply(changes)
+            && let Err(error) = apply(state)
         {
             self.state = Some(Err(error.at(Some(at()))));
         }
@@ -163,8 +164,8 @@ impl History {
             self.last_trace = Some(trace);
             self.committed_now = self.committed_now.max(now);
             self.log_growth = None;
-            if matches!(scan, Scan::State { .. }) {
-                self.apply(snapshot.state, || at);
+            if !matches!(scan, Scan::Log) {
+                self.apply(|state| state.apply_snapshot(snapshot.state), || at);
             }
         }
     }
@@ -443,19 +444,28 @@ fn read_log(
             history.last_trace = Some(commit.trace);
             record_growth(&mut history.log_growth, commit.now, frame.size);
         }
-        match scan {
-            Scan::Log => {
+        if matches!(scan, Scan::Log | Scan::Inspect { .. }) {
+            let edits: Vec<_> = commit
+                .changes
+                .iter()
+                .filter(|change| matches!(change, Change::OrderEdits { .. }))
+                .cloned()
+                .collect();
+            if matches!(scan, Scan::Log) || !edits.is_empty() {
                 history.records.push(LogRecord {
                     sequence,
                     request: commit.request,
                     now: commit.now,
                     trace: commit.trace,
+                    edits,
                 });
             }
-            Scan::State { .. } if after_checkpoint => {
-                history.apply(commit.changes, || file.at(offset, sequence));
-            }
-            Scan::State { .. } => {}
+        }
+        if after_checkpoint && !matches!(scan, Scan::Log) {
+            history.apply(
+                |state| state.apply_commit(commit.changes),
+                || file.at(offset, sequence),
+            );
         }
         first = false;
         sequence = sequence

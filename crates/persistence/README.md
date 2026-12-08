@@ -23,9 +23,8 @@ durable. Store creation and schema transitions publish on sync and must
 finish before appending another record. A failed file sync leaves that
 journal unavailable.
 
-Version 3 requires headers that record the identity source of parameter
-blocks and the declaration that owns each unique key component.
-Opening a version 2 directory returns `unsupported journal format version`.
+Version 5 commits contain positional sequence edits. Opening a version 3
+or 4 store reports that it must be recreated.
 
 Run the read-only command against a store that has started at least once.
 
@@ -36,8 +35,11 @@ cargo run -q -p persistence -- dump ./data --until 1
 
 After a store's first commit, `verify` prints
 `Recoverable through sequence 1`. Use `log ./data` for one JSON object per
-retained writing flow, including the sequence, request, time, and trace.
-Use `dump ./data` for the latest recoverable state.
+retained writing flow, including the sequence, request, time, trace, and
+`orderEdits` when the flow edited a sequence. Use `dump ./data` for the
+latest recoverable state and the order edits in retained records through
+that sequence. After successful verification, `verify` also prints the
+retained order edits, one JSON object per flow that edited a sequence.
 
 A copied directory can end during an append. The command reports a
 damaged tail or fallback snapshot on stderr. A recoverable prefix exits
@@ -51,7 +53,7 @@ promises at startup. Keep backups private because they contain application state
 
 ## Format and development
 
-- [Format version 4](FORMAT.md)
+- [Format version 5](FORMAT.md)
 - [Persistence design](../../notes/engine/08-persistence.md)
 - `cargo test -p persistence` runs the disk, crash, corruption, and command tests. Put Bun on `PATH` for the independent format reader.
 - `cargo test -p forum wire_replay` exercises the Commons fixtures with the file journal.

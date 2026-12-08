@@ -13,7 +13,7 @@ use crate::{
         Selection, Snapshot, Storage,
     },
     relations::{Relations, Touched},
-    savepoint::UndoLog,
+    savepoint::{UndoLog, Write},
     serving::{CommitMode, CommitSequences},
     wire::WireCx,
 };
@@ -594,14 +594,14 @@ impl Flow<'static> {
         value: V,
         replace: impl Fn(&mut T, V) -> V + Send + Sync + 'static,
     ) {
-        self.replace_at(slot, relations, None, value, replace);
+        self.replace_at(slot, relations, Write::Slot, value, replace);
     }
 
     pub(crate) fn replace_at<T: 'static, V: Send + Sync + 'static>(
         &mut self,
         slot: Slot<T>,
         relations: Relations,
-        id: Option<Ref>,
+        write: Write,
         value: V,
         replace: impl Fn(&mut T, V) -> V + Send + Sync + 'static,
     ) {
@@ -616,7 +616,8 @@ impl Flow<'static> {
                 }
             }),
             relations.index(),
-            (slot.index, id),
+            slot.index,
+            write,
         );
     }
 

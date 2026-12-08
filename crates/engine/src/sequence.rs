@@ -1,6 +1,9 @@
 use std::collections::VecDeque;
 
-use crate::{Flow, Ref, Relations, Store, flow::Slot};
+use crate::{
+    Fault, FaultKind, Flow, Key, Ref, Relations, Store, flow::Slot, persistence::OrderEdit,
+    savepoint::Write, wire::BadInput,
+};
 
 /// A seq field with positional edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,11 +51,11 @@ impl<T> Sequence<T> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Order(Slot<VecDeque<Ref>>, Relations);
+pub(crate) struct Order(Slot<VecDeque<Ref>>, Relations, Key);
 
 impl Order {
-    pub fn new(store: &mut Store, relations: Relations) -> Self {
-        Self(store.slot(VecDeque::new()), relations)
+    pub fn new(store: &mut Store, relations: Relations, key: Key) -> Self {
+        Self(store.slot(VecDeque::new()), relations, key)
     }
 
     pub(crate) fn index(self) -> usize {
@@ -95,15 +98,42 @@ impl Order {
         flow.slot(self.0)?.iter().position(|&entry| entry == id)
     }
 
-    fn put(self, flow: &mut Flow<'static>, id: Ref, positions: (Option<usize>, Option<usize>)) {
-        flow.replace(self.0, self.1, positions, move |order, (from, to)| {
-            if let Some(from) = from {
-                order.remove(from);
-            }
-            if let Some(to) = to {
-                order.insert(to, id);
-            }
-            (to, from)
-        });
+    pub(crate) fn initial(
+        self,
+        flow: &Flow,
+        edits: &[OrderEdit<Ref>],
+    ) -> Result<VecDeque<Ref>, BadInput> {
+        let order = flow.slot(self.0).ok_or(BadInput::Expected("a sequence"))?;
+        let inserts = edits.iter().filter(|edit| edit.from.is_none()).count();
+        let removals = edits.iter().filter(|edit| edit.to.is_none()).count();
+        if order.len().checked_add(removals) == Some(inserts) {
+            return Ok(VecDeque::new());
+        }
+        let mut initial = order.clone();
+        for edit in edits.iter().rev() {
+            edit.reversed().apply(&mut initial)?;
+        }
+        Ok(initial)
+    }
+
+    fn put(self, flow: &mut Flow<'static>, id: Ref, (from, to): (Option<usize>, Option<usize>)) {
+        let Some(order) = flow.slot_mut(self.0) else {
+            return;
+        };
+        let edit = OrderEdit { id, from, to };
+        if edit.apply(order).is_err() {
+            flow.fault(Fault::at(FaultKind::Journal, self.2.declaration()));
+            return;
+        }
+        flow.journal.push(
+            Box::new(move |slots| {
+                if let Some(order) = slots.get_mut(self.0) {
+                    let _ = edit.reversed().apply(order);
+                }
+            }),
+            self.1.index(),
+            self.index(),
+            Write::Order(edit),
+        );
     }
 }

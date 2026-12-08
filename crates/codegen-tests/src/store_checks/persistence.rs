@@ -1,6 +1,8 @@
 use engine::{
     Failure, Fault, FaultKind, Promise, Store,
-    persistence::{Alias, Change, Journal, LoadError, MemoryJournal, Replay, SchemaDescription},
+    persistence::{
+        Alias, Change, Journal, LoadError, MemoryJournal, OrderEdit, Replay, SchemaDescription,
+    },
     wire::{Value, Wire, WireCx},
 };
 
@@ -43,9 +45,13 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
         })
         .unwrap();
     let creation = journal.replay().unwrap();
+    let (fresh, _, fresh_wire, schema) = installed();
+    let restored = fresh
+        .restore(&fresh_wire, &schema, creation.clone(), &[])
+        .unwrap();
     assert_eq!(
-        creation.changes[0].changes,
-        store.snapshot(&wire).unwrap().state
+        restored.snapshot(&fresh_wire).unwrap(),
+        store.snapshot(&wire).unwrap()
     );
 
     let refused = store.flow(2, 0, |flow| {
@@ -132,11 +138,21 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
         value: None
     }));
     assert!(
-        update.changes.contains(&Change::Order {
+        update.changes.contains(&Change::OrderEdits {
             block: "Work.Tasks".into(),
-            members: ["Work.Tasks~5", "Work.Tasks~1", "Work.Tasks~2"]
-                .map(String::from)
-                .to_vec()
+            edits: [
+                (5, None, Some(2)),
+                (6, None, Some(3)),
+                (6, Some(3), None),
+                (5, Some(2), Some(0)),
+            ]
+            .into_iter()
+            .map(|(number, from, to)| OrderEdit {
+                id: format!("Work.Tasks~{number}"),
+                from,
+                to,
+            })
+            .collect(),
         })
     );
     let updated = update
@@ -346,6 +362,7 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
             | Change::Row { block, .. }
             | Change::Singleton { block, .. }
             | Change::Order { block, .. } => block,
+            Change::OrderEdits { .. } => panic!("snapshot contains order edits"),
         };
         if let Some(suffix) = block.strip_prefix("Work.Tasks") {
             *block = format!("Work.Jobs{suffix}");
@@ -358,6 +375,7 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
             Change::Singleton { value, .. } => value.iter_mut().for_each(old_identities),
             Change::Order { members, .. } => members.iter_mut().for_each(old_identity),
             Change::Counter { .. } => {}
+            Change::OrderEdits { .. } => panic!("snapshot contains order edits"),
         }
         if let Change::Row {
             block,
@@ -389,9 +407,9 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
                 request: "startup".into(),
                 now: 0,
                 trace: engine::TraceId(0),
-                changes: snapshot.state,
+                changes: Vec::new(),
             },
-            None,
+            Some(&snapshot),
         )
         .unwrap();
     journal.sync().unwrap();
@@ -460,9 +478,9 @@ fn a_new_required_singleton_subset_must_be_set_by_startup() {
                 request: "startup".into(),
                 now: 0,
                 trace: engine::TraceId(0),
-                changes: snapshot.state,
+                changes: Vec::new(),
             },
-            None,
+            Some(&snapshot),
         )
         .unwrap();
     journal.sync().unwrap();

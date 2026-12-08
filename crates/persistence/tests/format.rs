@@ -22,3 +22,28 @@ fn independent_bun_reader_and_dump_agree_on_the_documented_fixture() {
         include_bytes!("fixtures/transition/expected.json")
     );
 }
+
+#[test]
+fn inspection_shows_order_edits_through_the_requested_sequence() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/transition");
+    let run = |command: &str, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_persistence"))
+            .arg(command)
+            .arg(&fixture)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let moved = r#"{"id":"Example.Items~2","from":1,"to":0}"#;
+    let log = run("log", &[]);
+    assert_eq!(log.lines().count(), 3);
+    assert!(log.lines().last().unwrap().contains(moved));
+    let historical = run("dump", &["--until", "2"]);
+    assert!(historical.contains(r#""orderEdits":[{"sequence":1"#));
+    assert!(!historical.contains(moved));
+    let verified = run("verify", &["--expect", "3"]);
+    assert!(verified.starts_with("Recoverable through sequence 3\n"));
+    assert!(verified.lines().last().unwrap().contains(moved));
+}

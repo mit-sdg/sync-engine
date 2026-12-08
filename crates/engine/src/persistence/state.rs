@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::wire::Value;
 
 use super::{
-    BlockKind, Change, Collection, LoadError, Replay, SchemaDescription, storage::state_error,
+    BlockKind, Change, Collection, LoadError, OrderMembership, Replay, SchemaDescription,
+    check_permutation, storage::state_error,
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -46,15 +47,16 @@ impl Replay {
             .iter()
             .map(|commit| commit.now)
             .fold(self.committed_now, u64::max);
-        let changes = self
-            .snapshot
-            .into_iter()
-            .flat_map(|snapshot| snapshot.state)
-            .chain(self.changes.into_iter().flat_map(|commit| commit.changes));
-        let state = builder
-            .apply(changes)
-            .and_then(|()| builder.finish())
-            .map_err(|error| error.at(self.source.clone()))?;
+        let fold = || {
+            if let Some(snapshot) = self.snapshot {
+                builder.apply_snapshot(snapshot.state)?;
+            }
+            for commit in self.changes {
+                builder.apply_commit(commit.changes)?;
+            }
+            builder.finish()
+        };
+        let state = fold().map_err(|error| error.at(self.source.clone()))?;
         Ok(LoadedState {
             state,
             last_sequence: self.last_sequence,
@@ -67,8 +69,23 @@ impl Replay {
 
 /// Folds durable changes in record order.
 pub struct StateBuilder {
-    state: StoredState,
+    schema: SchemaDescription,
+    blocks: BTreeMap<String, ReplayBlock>,
     kinds: BTreeMap<String, BlockKind>,
+}
+
+#[derive(Default)]
+struct ReplayBlock {
+    counter: Option<u64>,
+    rows: HashMap<String, Value>,
+    singleton: Option<Option<Value>>,
+    order: Option<VecDeque<String>>,
+}
+
+#[derive(Clone, Copy)]
+enum Record {
+    Snapshot,
+    Commit,
 }
 
 impl StateBuilder {
@@ -78,23 +95,45 @@ impl StateBuilder {
             .iter()
             .map(|block| (block.name.clone(), block.kind.clone()))
             .collect();
+        let blocks = schema
+            .blocks
+            .iter()
+            .filter(|block| sequence(&block.kind))
+            .map(|block| {
+                (
+                    block.name.clone(),
+                    ReplayBlock {
+                        order: Some(VecDeque::new()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect();
         Self {
-            state: StoredState {
-                schema,
-                blocks: BTreeMap::new(),
-            },
+            schema,
+            blocks,
             kinds,
         }
     }
 
-    pub fn apply(&mut self, changes: impl IntoIterator<Item = Change>) -> Result<(), LoadError> {
+    pub fn apply_snapshot(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
+        self.blocks.clear();
+        self.apply(changes, Record::Snapshot)
+    }
+
+    pub fn apply_commit(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
+        self.apply(changes, Record::Commit)
+    }
+
+    fn apply(&mut self, changes: Vec<Change>, record: Record) -> Result<(), LoadError> {
+        let mut touched = BTreeMap::new();
         for change in changes {
             let name = change.block();
             let (name, kind) = self
                 .kinds
                 .get_key_value(name)
                 .ok_or_else(|| state_error(name, "Declaration is absent from the stored schema"))?;
-            let block = self.state.blocks.entry(name.clone()).or_default();
+            let block = self.blocks.entry(name.clone()).or_default();
             match change {
                 Change::Counter { last, .. } if matches!(kind, BlockKind::Owned(_)) => {
                     if block.counter.is_some_and(|previous| previous > last) {
@@ -103,6 +142,12 @@ impl StateBuilder {
                     block.counter = Some(last);
                 }
                 Change::Row { id, value, .. } if !singleton(kind) => {
+                    if matches!(record, Record::Commit) && sequence(kind) {
+                        touched
+                            .entry(name)
+                            .or_insert_with(OrderMembership::new)
+                            .track(id.clone(), || block.rows.contains_key(&id));
+                    }
                     if let Some(value) = value {
                         block.rows.insert(id, value);
                     } else {
@@ -110,8 +155,25 @@ impl StateBuilder {
                     }
                 }
                 Change::Singleton { value, .. } if singleton(kind) => block.singleton = Some(value),
-                Change::Order { members, .. } if sequence(kind) => {
-                    block.order = Some(members);
+                Change::Order { members, .. }
+                    if matches!(record, Record::Snapshot) && sequence(kind) =>
+                {
+                    block.order = Some(members.into());
+                }
+                Change::OrderEdits { edits, .. }
+                    if matches!(record, Record::Commit) && sequence(kind) =>
+                {
+                    let order = block
+                        .order
+                        .as_mut()
+                        .ok_or_else(|| state_error(name, "Missing sequence order"))?;
+                    let membership = touched.entry(name).or_insert_with(OrderMembership::new);
+                    for edit in edits {
+                        membership
+                            .edit(&edit, || block.rows.contains_key(&edit.id))
+                            .and_then(|()| edit.apply(order))
+                            .map_err(|error| state_error(name, error.to_string()))?;
+                    }
                 }
                 _ => {
                     return Err(state_error(
@@ -121,13 +183,20 @@ impl StateBuilder {
                 }
             }
         }
+        for (name, membership) in touched {
+            if let Some(block) = self.blocks.get(name) {
+                membership
+                    .finish(|id| block.rows.contains_key(id))
+                    .map_err(|error| state_error(name, error.to_string()))?;
+            }
+        }
         Ok(())
     }
 
     pub fn finish(self) -> Result<StoredState, LoadError> {
-        for declaration in &self.state.schema.blocks {
+        for declaration in &self.schema.blocks {
             let name = &declaration.name;
-            let block = self.state.blocks.get(name.as_str());
+            let block = self.blocks.get(name.as_str());
             if matches!(declaration.kind, BlockKind::Owned(_))
                 && block.is_none_or(|block| block.counter.is_none())
             {
@@ -150,17 +219,30 @@ impl StateBuilder {
                     .order
                     .as_ref()
                     .ok_or_else(|| state_error(name, "Missing sequence order"))?;
-                let members: BTreeSet<_> = order.iter().collect();
-                if members.len() != order.len() || !members.into_iter().eq(block.rows.keys()) {
-                    return Err(state_error(
-                        name,
-                        "Expected sequence order containing every member exactly once",
-                    ));
-                }
+                check_permutation(order, block.rows.keys())
+                    .map_err(|error| state_error(name, error.to_string()))?;
             }
         }
-        self.state.verify_identities()?;
-        Ok(self.state)
+        let state = StoredState {
+            schema: self.schema,
+            blocks: self
+                .blocks
+                .into_iter()
+                .map(|(name, block)| {
+                    (
+                        name,
+                        BlockState {
+                            counter: block.counter,
+                            rows: block.rows.into_iter().collect(),
+                            singleton: block.singleton,
+                            order: block.order.map(Vec::from),
+                        },
+                    )
+                })
+                .collect(),
+        };
+        state.verify_identities()?;
+        Ok(state)
     }
 }
 

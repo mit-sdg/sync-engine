@@ -1,12 +1,11 @@
-use std::collections::BTreeSet;
-
 use crate::{
-    Store,
-    persistence::{Change, Selection, Storage},
-    wire::{BadInput, Value, Wire},
+    Flow, Store,
+    persistence::{Change, OrderEdit, OrderMembership, Selection, Storage, check_permutation},
+    wire::{BadInput, Value, Wire, WireCx},
 };
 
 use super::{Entry, Table};
+use crate::sequence::Order;
 
 impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
     /// Registers the table's stored rows, counter and sequence order.
@@ -16,10 +15,19 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
             name,
             self.origin(),
             move |flow, wire, selection, out| {
+                let writes = selection.writes(self.rows.index);
                 let rows = match selection {
-                    Selection::All => flow.slot(self.rows).map_or_else(Vec::new, super::Rows::ids),
-                    Selection::Written(_) => selection.rows(self.rows.index).collect::<Vec<_>>(),
+                    Selection::All | Selection::Create(_) => {
+                        flow.slot(self.rows).map_or_else(Vec::new, super::Rows::ids)
+                    }
+                    Selection::Written(_) => writes
+                        .into_iter()
+                        .flat_map(|writes| writes.rows.keys().copied())
+                        .collect(),
                 };
+                if let (Selection::Create(_), Some(order)) = (selection, self.order) {
+                    check_permutation(order.iter(flow), rows.iter().copied())?;
+                }
                 for id in rows {
                     out.push(Change::Row {
                         block: block.clone(),
@@ -30,16 +38,24 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                             .transpose()?,
                     });
                 }
-                if let Some(order) = self.order
-                    && selection.selected(order.index())
-                {
-                    out.push(Change::Order {
-                        block: block.clone(),
-                        members: order
-                            .iter(flow)
-                            .map(|id| wire.persisted_name(id))
-                            .collect::<Result<_, _>>()?,
-                    });
+                if let Some(order) = self.order {
+                    if matches!(selection, Selection::All) {
+                        out.push(Change::Order {
+                            block: block.clone(),
+                            members: order
+                                .iter(flow)
+                                .map(|id| wire.persisted_name(id))
+                                .collect::<Result<_, _>>()?,
+                        });
+                    } else if writes.is_some() || selection.selected(order.index()) {
+                        let edits = self.order_edits(flow, wire, selection, order)?;
+                        if !edits.is_empty() {
+                            out.push(Change::OrderEdits {
+                                block: block.clone(),
+                                edits,
+                            });
+                        }
+                    }
                 }
                 Ok(())
             },
@@ -65,13 +81,6 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                             .iter()
                             .map(|id| wire.persisted_identity(id))
                             .collect::<Result<Vec<_>, _>>()?;
-                        let actual: BTreeSet<_> = members.iter().copied().collect();
-                        let expected = flow.slot(self.rows).map_or_else(Vec::new, super::Rows::ids);
-                        if actual.len() != members.len() || !actual.into_iter().eq(expected) {
-                            return Err(BadInput::Expected(
-                                "sequence order containing every member exactly once",
-                            ));
-                        }
                         order.restore(flow, members);
                     }
                     _ => return Err(BadInput::Expected("a table change")),
@@ -79,5 +88,45 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                 Ok(())
             },
         ));
+    }
+
+    fn order_edits(
+        self,
+        flow: &Flow,
+        wire: &WireCx,
+        selection: &Selection,
+        order: Order,
+    ) -> Result<Vec<OrderEdit>, BadInput> {
+        let rows = selection.writes(self.rows.index).map(|writes| &writes.rows);
+        let edits = selection
+            .writes(order.index())
+            .map_or(&[][..], |writes| writes.edits.as_slice());
+        let mut membership = OrderMembership::new();
+        for (&id, &present) in rows.into_iter().flatten() {
+            membership.track(id, || present);
+        }
+        for edit in edits {
+            membership.edit(edit, || self.get(flow, edit.id).is_some())?;
+        }
+        membership.finish(|&id| self.get(flow, id).is_some())?;
+        let mut stored = Vec::new();
+        if matches!(selection, Selection::Create(_)) {
+            // Rows already in memory when the journal opened have no undo entries.
+            for (to, id) in order.initial(flow, edits)?.into_iter().enumerate() {
+                stored.push(OrderEdit {
+                    id: wire.persisted_name(id)?,
+                    from: None,
+                    to: Some(to),
+                });
+            }
+        }
+        for edit in edits {
+            stored.push(OrderEdit {
+                id: wire.persisted_name(edit.id)?,
+                from: edit.from,
+                to: edit.to,
+            });
+        }
+        Ok(stored)
     }
 }

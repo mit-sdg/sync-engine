@@ -1,10 +1,12 @@
-# Journal format version 4
+# Journal format version 5
 
 A store is a directory of log segments and checkpoints. Each numbered file
 starts with a header frame. All binary integers are unsigned and
 little-endian. The unpublished version 1 format used a different frame
 prefix and schema description. Version 2 lacked the identity source of
-parameter blocks and the declaring field paths of unique keys. Version 4 adds the synced-through sequence to each frame. Recreate version 3 stores in version 4.
+parameter blocks and the declaring field paths of unique keys. Version 4 added
+the synced-through sequence to each frame. Version 5 records positional sequence
+edits in commits. Recreate version 3 and 4 stores in version 5.
 
 ## Files and frames
 
@@ -32,7 +34,7 @@ XOR `0xffffffff`. Check the complemented size before trusting the frame
 extent.
 
 The header frame uses the sequence in the file name. Its JSON object
-has `version` (4), `kind` (`"log"` or `"snapshot"`), `store` (16 random
+has `version` (5), `kind` (`"log"` or `"snapshot"`), `store` (16 random
 bytes rendered as 32 hexadecimal digits), and `schema`. A log header at
 N records N−1 as synced through. Both frames in `snap-N` record N. Each
 appended commit records the sequence through which the journal was already
@@ -110,7 +112,8 @@ tuples). The containing field defines each listed stage, including nested stages
 
 A commit is `{"request":string,"time":uint,"trace":uint,"changes":[change, …]}`.
 A transition commit also has `"checkpoint":[change, …]`. A snapshot is
-`{"trace":uint,"state":[change, …]}`. A snapshot or transition checkpoint
+`{"trace":uint,"state":[change, …],"time":uint}`. A missing snapshot
+time is read as zero. A snapshot or transition checkpoint
 contains the complete state, with its counters, current rows, singleton
 presence, and sequence orders. The checkpoint replaces all prior state and
 already contains the transition commit's changes.
@@ -122,7 +125,19 @@ Every change has a string `block` and exactly one of these targets.
 | `"counter":uint` | Latest allocated number in an owned block |
 | `"id":identity` | Row identified by its wire identity |
 | `"singleton":true` | Singleton or singleton subset |
-| `"order":[identity, …]` | Entire sequence order, with each member exactly once |
+| `"order":[identity, …]` | Entire sequence order in a snapshot or transition checkpoint |
+| `"edits":[edit, …]` | Positional sequence edits in a commit |
+
+An edit is `{"id":identity,"from":uint,"to":uint}`. Omit `from` to insert
+an absent member and omit `to` to remove a member. With both positions present
+the edit moves a member. Positions start at zero. The member must be at `from`
+when it is present, and `to` is an insertion index after any removal, including
+the resulting length for an append. Commits keep the committed edits of each
+sequence in execution order, including insertions later removed in the same
+flow. Edits undone to a savepoint are discarded. At creation, each sequence
+starts empty. The loader checks each touched identity against row membership
+before and after the commit, and checks each complete order against its rows
+after replay.
 
 A row or singleton change may have `value`. Omission removes the row or
 clears the singleton. JSON `null` is the value of a **present** fieldless
@@ -188,7 +203,8 @@ can only be identified when later frames provide evidence of that sync.
 The fixture contains `log-1`, `snap-1`, and `log-2`. Sequence 1 creates an
 owned item and a fieldless optional flag whose value is absent. Sequence 2
 changes the schema, stores a present fieldless flag, and adds a singleton
-with fields. The transition commit carries the full new state. The
+with fields. The transition commit carries the full new state. Sequence 3
+inserts an item and moves it to the front with positional edits. The
 expected decoded state is in `expected.json`. [Fixture](tests/fixtures/transition)
 
 Run the independent reader with Bun.

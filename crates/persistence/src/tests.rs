@@ -1,3 +1,5 @@
+mod order;
+
 use std::{
     collections::BTreeMap,
     fs,
@@ -1104,20 +1106,29 @@ fn a_checkpoint_keeps_the_committed_time_after_older_logs_are_pruned() {
 }
 
 #[test]
-fn refuses_a_v3_journal_with_recreation_instructions() {
-    let dir = Directory::new();
-    let bytes = include_bytes!("../tests/fixtures/v3/log-1");
-    let path = dir.0.join("log-1");
-    fs::write(&path, bytes).unwrap();
-    let error = dir.journal().load_state().unwrap_err();
-    assert!(matches!(
-        error,
-        LoadError::Journal(JournalError::Corrupt {
-            detail: codec::RECREATE_V3,
-            ..
-        })
-    ));
-    assert_eq!(fs::read(path).unwrap(), bytes);
+fn refuses_old_journals_with_recreation_instructions() {
+    for (bytes, recreate) in [
+        (
+            include_bytes!("../tests/fixtures/v3/log-1").as_slice(),
+            codec::RECREATE_V3,
+        ),
+        (
+            include_bytes!("../tests/fixtures/v4/log-1").as_slice(),
+            codec::RECREATE_V4,
+        ),
+    ] {
+        let dir = Directory::new();
+        let path = dir.0.join("log-1");
+        fs::write(&path, bytes).unwrap();
+        let error = dir.journal().load_state().unwrap_err();
+        assert!(matches!(
+            error,
+            LoadError::Journal(JournalError::Corrupt {
+                detail, ..
+            }) if detail == recreate
+        ));
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
 }
 
 fn append_named(journal: &mut dyn Journal, sequence: u64, name_length: usize) {

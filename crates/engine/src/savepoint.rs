@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use crate::{Ref, flow::Slots};
+use crate::{Ref, flow::Slots, persistence::OrderEdit};
 
 /// A position in the current flow's undo log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,12 +15,24 @@ type Restore = Box<dyn FnOnce(&mut Slots<'static>) + Send + Sync>;
 
 struct Undo {
     restore: Option<Restore>,
-    address: Option<(usize, Option<Ref>)>,
+    write: Option<(usize, Write)>,
     #[cfg(debug_assertions)]
-    write: Option<crate::siblings::Write>,
+    sibling_write: Option<crate::siblings::Write>,
     revision: usize,
     #[cfg(debug_assertions)]
     relation: usize,
+}
+
+pub(crate) enum Write {
+    Slot,
+    Row { id: Ref, was_present: bool },
+    Order(OrderEdit<Ref>),
+}
+
+#[derive(Default)]
+pub(crate) struct SlotWrites {
+    pub(crate) rows: BTreeMap<Ref, bool>,
+    pub(crate) edits: Vec<OrderEdit<Ref>>,
 }
 
 #[derive(Default)]
@@ -58,18 +70,13 @@ impl UndoLog {
             && mark.prefix == self.prefix(mark.len)
     }
 
-    pub(crate) fn push(
-        &mut self,
-        restore: Restore,
-        _relation: usize,
-        address: (usize, Option<Ref>),
-    ) {
+    pub(crate) fn push(&mut self, restore: Restore, _relation: usize, slot: usize, write: Write) {
         self.revision = self.revision.wrapping_add(1);
         self.changes.push(Undo {
             restore: Some(restore),
-            address: Some(address),
+            write: Some((slot, write)),
             #[cfg(debug_assertions)]
-            write: None,
+            sibling_write: None,
             revision: self.revision,
             #[cfg(debug_assertions)]
             relation: _relation,
@@ -103,8 +110,8 @@ impl UndoLog {
         self.revision = self.revision.wrapping_add(1);
         self.changes.push(Undo {
             restore: None,
-            address: None,
-            write: Some(write),
+            write: None,
+            sibling_write: Some(write),
             revision: self.revision,
             relation: usize::MAX,
         });
@@ -117,7 +124,7 @@ impl UndoLog {
         }
         self.changes[start.len..]
             .iter()
-            .filter_map(|change| change.write.clone())
+            .filter_map(|change| change.sibling_write.clone())
             .collect()
     }
 
@@ -131,10 +138,17 @@ impl UndoLog {
         }
     }
 
-    pub(crate) fn written(&self) -> BTreeMap<usize, BTreeSet<Option<Ref>>> {
-        let mut written = BTreeMap::<_, BTreeSet<_>>::new();
-        for (slot, id) in self.changes.iter().filter_map(|entry| entry.address) {
-            written.entry(slot).or_default().insert(id);
+    pub(crate) fn written(&self) -> BTreeMap<usize, SlotWrites> {
+        let mut written = BTreeMap::<_, SlotWrites>::new();
+        for (slot, write) in self.changes.iter().filter_map(|entry| entry.write.as_ref()) {
+            let slot = written.entry(*slot).or_default();
+            match write {
+                Write::Slot => {}
+                Write::Row { id, was_present } => {
+                    slot.rows.entry(*id).or_insert(*was_present);
+                }
+                Write::Order(edit) => slot.edits.push(*edit),
+            }
         }
         written
     }

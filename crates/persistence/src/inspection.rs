@@ -2,6 +2,7 @@ use std::{
     env,
     error::Error,
     io::{self, Write},
+    mem,
     path::Path,
 };
 
@@ -13,7 +14,7 @@ use engine::{
 use crate::{
     codec,
     files::{self, catalog},
-    recovery::{Scan, scan},
+    recovery::{LogRecord, Scan, scan},
 };
 
 const USAGE: &str = "Usage: persistence dump <directory> [--until <sequence>]
@@ -45,8 +46,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     };
     let mode = match command {
         Command::Log => Scan::Log,
-        Command::Dump(Some(until)) => Scan::State { until },
-        _ => Scan::State { until: u64::MAX },
+        Command::Dump(Some(until)) => Scan::Inspect { until },
+        _ => Scan::Inspect { until: u64::MAX },
     };
     let directory = Path::new(directory);
     let catalog = catalog(directory)?;
@@ -62,7 +63,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     {
         return Err(format!("Sequence {until} precedes the retained store history").into());
     }
-    let history = scan(directory, &catalog, mode)?;
+    let mut history = scan(directory, &catalog, mode)?;
     if history.last == 0 && !matches!(command, Command::Dump(Some(_))) {
         return Err(files::io_error(directory, "verify", "missing store creation (log-1)").into());
     }
@@ -84,8 +85,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 )
                 .into());
             }
+            let records = mem::take(&mut history.records);
             let loaded = history.into_state()?.ok_or("missing recoverable state")?;
-            let value = state(loaded.state, until);
+            let value = state(loaded.state, until, records);
             output.write_all(
                 &json::encode_dump(&value).ok_or(engine::persistence::JournalError::Encoding)?,
             )?;
@@ -93,19 +95,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
         Command::Log => {
             for record in history.records {
-                write_json(
-                    &mut output,
-                    &object_from([
-                        ("sequence", codec::number(record.sequence)),
-                        ("request", Value::String(record.request)),
-                        ("time", codec::number(record.now)),
-                        ("trace", codec::number(record.trace.0)),
-                    ]),
-                )?;
+                let mut fields = vec![
+                    ("sequence", codec::number(record.sequence)),
+                    ("request", Value::String(record.request)),
+                    ("time", codec::number(record.now)),
+                    ("trace", codec::number(record.trace.0)),
+                ];
+                if !record.edits.is_empty() {
+                    fields.push(("orderEdits", codec::changes_value(&record.edits)));
+                }
+                write_json(&mut output, &object_from(fields))?;
             }
         }
         Command::Verify(expect) => {
             let last = history.last;
+            let records = mem::take(&mut history.records);
             history.into_state()?.ok_or("missing recoverable state")?;
             if let Some(expected) = expect
                 && last < expected
@@ -116,6 +120,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 .into());
             }
             writeln!(output, "Recoverable through sequence {last}")?;
+            for record in records {
+                write_json(&mut output, &edit_record(record))?;
+            }
         }
     }
     Ok(())
@@ -127,7 +134,18 @@ fn write_json(output: &mut impl Write, value: &Value) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-fn state(StoredState { schema, mut blocks }: StoredState, sequence: u64) -> Value {
+fn edit_record(record: LogRecord) -> Value {
+    object_from([
+        ("sequence", codec::number(record.sequence)),
+        ("orderEdits", codec::changes_value(&record.edits)),
+    ])
+}
+
+fn state(
+    StoredState { schema, mut blocks }: StoredState,
+    sequence: u64,
+    records: Vec<LogRecord>,
+) -> Value {
     let state = schema
         .blocks
         .into_iter()
@@ -154,8 +172,15 @@ fn state(StoredState { schema, mut blocks }: StoredState, sequence: u64) -> Valu
             (declaration.name, object_from(fields))
         })
         .collect();
-    object_from([
+    let mut fields = vec![
         ("sequence", codec::number(sequence)),
         ("state", Value::Object(state)),
-    ])
+    ];
+    if !records.is_empty() {
+        fields.push((
+            "orderEdits",
+            Value::List(records.into_iter().map(edit_record).collect()),
+        ));
+    }
+    object_from(fields)
 }

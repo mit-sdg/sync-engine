@@ -8,6 +8,7 @@ let store;
 let schema;
 let sequence = 0;
 let state;
+const orderEdits = [];
 
 function crc32c(parts) {
   let crc = 0xffffffff;
@@ -50,7 +51,17 @@ function apply(changes) {
     assert(block);
     if ("counter" in change) block.counter = change.counter;
     else if ("order" in change) block.order = change.order;
-    else if ("id" in change) {
+    else if ("edits" in change) {
+      block.order ??= [];
+      for (const { id, from, to } of change.edits) {
+        if (from === undefined) assert(!block.order.includes(id));
+        else assert.equal(block.order.splice(from, 1)[0], id);
+        if (to !== undefined) {
+          assert(to >= 0 && to <= block.order.length);
+          block.order.splice(to, 0, id);
+        }
+      }
+    } else if ("id" in change) {
       block.rows ??= {};
       if ("value" in change) block.rows[change.id] = change.value;
       else delete block.rows[change.id];
@@ -67,7 +78,7 @@ for (const file of ["log-1", "snap-1", "log-2"]) {
   const frames = read(file);
   const [number, header, headerSynced] = frames.next().value;
   assert.equal(number, BigInt(file.split("-")[1]));
-  assert.equal(header.version, 4);
+  assert.equal(header.version, 5);
   assert.equal(headerSynced, header.kind === "snapshot" ? number : number - 1n);
   store ??= header.store;
   assert.equal(header.store, store);
@@ -86,10 +97,15 @@ for (const file of ["log-1", "snap-1", "log-2"]) {
       synced = frameSynced;
       if (!previous || frame.checkpoint) reset();
       apply(frame.checkpoint ?? frame.changes);
+      const edits = frame.changes.filter(change => "edits" in change);
+      if (edits.length) orderEdits.push({ sequence, orderEdits: edits });
     }
   }
 }
 
-const output = { sequence, state };
+for (const block of Object.values(state)) {
+  if (block.order) assert.deepEqual([...block.order].sort(), Object.keys(block.rows ?? {}).sort());
+}
+const output = { sequence, state, orderEdits };
 assert.deepEqual(output, JSON.parse(readFileSync(join(directory, "expected.json"), "utf8")));
 console.log(JSON.stringify(output));

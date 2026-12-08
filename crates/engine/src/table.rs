@@ -4,7 +4,7 @@ use rows::{Entry, Rows};
 
 use crate::{
     Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Origin, Ref, Relations, RowRef, Store,
-    flow::Slot, sequence::Order,
+    flow::Slot, savepoint::Write, sequence::Order,
 };
 
 /// Whether a block stores set membership or sequence order.
@@ -79,7 +79,7 @@ impl<T: Send + Sync + 'static> Table<T> {
             kind,
             order: match order {
                 TableOrder::Set => None,
-                TableOrder::Seq => Some(Order::new(store, relations)),
+                TableOrder::Seq => Some(Order::new(store, relations, key)),
             },
             members,
             key,
@@ -166,7 +166,10 @@ impl<T: Send + Sync + 'static> Table<T> {
         flow.replace_at(
             self.rows,
             self.members.relations,
-            Some(id),
+            Write::Row {
+                id,
+                was_present: self.get(flow, id).is_some(),
+            },
             entry,
             move |rows, entry| rows.replace(id, entry),
         );
