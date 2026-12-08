@@ -99,6 +99,7 @@ fn changes(number: u64) -> Vec<Change> {
 fn append(journal: &mut dyn Journal, schema: &SchemaDescription, number: u64) {
     journal
         .append(
+            number,
             schema,
             &ChangeSet {
                 request: "add".into(),
@@ -109,6 +110,7 @@ fn append(journal: &mut dyn Journal, schema: &SchemaDescription, number: u64) {
             None,
         )
         .unwrap();
+    journal.sync().unwrap();
 }
 
 #[test]
@@ -249,6 +251,7 @@ fn historical_dump_stops_before_the_next_frame_and_distinguishes_singleton_prese
     ] {
         journal
             .append(
+                sequence,
                 &schema,
                 &ChangeSet {
                     request: "toggle".into(),
@@ -262,6 +265,7 @@ fn historical_dump_stops_before_the_next_frame_and_distinguishes_singleton_prese
                 None,
             )
             .unwrap();
+        journal.sync().unwrap();
         let dump = cli("dump", &dir.0, &["--until", &sequence.to_string()]);
         assert!(dump.status.success(), "{dump:?}");
         assert_eq!(
@@ -310,6 +314,7 @@ fn verify_checks_owned_identity_counters() {
         }
         journal
             .append(
+                1,
                 &schema,
                 &ChangeSet {
                     request: "add".into(),
@@ -320,6 +325,7 @@ fn verify_checks_owned_identity_counters() {
                 None,
             )
             .unwrap();
+        journal.sync().unwrap();
         let verify = cli("verify", &directory.0, &[]);
         assert!(!verify.status.success(), "{verify:?}");
         let message = String::from_utf8(verify.stderr).unwrap();
@@ -599,6 +605,7 @@ fn verify_and_startup_check_a_parameter_rows_allowed_origins_and_counter() {
         journal.load_state().unwrap();
         journal
             .append(
+                1,
                 &schema,
                 &ChangeSet {
                     request: "test".into(),
@@ -609,6 +616,7 @@ fn verify_and_startup_check_a_parameter_rows_allowed_origins_and_counter() {
                 None,
             )
             .unwrap();
+        journal.sync().unwrap();
         drop(journal);
 
         let report = cli("verify", &invalid.0, &[]);
@@ -750,6 +758,7 @@ fn dump_has_room_for_a_storable_row_with_61_nested_lists() {
     *row = Some(value.clone());
     journal
         .append(
+            1,
             &schema,
             &ChangeSet {
                 changes,
@@ -760,6 +769,7 @@ fn dump_has_room_for_a_storable_row_with_61_nested_lists() {
             None,
         )
         .unwrap();
+    journal.sync().unwrap();
     drop(journal);
 
     let loaded = persistence::open(&dir.0, OpenMode::CreateIfMissing)
@@ -801,6 +811,7 @@ fn verify_and_startup_both_refuse_a_cleared_required_singleton() {
     for (trace, value) in [(0, Some(Value::Null)), (1, None)] {
         journal
             .append(
+                trace + 1,
                 &schema,
                 &ChangeSet {
                     request: "test".into(),
@@ -814,6 +825,7 @@ fn verify_and_startup_both_refuse_a_cleared_required_singleton() {
                 None,
             )
             .unwrap();
+        journal.sync().unwrap();
     }
     drop(journal);
 

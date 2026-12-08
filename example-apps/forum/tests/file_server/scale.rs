@@ -18,7 +18,7 @@ const RECORDS: usize = 1_000_000;
 const STARTUP_BUDGET: Duration = Duration::from_secs(5);
 
 #[test]
-#[ignore = "writes and syncs one million change sets; run in release mode"]
+#[ignore = "writes one million change sets; run in release mode"]
 fn release_scale() {
     let scratch = Scratch::new("scale");
     let verifier = setup_verifier();
@@ -47,7 +47,7 @@ fn release_scale() {
     let mut journal =
         persistence::open(scratch.data(), persistence::OpenMode::CreateIfMissing).unwrap();
     let loaded = journal.load_state().unwrap().unwrap();
-    let initial = loaded.last_trace.0 as usize + 1;
+    let initial = loaded.last_sequence as usize;
     let block = "Profiling.Users";
     let id = user.as_str().unwrap();
     let WireValue::Object(mut profile) = loaded.state.blocks[block].rows[id].clone() else {
@@ -67,11 +67,13 @@ fn release_scale() {
                 value: Some(WireValue::Object(profile.clone())),
             }],
         };
-        journal.append(&loaded.state.schema, &commit, None).unwrap();
+        journal
+            .append(index as u64 + 1, &loaded.state.schema, &commit, None)
+            .unwrap();
     }
+    assert_eq!(journal.sync().unwrap(), RECORDS as u64);
     drop(journal);
     let log = fs::File::open(scratch.data().join("log-1")).unwrap();
-    log.sync_all().unwrap();
     let log_bytes = log.metadata().unwrap().len();
     drop(log);
     eprintln!(
@@ -115,6 +117,7 @@ fn release_scale() {
 struct TimedJournal {
     file: Box<dyn Journal + Send>,
     samples: Arc<Mutex<Vec<Duration>>>,
+    append_time: Duration,
 }
 
 impl Journal for TimedJournal {
@@ -124,14 +127,25 @@ impl Journal for TimedJournal {
 
     fn append(
         &mut self,
+        sequence: u64,
         schema: &SchemaDescription,
         commit: &ChangeSet,
         snapshot: Option<&Snapshot>,
     ) -> Result<(), JournalError> {
         let started = Instant::now();
-        self.file.append(schema, commit, snapshot)?;
-        self.samples.lock().unwrap().push(started.elapsed());
+        self.file.append(sequence, schema, commit, snapshot)?;
+        self.append_time += started.elapsed();
         Ok(())
+    }
+
+    fn sync(&mut self) -> Result<u64, JournalError> {
+        let started = Instant::now();
+        let durable = self.file.sync()?;
+        self.samples
+            .lock()
+            .unwrap()
+            .push(std::mem::take(&mut self.append_time) + started.elapsed());
+        Ok(durable)
     }
 
     fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError> {
@@ -146,6 +160,7 @@ fn measure_sync_latency(verifier: &str) {
     let timed = TimedJournal {
         file,
         samples: Arc::clone(&samples),
+        append_time: Duration::ZERO,
     };
     let verifier =
         PasswordVerifier::decode(&WireValue::String(verifier.into()), &WireCx::default()).unwrap();
@@ -153,6 +168,7 @@ fn measure_sync_latency(verifier: &str) {
         let (listening, bound) = mpsc::sync_channel(1);
         let (stop, shutdown) = oneshot::channel::<()>();
         let settings = Settings {
+            commit_batch_writes: 1,
             bind: ([127, 0, 0, 1], 0).into(),
             on_listening: Box::new(move |addr, _| listening.send(addr).unwrap()),
             ..Settings::default()

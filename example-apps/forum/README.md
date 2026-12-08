@@ -160,6 +160,8 @@ startup and loses its state on exit.
 | `FORUM_QUEUE_TIMEOUT_MS` | `30000` | Deadline for the writer to claim a queued request in milliseconds |
 | `FORUM_RESPONSE_TIMEOUT_MS` | `30000` | Deadline to write a response to the socket in milliseconds |
 | `FORUM_QUEUE_SIZE` | `64` | Maximum number of queued requests |
+| `FORUM_COMMIT_BATCH_WRITES` | `64` | Maximum writes per HTTP journal batch |
+| `FORUM_COMMIT_BATCH_MS` | `2` | Oldest write age that triggers a journal sync between flows, in milliseconds |
 | `FORUM_SETUP_VERIFIER` | Unset | Optional scrypt PHC verifier for the setup secret. Omit it to disable initial admin registration |
 
 Use canonical HTTP or HTTPS origins with lowercase schemes and hostnames.

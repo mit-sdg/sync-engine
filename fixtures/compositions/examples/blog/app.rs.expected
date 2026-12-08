@@ -4067,11 +4067,20 @@ mod generated_app {
     impl ::engine::Served for App {
         fn run_after_with(
             &mut self,
-            next: impl FnMut() -> Option<(u64, u64)>,
+            next: impl FnMut(&mut Store) -> Option<(u64, u64)>,
         ) -> Vec<AfterOutcome> {
             self.run_after_with(next)
         }
 
+        fn sequences(&self) -> ::engine::CommitSequences {
+            self.store.sequences()
+        }
+        fn set_commit_mode(&mut self, mode: ::engine::CommitMode) {
+            self.store.set_commit_mode(mode);
+        }
+        fn sync(&mut self) -> Result<u64, Fault> {
+            self.store.sync()
+        }
         fn requests() -> &'static [::engine::Request<Self>] {
             &REQUESTS
         }
@@ -6143,12 +6152,12 @@ mod generated_app {
         }
 
         pub fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
-            self.run_after_with(|| Some((now, seed)))
+            self.run_after_with(|_| Some((now, seed)))
         }
 
         fn run_after_with(
             &mut self,
-            next: impl FnMut() -> Option<(u64, u64)>,
+            next: impl FnMut(&mut Store) -> Option<(u64, u64)>,
         ) -> Vec<AfterOutcome> {
             let cx = Cx {
                 states: &self.states,

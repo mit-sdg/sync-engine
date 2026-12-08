@@ -100,6 +100,7 @@ fn an_implicit_subset_checks_its_parent_origin_at_commit_and_load() {
     let loaded = journal.load_state().unwrap().unwrap();
     journal
         .append(
+            loaded.last_sequence + 1,
             &loaded.state.schema,
             &ChangeSet {
                 request: "old writer".into(),
@@ -114,6 +115,7 @@ fn an_implicit_subset_checks_its_parent_origin_at_commit_and_load() {
             None,
         )
         .unwrap();
+    journal.sync().unwrap();
     drop(journal);
 
     let (reopened, _, _, _) = install_school!(directory, old_enrolling);

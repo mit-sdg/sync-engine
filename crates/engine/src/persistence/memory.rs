@@ -1,0 +1,110 @@
+use std::{cell::RefCell, rc::Rc};
+
+use super::{
+    ChangeSet, Journal, JournalError, LoadError, LoadedState, Replay, SchemaDescription, Snapshot,
+};
+
+/// A shareable journal for in-process tests.
+#[derive(Default)]
+pub struct MemoryJournal {
+    durable: Rc<RefCell<Option<Replay>>>,
+    pending: Vec<MemoryCommit>,
+}
+
+struct MemoryCommit {
+    sequence: u64,
+    schema: Option<SchemaDescription>,
+    commit: ChangeSet,
+    checkpoint: Option<Snapshot>,
+}
+
+impl Clone for MemoryJournal {
+    fn clone(&self) -> Self {
+        Self {
+            durable: self.durable.clone(),
+            pending: Vec::new(),
+        }
+    }
+}
+
+impl MemoryJournal {
+    pub fn replay(&self) -> Option<Replay> {
+        self.durable.borrow().clone()
+    }
+}
+
+impl Journal for MemoryJournal {
+    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
+        self.replay().map(Replay::into_loaded).transpose()
+    }
+
+    fn append(
+        &mut self,
+        sequence: u64,
+        schema: &SchemaDescription,
+        commit: &ChangeSet,
+        checkpoint: Option<&Snapshot>,
+    ) -> Result<(), JournalError> {
+        let durable = self.durable.borrow();
+        let last = self.pending.last().map_or_else(
+            || durable.as_ref().map_or(0, |replay| replay.last_sequence),
+            |pending| pending.sequence,
+        );
+        if last.checked_add(1) != Some(sequence) {
+            return Err(JournalError::Unavailable);
+        }
+        self.pending.push(MemoryCommit {
+            sequence,
+            schema: (last == 0 || checkpoint.is_some()).then(|| schema.clone()),
+            commit: commit.clone(),
+            checkpoint: checkpoint.cloned(),
+        });
+        Ok(())
+    }
+
+    fn sync(&mut self) -> Result<u64, JournalError> {
+        let mut durable = self.durable.borrow_mut();
+        if let Some(first) = self.pending.first()
+            && durable
+                .as_ref()
+                .map_or(0, |replay| replay.last_sequence)
+                .checked_add(1)
+                != Some(first.sequence)
+        {
+            return Err(JournalError::Unavailable);
+        }
+        for pending in self.pending.drain(..) {
+            let replay = durable.get_or_insert_with(|| Replay {
+                schema: SchemaDescription::default(),
+                snapshot: None,
+                changes: Vec::new(),
+                last_sequence: 0,
+                last_trace: pending.commit.trace,
+                source: None,
+            });
+            if let Some(schema) = pending.schema {
+                replay.schema = schema;
+            }
+            replay.last_sequence = pending.sequence;
+            replay.last_trace = pending.commit.trace;
+            if let Some(checkpoint) = pending.checkpoint {
+                replay.snapshot = Some(checkpoint);
+                replay.changes.clear();
+            } else {
+                replay.changes.push(pending.commit);
+            }
+        }
+        Ok(durable.as_ref().map_or(0, |replay| replay.last_sequence))
+    }
+
+    fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError> {
+        if !self.pending.is_empty() {
+            return Err(JournalError::Unavailable);
+        }
+        let mut durable = self.durable.borrow_mut();
+        let replay = durable.as_mut().ok_or(JournalError::Unavailable)?;
+        replay.snapshot = Some(snapshot.clone());
+        replay.changes.clear();
+        Ok(())
+    }
+}

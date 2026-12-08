@@ -75,6 +75,7 @@ pub fn round_trip<T: Wire + PartialEq + 'static>(kinds: impl Fn(&mut WireCx, Ori
         *value = json::decode_exact(&bytes, bytes.len()).unwrap();
         journal
             .append(
+                1,
                 &schema,
                 &ChangeSet {
                     request: "startup".into(),
@@ -85,6 +86,7 @@ pub fn round_trip<T: Wire + PartialEq + 'static>(kinds: impl Fn(&mut WireCx, Ori
                 None,
             )
             .unwrap();
+        journal.sync().unwrap();
         let (restored, _, wire, _) = install();
         let restored = restored
             .open_journal(Box::new(journal), &wire, schema.clone(), &[])

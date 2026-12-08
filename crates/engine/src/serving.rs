@@ -1,5 +1,5 @@
 use crate::{
-    Code, Fault, Reply, TraceId,
+    Code, Fault, Reply, Store, TraceId,
     application::AfterOutcome,
     wire::{Shape, Value},
 };
@@ -49,14 +49,38 @@ impl<A> Request<A> {
     }
 }
 
+/// Whether the caller syncs commits as a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitMode {
+    Immediate,
+    Grouped,
+}
+
+/// Committed and durable journal positions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CommitSequences {
+    pub committed: u64,
+    pub durable: u64,
+}
+
 /// An application that can run wire requests for a transport.
 pub trait Served: Sized + 'static {
     fn requests() -> &'static [Request<Self>];
     fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
-        self.run_after_with(|| Some((now, seed)))
+        self.run_after_with(|_| Some((now, seed)))
     }
-    /// Drains pending reactions with fresh flow inputs until the source stops.
-    fn run_after_with(&mut self, next: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome>;
+    /// Calls the input source between after runs at the writer boundary.
+    fn run_after_with(
+        &mut self,
+        next: impl FnMut(&mut Store) -> Option<(u64, u64)>,
+    ) -> Vec<AfterOutcome>;
+    fn set_commit_mode(&mut self, _mode: CommitMode) {}
+    fn sequences(&self) -> CommitSequences {
+        CommitSequences::default()
+    }
+    fn sync(&mut self) -> Result<u64, Fault> {
+        Ok(0)
+    }
     /// The fatal fault that stopped the application, if any.
     fn stopped(&self) -> Option<&Fault> {
         None

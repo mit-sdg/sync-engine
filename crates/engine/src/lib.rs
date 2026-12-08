@@ -39,7 +39,7 @@ pub use required::{Required, RequiredRead, RequiredTx};
 pub use row_ref::RowRef;
 pub use savepoint::Mark;
 pub use sequence::Sequence;
-pub use serving::{Request, Served};
+pub use serving::{CommitMode, CommitSequences, Request, Served};
 pub use set::{Pairs, Set};
 #[cfg(debug_assertions)]
 pub use siblings::SiblingWrites;

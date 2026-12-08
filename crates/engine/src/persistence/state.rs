@@ -24,6 +24,7 @@ pub struct StoredState {
 #[derive(Debug, PartialEq, Eq)]
 pub struct LoadedState {
     pub state: StoredState,
+    pub last_sequence: u64,
     pub last_trace: crate::TraceId,
     pub source: Option<super::JournalLocation>,
 }
@@ -50,6 +51,7 @@ impl Replay {
             .map_err(|error| error.at(self.source.clone()))?;
         Ok(LoadedState {
             state,
+            last_sequence: self.last_sequence,
             last_trace: self.last_trace,
             source: self.source,
         })

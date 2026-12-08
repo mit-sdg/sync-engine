@@ -1,6 +1,7 @@
 //! Owned state exchanged between a store and its journal.
 
 mod error;
+mod memory;
 mod parameters;
 mod replay;
 mod schema;
@@ -10,6 +11,7 @@ mod storage;
 use std::{error::Error, fmt};
 
 pub use error::{JournalError, JournalLocation};
+pub use memory::MemoryJournal;
 pub(crate) use replay::restore;
 pub(crate) use schema::renamed;
 pub use schema::{
@@ -74,7 +76,7 @@ pub struct Replay {
     pub schema: SchemaDescription,
     pub snapshot: Option<Snapshot>,
     pub changes: Vec<ChangeSet>,
-    /// The latest durable commit, including commits covered by the checkpoint.
+    pub last_sequence: u64,
     pub last_trace: TraceId,
     /// The file containing the replay schema, when available.
     pub source: Option<JournalLocation>,
@@ -93,73 +95,28 @@ pub trait Journal {
     /// Loads and checks an existing store, or returns `None` for a new store.
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError>;
 
-    /// Publishes a commit durably.
+    /// Appends a commit without making it durable.
     ///
     /// A checkpoint already includes this commit and starts the current schema's replay.
     /// Encoding failure writes nothing and faults only the flow. Other failures stop the application.
     fn append(
         &mut self,
+        sequence: u64,
         schema: &SchemaDescription,
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError>;
+
+    /// Makes all appended records durable and returns the durable sequence.
+    fn sync(&mut self) -> Result<u64, JournalError>;
 
     /// Committed records since the latest snapshot, if tracked and nonempty.
     fn log_growth(&self) -> Option<LogGrowth> {
         None
     }
 
-    /// Saves the current state without creating another commit.
+    /// Saves the current state at a durability barrier.
     fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError>;
-}
-
-/// A shareable journal for in-process tests.
-#[derive(Clone, Default)]
-pub struct MemoryJournal(std::rc::Rc<std::cell::RefCell<Option<Replay>>>);
-
-impl MemoryJournal {
-    pub fn replay(&self) -> Option<Replay> {
-        self.0.borrow().clone()
-    }
-}
-
-impl Journal for MemoryJournal {
-    fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
-        self.replay().map(Replay::into_loaded).transpose()
-    }
-
-    fn append(
-        &mut self,
-        schema: &SchemaDescription,
-        commit: &ChangeSet,
-        checkpoint: Option<&Snapshot>,
-    ) -> Result<(), JournalError> {
-        let mut history = self.0.borrow_mut();
-        let replay = history.get_or_insert_with(|| Replay {
-            schema: schema.clone(),
-            snapshot: None,
-            changes: Vec::new(),
-            last_trace: commit.trace,
-            source: None,
-        });
-        if let Some(checkpoint) = checkpoint {
-            replay.schema = schema.clone();
-            replay.snapshot = Some(checkpoint.clone());
-            replay.changes.clear();
-        } else {
-            replay.changes.push(commit.clone());
-        }
-        replay.last_trace = commit.trace;
-        Ok(())
-    }
-
-    fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError> {
-        let mut history = self.0.borrow_mut();
-        let replay = history.as_mut().ok_or(JournalError::Unavailable)?;
-        replay.snapshot = Some(snapshot.clone());
-        replay.changes.clear();
-        Ok(())
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,6 +128,7 @@ pub enum LoadError {
     },
     TraceExhausted,
     CheckpointPendingCommit,
+    CheckpointPendingSync,
     Schema(Vec<SchemaIssue>),
     State {
         block: String,
@@ -258,6 +216,7 @@ impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::At { location, error } => write!(f, "{location}: {error}"),
+            Self::CheckpointPendingSync => f.write_str("Snapshot requires durable state"),
             Self::CheckpointPendingCommit => f.write_str("Checkpoint requires the first commit"),
             Self::TraceExhausted => f.write_str("Commit trace numbers exhausted"),
             Self::Journal(error) => error.fmt(f),

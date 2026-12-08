@@ -249,6 +249,7 @@ fn loading_reports_every_broken_promise_in_declaration_order() {
             schema: stored_schema,
             snapshot: Some(snapshot),
             changes: vec![],
+            last_sequence: 1,
             last_trace: engine::TraceId(0),
             source: None,
         },
@@ -381,6 +382,7 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
     let mut journal = MemoryJournal::default();
     journal
         .append(
+            1,
             &old_schema,
             &engine::persistence::ChangeSet {
                 request: "startup".into(),
@@ -391,6 +393,7 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
             None,
         )
         .unwrap();
+    journal.sync().unwrap();
     let aliases = [
         Alias {
             original: "Work.Jobs",
@@ -450,6 +453,7 @@ fn a_new_required_singleton_subset_must_be_set_by_startup() {
     let mut journal = MemoryJournal::default();
     journal
         .append(
+            1,
             &former,
             &engine::persistence::ChangeSet {
                 request: "startup".into(),
@@ -460,6 +464,7 @@ fn a_new_required_singleton_subset_must_be_set_by_startup() {
             None,
         )
         .unwrap();
+    journal.sync().unwrap();
 
     let restart = || {
         let (fresh, state, wire, _) = installed();

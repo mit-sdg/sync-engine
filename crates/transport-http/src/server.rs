@@ -67,6 +67,9 @@ fn serve_with_log<A: Served>(
             "Connection, body and JSON value limits must be nonzero",
         ));
     }
+    if settings.commit_batch_writes == 0 || settings.commit_batch_age.is_zero() {
+        return Err(ServeError::Settings("Commit batch limits must be nonzero"));
+    }
     let now = time::Instant::now();
     for duration in [
         settings.header_timeout,
@@ -102,6 +105,10 @@ fn serve_with_log<A: Served>(
             } = writer::spawn(
                 start,
                 settings.queue_size,
+                writer::Limits {
+                    writes: settings.commit_batch_writes,
+                    age: settings.commit_batch_age,
+                },
                 writer::Sources::new(settings.clock, settings.seed),
                 log.clone(),
             )?;

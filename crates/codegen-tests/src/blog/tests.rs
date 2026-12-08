@@ -212,7 +212,10 @@ fn after_payloads_are_versioned_and_drained_in_call_order() {
             "ParentRecordsLabel",
             "ChildRemovesLabel"
         ]
-        .map(|reaction| AfterOutcome::Done { reaction })
+        .map(|reaction| AfterOutcome::Done {
+            reaction,
+            watermark: 0
+        })
     );
     assert!(app.categories_for(22, post).unwrap().is_empty());
     assert!(app.pending_after().unwrap().is_empty());
@@ -231,9 +234,11 @@ fn a_failed_after_run_is_archived_and_the_next_run_commits() {
             trace,
             now: 22,
             seed: 3,
+            watermark: 0,
         },
         AfterOutcome::Done {
             reaction: "AfterZZContinues",
+            watermark: 0,
         },
         ..,
     ] = outcomes.as_slice()
@@ -1027,7 +1032,7 @@ fn the_engine_serves_an_app_through_the_registry() {
 }
 
 #[test]
-fn a_journal_failure_stops_typed_wire_and_direct_calls() {
+fn a_sync_failure_stops_typed_wire_and_direct_calls() {
     use engine::{
         Served,
         persistence::{
@@ -1044,12 +1049,17 @@ fn a_journal_failure_stops_typed_wire_and_direct_calls() {
 
         fn append(
             &mut self,
+            sequence: u64,
             schema: &SchemaDescription,
             commit: &ChangeSet,
             checkpoint: Option<&Snapshot>,
         ) -> Result<(), JournalError> {
-            if commit.request == "startup" {
-                self.0.append(schema, commit, checkpoint)
+            self.0.append(sequence, schema, commit, checkpoint)
+        }
+
+        fn sync(&mut self) -> Result<u64, JournalError> {
+            if self.0.replay().is_none() {
+                self.0.sync()
             } else {
                 Err(JournalError::Io {
                     file: "log-1".into(),
@@ -1106,6 +1116,7 @@ fn a_journal_failure_stops_typed_wire_and_direct_calls() {
         register.run(&mut app, 12, 3, &Value::Null),
         Reply::Faulted(_)
     ));
+    assert_eq!(Served::sync(&mut app), Err(stopped.clone()));
     assert_eq!(app.pending_after(), Err(stopped));
     assert!(app.snapshot().is_err());
     assert_eq!(durable.replay().unwrap().changes.len(), 1);
@@ -1193,6 +1204,7 @@ fn an_unknown_pending_payload_refuses_startup() {
     }
     journal
         .append(
+            replay.last_sequence + 1,
             &replay.schema,
             &ChangeSet {
                 request: "old change".into(),
@@ -1203,6 +1215,7 @@ fn an_unknown_pending_payload_refuses_startup() {
             None,
         )
         .unwrap();
+    journal.sync().unwrap();
     let Err(fault) = start(Aliases::default(), Some(Box::new(journal))) else {
         panic!("unknown payload loaded")
     };
@@ -1295,6 +1308,7 @@ fn failed_after_history_survives_a_retired_reaction_and_reused_trace() {
     let mut history = MemoryJournal::default();
     history
         .append(
+            1,
             &App::schema_description(),
             &ChangeSet {
                 request: "startup".into(),
@@ -1305,6 +1319,7 @@ fn failed_after_history_survives_a_retired_reaction_and_reused_trace() {
             None,
         )
         .unwrap();
+    history.sync().unwrap();
 
     let mut app = start(Aliases::default(), Some(Box::new(history))).unwrap();
     assert!(app.pending_after().unwrap().is_empty());

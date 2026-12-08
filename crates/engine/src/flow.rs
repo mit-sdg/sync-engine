@@ -14,6 +14,7 @@ use crate::{
     },
     relations::{Relations, Touched},
     savepoint::UndoLog,
+    serving::{CommitMode, CommitSequences},
     wire::WireCx,
 };
 
@@ -40,6 +41,7 @@ pub struct Store {
     storage: Vec<Storage>,
     relations: Vec<Relations>,
     persistence: Option<Persistence>,
+    commit_mode: CommitMode,
     stopped: Option<Fault>,
 }
 
@@ -77,6 +79,7 @@ impl Store {
             storage: Vec::new(),
             relations: Vec::new(),
             persistence: None,
+            commit_mode: CommitMode::Immediate,
             stopped: None,
         })
     }
@@ -143,10 +146,10 @@ impl Store {
         for (relations, touched) in flow.touched.values() {
             relations.check(flow, touched).map_err(Failure::Fault)?;
         }
-        let durable = self.persistence.as_mut().map_or(Ok(()), |persistence| {
+        let appended = self.persistence.as_mut().map_or(Ok(()), |persistence| {
             persistence.commit(&self.storage, flow, name)
         });
-        if let Err(fault) = durable {
+        if let Err(fault) = appended {
             if !matches!(
                 fault.persistence_error(),
                 Some(
@@ -160,6 +163,10 @@ impl Store {
         }
         flow.journal.clear();
         self.installed.clear();
+        drop(running);
+        if self.commit_mode == CommitMode::Immediate {
+            self.sync().map_err(Failure::Fault)?;
+        }
         Ok(value)
     }
 
@@ -174,7 +181,7 @@ impl Store {
         let mut previous = None;
         if let Some(loaded) = journal.load_state()? {
             let changed = loaded.state.schema != schema;
-            previous = Some((loaded.last_trace, changed));
+            previous = Some((loaded.last_sequence, loaded.last_trace, changed));
             let mut deferred = BTreeSet::new();
             for entry in &self.storage {
                 if changed
@@ -245,7 +252,7 @@ impl Store {
         Ok(())
     }
 
-    /// Exports committed rows and live identity counters.
+    /// Exports committed rows and live identity counters at a durability barrier.
     pub fn snapshot(&self, wire: &WireCx) -> Result<Snapshot, LoadError> {
         if let Some(fault) = &self.stopped {
             return Err(fault
@@ -254,7 +261,12 @@ impl Store {
                 .unwrap_or(LoadError::Journal(persistence::JournalError::Unavailable)));
         }
         match &self.persistence {
-            Some(persistence) => persistence.snapshot(&self.storage, &self.transaction),
+            Some(persistence) => {
+                if persistence.sequences.committed != persistence.sequences.durable {
+                    return Err(LoadError::CheckpointPendingSync);
+                }
+                persistence.snapshot(&self.storage, &self.transaction)
+            }
             None => persistence::collect(
                 &self.storage,
                 &self.transaction,
@@ -274,11 +286,30 @@ impl Store {
         self.persistence.as_ref().and_then(Persistence::log_growth)
     }
 
-    /// Checkpoints the committed state after the first commit under the current schema.
-    pub fn checkpoint(&mut self) -> Result<(), Fault> {
+    pub fn sequences(&self) -> CommitSequences {
+        self.persistence
+            .as_ref()
+            .map_or(CommitSequences::default(), |p| p.sequences)
+    }
+
+    pub fn set_commit_mode(&mut self, mode: CommitMode) {
+        self.commit_mode = mode;
+    }
+
+    pub fn sync(&mut self) -> Result<u64, Fault> {
         if let Some(fault) = &self.stopped {
             return Err(fault.clone());
         }
+        let result = self.persistence.as_mut().map_or(Ok(0), Persistence::sync);
+        if let Err(fault) = &result {
+            self.stopped = Some(fault.clone());
+        }
+        result
+    }
+
+    /// Checkpoints the committed state after the first commit under the current schema.
+    pub fn checkpoint(&mut self) -> Result<(), Fault> {
+        self.sync()?;
         if let Some(persistence) = &mut self.persistence
             && let Err(fault) = persistence.checkpoint(&self.storage, &self.transaction)
         {

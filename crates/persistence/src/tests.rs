@@ -68,7 +68,10 @@ fn snapshot(number: u64) -> Snapshot {
 }
 
 fn append(journal: &mut dyn Journal, number: u64) {
-    journal.append(&schema(), &commit(number), None).unwrap();
+    journal
+        .append(number, &schema(), &commit(number), None)
+        .unwrap();
+    assert_eq!(journal.sync().unwrap(), number);
 }
 
 fn populated(dir: &Directory, count: u64) -> Box<dyn Journal> {
@@ -243,9 +246,11 @@ fn transition_checkpoint_is_retained_without_a_duplicate_snapshot() {
     let mut new = schema();
     new.concepts.push(("New".into(), "New".into()));
     journal
-        .append(&new, &commit(2), Some(&snapshot(2)))
+        .append(2, &new, &commit(2), Some(&snapshot(2)))
         .unwrap();
-    journal.append(&new, &commit(3), None).unwrap();
+    journal.sync().unwrap();
+    journal.append(3, &new, &commit(3), None).unwrap();
+    journal.sync().unwrap();
     drop(journal);
     assert!(!dir.0.join("snap-2").exists());
     assert!(!dir.0.join("log-3").exists());
@@ -442,8 +447,9 @@ fn crash_points(
                 let result = perform(&mut journal);
                 if result.is_err() {
                     let calls = layer.calls.get();
+                    assert_eq!(journal.sync(), Err(JournalError::Unavailable));
                     assert_eq!(
-                        journal.append(&schema(), &commit(9), None),
+                        journal.append(9, &schema(), &commit(9), None),
                         Err(JournalError::Unavailable)
                     );
                     assert_eq!(
@@ -469,7 +475,10 @@ fn crash_points(
 fn crash_at_every_initial_publication_boundary() {
     crash_points(
         |_| {},
-        |journal| journal.append(&schema(), &commit(1), None),
+        |journal| {
+            journal.append(1, &schema(), &commit(1), None)?;
+            journal.sync().map(|_| ())
+        },
         |dir, written| {
             let count = last(dir);
             assert!(count == 1 || (!written && count == 0));
@@ -482,17 +491,51 @@ fn crash_at_every_initial_publication_boundary() {
 }
 
 #[test]
-fn crash_at_every_append_boundary() {
+fn crash_at_every_group_commit_boundary() {
     crash_points(
         |dir| drop(populated(dir, 1)),
-        |journal| journal.append(&schema(), &commit(2), None),
+        |journal| {
+            for number in 2..=4 {
+                journal.append(number, &schema(), &commit(number), None)?;
+            }
+            journal.sync().map(|_| ())
+        },
         |dir, written| {
             let count = last(dir);
-            assert!(count == 2 || (!written && count == 1));
+            assert!(count == 4 || (!written && count == 1));
             let replay = dir.journal().load_state().unwrap().unwrap();
             assert_eq!(counter(&replay), count);
         },
     );
+}
+
+#[test]
+fn dropping_an_unsynced_batch_preserves_the_synced_prefix() {
+    let dir = Directory::new();
+    drop(populated(&dir, 1));
+    let layer = CrashDisk::new(&dir.0, usize::MAX, false);
+    let mut journal = FileJournal::open(&dir.0, OpenMode::Existing, layer.clone()).unwrap();
+    journal.load_state().unwrap();
+    for number in 2..=3 {
+        journal
+            .append(number, &schema(), &commit(number), None)
+            .unwrap();
+    }
+    assert_eq!(journal.sync().unwrap(), 3);
+    for number in 4..=5 {
+        journal
+            .append(number, &schema(), &commit(number), None)
+            .unwrap();
+    }
+    assert_eq!(
+        journal.checkpoint(&snapshot(5)),
+        Err(JournalError::Unavailable)
+    );
+    drop(journal);
+    layer.crash(Unsynced::Discard);
+    let replay = dir.journal().load_state().unwrap().unwrap();
+    assert_eq!(replay.last_sequence, 3);
+    assert_eq!(counter(&replay), 3);
 }
 
 #[test]
@@ -549,7 +592,10 @@ fn crash_at_every_schema_transition_boundary() {
             let mut journal = populated(dir, 1);
             journal.checkpoint(&snapshot(1)).unwrap();
         },
-        |journal| journal.append(&new, &commit(2), Some(&snapshot(2))),
+        |journal| {
+            journal.append(2, &new, &commit(2), Some(&snapshot(2)))?;
+            journal.sync().map(|_| ())
+        },
         |dir, written| {
             let replay = dir.journal().load_state().unwrap().unwrap();
             if replay.last_trace == TraceId(1) {
@@ -801,10 +847,12 @@ fn transition_checkpoint_survives_pruning_and_falls_back_after_snapshot_damage()
     let mut new = schema();
     new.concepts.push(("New".into(), "New".into()));
     journal
-        .append(&new, &commit(2), Some(&snapshot(2)))
+        .append(2, &new, &commit(2), Some(&snapshot(2)))
         .unwrap();
+    journal.sync().unwrap();
     assert!(journal.log_growth().is_none());
-    journal.append(&new, &commit(3), None).unwrap();
+    journal.append(3, &new, &commit(3), None).unwrap();
+    journal.sync().unwrap();
     assert_eq!(journal.log_growth().unwrap().since, 3);
     journal.checkpoint(&snapshot(3)).unwrap();
     assert!(journal.log_growth().is_none());
@@ -974,7 +1022,8 @@ fn snapshot_age_uses_the_earliest_commit_time_after_a_clock_correction() {
     for (number, now) in [(1, day * 7), (2, 0)] {
         let mut change = commit(number);
         change.now = now;
-        journal.append(&schema(), &change, None).unwrap();
+        journal.append(number, &schema(), &change, None).unwrap();
+        journal.sync().unwrap();
     }
     let live = journal.log_growth().unwrap();
     assert_eq!(live.since, 0);
@@ -1003,7 +1052,8 @@ fn metadata_uses_the_exact_integer_encoding() {
             .unwrap()
             .contains(r#""time":{"$integer":"18446744073709551615"}"#)
     );
-    journal.append(&schema(), &change, None).unwrap();
+    journal.append(1, &schema(), &change, None).unwrap();
+    journal.sync().unwrap();
     drop(journal);
     let mut journal = dir.journal();
     let loaded = journal.load_state().unwrap().unwrap();

@@ -506,6 +506,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
     assert_eq!(journal.load_state().unwrap(), None);
     journal
         .append(
+            1,
             &former,
             &ChangeSet {
                 request: "startup".into(),
@@ -516,6 +517,7 @@ fn file_startup_checkpoints_an_added_optional_field() {
             None,
         )
         .unwrap();
+    journal.sync().unwrap();
     drop(journal);
 
     let app = start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
@@ -565,6 +567,7 @@ fn file_startup_preserves_typed_schema_and_promise_failures() {
         assert_eq!(journal.load_state().unwrap(), None);
         journal
             .append(
+                1,
                 &schema,
                 &ChangeSet {
                     request: "startup".into(),
@@ -575,6 +578,7 @@ fn file_startup_preserves_typed_schema_and_promise_failures() {
                 None,
             )
             .unwrap();
+        journal.sync().unwrap();
         drop(journal);
 
         let Err(fault) = start_journal_app(START, SEED, Arc::default(), Some(directory.open()))

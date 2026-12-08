@@ -12,7 +12,17 @@ returned `Box<dyn engine::persistence::Journal + Send>` to the generated
 The parent directory must already exist. A new data directory is
 created with owner-only permissions. Startup restores committed
 state, checks the application's promises, and publishes any startup
-changes. Request a snapshot with `app.checkpoint()?` between flows.
+changes. Direct app calls sync their writes before returning. The HTTP
+writer groups commits and waits for durability before releasing replies.
+Request a snapshot with `app.checkpoint()?` between flows. A checkpoint
+syncs outstanding writes before publishing the snapshot.
+
+A caller using the low-level journal supplies the next sequence to
+`Journal::append` and calls `Journal::sync` to make all appended records
+durable. Store creation and schema transitions publish on sync and must
+finish before appending another record. A failed file sync leaves that
+journal unavailable.
+
 Version 3 requires headers that record the identity source of parameter
 blocks and the declaration that owns each unique key component.
 Opening a version 2 directory returns `unsupported journal format version`.

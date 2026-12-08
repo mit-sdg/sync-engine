@@ -508,15 +508,15 @@ impl Served for Fixture {
 
     fn run_after_with(
         &mut self,
-        mut next: impl FnMut() -> Option<(u64, u64)>,
+        mut next: impl FnMut(&mut engine::Store) -> Option<(u64, u64)>,
     ) -> Vec<AfterOutcome> {
         let gate = &mut self.hooks.after;
         let inputs = &mut self.after_inputs;
-        self.app.run_after_with(|| {
+        self.app.run_after_with(|store| {
             if let Some(gate) = gate.take() {
                 gate.hold();
             }
-            let (now, seed) = next()?;
+            let (now, seed) = next(store)?;
             inputs.push(Value::List(vec![
                 Value::Integer(now.into()),
                 Value::Integer(seed.into()),

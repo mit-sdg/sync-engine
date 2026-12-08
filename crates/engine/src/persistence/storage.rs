@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Change, ChangeSet, Journal, LoadError, LogGrowth, SchemaDescription, Snapshot,
+    Change, ChangeSet, Journal, JournalError, LoadError, LogGrowth, SchemaDescription, Snapshot,
     state::verify_parameter_origin,
 };
 use crate::{
     Fault, FaultKind, Flow, Key, Origin, Ref, Relations, TraceId,
     application::PENDING_AFTER,
+    serving::CommitSequences,
     wire::{BadInput, Value, WireCx},
 };
 
@@ -112,6 +113,7 @@ pub(crate) struct Persistence {
     journal: Box<dyn Journal>,
     counters: BTreeMap<usize, u64>,
     next_trace: Option<u64>,
+    pub(crate) sequences: CommitSequences,
     startup: Startup,
 }
 
@@ -126,13 +128,13 @@ impl Persistence {
         journal: Box<dyn Journal>,
         wire: &WireCx,
         schema: SchemaDescription,
-        previous: Option<(TraceId, bool)>,
+        previous: Option<(u64, TraceId, bool)>,
         storage: &[Storage],
         flow: &Flow,
     ) -> Self {
         let startup = match previous {
             None => Startup::Create,
-            Some((_, true)) => Startup::Checkpoint,
+            Some((_, _, true)) => Startup::Checkpoint,
             Some(_) => Startup::Existing,
         };
         let counters = storage
@@ -142,12 +144,17 @@ impl Persistence {
                 Some((origin.counter.index, *flow.slot(origin.counter)?))
             })
             .collect();
+        let sequence = previous.map_or(0, |(sequence, _, _)| sequence);
         Self {
             wire: stored_wire(storage, wire),
             schema,
             journal,
             counters,
-            next_trace: previous.map_or(Some(0), |(trace, _)| trace.0.checked_add(1)),
+            next_trace: previous.map_or(Some(0), |(_, trace, _)| trace.0.checked_add(1)),
+            sequences: CommitSequences {
+                committed: sequence,
+                durable: sequence,
+            },
             startup,
         }
     }
@@ -205,9 +212,16 @@ impl Persistence {
             trace: TraceId(trace),
             changes: changes.state,
         };
+        let sequence = self.sequences.committed.checked_add(1).ok_or_else(|| {
+            Fault::persistence(
+                FaultKind::Journal,
+                LoadError::Journal(JournalError::Encoding),
+            )
+        })?;
         self.journal
-            .append(&self.schema, &commit, checkpoint.as_ref())
+            .append(sequence, &self.schema, &commit, checkpoint.as_ref())
             .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))?;
+        self.sequences.committed = sequence;
         self.startup = Startup::Existing;
         self.next_trace = trace.checked_add(1);
         for entry in storage {
@@ -219,6 +233,22 @@ impl Persistence {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn sync(&mut self) -> Result<u64, Fault> {
+        if self.sequences.durable < self.sequences.committed {
+            let sequence = self.journal.sync().map_err(|error| {
+                Fault::persistence(FaultKind::Journal, LoadError::Journal(error))
+            })?;
+            if sequence != self.sequences.committed {
+                return Err(Fault::persistence(
+                    FaultKind::Journal,
+                    LoadError::Journal(JournalError::Unavailable),
+                ));
+            }
+            self.sequences.durable = sequence;
+        }
+        Ok(self.sequences.durable)
     }
 
     pub(crate) fn log_growth(&self) -> Option<LogGrowth> {

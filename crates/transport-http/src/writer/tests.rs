@@ -12,11 +12,16 @@ use crate::tests::{App, WAIT, runtime};
 fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
     runtime().block_on(async {
         let (sender, mut queued) = mpsc::channel(1);
-        let handle = WriterHandle(Arc::new(Queue {
-            sender: Mutex::new(Some(sender)),
-            started: Arc::new(AtomicBool::new(true)),
-            thread: thread::current().id(),
-        }));
+        let handle = WriterHandle(
+            Arc::new(Queue {
+                sender: Mutex::new(Some(sender)),
+                admission: Arc::new(Admission {
+                    writes: Mutex::new(0),
+                    started: AtomicBool::new(true),
+                }),
+            }),
+            thread::current().id(),
+        );
         let expired = Instant::now() - Duration::from_secs(1);
         assert!(matches!(
             handle
@@ -56,6 +61,10 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
     let Writer { handle, thread, .. } = spawn(
         |_, _, _| Ok(App::default()),
         4,
+        Limits {
+            writes: 64,
+            age: Duration::from_millis(2),
+        },
         Sources::new(Box::new(|| 123), Box::new(|| Ok(456))),
         log,
     )
@@ -116,7 +125,7 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
 
         fn run_after_with(
             &mut self,
-            next: impl FnMut() -> Option<(u64, u64)>,
+            next: impl FnMut(&mut engine::Store) -> Option<(u64, u64)>,
         ) -> Vec<AfterOutcome> {
             self.queue.drain_with(
                 &mut self.store,
@@ -155,7 +164,13 @@ fn a_drain_logs_replay_inputs_for_every_failure_and_retains_the_latest_256() {
         Box::new(move || Ok(seeds.next().unwrap())),
     );
     let mut lines = Vec::new();
-    after(&mut app, &mut sources, |line| lines.push(line.to_string())).unwrap();
+    after(
+        &mut app,
+        &mut sources,
+        |line| lines.push(line.to_string()),
+        |_| Ok(()),
+    )
+    .unwrap();
 
     assert!(app.queue.pending(&mut app.store).unwrap().is_empty());
     let failed = app.queue.failed(&mut app.store).unwrap();
@@ -189,7 +204,10 @@ fn the_writer_stops_without_draining_an_app_with_a_fatal_fault() {
             &[]
         }
 
-        fn run_after_with(&mut self, _: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome> {
+        fn run_after_with(
+            &mut self,
+            _: impl FnMut(&mut engine::Store) -> Option<(u64, u64)>,
+        ) -> Vec<AfterOutcome> {
             panic!("the stopped app must not drain")
         }
 
@@ -205,7 +223,34 @@ fn the_writer_stops_without_draining_an_app_with_a_fatal_fault() {
     let mut app = Stopped(Fault::execution("fatal fault"));
     let mut sources = Sources::new(Box::new(|| 0), Box::new(|| Ok(0)));
     let mut lines = Vec::new();
-    let result = after(&mut app, &mut sources, |line| lines.push(line.to_string()));
+    let result = after(
+        &mut app,
+        &mut sources,
+        |line| lines.push(line.to_string()),
+        |_| Ok(()),
+    );
     assert!(matches!(result, Err(ServeError::WriterStopped)));
     assert_eq!(lines, ["Composition execution failed (fatal fault)"]);
+}
+
+#[test]
+fn dropping_the_last_handle_stops_an_idle_writer() {
+    let Writer {
+        handle,
+        done,
+        thread,
+    } = spawn(
+        |_, _, _| Ok(App::default()),
+        1,
+        Limits {
+            writes: 64,
+            age: Duration::from_millis(2),
+        },
+        Sources::new(Box::new(|| 0), Box::new(|| Ok(0))),
+        Log::start(io::sink(), || {}).unwrap(),
+    )
+    .unwrap();
+    drop(handle);
+    runtime().block_on(async { time::timeout(WAIT, done).await.unwrap().unwrap().unwrap() });
+    thread.join().unwrap();
 }

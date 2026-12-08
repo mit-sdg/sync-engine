@@ -107,6 +107,79 @@ impl Attempt {
     }
 }
 
+#[derive(Default)]
+struct ReadAnswers {
+    threads: Vec<Value>,
+    reactions: Vec<Value>,
+}
+
+impl ReadAnswers {
+    fn verify(&self, client: &Client, anchor: &Value) -> usize {
+        let recovered_thread = client
+            .post(
+                "/api/threads/get",
+                None,
+                json!({ "conversation": anchor["conversation"] }),
+            )
+            .json;
+        let recovered_reactions = client
+            .post(
+                "/api/reactions/forTarget",
+                None,
+                json!({ "target": anchor["post"] }),
+            )
+            .json;
+        for answer in &self.threads {
+            let nodes = answer["thread"].as_array().unwrap();
+            let recovered_nodes = recovered_thread["thread"].as_array().unwrap();
+            assert_eq!(recovered_nodes.get(..nodes.len()), Some(nodes.as_slice()));
+            for context in answer["context"].as_array().unwrap() {
+                let restored = recovered_thread["context"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["item"] == context["item"])
+                    .unwrap();
+                assert!(
+                    restored["replyCount"].as_u64().unwrap()
+                        >= context["replyCount"].as_u64().unwrap()
+                );
+            }
+        }
+        for answer in &self.reactions {
+            let observed = answer["reactions"].as_array().unwrap();
+            let recovered = recovered_reactions["reactions"].as_array().unwrap();
+            assert!(observed.iter().all(|reaction| recovered.contains(reaction)));
+        }
+        self.threads.len() + self.reactions.len()
+    }
+}
+
+fn read_under_load(
+    client: &Client,
+    anchor: &Value,
+    cookie: &str,
+    killing: &AtomicBool,
+) -> ReadAnswers {
+    let mut reads = ReadAnswers::default();
+    let thread = json!({ "conversation": anchor["conversation"] });
+    let reactions = json!({ "target": anchor["post"] });
+    'read: while !killing.load(Relaxed) {
+        for (path, input, answers) in [
+            ("/api/threads/get", &thread, &mut reads.threads),
+            ("/api/reactions/forTarget", &reactions, &mut reads.reactions),
+        ] {
+            match client.send(path, Some(cookie), Some(input)) {
+                Ok(response) => answers.push(response.ok().json),
+                Err(_) if killing.load(Relaxed) => break 'read,
+                Err(error) => panic!("{path}: {error}"),
+            }
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    reads
+}
+
 fn kill_under_load(
     server: &mut Server,
     addr: SocketAddr,
@@ -115,9 +188,9 @@ fn kill_under_load(
     anchor: &Value,
     cookie: &str,
     scratch: &Scratch,
-) -> (Vec<Attempt>, (usize, usize)) {
+) -> (Vec<Attempt>, ReadAnswers, (usize, usize)) {
     let writes = [Write::Thread, Write::Reply, Write::Reaction, Write::Login];
-    let ready = Barrier::new(writes.len() + 1);
+    let ready = Barrier::new(writes.len() + 2);
     let killing = AtomicBool::new(false);
     let (started, first_acks) = mpsc::channel();
     thread::scope(|scope| {
@@ -156,6 +229,10 @@ fn kill_under_load(
             })
         });
         drop(started);
+        let reader = scope.spawn(|| {
+            ready.wait();
+            read_under_load(&Client::new(addr), anchor, cookie, &killing)
+        });
         let backup = scope.spawn(|| backup_during_load(scratch, anchor, &killing));
         ready.wait();
         let result: Result<Vec<_>, _> = (0..writes.len())
@@ -171,7 +248,7 @@ fn kill_under_load(
             .into_iter()
             .flat_map(|worker| worker.join().unwrap())
             .collect();
-        (attempts, backup.join().unwrap())
+        (attempts, reader.join().unwrap(), backup.join().unwrap())
     })
 }
 
@@ -446,6 +523,8 @@ fn crash_rounds(rounds: usize, mut random: u64) {
     let mut counts = Counts::default();
     let mut backups = 0;
     let mut checkpoint_backups = 0;
+    let mut read_answers = 0;
+    let mut reads_saw_writes = false;
     for round in 0..rounds {
         let anchor = client
             .post(
@@ -457,7 +536,7 @@ fn crash_rounds(rounds: usize, mut random: u64) {
 
         random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
         let jitter = Duration::from_millis(200 + (random >> 32) % 2_501);
-        let (attempts, (verified, with_snapshot)) = kill_under_load(
+        let (attempts, reads, (verified, with_snapshot)) = kill_under_load(
             &mut server,
             client.addr,
             round,
@@ -482,6 +561,15 @@ fn crash_rounds(rounds: usize, mut random: u64) {
         for attempt in &attempts {
             attempt.verify(&client, &anchor, &user);
         }
+        reads_saw_writes |= reads
+            .threads
+            .iter()
+            .any(|answer| answer["thread"].as_array().unwrap().len() > 1)
+            || reads
+                .reactions
+                .iter()
+                .any(|answer| !answer["reactions"].as_array().unwrap().is_empty());
+        read_answers += reads.verify(&client, &anchor);
         checked.push((anchor, attempts));
     }
     for (anchor, attempts) in &checked {
@@ -504,8 +592,12 @@ fn crash_rounds(rounds: usize, mut random: u64) {
         checkpoint_backups >= 2,
         "live backups did not exercise retained checkpoints"
     );
+    assert!(
+        reads_saw_writes,
+        "read answers did not observe concurrent writes"
+    );
     eprintln!(
-        "Verified {total} acknowledged writes over {rounds} SIGKILLs and {snapshots} snapshots. Restored {backups} live backups, {checkpoint_backups} from checkpoints"
+        "Verified {total} acknowledged writes and {read_answers} read answers over {rounds} SIGKILLs and {snapshots} snapshots. Restored {backups} live backups, {checkpoint_backups} from checkpoints"
     );
 }
 

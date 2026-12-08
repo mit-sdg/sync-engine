@@ -75,10 +75,17 @@ struct Active {
     file: File,
     path: PathBuf,
     sequence: u64,
+    durable: u64,
+    publication: Option<Publication>,
     trace: TraceId,
     schema: SchemaDescription,
     checkpoint: Option<Boundary>,
     log_growth: Option<LogGrowth>,
+}
+
+enum Publication {
+    Create,
+    SchemaChange,
 }
 
 impl<L: FileLayer> FileJournal<L> {
@@ -141,13 +148,13 @@ impl<L: FileLayer> FileJournal<L> {
         if let Some(warning @ JournalError::Corrupt { at, .. }) = &history.tail {
             file.set_len(at.offset)
                 .map_err(|error| io_error(&path, "truncate", error))?;
-            self.sync(&file, &path)?;
+            self.sync_file(&file, &path)?;
             let _ = writeln!(
                 io::stderr().lock(),
                 "Warning: {warning}; truncated damaged final record"
             );
         } else {
-            self.sync(&file, &path)?;
+            self.sync_file(&file, &path)?;
         }
         // A restored copy may still have dirty data in files other than the active log.
         for entry in catalog
@@ -158,7 +165,7 @@ impl<L: FileLayer> FileJournal<L> {
         {
             let file = File::open(&entry.path)
                 .map_err(|error| io_error(&entry.path, "open to sync", error))?;
-            self.sync(&file, &entry.path)?;
+            self.sync_file(&file, &entry.path)?;
         }
         for warning in &history.damaged_snapshots {
             let _ = writeln!(
@@ -176,6 +183,8 @@ impl<L: FileLayer> FileJournal<L> {
             file,
             path,
             sequence,
+            durable: sequence,
+            publication: None,
             trace: history.last_trace.ok_or(JournalError::Unavailable)?,
             schema,
             checkpoint,
@@ -184,13 +193,13 @@ impl<L: FileLayer> FileJournal<L> {
         Ok((State::Loaded(Box::new(active)), history))
     }
 
-    fn sync(&self, file: &File, path: &Path) -> Result<(), JournalError> {
+    fn sync_file(&self, file: &File, path: &Path) -> Result<(), JournalError> {
         self.layer
             .sync_data(file)
             .map_err(|error| io_error(path, "sync data", error))
     }
 
-    fn publish(&self, file: &Path, header: &[u8], data: &[u8]) -> Result<(), JournalError> {
+    fn write_pending(&self, header: &[u8], data: &[u8]) -> Result<File, JournalError> {
         let pending = self.directory.join(".pending");
         match self.layer.remove(&pending) {
             Ok(()) => {}
@@ -199,7 +208,7 @@ impl<L: FileLayer> FileJournal<L> {
         }
         let mut output = restricted()
             .read(true)
-            .write(true)
+            .append(true)
             .create_new(true)
             .open(&pending)
             .map_err(|error| io_error(&pending, "create", error))?;
@@ -207,7 +216,12 @@ impl<L: FileLayer> FileJournal<L> {
             .write(&mut output, header)
             .and_then(|()| self.layer.write(&mut output, data))
             .map_err(|error| io_error(&pending, "write", error))?;
-        self.sync(&output, &pending)?;
+        Ok(output)
+    }
+
+    fn publish_pending(&self, output: &File, file: &Path) -> Result<(), JournalError> {
+        let pending = self.directory.join(".pending");
+        self.sync_file(output, &pending)?;
         self.layer
             .rename(&pending, file)
             .map_err(|error| io_error(file, "publish", error))?;
@@ -221,8 +235,9 @@ impl<L: FileLayer> FileJournal<L> {
         record: &[u8],
     ) -> Result<(File, PathBuf), JournalError> {
         let path = path(&self.directory, Kind::Log, sequence);
-        self.publish(&path, header, record)?;
-        Ok((append_file(&path)?, path))
+        let file = self.write_pending(header, record)?;
+        self.publish_pending(&file, &path)?;
+        Ok((file, path))
     }
 
     fn save(&self, active: &mut Active, snapshot: &Snapshot) -> Result<(), JournalError> {
@@ -244,7 +259,8 @@ impl<L: FileLayer> FileJournal<L> {
             &[],
         )?;
         (active.file, active.path) = successor;
-        self.publish(&snapshot_path, &snapshot_header, &data)?;
+        let snapshot = self.write_pending(&snapshot_header, &data)?;
+        self.publish_pending(&snapshot, &snapshot_path)?;
         self.retain(
             active,
             Boundary {
@@ -336,15 +352,21 @@ impl<L: FileLayer> Journal for FileJournal<L> {
 
     fn append(
         &mut self,
+        sequence: u64,
         schema: &SchemaDescription,
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError> {
         let prepared = (|| {
-            let (sequence, existing) = match &self.state {
-                State::Empty if checkpoint.is_none() => (1, None),
-                State::Loaded(active) if (active.schema != *schema) == checkpoint.is_some() => {
-                    (successor(active.sequence)?, Some(active.id))
+            let existing = match &self.state {
+                State::Empty if sequence == 1 && checkpoint.is_none() => None,
+                State::Loaded(active)
+                    if successor(active.sequence)? == sequence
+                        && active.publication.is_none()
+                        && (active.schema != *schema) == checkpoint.is_some()
+                        && (checkpoint.is_none() || active.sequence == active.durable) =>
+                {
+                    Some(active.id)
                 }
                 _ => return Err(JournalError::Unavailable),
             };
@@ -365,9 +387,9 @@ impl<L: FileLayer> Journal for FileJournal<L> {
             } else {
                 None
             };
-            Ok((sequence, record, id, header))
+            Ok((record, id, header))
         })();
-        let (sequence, record, id, header) = match prepared {
+        let (record, id, header) = match prepared {
             Ok(prepared) => prepared,
             Err(JournalError::Encoding) => return Err(JournalError::Encoding),
             Err(error) => {
@@ -375,30 +397,29 @@ impl<L: FileLayer> Journal for FileJournal<L> {
                 return Err(error);
             }
         };
-        let creating = matches!(self.state, State::Empty);
         let mut active = match (std::mem::replace(&mut self.state, State::Failed), header) {
-            (State::Empty, Some(header)) => {
-                let (file, path) = self.segment(sequence, &header, &record)?;
-                Box::new(Active {
-                    id,
-                    file,
-                    path,
-                    sequence,
-                    trace: commit.trace,
-                    schema: schema.clone(),
-                    checkpoint: None,
-                    log_growth: None,
-                })
-            }
+            (State::Empty, Some(header)) => Box::new(Active {
+                id,
+                file: self.write_pending(&header, &record)?,
+                path: path(&self.directory, Kind::Log, sequence),
+                sequence,
+                durable: 0,
+                publication: Some(Publication::Create),
+                trace: commit.trace,
+                schema: schema.clone(),
+                checkpoint: None,
+                log_growth: None,
+            }),
             (State::Loaded(mut active), header) => {
                 if let Some(header) = header {
-                    (active.file, active.path) = self.segment(sequence, &header, &record)?;
+                    active.file = self.write_pending(&header, &record)?;
+                    active.path = path(&self.directory, Kind::Log, sequence);
+                    active.publication = Some(Publication::SchemaChange);
                     active.schema = schema.clone();
                 } else {
                     self.layer
                         .write(&mut active.file, &record)
                         .map_err(|error| io_error(&active.path, "append", error))?;
-                    self.sync(&active.file, &active.path)?;
                 }
                 active.sequence = sequence;
                 active.trace = commit.trace;
@@ -406,26 +427,45 @@ impl<L: FileLayer> Journal for FileJournal<L> {
             }
             _ => return Err(JournalError::Unavailable),
         };
-        if checkpoint.is_some() {
-            self.retain(
-                &mut active,
-                Boundary {
-                    sequence,
-                    log_start: sequence,
-                },
-            )?;
-        } else {
+        if checkpoint.is_none() {
             recovery::record_growth(&mut active.log_growth, commit.now, record.len());
         }
         self.state = State::Loaded(active);
-        if creating {
-            let _ = writeln!(
-                io::stderr().lock(),
-                "created a new store at {}",
-                self.directory.display()
-            );
-        }
         Ok(())
+    }
+
+    fn sync(&mut self) -> Result<u64, JournalError> {
+        if matches!(self.state, State::Empty) {
+            return Ok(0);
+        }
+        let State::Loaded(mut active) = std::mem::replace(&mut self.state, State::Failed) else {
+            return Err(JournalError::Unavailable);
+        };
+        let sequence = active.sequence;
+        if let Some(publication) = active.publication.take() {
+            self.publish_pending(&active.file, &active.path)?;
+            match publication {
+                Publication::Create => {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "created a new store at {}",
+                        self.directory.display(),
+                    );
+                }
+                Publication::SchemaChange => self.retain(
+                    &mut active,
+                    Boundary {
+                        sequence,
+                        log_start: sequence,
+                    },
+                )?,
+            }
+        } else if active.durable != sequence {
+            self.sync_file(&active.file, &active.path)?;
+        }
+        active.durable = sequence;
+        self.state = State::Loaded(active);
+        Ok(sequence)
     }
 
     fn log_growth(&self) -> Option<LogGrowth> {
@@ -439,6 +479,10 @@ impl<L: FileLayer> Journal for FileJournal<L> {
         let State::Loaded(mut active) = std::mem::replace(&mut self.state, State::Failed) else {
             return Err(JournalError::Unavailable);
         };
+        if active.durable != active.sequence {
+            self.state = State::Loaded(active);
+            return Err(JournalError::Unavailable);
+        }
         self.save(&mut active, snapshot)?;
         self.state = State::Loaded(active);
         Ok(())

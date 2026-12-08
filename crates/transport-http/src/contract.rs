@@ -303,7 +303,10 @@ mod tests {
             ROUTES.as_slice()
         }
 
-        fn run_after_with(&mut self, _: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome> {
+        fn run_after_with(
+            &mut self,
+            _: impl FnMut(&mut engine::Store) -> Option<(u64, u64)>,
+        ) -> Vec<AfterOutcome> {
             Vec::new()
         }
 

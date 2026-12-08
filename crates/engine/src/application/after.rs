@@ -25,9 +25,11 @@ crate::wire_fields! {
 pub enum AfterOutcome {
     Done {
         reaction: &'static str,
+        watermark: u64,
     },
     Failed {
         reaction: &'static str,
+        watermark: u64,
         trace: TraceId,
         now: u64,
         seed: u64,
@@ -134,14 +136,14 @@ impl<T: Clone + 'static> AfterQueue<T> {
     where
         T: Wire,
     {
-        self.drain_with(store, traces, || Some((now, seed)), wire, name, run)
+        self.drain_with(store, traces, |_| Some((now, seed)), wire, name, run)
     }
 
     pub fn drain_with(
         &self,
         store: &mut Store,
         traces: &mut Traces,
-        mut next: impl FnMut() -> Option<(u64, u64)>,
+        mut next: impl FnMut(&mut Store) -> Option<(u64, u64)>,
         wire: &WireCx,
         name: fn(&T) -> &'static str,
         mut run: impl FnMut(&mut Flow, &T) -> Result<(), Exit>,
@@ -163,10 +165,11 @@ impl<T: Clone + 'static> AfterQueue<T> {
             let Ok(Some((id, payload))) = pending else {
                 break;
             };
-            let Some((now, seed)) = next() else {
+            let Some((now, seed)) = next(store) else {
                 break;
             };
             let reaction = name(&payload);
+            let before = store.sequences().committed;
             let result = store.named_flow(reaction, now, seed, |flow| {
                 let result = run(flow, &payload);
                 request_end(flow, result)?;
@@ -174,13 +177,17 @@ impl<T: Clone + 'static> AfterQueue<T> {
                 Ok(())
             });
             match result {
-                Ok(()) => outcomes.push(AfterOutcome::Done { reaction }),
+                Ok(()) => outcomes.push(AfterOutcome::Done {
+                    reaction,
+                    watermark: store.sequences().committed,
+                }),
                 Err(error) => {
                     let fault = flow_fault(error);
                     let error = fault.to_string();
                     let trace = traces.record(fault, now, seed);
                     outcomes.push(AfterOutcome::Failed {
                         reaction,
+                        watermark: before,
                         trace,
                         now,
                         seed,

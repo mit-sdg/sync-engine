@@ -19,14 +19,26 @@ With this contract, `POST /api/register` with JSON `{"name":"ari"}` returns
 To seed the app or run an admin operation, take the `WriterHandle` from
 `Settings::on_listening` and call `writer.run(|app, now, seed| ...)` after
 readiness. The call blocks for its result and shares the HTTP queue.
-It returns `RunError::Full` if that queue is full. The writer drains
+It returns `RunError::Full` if that queue is full. A callback starts at a
+durability barrier and its writes sync as they commit, so it can safely call
+`app.checkpoint()` or run multiple flows. The writer drains
 `after` reactions before taking the next job. A callback must finish without
 waiting on other writer work, including work submitted through HTTP or
 through another thread.
 
-An explicit shutdown future or SIGINT/SIGTERM stops accepting connections
-and drains the writer. If the writer stops unexpectedly, admitted requests
-waiting for it receive 500. The listener closes and `serve` returns an error
+With a journal, the writer syncs after a flow if no potential write is
+queued. Under load it syncs when the batch reaches
+`Settings::commit_batch_writes` (64 by default) or its oldest write has
+waited for `Settings::commit_batch_age` (2 ms by default). The writer checks
+the age between flows. Replies wait until all writes they could have seen
+are durable, including reads and refused requests. The shutdown log reports
+journal writes, syncs, and mean writes per sync.
+
+An explicit shutdown future or SIGINT/SIGTERM stops accepting connections,
+drains queued work and after runs, and syncs the final batch. If a sync fails
+or the writer stops unexpectedly, the listener closes. Admitted HTTP requests
+still waiting for a reply receive 500 `InternalError` and writer-handle
+calls still waiting receive `RunError::Stopped`. The server returns an error
 after a short reply grace. A panicking connection task closes its connection
 and the server keeps serving. A server executable can call
 `install_panic_hook()` at startup to record panic locations and messages

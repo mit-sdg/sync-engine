@@ -83,6 +83,7 @@ impl History {
             .map_err(|error| error.at(Some(source.clone())))?;
         Ok(Some(LoadedState {
             state,
+            last_sequence: self.last,
             last_trace,
             source: Some(source),
         }))

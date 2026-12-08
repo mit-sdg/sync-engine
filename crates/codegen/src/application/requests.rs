@@ -14,9 +14,12 @@ impl App<'_> {
         out.push_str("impl ::engine::Served for App {");
         let _ = writeln!(
             out,
-            "fn run_after_with(&mut self, next: impl FnMut() -> Option<(u64, u64)>) -> Vec<AfterOutcome> {{ {after} }}"
+            "fn run_after_with(&mut self, next: impl FnMut(&mut Store) -> Option<(u64, u64)>) -> Vec<AfterOutcome> {{ {after} }}"
         );
         out.push_str("
+            fn sequences(&self) -> ::engine::CommitSequences { self.store.sequences() }
+            fn set_commit_mode(&mut self, mode: ::engine::CommitMode) { self.store.set_commit_mode(mode); }
+            fn sync(&mut self) -> Result<u64, Fault> { self.store.sync() }
             fn requests() -> &'static [::engine::Request<Self>] { &REQUESTS }
             fn stopped(&self) -> Option<&Fault> { self.stopped() }
             fn trace(&self, id: TraceId) -> Option<&Fault> { self.trace(id) }
