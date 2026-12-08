@@ -1,5 +1,5 @@
 use crate::{
-    Flow, Store,
+    Flow, Ref, Store,
     persistence::{Change, OrderEdit, OrderMembership, Selection, Storage, check_permutation},
     wire::{BadInput, Value, Wire, WireCx},
 };
@@ -11,7 +11,7 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
     /// Registers the table's stored rows, counter and sequence order.
     pub fn persist(self, store: &mut Store, name: &str) {
         let block = name.to_owned();
-        store.register_storage(Storage::new(
+        let storage = Storage::new(
             name,
             self.origin(),
             move |flow, wire, selection, out| {
@@ -31,7 +31,7 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                 for id in rows {
                     out.push(Change::Row {
                         block: block.clone(),
-                        id: wire.persisted_name(id)?,
+                        id: self.stored_id(flow, wire, id)?,
                         value: self
                             .get(flow, id)
                             .map(|row| crate::wire::encode_stored(row, wire))
@@ -87,7 +87,17 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                 }
                 Ok(())
             },
-        ));
+        );
+        store.register_storage(
+            storage.with_table(move |flow| flow.slot(self.rows).is_none_or(super::Rows::is_empty)),
+        );
+    }
+
+    fn stored_id(self, flow: &Flow, wire: &WireCx, id: Ref) -> Result<String, BadInput> {
+        if self.origin().is_some_and(|origin| !origin.covers(flow, id)) {
+            return Err(BadInput::InvalidIdentity);
+        }
+        wire.persisted_name(id)
     }
 
     fn order_edits(
@@ -114,7 +124,7 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
             // Rows already in memory when the journal opened have no undo entries.
             for (to, id) in order.initial(flow, edits)?.into_iter().enumerate() {
                 stored.push(OrderEdit {
-                    id: wire.persisted_name(id)?,
+                    id: self.stored_id(flow, wire, id)?,
                     from: None,
                     to: Some(to),
                 });
@@ -122,7 +132,7 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
         }
         for edit in edits {
             stored.push(OrderEdit {
-                id: wire.persisted_name(edit.id)?,
+                id: self.stored_id(flow, wire, edit.id)?,
                 from: edit.from,
                 to: edit.to,
             });

@@ -257,3 +257,158 @@ fn journal_bytes_for_one_append_stay_flat_as_the_sequence_grows() {
     // An id and a position can take a few more decimal digits.
     assert!(sizes[1] - sizes[0] <= 8 && sizes[1] < 350, "{sizes:?}");
 }
+
+#[test]
+fn creation_refuses_rows_outside_their_owned_origin() {
+    let dir = Directory::new();
+    let (mut store, first, mut wire) = install();
+    const OTHER: Key = Key::new("Other");
+    let rel = Relations::new(&mut store, &[OTHER]);
+    let second = Table::new(
+        &mut store,
+        rel,
+        OTHER,
+        TableOrder::Seq,
+        TableSource::Owned,
+        |_: &(), _, _, _| {},
+    )
+    .unwrap();
+    wire.register_origin("Example.Other", second.origin().unwrap())
+        .unwrap();
+    second.persist(&mut store, "Example.Other");
+    let mut schema = schema();
+    let mut other = schema.blocks[0].clone();
+    other.name = "Example.Other".into();
+    schema.blocks.push(other);
+    store
+        .flow(0, 0, |flow| {
+            let id = second.tx(flow).add(());
+            first.tx(flow).set(id, ());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    let mut store = store
+        .open_journal(dir.journal(), &wire, schema, &[])
+        .unwrap();
+    let error = store.startup(1, 0, |_| Ok::<_, ()>(())).unwrap_err();
+    assert!(matches!(error, engine::Failure::Fault(fault)
+        if matches!(fault.persistence_error(), Some(LoadError::State { block, .. }) if block == ITEMS)));
+    drop(store);
+    assert!(!dir.0.join("log-1").exists());
+}
+
+#[test]
+fn existing_history_refuses_prepopulated_tables() {
+    let dir = Directory::new();
+    let (mut store, table, _) = reopen(&dir);
+    store
+        .startup(1, 0, |flow| {
+            let a = table.tx(flow).add(());
+            table.tx(flow).add(());
+            assert!(table.tx(flow).remove(a));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    drop(store);
+    let (mut fresh, table, wire) = install();
+    fresh
+        .flow(0, 0, |flow| Ok::<_, ()>(table.tx(flow).add(())))
+        .unwrap();
+    let error = fresh
+        .open_journal(dir.journal(), &wire, schema(), &[])
+        .err()
+        .unwrap();
+    assert!(matches!(error, LoadError::At { error, .. }
+        if matches!(&*error, LoadError::State { block, detail }
+            if block == ITEMS && detail.contains("populated"))));
+}
+
+#[test]
+fn replay_checks_touched_identities_before_later_counters() {
+    for changes in [
+        vec![
+            row(99, Some(Value::Null)),
+            edits(vec![edit(99, None, Some(0))]),
+        ],
+        vec![edits(vec![
+            edit(99, None, Some(0)),
+            edit(99, Some(0), None),
+        ])],
+        vec![row(99, None)],
+    ] {
+        let dir = Directory::new();
+        let mut journal = dir.journal();
+        journal.load_state().unwrap();
+        journal.append(1, &schema(), &commit(1), None).unwrap();
+        journal.sync().unwrap();
+        let file = dir.0.join("log-1");
+        let offset = fs::metadata(&file).unwrap().len();
+        let mut second = commit(2);
+        second.changes.extend(changes);
+        journal.append(2, &schema(), &second, None).unwrap();
+        journal.sync().unwrap();
+        let mut third = commit(99);
+        third.trace = TraceId(2);
+        journal.append(3, &schema(), &third, None).unwrap();
+        journal.sync().unwrap();
+        drop(journal);
+        let LoadError::At { location, error } = dir.journal().load_state().unwrap_err() else {
+            panic!("expected located replay failure");
+        };
+        assert_eq!(
+            location,
+            JournalLocation {
+                file,
+                offset,
+                sequence: 2
+            }
+        );
+        assert!(
+            error.to_string().contains("outside its origin counter"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_bad_checkpoint_is_reported_before_a_later_edit() {
+    let dir = Directory::new();
+    let mut journal = dir.journal();
+    journal.load_state().unwrap();
+    let mut first = commit(2);
+    first.changes.extend([
+        row(1, Some(Value::Null)),
+        row(2, Some(Value::Null)),
+        edits(vec![edit(1, None, Some(0)), edit(2, None, Some(1))]),
+    ]);
+    journal.append(1, &schema(), &first, None).unwrap();
+    journal.sync().unwrap();
+    first.changes.pop();
+    first.changes.push(Change::Order {
+        block: ITEMS.into(),
+        members: vec![id(1), id(1)],
+    });
+    journal
+        .checkpoint(&Snapshot {
+            state: first.changes,
+        })
+        .unwrap();
+    let mut second = commit(2);
+    second.changes.push(edits(vec![edit(2, Some(1), Some(0))]));
+    journal.append(2, &schema(), &second, None).unwrap();
+    journal.sync().unwrap();
+    drop(journal);
+    let LoadError::At { location, .. } = dir.journal().load_state().unwrap_err() else {
+        panic!()
+    };
+    let file = dir.0.join("snap-1");
+    let header = fs::read(&file).unwrap();
+    assert_eq!(
+        location,
+        JournalLocation {
+            file,
+            offset: frame::read(&header).unwrap().size as u64,
+            sequence: 1,
+        }
+    );
+}

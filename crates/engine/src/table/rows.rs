@@ -40,6 +40,12 @@ impl<T> Rows<T> {
             .or_else(|| self.sparse.get(&id))
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.sparse.is_empty()
+            && self.local.iter().all(Option::is_none)
+            && self.outside.values().flatten().all(Option::is_none)
+    }
+
     pub(super) fn ids(&self) -> Vec<Ref> {
         let dense = self
             .owned

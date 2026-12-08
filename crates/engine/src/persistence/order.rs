@@ -53,8 +53,8 @@ impl<I: Eq + Hash> OrderMembership<I> {
         Self(HashMap::new())
     }
 
-    pub(crate) fn track(&mut self, id: I, before: impl FnOnce() -> bool) -> &mut bool {
-        self.0.entry(id).or_insert_with(before)
+    pub(crate) fn track(&mut self, id: I, before: impl FnOnce() -> bool) {
+        self.0.entry(id).or_insert_with(before);
     }
 
     pub(crate) fn edit(
@@ -65,7 +65,7 @@ impl<I: Eq + Hash> OrderMembership<I> {
     where
         I: Clone,
     {
-        let present = self.track(edit.id.clone(), before);
+        let present = self.0.entry(edit.id.clone()).or_insert_with(before);
         if *present != edit.from.is_some() {
             return Err(BadInput::Expected(if *present {
                 "sequence insertion of an absent member"

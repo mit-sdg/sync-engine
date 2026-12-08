@@ -118,7 +118,8 @@ impl StateBuilder {
 
     pub fn apply_snapshot(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
         self.blocks.clear();
-        self.apply(changes, Record::Snapshot)
+        self.apply(changes, Record::Snapshot)?;
+        self.check_orders()
     }
 
     pub fn apply_commit(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
@@ -127,6 +128,7 @@ impl StateBuilder {
 
     fn apply(&mut self, changes: Vec<Change>, record: Record) -> Result<(), LoadError> {
         let mut touched = BTreeMap::new();
+        let mut identities = Vec::new();
         for change in changes {
             let name = change.block();
             let (name, kind) = self
@@ -142,6 +144,7 @@ impl StateBuilder {
                     block.counter = Some(last);
                 }
                 Change::Row { id, value, .. } if !singleton(kind) => {
+                    identities.push((name, kind, id.clone()));
                     if matches!(record, Record::Commit) && sequence(kind) {
                         touched
                             .entry(name)
@@ -154,7 +157,20 @@ impl StateBuilder {
                         block.rows.remove(&id);
                     }
                 }
-                Change::Singleton { value, .. } if singleton(kind) => block.singleton = Some(value),
+                Change::Singleton { value, .. } if singleton(kind) => {
+                    if matches!(kind, BlockKind::SingletonSubset { .. })
+                        && let Some(value) = &value
+                    {
+                        let [Value::String(id), _] = value.as_list().unwrap_or(&[]) else {
+                            return Err(state_error(
+                                name,
+                                "Expected singleton subset identity and row",
+                            ));
+                        };
+                        identities.push((name, kind, id.clone()));
+                    }
+                    block.singleton = Some(value);
+                }
                 Change::Order { members, .. }
                     if matches!(record, Record::Snapshot) && sequence(kind) =>
                 {
@@ -173,6 +189,7 @@ impl StateBuilder {
                             .edit(&edit, || block.rows.contains_key(&edit.id))
                             .and_then(|()| edit.apply(order))
                             .map_err(|error| state_error(name, error.to_string()))?;
+                        identities.push((name, kind, edit.id));
                     }
                 }
                 _ => {
@@ -181,6 +198,26 @@ impl StateBuilder {
                         "Change does not match the declaration kind",
                     ));
                 }
+            }
+        }
+        for (name, kind, id) in identities {
+            let owned = match kind {
+                BlockKind::Owned(_) => Some(name.as_str()),
+                BlockKind::Subset(_) | BlockKind::SingletonSubset { .. } => name
+                    .rsplit_once('.')
+                    .map(|(parent, _)| parent)
+                    .filter(|parent| matches!(self.kinds.get(*parent), Some(BlockKind::Owned(_)))),
+                _ => None,
+            };
+            verify_identity(name, &id, owned, |origin| {
+                self.blocks.get(origin).and_then(|state| state.counter)
+            })?;
+            if let Some(allowed) = self
+                .schema
+                .block(name)
+                .and_then(|block| self.schema.row_origins(block))
+            {
+                verify_parameter_origin(name, &id, allowed)?;
             }
         }
         for (name, membership) in touched {
@@ -213,17 +250,9 @@ impl StateBuilder {
             {
                 return Err(state_error(name, "Expected a required singleton row"));
             }
-            if sequence(&declaration.kind) {
-                let block = block.ok_or_else(|| state_error(name, "Missing sequence order"))?;
-                let order = block
-                    .order
-                    .as_ref()
-                    .ok_or_else(|| state_error(name, "Missing sequence order"))?;
-                check_permutation(order, block.rows.keys())
-                    .map_err(|error| state_error(name, error.to_string()))?;
-            }
         }
-        let state = StoredState {
+        self.check_orders()?;
+        Ok(StoredState {
             schema: self.schema,
             blocks: self
                 .blocks
@@ -240,69 +269,71 @@ impl StateBuilder {
                     )
                 })
                 .collect(),
-        };
-        state.verify_identities()?;
-        Ok(state)
+        })
     }
-}
 
-impl StoredState {
-    fn verify_identities(&self) -> Result<(), LoadError> {
+    fn check_orders(&self) -> Result<(), LoadError> {
         for declaration in &self.schema.blocks {
-            let name = &declaration.name;
-            if let Some(block) = self.blocks.get(name) {
-                let allowed = self.schema.row_origins(declaration);
-                for id in block.rows.keys() {
-                    self.verify_identity(name, id, &declaration.kind)?;
-                    if let Some(allowed) = allowed {
-                        verify_parameter_origin(name, id, allowed)?;
-                    }
-                }
-                if matches!(declaration.kind, BlockKind::SingletonSubset { .. })
-                    && let Some(Some(value)) = &block.singleton
-                {
-                    let [Value::String(id), _] = value.as_list().unwrap_or(&[]) else {
-                        return Err(state_error(
-                            name,
-                            "Expected singleton subset identity and row",
-                        ));
-                    };
-                    self.verify_identity(name, id, &declaration.kind)?;
-                    if let Some(allowed) = allowed {
-                        verify_parameter_origin(name, id, allowed)?;
-                    }
-                }
+            if sequence(&declaration.kind) {
+                let name = &declaration.name;
+                let block = self.blocks.get(name);
+                let block = block.ok_or_else(|| state_error(name, "Missing sequence order"))?;
+                let order = block
+                    .order
+                    .as_ref()
+                    .ok_or_else(|| state_error(name, "Missing sequence order"))?;
+                check_permutation(order, block.rows.keys())
+                    .map_err(|error| state_error(name, error.to_string()))?;
             }
         }
         Ok(())
     }
+}
 
+impl StoredState {
     pub(super) fn verify_identity(
         &self,
         block: &str,
         id: &str,
         kind: &BlockKind,
     ) -> Result<(), LoadError> {
-        let Some((origin, number)) = id.rsplit_once('~') else {
-            return Err(state_error(block, format!("Invalid row identity {id}")));
-        };
-        let number = number
-            .parse::<u64>()
-            .ok()
-            .filter(|n| *n > 0 && n.to_string() == number);
-        let counter = self.blocks.get(origin).and_then(|state| state.counter);
-        if matches!(kind, BlockKind::Owned(_)) && origin != block
-            || !number
-                .zip(counter)
-                .is_some_and(|(number, counter)| number <= counter)
-        {
-            return Err(state_error(
-                block,
-                format!("Row identity {id} is outside its origin counter"),
-            ));
-        }
-        Ok(())
+        verify_identity(
+            block,
+            id,
+            matches!(kind, BlockKind::Owned(_)).then_some(block),
+            |origin| self.blocks.get(origin).and_then(|state| state.counter),
+        )
     }
+}
+
+fn verify_identity(
+    block: &str,
+    id: &str,
+    owned: Option<&str>,
+    counter: impl FnOnce(&str) -> Option<u64>,
+) -> Result<(), LoadError> {
+    let Some((origin, number)) = id.rsplit_once('~') else {
+        return Err(state_error(block, format!("Invalid row identity {id}")));
+    };
+    let number = number
+        .parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0 && n.to_string() == number);
+    let counter = counter(origin);
+    if owned == Some(origin) && origin == block && counter.is_none() {
+        return Err(state_error(block, "Missing identity counter"));
+    }
+    if owned.is_some_and(|owned| owned != origin)
+        || !number
+            .zip(counter)
+            .is_some_and(|(number, counter)| number <= counter)
+    {
+        return Err(state_error(
+            block,
+            format!("Row identity {id} is outside its origin counter"),
+        ));
+    }
+    Ok(())
 }
 
 fn singleton(kind: &BlockKind) -> bool {

@@ -20,6 +20,7 @@ use crate::{
 
 type Read =
     Box<dyn Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput> + Send + Sync>;
+type TableIsEmpty = Box<dyn Fn(&Flow) -> bool + Send + Sync>;
 type Write = Box<dyn Fn(&mut Flow<'static>, &WireCx, Change) -> Result<(), BadInput> + Send + Sync>;
 
 pub(crate) struct Storage {
@@ -27,6 +28,7 @@ pub(crate) struct Storage {
     owned: Option<Origin>,
     read: Read,
     write: Write,
+    table_is_empty: Option<TableIsEmpty>,
     pub(crate) new_requirement: Option<(Relations, Key)>,
 }
 
@@ -71,8 +73,31 @@ impl Storage {
             owned,
             read: Box::new(move |flow, wire, selection, out| read(flow, wire, selection, out)),
             write: Box::new(write),
+            table_is_empty: None,
             new_requirement: None,
         }
+    }
+
+    pub(crate) fn with_table(
+        mut self,
+        is_empty: impl Fn(&Flow) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.table_is_empty = Some(Box::new(is_empty));
+        self
+    }
+
+    pub(super) fn check_restore_target(&self, flow: &Flow) -> Result<(), LoadError> {
+        if self
+            .table_is_empty
+            .as_ref()
+            .is_some_and(|is_empty| !is_empty(flow))
+        {
+            return Err(state_error(
+                &self.name,
+                "Cannot restore into a populated table",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn name(&self) -> &str {
@@ -368,6 +393,12 @@ pub(crate) fn collect(
         {
             for change in &state[start..] {
                 let id = match change {
+                    Change::OrderEdits { edits, .. } => {
+                        for edit in edits {
+                            verify_parameter_origin(entry.name(), &edit.id, allowed)?;
+                        }
+                        continue;
+                    }
                     Change::Row { id, .. } => id,
                     Change::Singleton {
                         value: Some(Value::List(parts)),

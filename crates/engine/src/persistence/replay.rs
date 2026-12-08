@@ -20,6 +20,9 @@ pub(crate) fn restore(
     mut state: StoredState,
     aliases: &[Alias<'_>],
 ) -> Result<(), LoadError> {
+    for entry in storage {
+        entry.check_restore_target(flow)?;
+    }
     current
         .compatibility(&state.schema, aliases)
         .map_err(LoadError::Schema)?;
