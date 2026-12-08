@@ -179,6 +179,9 @@ and a computation whose outputs hold identities receives the app's `WireCx`
 generated identity type checks the origin. A computation has no state, so
 the composition keeps only current members before passing them on (a link
 to a deleted post is dropped, not a fault). Concepts never hold a `WireCx`.
+The other direction too (decided 2026-12-08, for links in notification
+emails): a computation whose inputs hold identities also receives the
+`WireCx`, so it can spell an identity as text.
 
 ## The fixture harness
 
