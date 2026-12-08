@@ -92,10 +92,17 @@ impl<A> Default for Settings<A> {
 pub enum ServeError {
     Contract(ContractError),
     Settings(&'static str),
-    Origin { canonical: String },
+    Origin {
+        canonical: String,
+    },
     Io(io::Error),
     Startup(String),
     WriterStopped,
+    AfterBlocked {
+        reaction: &'static str,
+        run: u64,
+        fault: Box<engine::Fault>,
+    },
 }
 
 impl fmt::Display for ServeError {
@@ -107,6 +114,14 @@ impl fmt::Display for ServeError {
             Self::Io(error) => error.fmt(f),
             Self::Startup(fault) => write!(f, "Application startup failed: {fault}"),
             Self::WriterStopped => f.write_str("Application writer stopped"),
+            Self::AfterBlocked {
+                reaction,
+                run,
+                fault,
+            } => write!(
+                f,
+                "After run #{run} ({reaction:?}) could not leave the queue: {fault}"
+            ),
         }
     }
 }

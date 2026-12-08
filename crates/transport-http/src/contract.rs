@@ -276,6 +276,10 @@ mod tests {
     struct App;
 
     impl Served for App {
+        fn has_pending_after(&self) -> bool {
+            false
+        }
+
         fn requests() -> &'static [Request<Self>] {
             static ROUTES: std::sync::LazyLock<[Request<App>; 2]> =
                 std::sync::LazyLock::new(|| {

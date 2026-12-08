@@ -18,7 +18,7 @@ struct App {
 }
 
 impl App {
-    fn start() -> Self {
+    fn from_journal(journal: MemoryJournal, now: u64) -> Self {
         let mut store = Store::new().unwrap();
         const ROW: Key = Key::new("Row");
         let relations = Relations::new(&mut store, &[ROW]);
@@ -33,21 +33,16 @@ impl App {
             ..Default::default()
         };
         let mut store = store
-            .open_journal(
-                Box::new(MemoryJournal::default()),
-                &WireCx::default(),
-                schema,
-                &[],
-            )
+            .open_journal(Box::new(journal), &WireCx::default(), schema, &[])
             .unwrap();
-        store.startup(0, 0, |_| Ok::<_, Code>(())).unwrap();
+        store.startup(now, 0, |_| Ok::<_, Code>(())).unwrap();
         Self { store, row }
     }
 }
 
 impl Served for App {
     fn requests() -> &'static [Request<Self>] {
-        static REQUESTS: LazyLock<[Request<App>; 2]> = LazyLock::new(|| {
+        static REQUESTS: LazyLock<[Request<App>; 3]> = LazyLock::new(|| {
             [
                 Request::write(
                     "put",
@@ -73,8 +68,28 @@ impl Served for App {
                     Shape::Any,
                     |app: &App, now, _| {
                         let committed = app.store.sequences().committed;
-                        app.store.read(now, |_| Ok::<_, Code>(())).unwrap();
-                        Reply::Answered(Value::Integer(committed.into()))
+                        let effective = app
+                            .store
+                            .read(now, |flow| Ok::<_, Code>(flow.now().0))
+                            .unwrap();
+                        Reply::Answered(Value::List(vec![
+                            Value::Integer(committed.into()),
+                            Value::Integer(effective.into()),
+                        ]))
+                    },
+                ),
+                Request::read(
+                    "time",
+                    "/time",
+                    &[],
+                    Shape::Null,
+                    Shape::Integer,
+                    |app: &App, now, _| {
+                        let now = app
+                            .store
+                            .read(now, |flow| Ok::<_, Code>(flow.now().0))
+                            .unwrap();
+                        Reply::Answered(Value::Integer(now.into()))
                     },
                 ),
             ]
@@ -123,7 +138,7 @@ fn submit(writer: &WriterHandle<App>, name: &str) -> oneshot::Receiver<Option<Fi
         input: Value::Null,
         reply,
         deadline: Instant::now() + Duration::from_secs(60),
-        claimed: Arc::new(AtomicBool::new(false)),
+        progress: Arc::new(Progress::default()),
     };
     if request.reader().is_some() {
         writer.0.submit(work, |senders| &senders.reads).unwrap();
@@ -145,6 +160,17 @@ fn int(finished: &Finished) -> u64 {
 
 #[test]
 fn commit_time_follows_serialization_order() {
+    check_serialization_order(MemoryJournal::default());
+}
+
+#[test]
+fn commit_time_follows_serialization_order_after_restart() {
+    let journal = MemoryJournal::default();
+    drop(App::from_journal(journal.clone(), 1_000_000));
+    check_serialization_order(journal);
+}
+
+fn check_serialization_order(journal: MemoryJournal) {
     const ROUNDS: usize = 3000;
     let (listening, bound) = mpsc::channel();
     let (stop, shutdown) = oneshot::channel::<()>();
@@ -152,7 +178,7 @@ fn commit_time_follows_serialization_order() {
     let tick = Arc::clone(&clock);
     let server = thread::spawn(move || {
         serve(
-            move |_, _, _| Ok(App::start()),
+            move |_, _, _| Ok(App::from_journal(journal, 0)),
             Contract::new("/api"),
             Settings {
                 bind: ([127, 0, 0, 1], 0).into(),
@@ -184,7 +210,18 @@ fn commit_time_follows_serialization_order() {
                     (0..ROUNDS)
                         .map(|_| {
                             let f = submit(&writer, "get").blocking_recv().unwrap().unwrap();
-                            (int(&f), f.now)
+                            let Reply::Answered(Value::List(parts)) = &f.reply else {
+                                panic!("{:?}", f.reply)
+                            };
+                            let [Value::Integer(watermark), Value::Integer(now)] = parts.as_slice()
+                            else {
+                                panic!("{parts:?}")
+                            };
+                            (
+                                (*watermark).try_into().unwrap(),
+                                (*now).try_into().unwrap(),
+                                f.now,
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
@@ -239,7 +276,11 @@ fn commit_time_follows_serialization_order() {
     }
     let mut anomalies = Vec::new();
     let mut total = 0;
-    for (watermark, now) in reads.into_iter().flatten() {
+    let mut reported_time_mismatches = 0;
+    for (watermark, now, reported) in reads.into_iter().flatten() {
+        if now != reported {
+            reported_time_mismatches += 1;
+        }
         total += 1;
         let index = write_now.partition_point(|(seq, _)| *seq <= watermark);
         if suffix_min[index] < now {
@@ -255,5 +296,56 @@ fn commit_time_follows_serialization_order() {
     assert!(
         anomalies.is_empty(),
         "a read at now N missed a write later committed at now < N"
+    );
+    assert_eq!(
+        reported_time_mismatches, 0,
+        "reported read time differs from its flow"
+    );
+}
+
+#[test]
+fn recovered_commit_time_is_used_by_reads_and_writes() {
+    let journal = MemoryJournal::default();
+    let mut before = App::from_journal(journal.clone(), 0);
+    App::requests()[0].run(&mut before, 900, 0, &Value::Null);
+    drop(before);
+    let writer = spawn(
+        move |now, _, _| Ok(App::from_journal(journal, now)),
+        16,
+        2,
+        Limits {
+            writes: 1,
+            age: Duration::from_secs(1),
+        },
+        Sources::new(Box::new(|| 100), Box::new(|| Ok(0))),
+        Log::start(io::sink(), || {}).unwrap(),
+    )
+    .unwrap();
+    let deadline = Instant::now() + WAIT;
+    while !writer.handle.started() {
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+    let read = submit(&writer.handle, "time")
+        .blocking_recv()
+        .unwrap()
+        .unwrap();
+    let write = submit(&writer.handle, "put")
+        .blocking_recv()
+        .unwrap()
+        .unwrap();
+    let stored = writer
+        .handle
+        .run_shared(|app, _, _| {
+            app.store
+                .read(0, |flow| Ok::<_, Code>(app.row.get(flow).cloned()))
+                .unwrap()
+        })
+        .unwrap();
+    writer.handle.close();
+    writer.thread.join().unwrap();
+    assert_eq!(
+        (int(&read), read.now, write.now, stored),
+        (900, 900, 900, Some(Value::Integer(900)))
     );
 }

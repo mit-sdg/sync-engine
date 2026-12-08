@@ -46,14 +46,23 @@ journal writes, syncs, and mean writes per sync.
 
 An explicit shutdown future or SIGINT/SIGTERM stops accepting connections,
 drains both queues and after runs, and syncs the final batch. If a sync fails
-or the writer stops unexpectedly, the listener closes. Admitted HTTP requests
-still waiting for a reply receive 500 `InternalError` and writer-handle
-calls still waiting receive `RunError::Stopped`. The server returns an error
+or the writer stops unexpectedly, the listener closes. Writer-handle calls
+still waiting receive `RunError::Stopped`. The server returns an error
 after a short reply grace. A panicking connection task closes its connection
 and the server keeps serving. A server executable can call
 `install_panic_hook()` at startup to record panic locations and messages
 through the bounded logger. This replaces the process-wide panic hook.
 Use `report_fatal` for an exit diagnostic, then return an exit code.
+### Outcomes
+
+When the server stops with a reply waiting, a request whose flow did not
+commit receives HTTP 500 `InternalError`. A request whose flow committed
+receives the same fault with `"committed": true` if its commit is durable.
+This includes a durable parent whose after runs could not finish. If its
+commit is still unsynced, the server closes the connection without an HTTP
+reply. The client reports a network error and the outcome is unknown.
+Check the outcome before retrying.
+
 Deploy behind a TLS-terminating proxy. Set
 `public_origin` to the browser-facing origin and list any additional
 frontend origins in `allowed_origins`.

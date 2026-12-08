@@ -250,7 +250,7 @@ async fn connection<A: Served>(
             {
                 close_after_reply.store(true, Ordering::Relaxed);
             }
-            Ok::<_, std::convert::Infallible>(response)
+            Ok::<_, crate::http::UnknownCommit>(response)
         });
         let mut timer = pin!(time::sleep(Duration::ZERO));
         let io = WriteDeadline::new(TokioIo::new(&mut stream), timer.as_mut(), response_timeout);

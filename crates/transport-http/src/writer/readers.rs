@@ -67,7 +67,7 @@ fn run<A: Served>(
             continue;
         }
         let watermark = app.sequences().committed;
-        let now = workers.now()?;
+        let now = workers.now(app.committed_now())?;
         let reply = read(&app, now, &work.input);
         drop(app);
         workers

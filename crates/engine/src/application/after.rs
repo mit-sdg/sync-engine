@@ -23,6 +23,11 @@ crate::wire_fields! {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AfterOutcome {
+    Blocked {
+        reaction: &'static str,
+        run: u64,
+        fault: Fault,
+    },
     Done {
         reaction: &'static str,
         watermark: u64,
@@ -200,7 +205,12 @@ impl<T: Clone + Send + Sync + 'static> AfterQueue<T> {
                         now,
                         seed,
                     });
-                    if store.stopped().is_some() {
+                    if let Some(fault) = store.stopped() {
+                        outcomes.push(AfterOutcome::Blocked {
+                            reaction,
+                            run: id.number,
+                            fault: fault.clone(),
+                        });
                         break;
                     }
                     let stored = store.stored_wire(wire);
@@ -212,7 +222,13 @@ impl<T: Clone + Send + Sync + 'static> AfterQueue<T> {
                         .cloned()
                         .unwrap_or(encoded);
                     if stored.invalid_encoding().is_some() {
-                        traces.record(Fault::execution(reaction), now, seed);
+                        let fault = Fault::execution("encode failed after run");
+                        traces.record(fault.clone(), now, seed);
+                        outcomes.push(AfterOutcome::Blocked {
+                            reaction,
+                            run: id.number,
+                            fault,
+                        });
                         break;
                     }
                     let archived = store.named_flow(reaction, now, seed, |flow| {
@@ -237,7 +253,13 @@ impl<T: Clone + Send + Sync + 'static> AfterQueue<T> {
                         Ok::<_, Code>(())
                     });
                     if let Err(error) = archived {
-                        traces.record(flow_fault(error), now, seed);
+                        let fault = flow_fault(error);
+                        traces.record(fault.clone(), now, seed);
+                        outcomes.push(AfterOutcome::Blocked {
+                            reaction,
+                            run: id.number,
+                            fault,
+                        });
                         break;
                     }
                 }

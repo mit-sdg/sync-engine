@@ -14,6 +14,10 @@ pub struct App {
 }
 
 impl Served for App {
+    fn has_pending_after(&self) -> bool {
+        false
+    }
+
     fn requests() -> &'static [Request<Self>] {
         static REQUESTS: std::sync::LazyLock<[Request<App>; 1]> = std::sync::LazyLock::new(|| {
             [Request::read(

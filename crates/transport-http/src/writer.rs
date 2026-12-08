@@ -5,9 +5,9 @@ mod release;
 use std::{
     cell::Cell,
     fmt, io,
-    panic::{AssertUnwindSafe, catch_unwind},
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::{
-        Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard,
+        Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicBool, Ordering},
         mpsc::channel,
     },
@@ -44,7 +44,20 @@ struct HttpWork<A: 'static> {
     pub input: Value,
     pub reply: oneshot::Sender<Option<Finished>>,
     pub deadline: Instant,
-    pub claimed: Arc<AtomicBool>,
+    pub progress: Arc<Progress>,
+}
+
+#[derive(Default)]
+struct Progress {
+    claimed: AtomicBool,
+    commit: OnceLock<u64>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum DispatchError {
+    Admission(RunError),
+    DurableCommit,
+    UnknownCommit,
 }
 
 pub(crate) struct Finished {
@@ -110,6 +123,7 @@ struct Senders<A: 'static> {
 struct Queue<A: 'static> {
     senders: Mutex<Option<Senders<A>>>,
     started: AtomicBool,
+    release: Release,
 }
 
 impl<A> Queue<A> {
@@ -238,22 +252,31 @@ impl<A> WriterHandle<A> {
         request: &'static Request<A>,
         input: Value,
         deadline: Instant,
-    ) -> Result<Finished, RunError> {
+    ) -> Result<Finished, DispatchError> {
         let (reply, receive) = oneshot::channel();
-        let claimed = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(Progress::default());
         let work = HttpWork {
             request,
             input,
             reply,
             deadline,
-            claimed: Arc::clone(&claimed),
+            progress: Arc::clone(&progress),
         };
         if request.reader().is_some() {
-            self.0.submit(work, |senders| &senders.reads)?;
+            self.0.submit(work, |senders| &senders.reads)
         } else {
-            self.0.submit(Work::Http(work), |senders| &senders.writes)?;
+            self.0.submit(Work::Http(work), |senders| &senders.writes)
         }
-        wait_for_reply(receive, &claimed, deadline).await
+        .map_err(DispatchError::Admission)?;
+        wait_for_reply(receive, &progress.claimed, deadline)
+            .await
+            .map_err(|error| match (error, progress.commit.get()) {
+                (RunError::Stopped, Some(&sequence)) if sequence <= self.0.release.durable() => {
+                    DispatchError::DurableCommit
+                }
+                (RunError::Stopped, Some(_)) => DispatchError::UnknownCommit,
+                _ => DispatchError::Admission(error),
+            })
     }
 }
 
@@ -292,6 +315,7 @@ pub(crate) fn spawn<A: Served>(
     let handle = Arc::new(Queue {
         senders: Mutex::new(Some(Senders { writes, reads })),
         started: AtomicBool::new(false),
+        release: Release::new(),
     });
     let admission = Arc::clone(&handle);
     let thread = thread::Builder::new()
@@ -306,11 +330,12 @@ pub(crate) fn spawn<A: Served>(
                 })
                 .map_err(|fault| ServeError::Startup(fault.to_string()))?;
                 app.set_commit_mode(CommitMode::Grouped);
+                sources.now = sources.now.max(app.committed_now());
                 let workers = Workers {
                     app: RwLock::new(app),
                     turnstile: Mutex::new(()),
                     sources: Mutex::new(sources),
-                    release: Release::new(),
+                    release: &admission.release,
                     log: &log,
                     admission: &admission,
                 };
@@ -338,7 +363,7 @@ struct Workers<'a, A: 'static> {
     app: RwLock<A>,
     turnstile: Mutex<()>,
     sources: Mutex<Sources>,
-    release: Release,
+    release: &'a Release,
     log: &'a Log,
     admission: &'a Queue<A>,
 }
@@ -366,19 +391,16 @@ impl<A: Served> Workers<'_, A> {
         self.app.write().map_err(|_| ServeError::WriterStopped)
     }
 
-    fn now(&self) -> Result<u64, ServeError> {
-        Ok(self
-            .sources
-            .lock()
-            .map_err(|_| ServeError::WriterStopped)?
-            .now())
+    fn now(&self, floor: u64) -> Result<u64, ServeError> {
+        let mut sources = self.sources.lock().map_err(|_| ServeError::WriterStopped)?;
+        sources.now = sources.now.max(floor);
+        Ok(sources.now())
     }
 
-    fn next(&self) -> Result<(u64, u64), ServeError> {
-        self.sources
-            .lock()
-            .map_err(|_| ServeError::WriterStopped)?
-            .next()
+    fn next(&self, floor: u64) -> Result<(u64, u64), ServeError> {
+        let mut sources = self.sources.lock().map_err(|_| ServeError::WriterStopped)?;
+        sources.now = sources.now.max(floor);
+        sources.next()
     }
 
     fn sync(&self, batch: &mut Batch<'_>, writes_waiting: bool) -> Result<(), ServeError> {
@@ -387,7 +409,7 @@ impl<A: Served> Workers<'_, A> {
     }
 
     fn run(&self, mut queue: mpsc::Receiver<Work<A>>, limits: Limits) -> Result<(), ServeError> {
-        let mut batch = Batch::new(limits, &self.release, self.log);
+        let mut batch = Batch::new(limits, self.release, self.log);
         check_stopped(&*self.read()?, |message| self.log.write(message))?;
         self.drain(&mut batch)?;
         self.sync(&mut batch, false)?;
@@ -420,8 +442,21 @@ impl<A: Served> Workers<'_, A> {
                         let _ = work.reply.send(None);
                         continue;
                     }
-                    let (now, seed) = self.next()?;
-                    let reply = work.request.run(&mut app, now, seed, &work.input);
+                    let (now, seed) = self.next(app.committed_now())?;
+                    let before = app.sequences();
+                    let reply = catch_unwind(AssertUnwindSafe(|| {
+                        work.request.run(&mut app, now, seed, &work.input)
+                    }));
+                    let sequences = app.sequences();
+                    if sequences.committed > before.committed
+                        || matches!(reply, Ok(Reply::Answered(_) | Reply::CommittedError(_)))
+                    {
+                        let _ = work.progress.commit.set(sequences.committed);
+                    }
+                    if sequences.durable > before.durable {
+                        self.release.advance(sequences.durable);
+                    }
+                    let reply = reply.unwrap_or_else(|panic| resume_unwind(panic));
                     check_stopped(&*app, |message| self.log.write(message))?;
                     drop(app);
                     (work.answer(reply, now, seed, self.log), false)
@@ -429,15 +464,15 @@ impl<A: Served> Workers<'_, A> {
                 Work::Local(work) => {
                     self.sync(&mut batch, false)?;
                     let mut app = self.write()?;
-                    let (now, seed) = self.next()?;
+                    let (now, seed) = self.next(app.committed_now())?;
                     let answer = work(&mut app, now, seed);
                     check_stopped(&*app, |message| self.log.write(message))?;
                     (answer, true)
                 }
                 Work::Shared(work) => {
                     self.sync(&mut batch, false)?;
-                    let (now, seed) = self.next()?;
                     let app = self.read()?;
+                    let (now, seed) = self.next(app.committed_now())?;
                     let answer = work(&app, now, seed);
                     check_stopped(&*app, |message| self.log.write(message))?;
                     (answer, false)
@@ -463,26 +498,37 @@ impl<A: Served> Workers<'_, A> {
             let mut supplied = false;
             let outcomes = {
                 let mut app = self.write()?;
-                let outcomes = app.run_after_with(|_| {
+                app.run_after_with(|store| {
                     if std::mem::replace(&mut supplied, true) {
                         more = true;
                         return None;
                     }
-                    match self.next() {
+                    match self.next(store.committed_now()) {
                         Ok(input) => Some(input),
                         Err(failure) => {
                             error = Err(failure);
                             None
                         }
                     }
-                });
-                check_stopped(&*app, |message| self.log.write(message))?;
-                outcomes
+                })
             };
             error?;
             for outcome in outcomes {
+                if let AfterOutcome::Blocked {
+                    reaction,
+                    run,
+                    fault,
+                } = outcome
+                {
+                    return Err(ServeError::AfterBlocked {
+                        reaction,
+                        run,
+                        fault: Box::new(fault),
+                    });
+                }
                 log_after(outcome, |message| self.log.write(message));
             }
+            check_stopped(&*self.read()?, |message| self.log.write(message))?;
         }
         if self.read()?.has_pending_after() {
             self.log
@@ -499,7 +545,7 @@ impl<A> HttpWork<A> {
     }
 
     fn claim(&self) -> bool {
-        self.ready() && !self.claimed.swap(true, Ordering::AcqRel)
+        self.ready() && !self.progress.claimed.swap(true, Ordering::AcqRel)
     }
 
     fn answer(self, reply: Reply<Value, Code>, now: u64, seed: u64, log: &Log) -> Answer {

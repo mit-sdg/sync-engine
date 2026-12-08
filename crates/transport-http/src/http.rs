@@ -18,8 +18,19 @@ use crate::{
     log::Log,
     response::{Answer, Body, RequestLog, Trace},
     session,
-    writer::Finished,
+    writer::{DispatchError, Finished},
 };
+
+#[derive(Debug)]
+pub(crate) struct UnknownCommit;
+
+impl std::fmt::Display for UnknownCommit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unknown commit outcome")
+    }
+}
+
+impl std::error::Error for UnknownCommit {}
 
 pub(crate) struct Http<A: 'static> {
     pub contract: Checked<A>,
@@ -39,7 +50,7 @@ impl<A: Served> Http<A> {
     pub async fn handle(
         &self,
         request: HttpRequest<Incoming>,
-    ) -> Result<Response<Body>, std::convert::Infallible> {
+    ) -> Result<Response<Body>, UnknownCommit> {
         let (parts, body) = request.into_parts();
         let method = &parts.method;
         let path = parts.uri.path();
@@ -60,7 +71,7 @@ impl<A: Served> Http<A> {
             bad_input().close()
         } else if allowed {
             self.route(method, path, &parts.headers, origin.is_some(), body)
-                .await
+                .await?
         } else {
             reject_upload(StatusCode::FORBIDDEN, "Forbidden", &body)
         };
@@ -75,35 +86,35 @@ impl<A: Served> Http<A> {
         headers: &HeaderMap,
         has_origin: bool,
         body: Incoming,
-    ) -> Answer {
+    ) -> Result<Answer, UnknownCommit> {
         if method == Method::GET || method == Method::HEAD {
             match path {
-                "/health/live" => return Answer::json(StatusCode::OK, b"{}".as_slice()),
+                "/health/live" => return Ok(Answer::json(StatusCode::OK, b"{}".as_slice())),
                 "/health/ready" => {
-                    return if self.ready() {
+                    return Ok(if self.ready() {
                         Answer::json(StatusCode::OK, b"{}".as_slice())
                     } else {
                         Answer::error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable", false)
-                    };
+                    });
                 }
                 _ => {}
             }
         }
         let Some(route) = self.contract.route(path) else {
-            return reject_upload(StatusCode::NOT_FOUND, "NotFound", &body);
+            return Ok(reject_upload(StatusCode::NOT_FOUND, "NotFound", &body));
         };
         if method == Method::OPTIONS
             && has_origin
             && one_header(headers, header::ACCESS_CONTROL_REQUEST_METHOD)
                 .is_some_and(|method| method == "POST")
         {
-            return Answer::preflight();
+            return Ok(Answer::preflight());
         }
         if method != Method::POST {
             let mut answer =
                 reject_upload(StatusCode::METHOD_NOT_ALLOWED, "MethodNotAllowed", &body);
             answer.header(header::ALLOW, "POST");
-            return answer;
+            return Ok(answer);
         }
         if !one_header(headers, header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
@@ -114,51 +125,58 @@ impl<A: Served> Http<A> {
                     .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
             })
         {
-            return reject_upload(
+            return Ok(reject_upload(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "UnsupportedMediaType",
                 &body,
-            );
+            ));
         }
         if let Err(error) = self.writer.available() {
-            return self.unavailable(error);
+            return Ok(self.unavailable(error));
         }
         let bytes = match tokio::time::timeout(self.body_timeout, read_body(body, self.body_limit))
             .await
         {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(BodyError::TooLarge)) => {
-                return Answer::error(StatusCode::PAYLOAD_TOO_LARGE, "PayloadTooLarge", false)
-                    .close();
+                return Ok(
+                    Answer::error(StatusCode::PAYLOAD_TOO_LARGE, "PayloadTooLarge", false).close(),
+                );
             }
-            Ok(Err(BodyError::Read)) => return bad_input().close(),
+            Ok(Err(BodyError::Read)) => return Ok(bad_input().close()),
             Err(_) => {
-                return Answer::error(StatusCode::REQUEST_TIMEOUT, "RequestTimeout", false).close();
+                return Ok(
+                    Answer::error(StatusCode::REQUEST_TIMEOUT, "RequestTimeout", false).close(),
+                );
             }
         };
         let Some(mut input) = json::decode(&bytes, self.json_value_limit) else {
-            return bad_input();
+            return Ok(bad_input());
         };
         drop(bytes);
         if let Some(binding) = &self.session
             && let Some(policy) = &route.session
             && let Err(code) = session::inject(binding, policy, headers, &mut input)
         {
-            return if code == "Unauthorized" {
+            return Ok(if code == "Unauthorized" {
                 Answer::error(StatusCode::UNAUTHORIZED, code, false)
                     .cookie(self.clear_cookie(route))
             } else {
                 bad_input()
-            };
+            });
         }
         let Some(deadline) = time::Instant::now().checked_add(self.queue_timeout) else {
-            return self.transport_fault(false);
+            return Ok(self.transport_fault(false));
         };
         let finished = match self.writer.dispatch(route.request, input, deadline).await {
             Ok(finished) => finished,
-            Err(error) => return self.unavailable(error),
+            Err(DispatchError::Admission(error)) => return Ok(self.unavailable(error)),
+            Err(DispatchError::DurableCommit) => {
+                return Ok(self.transport_fault(true).cookie(self.clear_cookie(route)));
+            }
+            Err(DispatchError::UnknownCommit) => return Err(UnknownCommit),
         };
-        self.render(route, finished)
+        Ok(self.render(route, finished))
     }
 
     pub fn ready(&self) -> bool {

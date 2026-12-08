@@ -93,7 +93,7 @@ impl Store {
         seed: u64,
         action: impl FnOnce(&mut Flow<'static>) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        self.named_flow("startup", now, seed, action)
+        self.named_flow("startup", self.read_now(now), seed, action)
     }
 
     /// Reads committed state in a flow with its own time and fault record.

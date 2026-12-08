@@ -184,6 +184,7 @@ impl Served for App {
                         let handle = WriterHandle::<App>(Arc::new(Handles(Arc::new(Queue {
                             senders: Mutex::new(None),
                             started: AtomicBool::new(false),
+                            release: Release::new(),
                         }))));
                         assert_eq!(handle.run(|_, _, _| ()), Err(RunError::Reentrant));
                         assert_eq!(handle.run_shared(|_, _, _| ()), Err(RunError::Reentrant));
@@ -395,7 +396,7 @@ impl Server {
             input,
             reply,
             deadline: Instant::now() + WAIT,
-            claimed: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
         };
         if request.reader().is_some() {
             self.writer
@@ -521,21 +522,68 @@ fn readers_release_durable_answers_while_a_checkpoint_waits_for_disk() {
     server.done.recv_timeout(WAIT).unwrap().unwrap();
 }
 
-#[test]
-fn a_lone_write_syncs_without_waiting_for_more_work_and_failure_answers_http_500() {
-    let server = Server::start();
+fn post(server: &Server, route: &str, body: &str) -> TcpStream {
     let mut conn = TcpStream::connect(server.addr).unwrap();
     conn.set_read_timeout(Some(WAIT)).unwrap();
-    conn.write_all(b"POST /api/put HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
-    assert_eq!(server.syncing.recv_timeout(WAIT).unwrap(), 2);
-    server.complete.send(false).unwrap();
+    write!(conn, "POST /api/{route} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    conn
+}
+
+fn read_http(mut conn: TcpStream) -> String {
     let mut response = String::new();
     conn.read_to_string(&mut response).unwrap();
-    assert!(response.starts_with("HTTP/1.1 500 "), "{response}");
-    assert!(response.contains("InternalError"));
+    response
+}
+
+#[test]
+fn a_failed_sync_closes_the_connection_for_an_unsynced_write() {
+    let server = Server::start();
+    let conn = post(&server, "put", "{}");
+    assert_eq!(server.syncing.recv_timeout(WAIT), Ok(2));
+    server.complete.send(false).unwrap();
+    assert_eq!(
+        read_http(conn),
+        "",
+        "unsynced write received an HTTP answer"
+    );
     assert!(matches!(
         server.done.recv_timeout(WAIT).unwrap(),
         Err(ServeError::WriterStopped)
+    ));
+}
+
+#[test]
+fn a_failed_sync_returns_an_uncommitted_500_for_a_waiting_read() {
+    let server = Server::start();
+    let put = server.submit("put");
+    assert_eq!(server.syncing.recv_timeout(WAIT), Ok(2));
+    let read = post(&server, "get", "{}");
+    assert_eq!(server.observed.recv_timeout(WAIT), Ok(true));
+    server.complete.send(false).unwrap();
+    let response = read_http(read);
+    assert!(response.starts_with("HTTP/1.1 500 "), "{response}");
+    assert!(response.contains("InternalError"), "{response}");
+    assert!(!response.contains("committed"), "{response}");
+    assert!(put.blocking_recv().is_err());
+    assert!(matches!(
+        server.done.recv_timeout(WAIT).unwrap(),
+        Err(ServeError::WriterStopped)
+    ));
+}
+
+#[test]
+fn a_durable_parent_gets_a_committed_500_when_its_after_run_cannot_progress() {
+    let server = Server::start_server(true, |settings| settings.commit_batch_writes = 1);
+    let conn = post(&server, "defer", "false");
+    assert_eq!(server.syncing.recv_timeout(WAIT), Ok(2));
+    server.complete.send(true).unwrap();
+    let response = read_http(conn);
+    assert!(response.starts_with("HTTP/1.1 500 "), "{response}");
+    assert!(response.contains("InternalError"), "{response}");
+    assert!(response.contains("\"committed\":true"), "{response}");
+    assert!(matches!(
+        server.done.recv_timeout(WAIT).unwrap(),
+        Err(ServeError::AfterBlocked { .. })
     ));
 }
 
@@ -647,7 +695,7 @@ fn shutdown_fails_if_an_after_run_cannot_record_its_failure() {
     );
     assert!(matches!(
         server.done.recv_timeout(WAIT).unwrap(),
-        Err(ServeError::WriterStopped)
+        Err(ServeError::AfterBlocked { .. })
     ));
 }
 
@@ -719,7 +767,7 @@ fn a_reader_error_fails_pending_answers_and_stops_the_server() {
                 input: Value::Null,
                 reply,
                 deadline: Instant::now() + WAIT,
-                claimed: Arc::new(AtomicBool::new(false)),
+                progress: Arc::new(Progress::default()),
             },
             |senders| &senders.reads,
         )
@@ -792,4 +840,67 @@ fn writer_callback_waits_until_transitive_after_runs_are_durable() {
     });
     server.shutdown();
     server.done.recv_timeout(WAIT).unwrap().unwrap();
+}
+
+#[test]
+fn startup_reports_the_stored_after_run_that_cannot_progress() {
+    let memory = MemoryJournal::default();
+    let (syncing, _) = mpsc::channel();
+    let (complete, flush) = mpsc::channel();
+    let (initial_sync, initial_syncing) = mpsc::channel();
+    let (initial_complete, initial_flush) = mpsc::channel();
+    let mut initial = App::start(
+        PausedJournal {
+            memory: memory.clone(),
+            appended: 0,
+            syncing: initial_sync,
+            complete: initial_flush,
+            reject_after: false,
+        },
+        mpsc::channel().0,
+    );
+    initial_complete.send(true).unwrap();
+    App::requests()
+        .iter()
+        .find(|route| route.name == "defer")
+        .unwrap()
+        .run(&mut initial, 900, 0, &Value::Null);
+    assert_eq!(initial_syncing.recv_timeout(WAIT), Ok(2));
+    drop(initial);
+
+    let result = serve(
+        move |_, _, _| {
+            Ok(App::start(
+                PausedJournal {
+                    memory,
+                    appended: 2,
+                    syncing,
+                    complete: flush,
+                    reject_after: true,
+                },
+                mpsc::channel().0,
+            ))
+        },
+        Contract::new("/api"),
+        Settings {
+            bind: ([127, 0, 0, 1], 0).into(),
+            reader_threads: 1,
+            ..Settings::default()
+        },
+        async { tokio::time::sleep(WAIT).await },
+    );
+    drop(complete);
+    let error = result.unwrap_err();
+    let message = error.to_string();
+    let ServeError::AfterBlocked {
+        reaction: "deferred",
+        run: 1,
+        fault,
+    } = error
+    else {
+        panic!("{message}");
+    };
+    assert!(fault.persistence_error().is_some());
+    assert!(message.contains("After run #1 (\"deferred\")"), "{message}");
+    assert!(message.contains(&fault.to_string()), "{message}");
 }

@@ -112,9 +112,18 @@ pub struct CommitSequences {
 /// An application that can run wire requests for a transport.
 pub trait Served: Sized + Send + Sync + 'static {
     /// Whether the application has any queued after runs.
-    fn has_pending_after(&self) -> bool {
-        false
-    }
+    ///
+    /// ```compile_fail,E0046
+    /// use engine::{Fault, Request, Served, Store, TraceId, application::AfterOutcome};
+    /// struct Adapter;
+    /// impl Served for Adapter {
+    ///     fn requests() -> &'static [Request<Self>] { &[] }
+    ///     fn run_after_with(&mut self, _: impl FnMut(&mut Store) -> Option<(u64, u64)>)
+    ///         -> Vec<AfterOutcome> { Vec::new() }
+    ///     fn trace(&self, _: TraceId) -> Option<Fault> { None }
+    /// }
+    /// ```
+    fn has_pending_after(&self) -> bool;
     fn requests() -> &'static [Request<Self>];
     fn run_after(&mut self, now: u64, seed: u64) -> Vec<AfterOutcome> {
         self.run_after_with(|_| Some((now, seed)))
