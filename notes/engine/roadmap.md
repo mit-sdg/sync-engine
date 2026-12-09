@@ -293,6 +293,17 @@ to be designed with the board before it is built:
 
 1. **Effects outside a flow:** timers and outgoing messages, and the
    delivery promise a crash leaves (at most once or at least once).
+   *Decided 2026-12-09 with the board (round 29):* effects are concepts
+   with drivers; an action records the intent as a row, a driver acts only
+   on durable rows and reports back in a new flow. No new SSF syntax for
+   now: time is a library concept `Timing [Subject]` with a driver, not an
+   engine feature. No engine-wide delivery guarantee: each concept's stages
+   state it (at least once with a stable idempotency key, or an attempt
+   recorded before sending with a visible Unknown outcome); retries and
+   giving up are concept state. A due flow gets the writer's clamped `now`;
+   missed one-shot timers fire once, late; tests step time explicitly.
+   Open (round 30): drivers as in-process transports that deliver ordinary
+   requests, and how each transport chooses the requests it serves.
 2. **Safe retries and offline creation:** request keys and temporary
    references (designed in `../ssf/08-identities.md`, "Deferred").
 3. **App-wide rules and paged views in the language:** a check written
