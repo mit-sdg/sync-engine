@@ -73,10 +73,16 @@ state
 ```
 
 `a Stage is Open, Done, or Canceled` is a classification: it partitions `Tasks`
-so every task is in exactly one stage. Each value defines a subset
-(`Open Tasks`, `Done Tasks`, `Canceled Tasks`). `a set of Done Tasks with` adds
-fields that only done tasks have: `doneAt` is required while a task is Done and
-removed when it leaves Done.
+so every task is in exactly one stage. Like any field, it's named after its
+type, so each task has a `stage` field of type `Stage`, and `Stage` can appear
+in signatures (`getTasks() : many (Task, stage: Stage)`). Write a name to
+change the field's name: `a workflow Stage is Open or Closed`. As with any
+field, other concepts and compositions see a task's stage only through a query
+that returns it. Each value also defines a subset (`Open Tasks`, `Done Tasks`,
+`Canceled Tasks`).
+
+`a set of Done Tasks with` adds fields that only done tasks have: `doneAt` is
+required while a task is Done and removed when it leaves Done.
 
 `seq` makes order part of the state, controlled by actions (such as appending
 or moving one task before another). A `set` is unordered; the engine doesn't
