@@ -78,7 +78,8 @@ state
 `a Stage that is Open, Done, or Canceled` is a classification that partitions
 `Tasks` so every task is in exactly one stage. Each value names a subset
 (`Open Tasks`, `Done Tasks`, `Canceled Tasks`). A classification can only be
-declared in a top-level set's block, so there are no stages inside stages.
+declared in a top-level set's or seq's block, so there are no stages inside
+stages. A singleton or a set field uses a value type instead (`a Theme`).
 
 The same line declares both a field and a type. Each task has a `stage` field of
 type `Stage`, named after its type like any field, and `Stage` can appear in

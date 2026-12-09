@@ -73,10 +73,9 @@ too, it gives one message, at its first line. Lines indented under a line
 that takes no block are reported once (not again if their indentation was
 already reported); under a field or `unique` line they are then read as
 members of the enclosing block. Under a `seq` field (one message:
-`SeqFieldBlock` with `with`, unexpected indentation without), under a
-containment sentence, and under an unrecognized line (no indentation message,
-since the broken line may have been meant to take a block), they are read for
-syntax only.
+`SeqFieldBlock` with `with`, unexpected indentation without) and under an
+unrecognized line (no indentation message, since the broken line may have been
+meant to take a block), they are read for syntax only.
 
 A line that jumps more than one level is read one level below the previous
 line. If the next line is at the jumped line's written depth, only the jumped

@@ -15,17 +15,15 @@ a Stage that is
   Draft, Submitted, InReview, Returned, or Accepted
 ```
 
-The old `a Stage is Open, ...` is an error with a message that shows the new
-spelling. Nothing else about classifications changes (values, subsets, stage
-fields, signatures, wire names).
+Nothing else about classifications changes (values, subsets, stage fields,
+signatures, wire names).
 
 ## 2. No containment sentences
 
 `a Trusted User is Verified` at the top level of `state` is removed from SSF.
 Remove the line form, its checks and warnings, its code generation, the
 engine's commit check (the promise "containment holds"), and its part of the
-stored schema and the compatibility rule. Writing one is an error whose
-message says to state the rule in actions (or as a `Rule:` line).
+stored schema and the compatibility rule.
 
 ## 3. Classifications only in a top-level block
 
@@ -42,12 +40,13 @@ schema. Writing one is an error with a message.
   messages`, then review the diff), snapshot tests, and crate READMEs. Rewrite
   tests that used containment or nested stages so they still test what they
   were for, or delete them where the feature is gone.
-- Message wording lives in `report/messages` (guideline 18). Add bad fixtures
-  for the three new errors.
-- If removing containment or nesting changes what is stored in a journal,
-  bump the journal format (v6) and refuse older stores with the recreate
-  message, as was done for v4 and v5; note it in `crates/persistence/FORMAT.md`.
-  If nothing stored changes, don't bump.
+- Message wording lives in `report/messages` (guideline 18). Add a bad
+  fixture for the placement error.
+- No legacy code (lead designer, 2026-12-09): write the code as if the old
+  spelling, containment, and nested stages never existed. No special errors
+  for the old forms (they are unrecognized lines, with the reader's ordinary
+  repairs), no mentions in messages, comments, or READMEs, and no journal
+  format bump (it stays v5; the stored schema just has no containments).
 - Keep code minimal: removing a feature should remove its code, not leave
   dead branches.
 
