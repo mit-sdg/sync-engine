@@ -20,6 +20,9 @@ applications need, never as a precedent to copy.
 spellings are provisional until the specification format is designed, in
 particular the concept header (`concept Posting [Author]`).
 
+Start with [introduction.md](introduction.md): SSF in one sitting, six small
+concepts, what SSF means as relations (SQL, MongoDB), and the Rust it becomes.
+
 ## Topics
 
 | File | Decisions in one line |
