@@ -1,12 +1,12 @@
-# SSF in one sitting
+# An introduction to SSF
 
-SSF is how a concept says what it remembers. A concept file has a purpose, a
-principle, its state, its actions, and its queries. I'll stick to the state
-here. Every example below is a complete concept the checker accepts, cut down
-to the parts that matter. The last two sections cover what SSF means as
-relations (SQL, MongoDB) and the Rust the build generates.
+SSF is the notation for a concept's state. A concept file has a purpose, a
+principle, its state, its actions, and its queries; I'll stick to the state
+here. Every example below is a complete concept the checker accepts, trimmed to
+the parts that matter. The last two sections cover SSF as relations (with SQL
+and MongoDB equivalents) and the Rust code the build generates.
 
-## 1. Sets, fields, value types
+## 1. Sets and fields
 
 ```text
 concept Authenticating
@@ -18,18 +18,19 @@ state
     an Email
 ```
 
-`a set of Users` declares members. Each user gets an identity from the engine.
-Nobody chooses it, and it says nothing about the user. Each line under `with`
-is a field, required unless it says `optional`. A field takes its type's name
-with a lowercase first letter (`username`), unless you give it one
-(`a reporter User`). `unique` says no two users share a username.
+`a set of Users` declares a set of members, each with an identity. The engine
+picks each identity, and an identity carries no information about the user.
+Each line under `with` is a field, required unless it says `optional`. A field
+takes its type's name with a lowercase first letter (`username`), unless you
+give it one (`a reporter User`). `unique` means no two users can share a
+username.
 
-There are no primitive types. `Username`, `PasswordVerifier`, and `Email` are
-value types. The concept's implementation decides what they are (text, an
-scrypt hash) and when two are equal (a username could ignore case). A
+SSF has no built-in primitive types: `Username`, `PasswordVerifier`, and
+`Email` are all value types. The concept's implementation decides what they are
+(text, an scrypt hash) and when two are equal (a username could ignore case). A
 misspelled type isn't defined anywhere, so the build reports it.
 
-## 2. Identities, credentials, and one-of-a-kind state
+## 2. Parameters, identities, and singletons
 
 ```text
 concept Sessioning [User]
@@ -45,17 +46,17 @@ state
 ```
 
 `User` is a parameter: an identity belonging to another concept. Sessioning
-can store and compare it, nothing else. Identities never change and are never
-reused, so a stale reference can never point to a new member. An identity is
-never a credential. The browser holds a `Token`, a value, while the session's
-identity stays private. You can replace a token without changing an identity
-other concepts hold.
+can store it and compare it, but can't look inside it. Identities are immutable
+and never reused, so a stale reference can never point to a new member.
+Credentials are values: the browser holds a `Token`, and the session's identity
+never leaves the server. That lets you replace a token without changing an
+identity other concepts hold.
 
-`a Limits with ...` declares exactly one Limits. Startup sets it before the
-first request. If it's still missing, the app doesn't start.
-`an optional Limits` would mean zero or one.
+`a Limits with ...` declares a singleton: one `Limits` record for the concept.
+Startup initializes it before the first request; if it's still missing, the app
+doesn't start. `an optional Limits` allows zero or one.
 
-## 3. Stages: exactly one at a time
+## 3. Classifications
 
 ```text
 concept Tasking [Assignee]
@@ -71,17 +72,17 @@ state
     a doneAt Time
 ```
 
-`a Stage is Open, Done, or Canceled` is a classification, so every task is in
-exactly one stage. Each value gives you a subset (`Open Tasks`, `Done Tasks`,
-`Canceled Tasks`). `a set of Done Tasks with` adds fields that only done tasks
-have. `doneAt` exists exactly while the task is done, and leaving Done removes
-it.
+`a Stage is Open, Done, or Canceled` is a classification: it partitions `Tasks`
+so every task is in exactly one stage. Each value defines a subset
+(`Open Tasks`, `Done Tasks`, `Canceled Tasks`). `a set of Done Tasks with` adds
+fields that only done tasks have: `doneAt` is required while a task is Done and
+removed when it leaves Done.
 
-`seq` means the order is part of the state, and actions decide it (append,
-move before another). A `set` has no order, and the engine doesn't keep a
-hidden one.
+`seq` makes order part of the state, controlled by actions (such as appending
+or moving one task before another). A `set` is unordered; the engine doesn't
+track any hidden order for it.
 
-## 4. Marks that combine
+## 4. Plain subsets
 
 ```text
 concept Noting [Author, Learner]
@@ -96,8 +97,8 @@ state
   a set of Disclosed Notes
 ```
 
-`Disclosed Notes` is a plain subset: a yes-or-no mark separate from the
-status. A note can be Resolved and Disclosed, or Open and not Disclosed.
+`Disclosed Notes` is a plain subset: a membership mark independent of `Status`.
+A note can be Resolved and Disclosed, or Open and not Disclosed.
 
 | When | Write |
 | --- | --- |
@@ -106,7 +107,7 @@ status. A note can be Resolved and Disclosed, or Open and not Disclosed.
 | several marks in any combination | several plain subsets |
 | two independent dimensions | two classifications (a Stage and a Priority) |
 
-## 5. Uniqueness inside a stage
+## 5. Uniqueness
 
 ```text
 concept Flagging [User, Target]
@@ -126,16 +127,17 @@ actions
     refuses FlagAlreadyExists when the reporter already has an open flag on the target
 ```
 
-A reporter can have one open flag per target. Once a moderator dismisses it,
-the reporter can flag the same target again, and the dismissed flags stay.
+A reporter can have at most one open flag per target. Once a moderator
+dismisses it, the reporter can flag the same target again; the dismissed flags
+stay.
 
-Keeping the rule is the `flag` action's job. It looks for an open flag and
-refuses if there is one. The engine doesn't de-duplicate anything. All it does
-is keep an index for that lookup and check, at every commit, that the rule
-still holds. If an action ever breaks it, the whole request rolls back as a
-bug.
+Keeping the rule is the `flag` action's job: it looks for an existing open
+flag and refuses if there is one. The engine doesn't de-duplicate anything. It
+keeps an index for that lookup and checks at each commit that the rule still
+holds. If an action ever breaks it, the whole request rolls back and the client
+gets an internal error with a trace id.
 
-## 6. Fields on a relationship
+## 6. Fields on a set field
 
 ```text
 concept Grading [Learner, Item, Criterion]
@@ -156,13 +158,14 @@ state
 `a set of Criteria (Criterion) with a Points` gives each grade its own points
 for each criterion. The points belong to the pair (this grade, that
 criterion), so the same criterion can have 8 points on one grade and 6 on
-another. Delete a grade and its points go away.
+another. Removing a grade removes its criterion points with it.
 
-`(Criterion)` names the member type. By default it's the set's name without
-its final s (`Grades` holds `Grade`), and you write it out when that's wrong.
-`unique learner and item` means one grade per learner per item.
+`(Criterion)` names the member type explicitly, because the default rule just
+strips a trailing `s` from the set's name (`Grades` holds `Grade`), which
+doesn't work for `Criteria`. `unique learner and item` allows at most one grade
+per learner and item.
 
-## 7. What the engine checks
+## 7. Commit checks
 
 At every commit, the engine checks what the request changed:
 
@@ -171,19 +174,19 @@ At every commit, the engine checks what the request changed:
 3. a field typed by a subset holds a member of that subset
 4. uniqueness holds
 
-If one breaks, the request rolls back with an error that names the declaration.
-The engine never fixes state on its own. `Rule:` lines stay prose for people,
-and nothing checks them. Derived values (an average, a count) are queries, not
-state.
+If any check fails, the transaction rolls back with an error naming the
+declaration. The engine doesn't repair anything; the request just fails.
+`Rule:` lines are prose for human readers and aren't checked by the engine.
+Derived values (an average, a count) belong in queries rather than state.
 
-The checker also accepts two forms I left out because nothing in commons needs
-them: sentences putting one subset inside another
-(`a Trusted User is Verified`), and stages inside stages. We may drop them.
+The checker also accepts two forms I left out: subset inclusion
+(`a Trusted User is Verified`) and stages inside stages. Nothing in commons
+needs either one, and we may drop both.
 
-## 8. What SSF means as relations
+## 8. SSF as relations
 
-A concept's state is a set of finite relations, and each declaration is a
-relation plus a constraint:
+A concept's state is a set of finite relations; each declaration introduces a
+relation and a constraint:
 
 | SSF | Relation | Constraint |
 | --- | --- | --- |
@@ -205,8 +208,8 @@ all f, g in Open | f.reporter = g.reporter and f.target = g.target implies f = g
 ```
 
 which is how you'd write it in Alloy. A state declaration is close to an Alloy
-signature with facts. The difference is that Alloy reasons about every
-possible state, while the engine checks the one state it has at each commit.
+signature with facts, except that Alloy reasons about every possible state
+while the engine checks the single state it has at each commit.
 
 ### SQL
 
@@ -227,46 +230,49 @@ CREATE TABLE tasks (
 CREATE UNIQUE INDEX one_open_flag ON flags (reporter, target) WHERE stage = 'Open';
 ```
 
-A plain subset is a boolean column or a table of ids. Fields on a relationship
-are a table keyed by the pair (`grade, criterion`) that cascades when the grade
-goes. A singleton is a one-row table, and a value type is closest to a `DOMAIN`.
+A plain subset maps to a boolean column or a separate table of ids. Fields on a
+set field become a table with primary key (`grade, criterion`) that cascades on
+delete when the grade is removed. A singleton is a one-row table; a value type
+is closest to a SQL `DOMAIN`.
 
 ### MongoDB
 
-A set is a collection, and a subset is a flag. A stage is a field with an
-enum, and a stage's fields should be missing outside it. Fields on a
-relationship become an embedded array of `{criterion, points}`, and uniqueness
-inside a stage is a unique index with a `partialFilterExpression`. Everything
-else (that `doneAt` is there exactly when the stage is Done, and that ids
-point to members) has to be checked in code, because MongoDB won't.
+A set maps to a collection, with a plain subset stored as a boolean flag. A
+classification becomes an enum field whose stage-specific fields are omitted
+outside that stage. Fields on a set field become an embedded array of
+`{criterion, points}`; uniqueness inside a stage uses a unique index with a
+`partialFilterExpression`. MongoDB doesn't enforce the remaining invariants
+(that `doneAt` is present when the stage is Done and absent otherwise, or that
+ids refer to existing members), so application code has to check them.
 
-### Is there a bijection?
+### Not a bijection
 
-No. The map goes one way:
+The mapping only goes one way:
 
-- Every SSF state declaration has one relational reading, and different
-  meanings give different schemas.
+- Every SSF state declaration has one relational reading; different meanings
+  produce different schemas.
 - Most SQL or MongoDB schemas have no SSF form. SSF can't express foreign keys
   between concepts, cascades across them, composite natural keys used as
-  identity, arbitrary `CHECK`s and triggers, or a column that's null for no
-  stated reason. That's on purpose. A concept refers to another concept's
-  members only by opaque identity, and nothing in its state can constrain
-  another concept.
-- Some SSF meanings need several SQL features, or no SQL feature can express
-  them. A seq needs a position column kept dense by code. "Stage fields exist
-  exactly in their stage" takes a `CHECK` per stage, and a field typed by a
-  subset (`a Done Task`) needs a trigger. "Identities are never reused" is
-  about history, not one state, so no constraint captures it.
+  identity, arbitrary `CHECK` constraints and triggers, or a column that's null
+  for no stated reason. SSF leaves these out on purpose: a concept refers to
+  another concept's members only by opaque identity, and nothing in its state
+  can constrain another concept.
+- Some SSF constructs require several SQL features, or no SQL feature can
+  express them. A seq needs a position column that code keeps dense. Enforcing
+  that stage fields exist in their stage and nowhere else takes a `CHECK` per
+  stage, while a field typed by a subset (`a Done Task`) needs a trigger.
+  Because non-reuse of identities is a property of history rather than a single
+  state, no table constraint can capture it.
 
-So SSF is a logical model, closer to an entity-relationship model with sum
-types than to a storage format. SQL and MongoDB are two ways to store it. The
-engine uses neither. It keeps the relations in memory, checks the constraints
-at commit, and writes each commit's changes to a journal.
+SSF is a logical model, closer to an entity-relationship model with sum types
+than to a storage format. SQL and MongoDB are two ways you could store it,
+though the engine uses neither: it keeps the relations in memory, checks the
+constraints at commit, and writes each commit's changes to a journal.
 
-## 9. What it becomes in Rust
+## 9. Generated Rust
 
-At build time, each `.concept` file becomes a Rust module. Here are simplified
-excerpts of what it generates for Tasking:
+At build time, each `.concept` file generates a Rust module. Here are
+simplified excerpts for Tasking:
 
 ```rust
 pub struct TaskId(..);              // an opaque identity, "Tasking.Tasks~7" on the wire
@@ -306,17 +312,17 @@ pub trait Actions {
 The other concepts add what their state declares. Flagging gets
 `find_open_by_reporter_and_target`, an index lookup that returns at most one
 flag because the key is unique. Noting gets `disclosed_notes()` with `add`,
-`remove`, and `contains`. Grading's `criteria` field is a map from Criterion to
-`{ points }`, and Sessioning's Limits is a required input when the state is
-created at startup.
+`remove`, and `contains`. Grading's `criteria` field becomes a map from
+Criterion to `{ points }`. Sessioning's Limits is a required input when the
+state is initialized at startup.
 
-You write two things: a `values` module for the value types, and the bodies of
-the actions and queries as implementations of `Actions` and `Queries`. A done
-task's `doneAt` lives inside its stage (`Done { done_at }`), so finishing it
-is one call, `set_stage(task, TaskStage::Done { done_at: at })`, with no
-separate field to forget. Queries get read-only access, so one that tries to
-write doesn't compile. An action can refuse only with the codes its spec
-lists.
+You write two things: a `values` module for the value types, and
+implementations of `Actions` and `Queries` for the action and query bodies.
+Because a done task's `doneAt` lives inside the `Done { done_at }` enum
+variant, finishing a task is a single
+`set_stage(task, TaskStage::Done { done_at: at })` call. Queries receive
+read-only access, so a query that tries to write won't compile. An action can
+refuse only with the codes its spec lists.
 
 ## Open questions
 
