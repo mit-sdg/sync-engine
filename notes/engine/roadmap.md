@@ -311,6 +311,9 @@ to be designed with the board before it is built:
    falls behind the benchmark.
 2. **Safe retries and offline creation:** request keys and temporary
    references (designed in `../ssf/08-identities.md`, "Deferred").
+   *Decided 2026-12-09 with the board (round 31):* request keys now
+   ([design](11-request-keys.md), [task](tasks/request-keys.md));
+   temporary references wait for a real offline client.
 3. **App-wide rules and paged views in the language:** a check written
    once for an app (sign-in), and views that page through large
    collections.
