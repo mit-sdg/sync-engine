@@ -1,5 +1,7 @@
 # Sets, subsets, and containment
 
+> **Changed 2026-12-09, after the group meeting:** containment sentences (`a Trusted User is Verified`) were removed from SSF. The sections on containment below are kept as history. See [README](README.md).
+
 ## An external type has an implicit set
 
 This was agreed earlier by the team and is kept. A parameter `User` gives the

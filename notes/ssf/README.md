@@ -23,6 +23,23 @@ particular the concept header (`concept Posting [Author]`).
 Start with [introduction.md](introduction.md): SSF in one sitting, six small
 concepts, what SSF means as relations (SQL, MongoDB), and the Rust it becomes.
 
+## After the group meeting (decided 2026-12-09)
+
+The group liked dropping primitives and asked for an SSF that does less. The
+lead designer decided three changes ([task](../engine/tasks/ssf-simplify.md)):
+
+- **Classifications are spelled `that is`:** `a Stage that is Open, Done, or
+  Canceled`. Read aloud, "a set of Flags with ... a Stage is Open" was broken
+  English; "a Stage that is Open" is not.
+- **No containment sentences.** `a Trusted User is Verified` is gone, and so is
+  the promise "containment holds". Nothing in commons used one; a rule like it
+  belongs to the actions, or to a `Rule:` line.
+- **Classifications only in a top-level block,** so there are no stages inside
+  stages. Nothing in commons needed one.
+
+Still open: whether uniqueness that is a policy (one open flag per reporter and
+target) stays in the state; when a relationship needs its own identity.
+
 ## Topics
 
 | File | Decisions in one line |

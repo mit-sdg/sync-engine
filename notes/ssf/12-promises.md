@@ -1,5 +1,7 @@
 # What state promises
 
+> **Changed 2026-12-09, after the group meeting:** there are four promises; "containment holds" was removed with containment sentences. See [README](README.md).
+
 ## Five promises
 
 A State declaration makes promises that hold **at every moment**, not only

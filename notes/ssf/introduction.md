@@ -1,10 +1,13 @@
-# An introduction to SSF
+# SSF proposal
 
-SSF is the notation for a concept's state. A concept file has a purpose, a
-principle, its state, its actions, and its queries; I'll stick to the state
-here. Every example below is a complete concept the checker accepts, trimmed to
-the parts that matter. The last two sections cover SSF as relations (with SQL
-and MongoDB equivalents) and the Rust code the build generates.
+Following up on the group meeting, here is my SSF proposal. Three things changed
+since the meeting: classifications are now written `a Stage that is Open, Done,
+or Canceled`, and SSF no longer has containment sentences or stages inside
+stages.
+
+Every example below is a complete concept the checker accepts, trimmed to the
+parts that matter. The last two sections cover SSF as relations (with SQL and
+MongoDB equivalents) and the Rust code the build generates.
 
 ## 1. Sets and fields
 
@@ -66,20 +69,21 @@ state
     a Title
     an optional Assignee
     a dueAt Time
-    a Stage is Open, Done, or Canceled
+    a Stage that is Open, Done, or Canceled
 
   a set of Done Tasks with
     a doneAt Time
 ```
 
-`a Stage is Open, Done, or Canceled` is a classification that partitions `Tasks`
-so every task is in exactly one stage. Each value names a subset (`Open Tasks`,
-`Done Tasks`, `Canceled Tasks`).
+`a Stage that is Open, Done, or Canceled` is a classification that partitions
+`Tasks` so every task is in exactly one stage. Each value names a subset
+(`Open Tasks`, `Done Tasks`, `Canceled Tasks`). A classification can only be
+declared in a top-level set's block, so there are no stages inside stages.
 
 The same line declares both a field and a type. Each task has a `stage` field of
 type `Stage`, named after its type like any field, and `Stage` can appear in
 signatures (`getTasks() : many (Task, stage: Stage)`). Writing a name changes
-the field's name (`a workflow Stage is Open or Closed`). Other concepts and
+the field's name (`a workflow Stage that is Open or Closed`). Other concepts and
 compositions see a task's stage only through a query that returns it.
 
 `a set of Done Tasks with` adds fields that only done tasks have: `doneAt` is
@@ -99,7 +103,7 @@ state
     an Author
     a Learner
     a Body
-    a Status is Open, Resolved, or Archived
+    a Status that is Open, Resolved, or Archived
 
   a set of Disclosed Notes
 ```
@@ -124,7 +128,7 @@ state
     a reporter User
     a Target
     a Reason
-    a Stage is Open, Upheld, or Dismissed
+    a Stage that is Open, Upheld, or Dismissed
 
   a set of Open Flags with
     unique reporter and target
@@ -153,7 +157,7 @@ state
   a set of Grades with
     a Learner
     an Item
-    a Stage is Draft, Released, or Excused
+    a Stage that is Draft, Released, or Excused
     a set of Criteria (Criterion) with
       a Points
     unique learner and item
@@ -186,9 +190,9 @@ declaration. The engine doesn't repair anything; the request just fails.
 `Rule:` lines are prose for human readers and aren't checked by the engine.
 Derived values (an average, a count) belong in queries rather than state.
 
-The checker also accepts two forms I left out: subset inclusion
-(`a Trusted User is Verified`) and stages inside stages. Nothing in commons
-needs either one, and we may drop both.
+Containment sentences are gone. Earlier drafts let you write `a Trusted User
+is Verified` to keep one subset inside another; nothing in commons used one, so
+a rule like that now belongs to the actions, or to a `Rule:` line.
 
 ## 8. SSF as relations
 
@@ -201,7 +205,7 @@ relation and a constraint:
 | `a Title` | `title ⊆ Tasks × Title` | a total function on Tasks |
 | `an optional Assignee` | `assignee ⊆ Tasks × Assignee` | a partial function |
 | `a seq of Tasks` | `position: Tasks → 0..n−1` | a bijection: one place per task |
-| `a Stage is Open, Done, or Canceled` | `Open, Done, Canceled ⊆ Tasks` | a partition: disjoint, covering |
+| `a Stage that is Open, Done, or Canceled` | `Open, Done, Canceled ⊆ Tasks` | a partition: disjoint, covering |
 | `a set of Done Tasks with a doneAt Time` | `doneAt ⊆ Done × Time` | total on Done, empty elsewhere |
 | `a set of Disclosed Notes` | `Disclosed ⊆ Notes` | none |
 | `a set of Criteria (Criterion) with a Points` | `points ⊆ Grades × Criterion × Points` | a function on (grade, criterion) pairs |
@@ -333,8 +337,6 @@ refuse only with the codes its spec lists.
 
 ## Open questions
 
-- `a Stage is Open, Done, or Canceled` reads oddly in a sentence. `a Stage that
-  is Open, Done, or Canceled` reads better.
 - Should uniqueness that's a policy (one open flag per reporter and target)
   stay in the state, move to its own section, or be left to the actions?
 - When does a relationship need its own identity (Bookmarks with an id), and

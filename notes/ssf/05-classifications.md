@@ -1,5 +1,7 @@
 # Classifications
 
+> **Changed 2026-12-09, after the group meeting:** classifications are spelled `a Status that is Open, Resolved, or Archived` (the `is` below is the old spelling), and a classification may only be declared in a top-level set's block, so "Classifications inside a stage" no longer applies. See [README](README.md).
+
 ## Classifications: what replaces enumerations
 
 ### What an enumeration did
