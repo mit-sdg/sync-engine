@@ -1,0 +1,311 @@
+Examples for "The new engine: what changed, and a few things to discuss"
+All text is copied from the rust-engine branch (example-apps/forum).
+
+
+1. Authenticating: the spec (app/concepts/Authenticating.concept)
+
+  concept Authenticating
+  
+  purpose
+    Let a person create an account with a username and password, then use those
+    credentials to identify themselves later.
+  
+  principle
+    Nadia registers with the username nadia, a password, and her email address.
+    Later she authenticates with that username and password and is recognized
+    as the same user. Omar cannot register the same username or authenticate
+    with a guessed password. A failed sign-in does not say what was wrong.
+  
+  state
+    a set of Users with
+      a unique Username
+      a PasswordVerifier
+      an Email
+  
+    Rule: Usernames have 3 to 32 UTF-16 code units, start with an ASCII letter, and contain only ASCII letters, digits, hyphens, and underscores.
+    Rule: Passwords have 8 to 128 UTF-16 code units and are never retained.
+    Rule: Verifiers use scrypt with N=16384, r=8, p=1, a secure 16-byte salt, and a 32-byte derived key compared in constant time. A missing account still costs one password check.
+    Rule: An email looks like an address when it contains an @.
+  
+  actions
+    register(Username, Password, Email) : (User)
+      Adds a user with the given username, email, and a derived password verifier.
+      refuses InvalidBody when the email does not look like an address
+      refuses UsernameInvalidLength when the username is outside the allowed length
+      refuses UsernameInvalidChars when the username is not well-formed
+      refuses PasswordInvalidLength when the password is outside the allowed length
+      refuses UsernameTaken when a user has that exact username
+      refuses VerifierUnavailable when a password verifier cannot be derived
+  
+    authenticate(Username, Password) : (User)
+      Returns the user whose exact username and password match.
+      refuses InvalidCredentials when the username or password is wrong
+  
+    changePassword(User, oldPassword: Password, newPassword: Password) : (User)
+      Checks the old password and replaces its verifier with one for the new password.
+      refuses InvalidCredentials when the current password is wrong
+      refuses PasswordInvalidLength when the new password is outside the allowed length
+      refuses VerifierUnavailable when a password verifier cannot be derived
+  
+  queries
+    getById(User) : optional (Username, Email)
+      Answers the user's username and email, or no row if unknown.
+  
+    getByUsername(Username) : optional (User)
+      Answers the user with the exact username, or no row if unknown.
+  
+    getUserCount() : (count: Count)
+      Answers the number of users.
+  
+    search(query: Username) : many (User, Username)
+      Answers up to ten usernames starting with the query, ignoring case.
+      Orders them by username, with case.
+  
+    resolveIdentity(ref: Ref) : optional (User, Username)
+      Tries an existing identity, an exact username, then a sole case-blind match.
+      Answers no row if there is no match or the case-blind match is ambiguous.
+
+
+2. Authenticating: what the build generates (excerpts; 392 lines in all)
+
+  The identity, the row, and the uniqueness key:
+
+      ::engine::wire_identity!(pub UserId, "Authenticating.Users");
+      impl UserId {
+          #[allow(dead_code)]
+          pub(crate) fn from_ref(id: engine::Ref) -> Self {
+              Self(id)
+          }
+      }
+  
+      ::engine::wire_fields! {
+          @stored;
+          #[derive(Clone, PartialEq, Eq)]
+          pub struct User {
+              username: values::Username => required("username"),
+              password_verifier: values::PasswordVerifier => required("passwordVerifier"),
+              email: values::Email => required("email"),
+          }
+      }
+      const USERS: engine::Key = engine::Key::new("Users");
+      const USERS_UNIQUE_USERNAME: engine::Key = engine::Key::new("Users: unique username");
+
+  Writes go through the table (a few of the methods, signatures shortened):
+
+      fn add(&mut self, row: User) -> UserId
+      fn get(&self, id: UserId) -> Option<UserView<'_>>
+      fn set_password_verifier(&mut self, id: UserId, value: values::PasswordVerifier)
+      fn find_by_username(&mut self, username: &values::Username) -> Option<UserId>
+      fn remove(&mut self, id: UserId) -> bool
+
+  One refusal enum per action, with exactly the spec's codes:
+
+      pub enum RegisterRefusal {
+          /// the email does not look like an address
+          InvalidBody,
+          /// the username is outside the allowed length
+          UsernameInvalidLength,
+          /// the username is not well-formed
+          UsernameInvalidChars,
+          /// the password is outside the allowed length
+          PasswordInvalidLength,
+          /// a user has that exact username
+          UsernameTaken,
+          /// a password verifier cannot be derived
+          VerifierUnavailable,
+      }
+
+  The traits the implementation must provide:
+
+      pub trait Actions {
+          /// Adds a user with the given username, email, and a derived password verifier.
+          fn register(
+              &self,
+              tx: &mut Tx<'_>,
+              username: values::Username,
+              password: values::Password,
+              email: values::Email,
+          ) -> Result<UserId, RegisterRefusal>;
+          /// Returns the user whose exact username and password match.
+          fn authenticate(
+              &self,
+              tx: &mut Tx<'_>,
+              username: values::Username,
+              password: values::Password,
+          ) -> Result<UserId, AuthenticateRefusal>;
+          /// Checks the old password and replaces its verifier with one for the new password.
+          fn change_password(
+              &self,
+              tx: &mut Tx<'_>,
+              user: UserId,
+              old_password: values::Password,
+              new_password: values::Password,
+          ) -> Result<UserId, ChangePasswordRefusal>;
+      }
+      pub trait Queries {
+          /// Answers the user's username and email, or no row if unknown.
+          fn get_by_id(&self, tx: &ReadTx<'_>, user: UserId) -> ::std::option::Option<GetByIdRow>;
+          /// Answers the user with the exact username, or no row if unknown.
+          fn get_by_username(
+              &self,
+              tx: &ReadTx<'_>,
+              username: values::Username,
+      ...
+
+
+3. Authenticating: what is written by hand
+
+  src/authenticating/values.rs (excerpt): what the value types are
+
+  text_values!(Username, Email, Ref);
+  
+  pub type Count = usize;
+  
+  #[derive(Clone, Eq, Hash, PartialEq)]
+  pub struct Password(pub String);
+  
+  #[derive(Clone, Eq, Hash, PartialEq)]
+  pub struct PasswordVerifier(String);
+  
+  impl std::fmt::Debug for Password {
+      fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+          formatter.write_str("Password([redacted])")
+      }
+  }
+  
+  impl std::fmt::Debug for PasswordVerifier {
+      fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+          formatter.write_str("PasswordVerifier([redacted])")
+      }
+  }
+  
+  const SALT_BYTES: usize = 16;
+  ...
+
+  src/authenticating/mod.rs (excerpt): an action's body
+
+  pub struct Authenticating;
+  
+  impl Actions for Authenticating {
+      fn register(
+          &self,
+          tx: &mut Tx<'_>,
+          username: Username,
+          password: Password,
+          email: Email,
+      ) -> Result<UserId, RegisterRefusal> {
+          if !email.0.contains('@') {
+              return Err(RegisterRefusal::InvalidBody);
+          }
+          if !(3..=32).contains(&username.0.encode_utf16().count()) {
+              return Err(RegisterRefusal::UsernameInvalidLength);
+          }
+          if !well_formed(&username) {
+              return Err(RegisterRefusal::UsernameInvalidChars);
+          }
+          if !password.valid_length() {
+              return Err(RegisterRefusal::PasswordInvalidLength);
+          }
+          if tx.users().find_by_username(&username).is_some() {
+              return Err(RegisterRefusal::UsernameTaken);
+          }
+          let password_verifier = password
+              .derive_verifier(tx.entropy())
+              .ok_or(RegisterRefusal::VerifierUnavailable)?;
+          Ok(tx.users().add(User {
+              username,
+              password_verifier,
+              email,
+          }))
+      }
+  
+  ...
+
+
+4. Flagging: the spec's state (app/concepts/Flagging.concept)
+
+  state
+    a seq of Flags with
+      a reporter User
+      a Target
+      a Reason
+      a createdAt Time
+      a Stage is Open, Upheld, or Dismissed
+  
+    a set of Open Flags with
+      unique reporter and target
+  
+
+  and the action that keeps the uniqueness (src/flagging/mod.rs):
+
+      fn flag(
+          &self,
+          tx: &mut Tx<'_>,
+          reporter: User,
+          target: Target,
+          reason: Reason,
+          at: Time,
+      ) -> Result<FlagId, FlagRefusal> {
+          let mut flags = tx.flags();
+          if flags
+              .find_open_by_reporter_and_target(&reporter, &target)
+              .is_some()
+          {
+              return Err(FlagRefusal::FlagAlreadyExists);
+          }
+          Ok(flags.append(Flag {
+              reporter,
+              target,
+              reason,
+              created_at: at,
+              stage: FlagStage::Open,
+          }))
+      }
+
+
+5. A reaction and a request (app/compositions)
+
+  reaction ReplyNotifiesWatchers
+    when Conversing.reply(item, parent, at)
+    where
+      conversation = Conversing.getConversation(parent)
+      replyAuthor = Posting.getPost(item).author
+      parentItem = Conversing.getItem(parent)
+      parentAuthor = Posting.getPost(parentItem).author
+      each subscriber in Subscribing.getSubscribers(conversation)
+      subscriber is not replyAuthor and subscriber is not parentAuthor
+      isNotMentionedIn(user: subscriber, post: item)
+    then Notifying.notify(recipient: subscriber, kind: "followed_reply", subject: item, link: item, at)
+  
+  request login(username, password) at "/auth/login"
+    user = Authenticating.authenticate(username, password)
+    (session, expiresAt) = Sessioning.start(user)
+    answer (session, expiresAt, user)
+  
+
+6. What the build writes out about that request (app/Forum.flow, excerpt)
+
+  request login at "/auth/login"
+    execute
+      writes: Authenticating, Sessioning
+      Authenticating.authenticate writes Authenticating [1:42:10]
+        when
+          select BootstrapAdminOnLogin (where)
+            read Authenticating.getUserCount
+          execute BootstrapAdminOnLogin (then)
+            writes: Roling
+            read Hosting.forum
+            if
+              read hasAdministrator
+              then
+                Roling.ensureRole writes Roling [1:23:14]
+                Roling.ensureGrant writes Roling [1:24:7]
+                  fault RoleNotFound: generated by Roling.ensureGrant for role in Roling.Roles at 1:24:7
+            else if
+              read hasForumCapability
+              read mayManageRoster
+              then
+                Roling.ensureRole writes Roling [1:27:14]
+                Roling.ensureGrant writes Roling [1:28:7]
+                  fault RoleNotFound: generated by Roling.ensureGrant for role in Roling.Roles at 1:28:7
+      Sessioning.start writes Sessioning [1:43:26]
