@@ -49,7 +49,11 @@ fn blocked_log_sink_drops_lines_without_blocking_readiness_writer_or_shutdown() 
         stopped
             .send(serve_with_log(
                 |_, _, _| Ok(App::default()),
-                Contract::new("/api"),
+                Contract::new("/api").expose(
+                    crate::tests::App::requests()
+                        .iter()
+                        .map(|request| request.address),
+                ),
                 Settings {
                     bind: ([127, 0, 0, 1], 0).into(),
                     on_listening: Box::new(move |addr, _| listening.send(addr).unwrap()),
@@ -153,7 +157,11 @@ fn a_connection_panic_leaves_the_listener_ready() {
     let server = thread::spawn(move || {
         serve_with_log(
             |_, _, _| Ok(App::default()),
-            Contract::new("/api"),
+            Contract::new("/api").expose(
+                crate::tests::App::requests()
+                    .iter()
+                    .map(|request| request.address),
+            ),
             Settings {
                 bind: ([127, 0, 0, 1], 0).into(),
                 on_listening: Box::new(move |addr, writer| {

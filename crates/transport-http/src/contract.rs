@@ -12,6 +12,7 @@ use crate::session::{self, InputCookie};
 /// The app's HTTP paths, session binding, and error status overrides.
 pub struct Contract {
     base: &'static str,
+    pub(crate) addresses: Vec<&'static str>,
     pub(crate) session: Option<SessionCookie>,
     statuses: Vec<(Code, u16)>,
 }
@@ -49,6 +50,7 @@ pub struct SessionCookie {
 pub enum ContractIssue {
     BasePath(&'static str),
     Address(&'static str),
+    DuplicateRequest(&'static str),
     DuplicatePath(String),
     CookieName(&'static str),
     MissingInput(&'static str),
@@ -78,9 +80,16 @@ impl Contract {
     pub fn new(base: &'static str) -> Self {
         Self {
             base,
+            addresses: Vec::new(),
             session: None,
             statuses: Vec::new(),
         }
+    }
+
+    /// Lists the request addresses served over HTTP.
+    pub fn expose(mut self, addresses: impl IntoIterator<Item = &'static str>) -> Self {
+        self.addresses.extend(addresses);
+        self
     }
 
     pub fn session(mut self, binding: SessionCookie) -> Self {
@@ -104,8 +113,17 @@ impl Contract {
             issues.push(ContractIssue::BasePath(self.base));
         }
         let requests = A::requests();
+        let mut addresses = BTreeSet::new();
+        for &address in &self.addresses {
+            if !requests.iter().any(|request| request.address == address) {
+                issues.push(ContractIssue::UnknownRequest(address));
+            } else if !addresses.insert(address) {
+                issues.push(ContractIssue::DuplicateRequest(address));
+            }
+        }
         let mut routes: Vec<_> = requests
             .iter()
+            .filter(|request| addresses.contains(request.address))
             .map(|request| Route {
                 path: self.path(request.address),
                 request,
@@ -131,9 +149,9 @@ impl Contract {
         let mut statuses = BTreeMap::new();
         for &(code, status) in &self.statuses {
             if !matches!(code, "BadInput" | "Unauthorized" | "Forbidden" | "NotFound")
-                && !requests
+                && !routes
                     .iter()
-                    .any(|request| request.errors.contains(&code))
+                    .any(|route| route.request.errors.contains(&code))
             {
                 issues.push(ContractIssue::UnknownCode(code));
             }
@@ -276,6 +294,10 @@ mod tests {
     struct App;
 
     impl Served for App {
+        fn store_id(&self) -> Option<[u8; 16]> {
+            None
+        }
+
         fn has_pending_after(&self) -> bool {
             false
         }
@@ -320,7 +342,11 @@ mod tests {
     #[test]
     fn rejects_a_route_that_a_browser_resolves_to_another_route() {
         assert_eq!(
-            Contract::new("/api").check::<App>().unwrap_err().0,
+            Contract::new("/api")
+                .expose(["/draft/../publish"])
+                .check::<App>()
+                .unwrap_err()
+                .0,
             [ContractIssue::Address("/draft/../publish")],
         );
     }

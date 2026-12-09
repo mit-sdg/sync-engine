@@ -58,8 +58,12 @@ pub fn blog(now: u64, seed: u64, entropy: Entropy) -> Result<blog::App, Fault> {
     )
 }
 
+pub fn routes<A: Served>(base: &'static str) -> Contract {
+    Contract::new(base).expose(A::requests().iter().map(|request| request.address))
+}
+
 pub fn contract() -> Contract {
-    Contract::new("/api/")
+    routes::<Fixture>("/api/")
         .session(SessionCookie {
             name: SESSION,
             input: "token",
@@ -216,6 +220,10 @@ fn logout(app: &mut Fixture, now: u64, seed: u64, input: &Value) -> Answer {
 }
 
 impl Served for Fixture {
+    fn store_id(&self) -> Option<[u8; 16]> {
+        self.app.store_id()
+    }
+
     fn requests() -> &'static [Request<Self>] {
         static REQUESTS: LazyLock<Vec<Request<Fixture>>> = LazyLock::new(|| {
             let empty = || Shape::Row(Vec::new());

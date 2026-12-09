@@ -1,8 +1,8 @@
-use engine::{Failure, FaultKind, Store, Time};
+use engine::{Failure, Store, Time};
 use forum::mailing::{
-    Actions, EnqueueRefusal, Key, Mailing, MessageId, NormalizeRecipientRefusal, Queries, State,
-    Tx,
-    values::{Html, Recipient, Subject},
+    Actions, EnqueueRefusal, Key, Mailing, MessageId, MessageStage, NormalizeRecipientRefusal,
+    Queries, State, Tx,
+    values::{FailureReason, Html, Recipient, Subject},
 };
 
 use super::{outside, run};
@@ -75,19 +75,26 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
-        let pending = Mailing.get_pending(&read);
+        let pending = Mailing.get_pending(&read, 100, None);
         assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].recipient, Recipient("member@example.edu".into()));
+        assert_eq!(
+            read.messages().get(pending[0]).unwrap().recipient(),
+            &Recipient("member@example.edu".into())
+        );
         assert_eq!(Mailing.get_status(&read, first), Some(None));
         first
     });
-    run(&mut store, 0, |flow| {
+    run(&mut store, 8, |flow| {
         assert_eq!(
-            Mailing.mark_sent(&mut state.tx(flow).unwrap(), first, Time(8)),
+            {
+                let mut tx = state.tx(flow).unwrap();
+                let attempt = Mailing.claim(&mut tx, first).unwrap();
+                Mailing.mark_sent(&mut tx, first, attempt.generation)
+            },
             first
         );
         let read = state.read_tx(flow).unwrap();
-        assert!(Mailing.get_pending(&read).is_empty());
+        assert!(Mailing.get_pending(&read, 100, None).is_empty());
         assert_eq!(Mailing.get_status(&read, first), Some(Some(Time(8))));
     });
     run(&mut store, 0, |flow| {
@@ -102,17 +109,14 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
-        let pending = Mailing.get_pending(&read);
-        assert_eq!(pending.len(), 1);
-        let row = &pending[0];
-        assert_eq!(
-            (row.message, row.key, row.created_at),
-            (first, key, Time(9))
-        );
-        assert_eq!(row.recipient, Recipient("new@example.edu".into()));
-        assert_eq!(row.subject, Subject("Subject: latest".into()));
-        assert_eq!(row.text, "latest");
-        assert_eq!(row.html, Html("<p>latest</p>".into()));
+        assert_eq!(Mailing.get_pending(&read, 100, None), [first]);
+        let messages = read.messages();
+        let row = messages.get(first).unwrap();
+        assert_eq!((row.key(), row.created_at()), (&key, &Time(9)));
+        assert_eq!(row.recipient(), &Recipient("new@example.edu".into()));
+        assert_eq!(row.subject(), &Subject("Subject: latest".into()));
+        assert_eq!(row.text(), "latest");
+        assert_eq!(row.html(), &Html("<p>latest</p>".into()));
         assert_eq!(Mailing.get_status(&read, first), Some(None));
     });
 }
@@ -132,19 +136,11 @@ fn pending_is_sorted_by_the_latest_enqueue_time() {
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
-        let pending: Vec<_> = Mailing
-            .get_pending(&read)
-            .into_iter()
-            .map(|row| (row.message, row.created_at, row.text))
-            .collect();
-        assert_eq!(
-            pending,
-            [
-                (third, Time(3), "three".into()),
-                (first, Time(10), "replaced".into()),
-                (second, Time(10), "two".into()),
-            ]
-        );
+        assert!(Mailing.get_pending(&read, 0, None).is_empty());
+        assert_eq!(Mailing.get_pending(&read, 2, None), [third, first]);
+        assert_eq!(Mailing.get_pending(&read, 2, Some(third)), [first, second]);
+        assert_eq!(Mailing.get_pending(&read, 2, Some(first)), [second]);
+        assert!(Mailing.get_pending(&read, 2, Some(second)).is_empty());
     });
 }
 
@@ -153,10 +149,13 @@ fn invalid_enqueue_does_not_replace_a_message() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [key] = outside(&mut store).map(Key::bind);
-    run(&mut store, 0, |flow| {
+    run(&mut store, 8, |flow| {
         let mut tx = state.tx(flow).unwrap();
         let first = enqueue(&mut tx, key, "one@example", "original", 5).unwrap();
-        Mailing.mark_sent(&mut tx, first, Time(8))
+        {
+            let attempt = Mailing.claim(&mut tx, first).unwrap();
+            Mailing.mark_sent(&mut tx, first, attempt.generation)
+        }
     });
     assert_eq!(
         store.flow(0, 0, |flow| enqueue(
@@ -170,14 +169,14 @@ fn invalid_enqueue_does_not_replace_a_message() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Mailing.get_pending(&read).is_empty());
+        assert!(Mailing.get_pending(&read, 100, None).is_empty());
         let first = read.messages().find_by_key(&key).unwrap();
         assert_eq!(Mailing.get_status(&read, first), Some(Some(Time(8))));
     });
 }
 
 #[test]
-fn missing_message_has_no_status_and_mark_sent_faults_instead_of_refusing() {
+fn a_report_for_a_missing_message_succeeds() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let other = State::new(&mut store).unwrap();
@@ -185,12 +184,86 @@ fn missing_message_has_no_status_and_mark_sent_faults_instead_of_refusing() {
     let id = run(&mut store, 0, |flow| {
         enqueue(&mut other.tx(flow).unwrap(), key, "one@example", "other", 5).unwrap()
     });
-    let failure = store.flow(0, 0, |flow| {
+    run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Mailing.get_status(&read, id), None);
-        Ok::<_, ()>(Mailing.mark_sent(&mut state.tx(flow).unwrap(), id, Time(8)))
+        assert_eq!(Mailing.mark_sent(&mut state.tx(flow).unwrap(), id, 1), id);
     });
-    assert!(
-        matches!(failure, Err(Failure::Fault(fault)) if fault.kind == FaultKind::MissingMember)
-    );
+}
+
+#[test]
+fn reenqueue_replaces_attempting_and_failed_generations() {
+    for failed in [false, true] {
+        let mut store = Store::new().unwrap();
+        let state = State::new(&mut store).unwrap();
+        let [key] = outside(&mut store).map(Key::bind);
+        run(&mut store, 10, |flow| {
+            let mut tx = state.tx(flow).unwrap();
+            let message = enqueue(&mut tx, key, "one@example", "old", 1).unwrap();
+            let old = Mailing.claim(&mut tx, message).unwrap();
+            if failed {
+                Mailing.mark_failed(
+                    &mut tx,
+                    message,
+                    old.generation,
+                    old.attempts,
+                    FailureReason("busy".into()),
+                );
+            }
+            assert_eq!(enqueue(&mut tx, key, "two@example", "new", 2), Ok(message));
+            let current = Mailing.claim(&mut tx, message).unwrap();
+            assert_eq!(
+                (current.generation, current.attempts),
+                (old.generation + 1, 1)
+            );
+            assert_eq!(current.text, "new");
+            assert_eq!(current.recipient, Recipient("two@example".into()));
+
+            Mailing.mark_sent(&mut tx, message, old.generation);
+            Mailing.mark_failed(
+                &mut tx,
+                message,
+                old.generation,
+                old.attempts,
+                FailureReason("late".into()),
+            );
+            let read = state.read_tx(flow).unwrap();
+            assert!(matches!(
+                read.messages().get(message).unwrap().stage(),
+                MessageStage::Attempting {
+                    attempted_at: Time(10)
+                }
+            ));
+        });
+    }
+}
+
+#[test]
+fn acceptance_from_an_earlier_attempt_finishes_the_current_attempt() {
+    let mut store = Store::new().unwrap();
+    let state = State::new(&mut store).unwrap();
+    let [key] = outside(&mut store).map(Key::bind);
+    let (message, earlier) = run(&mut store, 10, |flow| {
+        let mut tx = state.tx(flow).unwrap();
+        let message = enqueue(&mut tx, key, "one@example", "accepted", 1).unwrap();
+        (message, Mailing.claim(&mut tx, message).unwrap())
+    });
+    run(&mut store, 60_010, |flow| {
+        let mut tx = state.tx(flow).unwrap();
+        let newer = Mailing.claim(&mut tx, message).unwrap();
+        assert_eq!(newer.generation, earlier.generation);
+        assert_eq!(newer.attempts, earlier.attempts + 1);
+        Mailing.mark_sent(&mut tx, message, earlier.generation);
+        Mailing.mark_failed(
+            &mut tx,
+            message,
+            newer.generation,
+            newer.attempts,
+            FailureReason("late".into()),
+        );
+        assert_eq!(
+            Mailing.get_status(&state.read_tx(flow).unwrap(), message),
+            Some(Some(Time(60_010)))
+        );
+    });
 }

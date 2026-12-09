@@ -70,6 +70,7 @@ impl<T: Send + Sync + 'static> Required<T> {
         let write = self.clone();
         store.register_storage(Storage::new(
             name,
+            self.replacement.index,
             None,
             move |flow, wire, selection, out| {
                 if selection.selected(read.replacement.index) {

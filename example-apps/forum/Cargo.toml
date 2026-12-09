@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 # Run generated state access, flows, and wire codecs.
 engine = { path = "../../crates/engine" }
+# Name private spools for temporary servers.
+getrandom = "0.4"
 # Persist forum flows in the server data directory.
 persistence = { path = "../../crates/persistence" }
 # Share the HTTP contract between serving and client generation.

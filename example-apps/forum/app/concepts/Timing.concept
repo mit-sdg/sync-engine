@@ -1,0 +1,36 @@
+concept Timing [Subject]
+
+purpose
+  Schedule one job per subject and topic.
+
+principle
+  Scheduling a subject and topic again replaces its time. A due job is
+  removed when delivered, and a cancelled job is never delivered.
+
+state
+  a set of Jobs with
+    a Subject
+    a Topic
+    a scheduledFor Time
+    unique subject and topic
+
+actions
+  schedule(Subject, Topic, at: Time) : (Job)
+    Creates a job or replaces the scheduled time of the existing job.
+
+  cancel(Job)
+    Removes the job.
+    refuses JobNotFound when the job does not exist
+
+  due(Job) : (Subject, Topic)
+    Removes and answers the job's subject and topic.
+    refuses JobNotFound when the job does not exist
+    refuses JobNotDue when flow time is before the scheduled time
+
+queries
+  nextDue() : optional (scheduledFor: Time)
+    Answers the earliest scheduled time.
+
+  dueBy(limit: Count, after: optional Job) : many (Job)
+    Answers at most limit due jobs in scheduled time and identity order.
+    With after, starts past that job in the order. A missing cursor job gives no rows.

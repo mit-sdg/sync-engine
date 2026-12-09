@@ -1,13 +1,13 @@
 concept Mailing [Key]
 
 purpose
-  Keep an outbox of email messages the application has decided to send,
-  independently of the transport that delivers them.
+  Keep an outbox of rendered email until a driver delivers it.
 
 principle
-  An application queues an email it has already rendered. A host worker reads
-  queued messages, sends them through SMTP, and marks successful deliveries sent.
-  Failed messages remain queued for a later attempt.
+  Delivery is at least once. The driver claims a message before sending it.
+  After a crash, it can reclaim an expired attempt and resend with the same
+  key. Providers that deduplicate by key deliver the message once. Other
+  providers may deliver a duplicate for each interrupted send retried.
 
 state
   a set of Messages with
@@ -17,11 +17,24 @@ state
     a Text
     an Html
     a createdAt Time
-    an optional sentAt Time
+    a Generation
+    an attempts Count
+    a Stage that is Queued, Attempting, Sent, or Failed
 
-  Rule: one key identifies one logical message.
-  Rule: enqueuing the same key coalesces pending copies and queues it again after delivery.
-  Rule: email recipients are compared after trimming and lowercasing.
+  a set of Attempting Messages with
+    an attemptedAt Time
+
+  a set of Sent Messages with
+    a sentAt Time
+
+  a set of Failed Messages with
+    a reason FailureReason
+    a retryAt Time
+
+  Rule: one key identifies one logical message. Re-enqueuing uses the newest content.
+  Rule: re-enqueuing a Queued message keeps its generation. Re-enqueuing an Attempting, Failed, or Sent message starts a new generation and replaces the previous one.
+  Rule: reports for a replaced generation leave the current generation untouched.
+  Rule: recipient addresses are compared after trimming and lowercasing.
 
 actions
   normalizeRecipient(Recipient) : (Recipient)
@@ -29,16 +42,28 @@ actions
     refuses MailRecipientInvalid when the recipient does not look like an email address
 
   enqueue(Key, Recipient, Subject, Text, Html, at: Time) : (Message)
-    Queues the rendered message with a normalized recipient and creation time at.
-    If its key already exists, preserves the identity, replaces delivery content and creation time, and clears sentAt.
+    Queues the rendered message and preserves the identity of an existing key.
     refuses MailRecipientInvalid when the recipient does not look like an email address
+    refuses MailGenerationExhausted when the key cannot start another generation
 
-  markSent(Message, at: Time) : (Message)
-    Sets the message's sent time to at.
+  claim(Message) : (Generation, attempts: Count, Recipient, Subject, Text, Html)
+    Claims a queued message, a failed message ready to retry, or an expired attempt.
+    refuses NotClaimable when the message is not ready or attempts are exhausted
+
+  markSent(Message, Generation) : (Message)
+    Records acceptance of the current generation, including when a newer attempt is in progress.
+    All attempts of the generation use the same delivery key. Repeated reports succeed.
+
+  markFailed(Message, Generation, attempts: Count, reason: FailureReason) : (Message)
+    Records a failure and the next retry for the current attempt and succeeds when repeated.
 
 queries
-  getPending() : many (Message, Key, Recipient, Subject, Text, Html, createdAt: Time)
-    Answers every message not marked sent, oldest creation time first.
+  getPending(limit: Count, after: optional Message) : many (Message)
+    Answers at most limit claimable message identities ordered by creation time, then identity.
+    With after, starts past that message in the order. A missing cursor message gives no rows.
+
+  nextAttempt() : optional (retryAt: Time)
+    Answers the earliest time a message can be claimed.
 
   getStatus(Message) : optional (sentAt: optional Time)
     Answers the message's sent time, or an empty sentAt while pending.

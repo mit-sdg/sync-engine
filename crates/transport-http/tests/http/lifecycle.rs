@@ -113,7 +113,7 @@ fn startup_fault_is_returned_to_serve() {
     run(async {
         let server = Server::launch(
             settings(),
-            transport_http::Contract::new("/api"),
+            routes::<codegen_tests::blog::App>("/api"),
             |_, _, _| Err::<codegen_tests::blog::App, _>(engine::Fault::execution("startup test")),
         );
         assert!(

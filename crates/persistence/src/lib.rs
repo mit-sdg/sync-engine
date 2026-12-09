@@ -65,7 +65,7 @@ impl Drop for Lock {
 
 enum State {
     Unloaded,
-    Empty,
+    Empty(StoreId),
     Loaded(Box<Active>),
     Failed,
 }
@@ -139,7 +139,13 @@ impl<L: FileLayer> FileJournal<L> {
         let history = recovery::scan(&self.directory, &catalog, Scan::State { until: u64::MAX })?;
         let Some(path) = history.active.clone() else {
             return match self.mode {
-                OpenMode::CreateIfMissing => Ok((State::Empty, history)),
+                OpenMode::CreateIfMissing => {
+                    let mut id = [0; 16];
+                    getrandom::fill(&mut id).map_err(|error| {
+                        io_error(&self.directory, "generate store identity for", error)
+                    })?;
+                    Ok((State::Empty(id), history))
+                }
                 OpenMode::Existing => Err(JournalError::MissingStore {
                     directory: self.directory.clone(),
                 }),
@@ -342,6 +348,14 @@ fn append_file(path: &Path) -> Result<File, JournalError> {
 }
 
 impl<L: FileLayer + Send> Journal for FileJournal<L> {
+    fn store_id(&self) -> Result<[u8; 16], JournalError> {
+        match &self.state {
+            State::Empty(id) => Ok(*id),
+            State::Loaded(active) => Ok(active.id),
+            _ => Err(JournalError::Unavailable),
+        }
+    }
+
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         if !matches!(self.state, State::Unloaded) {
             return Err(LoadError::Journal(JournalError::Unavailable));
@@ -369,15 +383,15 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError> {
         let prepared = (|| {
-            let existing = match &self.state {
-                State::Empty if sequence == 1 && checkpoint.is_none() => None,
+            let (id, new_store) = match &self.state {
+                State::Empty(id) if sequence == 1 && checkpoint.is_none() => (*id, true),
                 State::Loaded(active)
                     if successor(active.sequence)? == sequence
                         && active.publication.is_none()
                         && (active.schema != *schema) == checkpoint.is_some()
                         && (checkpoint.is_none() || active.sequence == active.durable) =>
                 {
-                    Some(active.id)
+                    (active.id, false)
                 }
                 _ => return Err(JournalError::Unavailable),
             };
@@ -388,16 +402,7 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
                 _ => 0,
             };
             let record = frame::encode(sequence, synced_through, &payload)?;
-            let id = if let Some(id) = existing {
-                id
-            } else {
-                let mut id = [0; 16];
-                getrandom::fill(&mut id).map_err(|error| {
-                    io_error(&self.directory, "generate store identity for", error)
-                })?;
-                id
-            };
-            let header = if existing.is_none() || checkpoint.is_some() {
+            let header = if new_store || checkpoint.is_some() {
                 Some(header(id, Kind::Log, schema, sequence)?)
             } else {
                 None
@@ -413,7 +418,7 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
             }
         };
         let mut active = match (std::mem::replace(&mut self.state, State::Failed), header) {
-            (State::Empty, Some(header)) => Box::new(Active {
+            (State::Empty(_), Some(header)) => Box::new(Active {
                 id,
                 file: self.write_pending(&header, &record)?,
                 path: path(&self.directory, Kind::Log, sequence),
@@ -452,7 +457,7 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
     }
 
     fn sync(&mut self) -> Result<u64, JournalError> {
-        if matches!(self.state, State::Empty) {
+        if matches!(self.state, State::Empty(_)) {
             return Ok(0);
         }
         let State::Loaded(mut active) = std::mem::replace(&mut self.state, State::Failed) else {

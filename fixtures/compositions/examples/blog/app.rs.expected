@@ -4060,6 +4060,15 @@ mod generated_app {
             self.run_after_with(next)
         }
 
+        fn store_id(&self) -> Option<[u8; 16]> {
+            self.store.store_id()
+        }
+        fn watch_concepts(&mut self, concepts: &[&'static str]) {
+            self.store.watch_concepts(concepts);
+        }
+        fn concept_changes(&self) -> &[(&'static str, u64)] {
+            self.store.concept_changes()
+        }
         fn committed_now(&self) -> u64 {
             self.store.committed_now()
         }

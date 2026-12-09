@@ -5,7 +5,10 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/mailing.rs"));
 
-use values::{Html, Recipient, Subject, Text, Time};
+use values::{Count, FailureReason, Generation, Html, Recipient, Subject, Text, Time};
+
+const LEASE_MILLIS: u64 = 60_000;
+const RETRY_MILLIS: u64 = 60_000;
 
 /// An outbox of rendered email.
 pub struct Mailing;
@@ -32,12 +35,22 @@ impl Actions for Mailing {
         let recipient = normalize(recipient).ok_or(EnqueueRefusal::MailRecipientInvalid)?;
         let mut messages = tx.messages();
         if let Some(id) = messages.find_by_key(&key) {
+            if let Some(row) = messages.get(id)
+                && !matches!(row.stage(), MessageStage::Queued)
+            {
+                let generation = row
+                    .generation()
+                    .checked_add(1)
+                    .ok_or(EnqueueRefusal::MailGenerationExhausted)?;
+                messages.set_generation(id, generation);
+                messages.set_attempts(id, 0);
+                messages.set_stage(id, MessageStage::Queued);
+            }
             messages.set_recipient(id, recipient);
             messages.set_subject(id, subject);
             messages.set_text(id, text);
             messages.set_html(id, html);
             messages.set_created_at(id, at);
-            messages.set_sent_at(id, None);
             Ok(id)
         } else {
             Ok(messages.add(Message {
@@ -47,41 +60,140 @@ impl Actions for Mailing {
                 text,
                 html,
                 created_at: at,
-                sent_at: None,
+                generation: 1,
+                attempts: 0,
+                stage: MessageStage::Queued,
             }))
         }
     }
 
-    fn mark_sent(&self, tx: &mut Tx<'_>, message: MessageId, at: Time) -> MessageId {
-        tx.messages().set_sent_at(message, Some(at));
+    fn claim(&self, tx: &mut Tx<'_>, message: MessageId) -> Result<ClaimOutput, ClaimRefusal> {
+        let now = tx.now();
+        let mut messages = tx.messages();
+        let row = messages.get(message).ok_or(ClaimRefusal::NotClaimable)?;
+        if ready_at(row.stage()).is_none_or(|ready| now < ready) {
+            return Err(ClaimRefusal::NotClaimable);
+        }
+        let attempts = row
+            .attempts()
+            .checked_add(1)
+            .ok_or(ClaimRefusal::NotClaimable)?;
+        let answer = ClaimOutput {
+            generation: *row.generation(),
+            attempts,
+            recipient: row.recipient().clone(),
+            subject: row.subject().clone(),
+            text: row.text().clone(),
+            html: row.html().clone(),
+        };
+        messages.set_attempts(message, attempts);
+        messages.set_stage(message, MessageStage::Attempting { attempted_at: now });
+        Ok(answer)
+    }
+
+    fn mark_sent(&self, tx: &mut Tx<'_>, message: MessageId, generation: Generation) -> MessageId {
+        let now = tx.now();
+        let mut messages = tx.messages();
+        if messages.get(message).is_some_and(|row| {
+            *row.generation() == generation
+                && matches!(
+                    row.stage(),
+                    MessageStage::Attempting { .. } | MessageStage::Failed { .. }
+                )
+        }) {
+            messages.set_stage(message, MessageStage::Sent { sent_at: now });
+        }
+        message
+    }
+
+    fn mark_failed(
+        &self,
+        tx: &mut Tx<'_>,
+        message: MessageId,
+        generation: Generation,
+        attempts: Count,
+        reason: FailureReason,
+    ) -> MessageId {
+        let retry_at = Time(tx.now().0.saturating_add(RETRY_MILLIS));
+        let mut messages = tx.messages();
+        if messages.get(message).is_some_and(|row| {
+            *row.generation() == generation
+                && *row.attempts() == attempts
+                && matches!(row.stage(), MessageStage::Attempting { .. })
+        }) {
+            messages.set_stage(message, MessageStage::Failed { reason, retry_at });
+        }
         message
     }
 }
 
 impl Queries for Mailing {
-    fn get_pending(&self, tx: &ReadTx<'_>) -> Vec<GetPendingRow> {
+    fn get_pending(
+        &self,
+        tx: &ReadTx<'_>,
+        limit: Count,
+        after: Option<MessageId>,
+    ) -> Vec<MessageId> {
         let messages = tx.messages();
-        let mut pending: Vec<_> = messages
-            .iter()
+        let cursor = match after {
+            Some(id) => {
+                let Some(row) = messages.get(id) else {
+                    return Vec::new();
+                };
+                Some((*row.created_at(), engine::Ref::from(id)))
+            }
+            None => None,
+        };
+        let now = tx.now();
+        let candidates = messages
+            .queued()
+            .chain(messages.attempting())
+            .chain(messages.failed())
             .filter_map(|message| {
                 let row = messages.get(message)?;
-                row.sent_at().is_none().then(|| GetPendingRow {
-                    message,
-                    key: *row.key(),
-                    recipient: row.recipient().clone(),
-                    subject: row.subject().clone(),
-                    text: row.text().clone(),
-                    html: row.html().clone(),
-                    created_at: *row.created_at(),
-                })
+                let order = (*row.created_at(), engine::Ref::from(message));
+                (*row.attempts() < Count::MAX
+                    && cursor.is_none_or(|after| order > after)
+                    && ready_at(row.stage()).is_some_and(|at| at <= now))
+                .then_some(order)
+            });
+        crate::earliest(limit, candidates)
+            .into_iter()
+            .map(|(_, identity)| MessageId::from_ref(identity))
+            .collect()
+    }
+
+    fn next_attempt(&self, tx: &ReadTx<'_>) -> Option<Time> {
+        let messages = tx.messages();
+        messages
+            .queued()
+            .chain(messages.attempting())
+            .chain(messages.failed())
+            .filter_map(|message| {
+                let row = messages.get(message)?;
+                (*row.attempts() < Count::MAX).then_some(())?;
+                ready_at(row.stage())
             })
-            .collect();
-        pending.sort_by_key(|row| row.created_at);
-        pending
+            .min()
     }
 
     fn get_status(&self, tx: &ReadTx<'_>, message: MessageId) -> Option<Option<Time>> {
-        tx.messages().get(message).map(|row| *row.sent_at())
+        let messages = tx.messages();
+        Some(match messages.get(message)?.stage() {
+            MessageStage::Sent { sent_at } => Some(*sent_at),
+            _ => None,
+        })
+    }
+}
+
+fn ready_at(stage: &MessageStage) -> Option<Time> {
+    match stage {
+        MessageStage::Queued => Some(Time(0)),
+        MessageStage::Attempting { attempted_at } => {
+            attempted_at.0.checked_add(LEASE_MILLIS).map(Time)
+        }
+        MessageStage::Failed { retry_at, .. } => (retry_at.0 < u64::MAX).then_some(*retry_at),
+        MessageStage::Sent { .. } => None,
     }
 }
 

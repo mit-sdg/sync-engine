@@ -37,7 +37,7 @@ const ALIASES: &[Alias<'_>] = &[
 ];
 
 fn write_old_build(labels: &[&str]) -> MemoryJournal {
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let mut store = Store::new().unwrap();
     let state = old::State::new(&mut store).unwrap();
     state.persist(&mut store, "Review");
@@ -180,7 +180,7 @@ fn the_new_generated_unique_key_checks_rows_written_by_the_old_build() {
 
 #[test]
 fn reopening_an_unchanged_schema_uses_its_current_names() {
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let (mut store, state, _) = open_new_build(journal.clone()).unwrap();
     store
         .startup(0, 0, |flow| {

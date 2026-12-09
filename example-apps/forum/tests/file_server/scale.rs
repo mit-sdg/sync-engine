@@ -121,6 +121,10 @@ struct TimedJournal {
 }
 
 impl Journal for TimedJournal {
+    fn store_id(&self) -> Result<[u8; 16], JournalError> {
+        self.file.store_id()
+    }
+
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         self.file.load_state()
     }
@@ -168,6 +172,7 @@ fn measure_sync_latency(verifier: &str) {
         let (listening, bound) = mpsc::sync_channel(1);
         let (stop, shutdown) = oneshot::channel::<()>();
         let settings = Settings {
+            test_only: forum::drivers::addresses().collect(),
             commit_batch_writes: 1,
             bind: ([127, 0, 0, 1], 0).into(),
             on_listening: Box::new(move |addr, _| listening.send(addr).unwrap()),

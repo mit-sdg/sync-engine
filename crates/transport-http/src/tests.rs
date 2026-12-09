@@ -14,6 +14,10 @@ pub struct App {
 }
 
 impl Served for App {
+    fn store_id(&self) -> Option<[u8; 16]> {
+        None
+    }
+
     fn has_pending_after(&self) -> bool {
         false
     }

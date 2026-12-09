@@ -138,6 +138,15 @@ impl UndoLog {
         }
     }
 
+    pub(crate) fn wrote(&self, slot: usize) -> bool {
+        self.changes.iter().any(|change| {
+            change
+                .write
+                .as_ref()
+                .is_some_and(|(index, _)| *index == slot)
+        })
+    }
+
     pub(crate) fn written(&self) -> BTreeMap<usize, SlotWrites> {
         let mut written = BTreeMap::<_, SlotWrites>::new();
         for (slot, write) in self.changes.iter().filter_map(|entry| entry.write.as_ref()) {

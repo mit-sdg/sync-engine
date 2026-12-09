@@ -1,2 +1,24 @@
 view activeUser(session) : optional (user)
   user = Sessioning.getUser(session)
+
+reaction ScheduleSessionExpiry
+  when Sessioning.start() : (entry, expiresAt)
+  then Timing.schedule(subject: entry, topic: "session expiry", at: expiresAt)
+
+reaction ExpireSession
+  when Timing.due() : (subject, topic)
+  where topic is "session expiry"
+  then
+    Sessioning.expire(session: subject)
+      on SessionNotFound: ignore
+
+request nextTimer() at "timing next"
+  scheduledFor = Timing.nextDue() otherwise none
+  answer (scheduledFor)
+
+request dueTimers(limit: Timing.Count, optional after: Timing.Job) at "timing pending"
+  answer (jobs: Timing.dueBy(limit, after))
+
+request timerDue(job) at "timing due"
+  Timing.due(job)
+  answer (job)

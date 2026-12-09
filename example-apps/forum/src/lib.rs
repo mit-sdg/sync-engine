@@ -33,6 +33,7 @@ pub mod authenticating;
 pub mod bookmarking;
 pub mod categorizing;
 pub mod conversing;
+pub mod drivers;
 pub mod flagging;
 pub mod formatting;
 pub mod hosting;
@@ -50,6 +51,7 @@ pub mod roling;
 pub mod sessioning;
 pub mod subscribing;
 pub mod tagging;
+pub mod timing;
 pub mod tracking;
 pub mod trashing;
 
@@ -101,15 +103,132 @@ pub fn start_with_journal(
         sessioning: sessioning::Sessioning,
         subscribing: subscribing::Subscribing,
         tagging: tagging::Tagging,
+        timing: timing::Timing,
         tracking: tracking::Tracking,
         trashing: trashing::Trashing,
     };
     generated::App::start(generated::Initial {}, concepts, now, seed, entropy, journal)
 }
 
+fn earliest<T: Ord>(limit: usize, candidates: impl Iterator<Item = T>) -> Vec<T> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut selected = std::collections::BinaryHeap::new();
+    for candidate in candidates {
+        if selected.len() < limit {
+            selected.push(candidate);
+        } else if let Some(mut last) = selected.peek_mut()
+            && candidate < *last
+        {
+            *last = candidate;
+        }
+    }
+    selected.into_sorted_vec()
+}
+
 /// The forum's HTTP contract.
 pub fn http() -> transport_http::Contract {
     transport_http::Contract::new("/api")
+        .expose([
+            "/setup/register-admin",
+            "/auth/login",
+            "/auth/logout",
+            "/auth/me",
+            "/auth/resolve",
+            "/auth/changePassword",
+            "/bookmarks/save",
+            "/bookmarks/unsave",
+            "/bookmarks/list",
+            "/bookmarks/isSaved",
+            "/categories/create",
+            "/categories/delete",
+            "/categories/assign",
+            "/categories/unassign",
+            "/categories/list",
+            "/categories/items",
+            "/categories/forItem",
+            "/threads/get",
+            "/threads/latest",
+            "/threads/activity",
+            "/forum",
+            "/links/backlinks",
+            "/links/forward",
+            "/trash/trash",
+            "/trash/restore",
+            "/trash/purge",
+            "/trash/list",
+            "/trash/isTrashed",
+            "/moderation/posts/get",
+            "/locks/lock",
+            "/locks/unlock",
+            "/locks/list",
+            "/locks/isLocked",
+            "/flags/raise",
+            "/flags/resolve",
+            "/flags/open",
+            "/flags/forTarget",
+            "/notifications/list",
+            "/notifications/inbox",
+            "/notifications/unreadCount",
+            "/notifications/markRead",
+            "/notifications/markAllRead",
+            "/notifications/dismiss",
+            "/pins/pin",
+            "/pins/unpin",
+            "/pins/setPriority",
+            "/pins/forScope",
+            "/pins/isPinned",
+            "/posts/get",
+            "/posts/byAuthor",
+            "/posts/edit",
+            "/posts/delete",
+            "/profiles/get",
+            "/profiles/setDisplayName",
+            "/profiles/setBio",
+            "/profiles/setAvatar",
+            "/users/search",
+            "/users/resolve",
+            "/reactions/add",
+            "/reactions/remove",
+            "/reactions/forTarget",
+            "/resolutions/accept",
+            "/resolutions/clear",
+            "/resolutions/get",
+            "/resolutions/isResolved",
+            "/revisions/list",
+            "/revisions/get",
+            "/revisions/latest",
+            "/moderation/revisions/list",
+            "/moderation/revisions/get",
+            "/moderation/revisions/latest",
+            "/roles/define",
+            "/roles/grant",
+            "/roles/revoke",
+            "/roles/forUser",
+            "/roles/can",
+            "/roles/get",
+            "/roles/list",
+            "/subscriptions/subscribe",
+            "/subscriptions/unsubscribe",
+            "/subscriptions/mine",
+            "/subscriptions/isSubscribed",
+            "/subscriptions/subscribers",
+            "/tags/create",
+            "/tags/add",
+            "/tags/remove",
+            "/tags/targets",
+            "/tags/targetsByName",
+            "/tags/forTarget",
+            "/tags/list",
+            "/threads/create",
+            "/threads/reply",
+            "/threads/forItem",
+            "/unread/list",
+            "/unread/count",
+            "/unread/markSeen",
+            "/unread/markAllSeen",
+        ])
         .session(transport_http::SessionCookie {
             name: "__Host-forum",
             input: "session",

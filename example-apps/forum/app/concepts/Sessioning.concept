@@ -17,12 +17,17 @@ state
   Rule: Time is the flow's time in milliseconds.
 
 actions
-  start(User) : (session: Token, expiresAt: Time)
+  start(User) : (entry: Session, session: Token, expiresAt: Time)
     Adds a session with a new token from secure entropy and one day until expiry.
 
   end(session: Token) : (session: Token)
     Removes the session with the token, even if it has expired.
     refuses SessionNotFound when no session has the token
+
+  expire(Session)
+    Removes a session that has reached expiry.
+    refuses SessionNotFound when the session does not exist
+    refuses SessionNotExpired when flow time is before expiry
 
   endAllForUser(User) : (User)
     Removes every session for the user and succeeds when none remain.

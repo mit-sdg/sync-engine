@@ -16,7 +16,8 @@ fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
         let handle = WriterHandle(Arc::new(Handles(Arc::new(Queue {
             senders: Mutex::new(Some(Senders { writes, reads })),
             started: AtomicBool::new(true),
-            release: Release::new(),
+            release: Release::default(),
+            sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
         }))));
         let expired = Instant::now() - Duration::from_secs(1);
         assert!(matches!(
@@ -62,6 +63,7 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
         },
         Sources::new(Box::new(|| 123), Box::new(|| Ok(456))),
         log,
+        Vec::new(),
     )
     .unwrap();
     let limit = Instant::now() + WAIT;
@@ -70,11 +72,11 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
         thread::yield_now();
     }
     let (reply, receive) = oneshot::channel();
-    let work = HttpWork {
+    let work = RequestWork {
         request: &App::requests()[0],
         input: Value::Null,
         reply,
-        deadline: limit,
+        delivery: Delivery::Http(limit),
         progress: Arc::new(Progress::default()),
     };
     handle.0.submit(work, |senders| &senders.reads).unwrap();
@@ -112,6 +114,10 @@ fn a_drain_keeps_replay_inputs_for_the_latest_256_failures() {
     }
 
     impl Served for FailingReactions {
+        fn store_id(&self) -> Option<[u8; 16]> {
+            None
+        }
+
         fn requests() -> &'static [Request<Self>] {
             &[]
         }
@@ -162,15 +168,15 @@ fn a_drain_keeps_replay_inputs_for_the_latest_256_failures() {
     let admission = Queue {
         senders: Mutex::new(Some(Senders { writes, reads })),
         started: AtomicBool::new(false),
-        release: Release::new(),
-    };
-    let workers = Workers {
-        app: RwLock::new(app),
-        turnstile: Mutex::new(()),
+        release: Release::default(),
         sources: Mutex::new(Sources::new(
             Box::new(move || times.next().unwrap()),
             Box::new(move || Ok(seeds.next().unwrap())),
         )),
+    };
+    let workers = Workers {
+        app: RwLock::new(app),
+        turnstile: Mutex::new(()),
         release: &admission.release,
         log: &log,
         admission: &admission,
@@ -219,6 +225,10 @@ fn the_writer_stops_without_draining_an_app_with_a_fatal_fault() {
     struct Stopped(Fault);
 
     impl Served for Stopped {
+        fn store_id(&self) -> Option<[u8; 16]> {
+            None
+        }
+
         fn has_pending_after(&self) -> bool {
             false
         }
@@ -257,6 +267,7 @@ fn the_writer_stops_without_draining_an_app_with_a_fatal_fault() {
         },
         Sources::new(Box::new(|| 0), Box::new(|| Ok(0))),
         Log::start(io::sink(), || {}).unwrap(),
+        Vec::new(),
     )
     .unwrap();
     assert!(matches!(
@@ -283,6 +294,7 @@ fn dropping_the_last_handle_stops_an_idle_writer() {
         },
         Sources::new(Box::new(|| 0), Box::new(|| Ok(0))),
         Log::start(io::sink(), || {}).unwrap(),
+        Vec::new(),
     )
     .unwrap();
     drop(handle);
@@ -295,13 +307,13 @@ fn a_waiting_writer_closes_the_turnstile_to_overlapping_readers() {
     let admission = Queue {
         senders: Mutex::new(None),
         started: AtomicBool::new(false),
-        release: Release::new(),
+        release: Release::default(),
+        sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
     };
     let log = Log::start(io::sink(), || {}).unwrap();
     let workers = Workers {
         app: RwLock::new(App::default()),
         turnstile: Mutex::new(()),
-        sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
         release: &admission.release,
         log: &log,
         admission: &admission,

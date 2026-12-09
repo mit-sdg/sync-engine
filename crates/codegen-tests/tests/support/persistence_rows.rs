@@ -62,7 +62,7 @@ pub fn round_trip<T: Wire + PartialEq + Send + Sync + 'static>(
             })
             .unwrap();
         let snapshot = store.snapshot(&wire).unwrap();
-        let mut journal = MemoryJournal::default();
+        let mut journal = MemoryJournal::new().unwrap();
         let mut state = snapshot.state.clone();
         let [
             Change::Counter { .. },

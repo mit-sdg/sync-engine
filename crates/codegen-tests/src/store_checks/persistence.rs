@@ -29,7 +29,7 @@ fn installed() -> (Store, State, WireCx, SchemaDescription) {
 #[test]
 fn surviving_rows_subsets_singletons_order_and_counters_replay() {
     let (store, state, wire, schema) = installed();
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let mut store = store
         .open_journal(Box::new(journal.clone()), &wire, schema, &[])
         .unwrap();
@@ -397,7 +397,7 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
             notes[0].0 = "remarks".into();
         }
     }
-    let mut journal = MemoryJournal::default();
+    let mut journal = MemoryJournal::new().unwrap();
     journal
         .append(
             1,
@@ -465,7 +465,7 @@ fn a_new_required_singleton_subset_must_be_set_by_startup() {
             Change::Singleton { block, .. } if block == "Work.Tasks.Root"
         )
     });
-    let mut journal = MemoryJournal::default();
+    let mut journal = MemoryJournal::new().unwrap();
     journal
         .append(
             1,

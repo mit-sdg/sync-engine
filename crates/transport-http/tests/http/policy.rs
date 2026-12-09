@@ -11,7 +11,7 @@ use std::{
 
 use hyper::Method;
 use serde_json::{Value, json};
-use transport_http::{Contract, ContractIssue, ServeError, SessionCookie, Settings, serve};
+use transport_http::{ContractIssue, ServeError, SessionCookie, Settings, serve};
 
 use super::support::*;
 
@@ -26,7 +26,7 @@ fn contract_reports_every_mismatch_and_serve_refuses_it() {
         clear: &["missingClear"],
     };
     let invalid = || {
-        Contract::new("api?x")
+        routes::<Fixture>("api?x")
             .session(session())
             .status("Misspelled", 200)
             .status("Misspelled", 409)
@@ -49,13 +49,18 @@ fn contract_reports_every_mismatch_and_serve_refuses_it() {
     );
     assert_eq!(invalid().check::<Fixture>().unwrap_err(), error);
     assert!(matches!(
-        serve(blog, invalid(), settings(), pending()),
+        serve(
+            |now, seed, entropy| Fixture::start(Hooks::default(), now, seed, entropy),
+            invalid(),
+            settings(),
+            pending()
+        ),
         Err(ServeError::Contract(_))
     ));
     assert!(matches!(
         serve(
             blog,
-            Contract::new("/"),
+            routes::<codegen_tests::blog::App>("/"),
             Settings {
                 queue_size: 0,
                 ..settings()
@@ -67,7 +72,7 @@ fn contract_reports_every_mismatch_and_serve_refuses_it() {
     assert!(matches!(
         serve(
             blog,
-            Contract::new("/"),
+            routes::<codegen_tests::blog::App>("/"),
             Settings {
                 public_origin: "https://app.example/path".into(),
                 ..settings()
@@ -82,7 +87,7 @@ fn contract_reports_every_mismatch_and_serve_refuses_it() {
 #[test]
 fn routes_blog_through_its_generated_registry() {
     run(async {
-        let server = Server::launch(settings(), Contract::new("/api"), blog);
+        let server = Server::launch(settings(), routes::<codegen_tests::blog::App>("/api"), blog);
         server.ready().await;
         let addr = server.addr;
         assert_eq!(register(addr, "ari").await, "Accounting.Users~1");
@@ -657,7 +662,7 @@ fn deterministic_random_and_mutated_bodies_leave_the_server_healthy() {
 #[test]
 fn text_cookie_round_trips_and_never_issues_invalid_cookie_values() {
     run(async {
-        let contract = Contract::new("/api").session(SessionCookie {
+        let contract = routes::<Fixture>("/api").session(SessionCookie {
             name: SESSION,
             input: "session",
             issue: "issueText",
@@ -724,7 +729,7 @@ fn text_cookie_round_trips_and_never_issues_invalid_cookie_values() {
 #[test]
 fn read_only_requests_never_report_committed() {
     run(async {
-        let contract = Contract::new("/api").session(SessionCookie {
+        let contract = routes::<Fixture>("/api").session(SessionCookie {
             name: SESSION,
             input: "session",
             issue: "readOnlyIssue",
@@ -797,7 +802,7 @@ fn configured_origins_must_match_browser_serialization() {
             settings.on_listening = Box::new(|_, _| panic!("invalid origin started listening"));
             let error = serve(
                 blog,
-                Contract::new("/api"),
+                routes::<codegen_tests::blog::App>("/api"),
                 settings,
                 std::future::ready(()),
             )
@@ -816,7 +821,7 @@ fn settings_reject_invalid_origins_limits_and_deadlines_before_listening() {
         assert!(matches!(
             serve(
                 blog,
-                Contract::new("/api"),
+                routes::<codegen_tests::blog::App>("/api"),
                 settings,
                 std::future::ready(())
             ),

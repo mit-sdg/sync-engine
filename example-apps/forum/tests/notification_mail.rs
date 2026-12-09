@@ -1,9 +1,9 @@
-use engine::{Reply, Time, wire::Wire};
+use engine::{Failure, Reply, Time, wire::Wire};
 use forum::{
     Computing,
     authenticating::values::{Email, Password, Username},
     generated::*,
-    mailing::GetPendingRow,
+    mailing::ClaimOutput,
     notifying::values::Kind,
     posting::values::Content,
     profiling::values::DisplayName,
@@ -41,9 +41,24 @@ fn answered<T>(reply: Reply<T, &'static str>) -> T {
     answer
 }
 
-fn pending_mail(app: &mut App) -> Vec<GetPendingRow> {
-    app.without_reactions(20, 0, |direct| Ok(direct.mailing.get_pending()))
-        .unwrap()
+fn pending_mail(app: &mut App) -> Vec<(MailingMessageId, ClaimOutput)> {
+    let pending = answered(app.pending_mail(
+        20,
+        0,
+        PendingMailInput {
+            limit: 100,
+            after: None,
+        },
+    ));
+    let mut claims = Vec::new();
+    let inspection = app.without_reactions(20, 0, |direct| {
+        for message in pending.messages {
+            claims.push((message, direct.mailing.claim(message)?));
+        }
+        Err::<(), _>("InspectMail")
+    });
+    assert_eq!(inspection, Err(Failure::Refused("InspectMail")));
+    claims
 }
 
 #[test]
@@ -112,9 +127,9 @@ fn mail_names_the_author_and_includes_only_the_notified_post() {
         ("carol", "New reply in a discussion you follow"),
         ("diana", "You were mentioned in a discussion"),
     ] {
-        let message = mail
+        let (_, message) = mail
             .iter()
-            .find(|mail| mail.recipient.0 == format!("{recipient}@example.test"))
+            .find(|(_, mail)| mail.recipient.0 == format!("{recipient}@example.test"))
             .unwrap();
         assert_eq!(message.subject.0, format!("{event}: Study & planning"));
         assert_eq!(
@@ -143,8 +158,8 @@ fn mail_names_the_author_and_includes_only_the_notified_post() {
     ));
     let after_edit = pending_mail(&mut app);
     assert_eq!(after_edit.len(), mail.len());
-    for (original, saved) in mail.iter().zip(after_edit) {
-        assert_eq!(original.message, saved.message);
+    for ((original_id, original), (saved_id, saved)) in mail.iter().zip(after_edit) {
+        assert_eq!(*original_id, saved_id);
         assert_eq!(original.text, saved.text);
         assert_eq!(original.html, saved.html);
     }
@@ -163,11 +178,11 @@ fn mail_names_the_author_and_includes_only_the_notified_post() {
         },
     ));
     let mail = pending_mail(&mut app);
-    assert_eq!(mail[4].subject.0, "New reply to your post: Discussion");
-    assert!(mail[4].text.contains("Author: @alice"));
-    assert!(mail[4].html.0.contains("Author: <strong>@alice</strong>"));
-    assert!(!mail[4].text.contains("Study & planning"));
-    assert!(!mail[4].html.0.contains("Study &amp; planning"));
+    assert_eq!(mail[4].1.subject.0, "New reply to your post: Discussion");
+    assert!(mail[4].1.text.contains("Author: @alice"));
+    assert!(mail[4].1.html.0.contains("Author: <strong>@alice</strong>"));
+    assert!(!mail[4].1.text.contains("Study & planning"));
+    assert!(!mail[4].1.html.0.contains("Study &amp; planning"));
 }
 
 #[test]

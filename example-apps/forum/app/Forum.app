@@ -22,5 +22,6 @@ concepts
   Sessioning [User = Authenticating.User]
   Subscribing [Person = Authenticating.User, Target = Conversing.Conversation]
   Tagging [Target = Posting.Post]
+  Timing [Subject = Sessioning.Session]
   Tracking [User = Authenticating.User, Item = Posting.Post, Scope = Conversing.Conversation]
   Trashing [User = Authenticating.User, Item = Posting.Post]

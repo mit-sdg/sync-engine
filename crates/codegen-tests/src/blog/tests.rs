@@ -1044,6 +1044,10 @@ fn a_sync_failure_stops_typed_wire_and_direct_calls() {
 
     struct FailAfterStartup(MemoryJournal);
     impl Journal for FailAfterStartup {
+        fn store_id(&self) -> Result<[u8; 16], JournalError> {
+            self.0.store_id()
+        }
+
         fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
             self.0.load_state()
         }
@@ -1075,7 +1079,7 @@ fn a_sync_failure_stops_typed_wire_and_direct_calls() {
         }
     }
 
-    let durable = MemoryJournal::default();
+    let durable = MemoryJournal::new().unwrap();
     let mut app = start(
         Aliases::default(),
         Some(Box::new(FailAfterStartup(durable.clone()))),
@@ -1127,7 +1131,7 @@ fn a_sync_failure_stops_typed_wire_and_direct_calls() {
 fn queued_failed_and_finished_after_runs_survive_restart() {
     use engine::persistence::{Change, MemoryJournal};
 
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let restart = || start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
     let mut app = restart();
     let author = register(&mut app, "ari");
@@ -1187,7 +1191,7 @@ fn queued_failed_and_finished_after_runs_survive_restart() {
 fn an_unknown_pending_payload_refuses_startup() {
     use engine::persistence::{Change, ChangeSet, Journal, MemoryJournal};
 
-    let mut journal = MemoryJournal::default();
+    let mut journal = MemoryJournal::new().unwrap();
     let mut app = start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
     let author = register(&mut app, "ari");
     create(&mut app, author, "first");
@@ -1279,7 +1283,7 @@ fn generated_pending_schema_identifies_value_types_and_normalization_versions() 
 fn failed_after_history_survives_a_retired_reaction_and_reused_trace() {
     use engine::persistence::{Change, ChangeSet, Journal, MemoryJournal};
 
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let mut app = start(Aliases::default(), Some(Box::new(journal.clone()))).unwrap();
     let author = register(&mut app, "ari");
     create(&mut app, author, "fail after");
@@ -1306,7 +1310,7 @@ fn failed_after_history_survives_a_retired_reaction_and_reused_trace() {
         .find(|(key, _)| key == "reaction")
         .unwrap()
         .1 = Value::String(expected.reaction.clone());
-    let mut history = MemoryJournal::default();
+    let mut history = MemoryJournal::new().unwrap();
     history
         .append(
             1,

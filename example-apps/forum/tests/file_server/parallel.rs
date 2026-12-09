@@ -53,6 +53,10 @@ fn fields(input: &Wire) -> (&str, &Wire) {
 }
 
 impl Served for Forum {
+    fn store_id(&self) -> Option<[u8; 16]> {
+        self.0.store_id()
+    }
+
     fn requests() -> &'static [Route<Self>] {
         static REQUESTS: LazyLock<[Route<Forum>; 2]> = LazyLock::new(|| {
             [
@@ -125,7 +129,7 @@ impl Served for Forum {
 
 fn at_watermark(replay: &Replay, watermark: u64) -> App {
     assert!(replay.snapshot.is_none());
-    let mut prefix = MemoryJournal::default();
+    let mut prefix = MemoryJournal::new().unwrap();
     for (sequence, commit) in (1..=watermark).zip(&replay.changes) {
         prefix
             .append(sequence, &replay.schema, commit, None)
@@ -163,13 +167,13 @@ struct Read {
 fn concurrent_forum_reads_equal_journal_replay_and_both_queues_make_progress() {
     let (listening, addr) = mpsc::channel();
     let (stop, shutdown) = tokio::sync::oneshot::channel();
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let server_journal = journal.clone();
     let verifier = setup_verifier();
     let server = thread::spawn(move || {
         serve(
             move |now, _, _| Ok(Forum(start(server_journal, now, Some(&verifier)))),
-            Contract::new("/api"),
+            Contract::new("/api").expose(["/write", "/read"]),
             Settings {
                 bind: ([127, 0, 0, 1], 0).into(),
                 reader_threads: 3,

@@ -22,6 +22,8 @@ use tokio::{net::TcpStream, runtime::Runtime};
 
 #[path = "file_server/crash.rs"]
 mod crash;
+#[path = "file_server/drivers.rs"]
+mod drivers;
 #[path = "file_server/parallel.rs"]
 mod parallel;
 #[path = "file_server/paused_sync.rs"]
@@ -394,4 +396,19 @@ fn wait_for_snapshot(scratch: &Scratch) {
         assert!(Instant::now() < deadline, "{}", scratch.log());
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn rejects_a_spool_that_resolves_to_the_journal_directory() {
+    let scratch = Scratch::new("spool-is-journal");
+    fs::create_dir(scratch.data()).unwrap();
+    let alias = scratch.0.join("mail");
+    std::os::unix::fs::symlink(scratch.data(), &alias).unwrap();
+    let output = Server::command(&scratch)
+        .env("FORUM_MAIL_DIR", alias)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("FORUM_MAIL_DIR: must differ from FORUM_DATA_DIR"));
 }

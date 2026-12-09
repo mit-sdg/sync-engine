@@ -35,10 +35,11 @@ impl<'a> Batch<'a> {
     pub(super) fn check(
         &mut self,
         sequences: CommitSequences,
+        changes: &[(&str, u64)],
         writes_waiting: bool,
         sync: impl FnOnce() -> Result<u64, Fault>,
     ) -> Result<(), ServeError> {
-        self.release.advance(sequences.durable);
+        self.release.advance(sequences.durable, changes);
         let writes = sequences.committed - sequences.durable;
         if writes == 0 {
             self.oldest = None;
@@ -60,7 +61,7 @@ impl<'a> Batch<'a> {
                     return Err(ServeError::WriterStopped);
                 }
             };
-            self.release.advance(durable);
+            self.release.advance(durable, changes);
             self.oldest = None;
             self.writes += writes;
             self.syncs += 1;
@@ -91,7 +92,7 @@ mod tests {
     fn ten_milliseconds_since_the_oldest_commit_forces_sync_with_writes_waiting() {
         let settings = Settings::<()>::default();
         assert_eq!(settings.commit_batch_age, Duration::from_millis(10));
-        let release = Release::new();
+        let release = Release::default();
         let log = Log::start(std::io::sink(), || {}).unwrap();
         let mut batch = Batch::new(
             Limits {
@@ -109,6 +110,7 @@ mod tests {
                     committed: 2,
                     durable: 1,
                 },
+                &[],
                 true,
                 || {
                     synced = true;

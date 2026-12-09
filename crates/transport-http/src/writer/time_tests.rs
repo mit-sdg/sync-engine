@@ -41,6 +41,10 @@ impl App {
 }
 
 impl Served for App {
+    fn store_id(&self) -> Option<[u8; 16]> {
+        self.store.store_id()
+    }
+
     fn requests() -> &'static [Request<Self>] {
         static REQUESTS: LazyLock<[Request<App>; 3]> = LazyLock::new(|| {
             [
@@ -133,11 +137,11 @@ fn submit(writer: &WriterHandle<App>, name: &str) -> oneshot::Receiver<Option<Fi
         .find(|request| request.name == name)
         .unwrap();
     let (reply, receive) = oneshot::channel();
-    let work = HttpWork {
+    let work = RequestWork {
         request,
         input: Value::Null,
         reply,
-        deadline: Instant::now() + Duration::from_secs(60),
+        delivery: Delivery::Http(Instant::now() + Duration::from_secs(60)),
         progress: Arc::new(Progress::default()),
     };
     if request.reader().is_some() {
@@ -145,7 +149,7 @@ fn submit(writer: &WriterHandle<App>, name: &str) -> oneshot::Receiver<Option<Fi
     } else {
         writer
             .0
-            .submit(Work::Http(work), |senders| &senders.writes)
+            .submit(Work::Request(work), |senders| &senders.writes)
             .unwrap();
     }
     receive
@@ -160,12 +164,12 @@ fn int(finished: &Finished) -> u64 {
 
 #[test]
 fn commit_time_follows_serialization_order() {
-    check_serialization_order(MemoryJournal::default());
+    check_serialization_order(MemoryJournal::new().unwrap());
 }
 
 #[test]
 fn commit_time_follows_serialization_order_after_restart() {
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     drop(App::from_journal(journal.clone(), 1_000_000));
     check_serialization_order(journal);
 }
@@ -179,7 +183,7 @@ fn check_serialization_order(journal: MemoryJournal) {
     let server = thread::spawn(move || {
         serve(
             move |_, _, _| Ok(App::from_journal(journal, 0)),
-            Contract::new("/api"),
+            Contract::new("/api").expose(App::requests().iter().map(|request| request.address)),
             Settings {
                 bind: ([127, 0, 0, 1], 0).into(),
                 queue_size: 1024,
@@ -305,7 +309,7 @@ fn check_serialization_order(journal: MemoryJournal) {
 
 #[test]
 fn recovered_commit_time_is_used_by_reads_and_writes() {
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let mut before = App::from_journal(journal.clone(), 0);
     App::requests()[0].run(&mut before, 900, 0, &Value::Null);
     drop(before);
@@ -319,6 +323,7 @@ fn recovered_commit_time_is_used_by_reads_and_writes() {
         },
         Sources::new(Box::new(|| 100), Box::new(|| Ok(0))),
         Log::start(io::sink(), || {}).unwrap(),
+        Vec::new(),
     )
     .unwrap();
     let deadline = Instant::now() + WAIT;

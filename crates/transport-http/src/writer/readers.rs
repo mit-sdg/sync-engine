@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn with_pool<A: Served>(
     workers: &Workers<'_, A>,
     count: usize,
-    queue: mpsc::Receiver<HttpWork<A>>,
+    queue: mpsc::Receiver<RequestWork<A>>,
     writer: impl FnOnce() -> Result<(), ServeError>,
 ) -> Result<(), ServeError> {
     let queue = Mutex::new(queue);
@@ -43,7 +43,7 @@ pub(super) fn with_pool<A: Served>(
 
 fn run<A: Served>(
     workers: &Workers<'_, A>,
-    queue: &Mutex<mpsc::Receiver<HttpWork<A>>>,
+    queue: &Mutex<mpsc::Receiver<RequestWork<A>>>,
 ) -> Result<(), ServeError> {
     loop {
         if workers.release.failed() {
@@ -57,12 +57,12 @@ fn run<A: Served>(
         let Some(read) = work.request.reader() else {
             return Err(ServeError::WriterStopped);
         };
-        if !work.ready() {
+        if !work.ready(workers.release) {
             let _ = work.reply.send(None);
             continue;
         }
         let app = workers.read_request()?;
-        if !work.claim() {
+        if !work.claim(workers.release) {
             let _ = work.reply.send(None);
             continue;
         }

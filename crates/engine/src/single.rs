@@ -175,6 +175,7 @@ impl<T: Send + Sync + 'static> Single<T> {
         let block = name.to_owned();
         let mut storage = Storage::new(
             name,
+            self.cell.index,
             None,
             move |flow, wire, selection, out| {
                 if selection.selected(self.cell.index) {

@@ -106,10 +106,26 @@ Commons' storage format. The user resolution request tries an app wire identity 
 
 Notifying keeps inboxes, Subscribing follows targets, and Tracking records
 what each reader has seen. Reacting and Bookmarking record named reactions
-and private saved lists. Mailing queues rendered messages for inspection.
-Mail delivery is outside the forum's scope. Where Commons used sequence
-counters, these ports use allocation order within each concept's own set
-to order query results.
+and private saved lists. Where Commons used sequence counters, these ports
+use allocation order within each concept's own set to order query results.
+
+## Mail and session expiry
+
+The server runs two in-process drivers. Timing removes sessions at expiry
+and delivers jobs missed during downtime when the server restarts. Session
+checks reject expired tokens even before their jobs run.
+
+Mailing records rendered messages in the journal. The driver claims one
+message at a time and retries failed or interrupted attempts after a minute.
+The file provider writes one JSON file per delivery key and records every
+attempt in `attempts`. Keys include the store ID, message ID, and enqueue
+generation. Deliveries are files on the server. To use another provider,
+implement `MailProvider` and pass it to `forum::drivers::mail`. The driver
+gives each send a 10-second I/O deadline.
+
+The Mailing schema changed with the addition of delivery stages and
+generations. A journal created with the previous schema requires a
+migration before it can be opened with this version.
 
 ## Serve the forum
 
@@ -148,6 +164,7 @@ startup and loses its state on exit.
 | --- | --- | --- |
 | `FORUM_DATA_DIR` | Required for persistence | Local data directory |
 | `FORUM_CREATE_STORE` | Unset | Set to `1` when provisioning a store |
+| `FORUM_MAIL_DIR` | `mail` in the store directory, or a fresh private temporary directory in memory mode | Directory for the file mail provider. Its parent must exist. Memory mode requires a fresh directory |
 | `FORUM_IN_MEMORY` | Unset | Set to `1` to run with temporary state and no data directory |
 | `FORUM_SNAPSHOT_LOG_BYTES` | `64000000` | Snapshot threshold in committed log bytes since the last snapshot. Must be positive |
 | `FORUM_BIND` | `127.0.0.1:8080` | Socket address to listen on |
@@ -198,10 +215,12 @@ the server logs the full checkpoint pause in milliseconds. A busy queue
 can delay the snapshot. The journal keeps the previous
 generation for recovery.
 
-Record the live store's recoverable sequence before copying. Verify the copy
-against that minimum so a clean but older prefix fails the check. The server
-can stay running. Run these commands from the repository root with
-`./forum-data` as the live store and `./forum-backup` as a fresh destination.
+Stop the server and wait for the process to exit before copying. Back up the
+journal and mail directory together from that stopped point. Run these
+commands from the repository root with `./forum-data` as the store,
+`./forum-data/mail` as the default spool, and `./forum-backup` as a fresh
+destination. For a custom spool, set `FORUM_MAIL_DIR` to the same path the
+server used. The backup stores the spool as `mail`.
 
 ```sh
 (
@@ -219,7 +238,7 @@ can stay running. Run these commands from the repository root with
     done
   )
   report=$(cargo run -q -p persistence -- verify ./forum-data)
-  expected=${report#Recoverable through sequence }
+  expected=$(printf '%s\n' "$report" | sed -n '1s/^Recoverable through sequence //p')
   case "$expected" in
     ''|*[!0-9]*) exit 1 ;;
   esac
@@ -228,12 +247,9 @@ can stay running. Run these commands from the repository root with
   for file in $files; do
     cp "./forum-data/$file" "./forum-backup/$file"
   done
-  if [ "$files" != "$(journal_files ./forum-data)" ]; then
-    echo "A snapshot changed the file list during the copy. Retry with a fresh destination." >&2
-    exit 1
-  fi
+  cp -R "${FORUM_MAIL_DIR:-./forum-data/mail}" ./forum-backup/mail
   report=$(cargo run -q -p persistence -- verify ./forum-backup --expect "$expected")
-  sequence=${report#Recoverable through sequence }
+  sequence=$(printf '%s\n' "$report" | sed -n '1s/^Recoverable through sequence //p')
   case "$sequence" in
     ''|*[!0-9]*) exit 1 ;;
   esac
@@ -243,18 +259,19 @@ can stay running. Run these commands from the repository root with
 )
 ```
 
-The copy includes only numbered log and snapshot files, which excludes
-`LOCK` and staging files such as `.pending`. Keep the backup private
-because it contains user data, password verifiers, and session tokens.
-A live copy can capture a torn append. Snapshot publication can also
-remove files while they're being copied. If a snapshot runs during the
-copy or any command fails, retry into a fresh directory. If the race
-recurs, stop the server and copy again.
+Keep the backup private. It contains user data, password verifiers,
+session tokens, and rendered mail.
 
-To restore, copy the journal files into a fresh directory on local disk
-owned by the server account. Verify the restored directory against the
-sequence saved with the backup. Stop the old server and wait for it to
-exit before starting the replacement. The process lock covers one directory.
+Stop the old server and wait for it to exit before starting the replacement.
+Restore the journal and mail directory together from the same stopped
+backup, into a fresh directory on local disk owned by the server account.
+Verify the restored journal against the sequence saved with the backup.
+
+Restoring an older backup allows the journal to reuse identities issued
+after the backup point. A provider can discard a new message if its reused
+key is still inside the provider's deduplication window. Mail sent after the
+backup point may be sent again. When these effects matter, start the restored
+store against a fresh provider account or configure a fresh file spool.
 
 ```sh
 (
@@ -271,8 +288,10 @@ exit before starting the replacement. The process lock covers one directory.
       cp "$file" ./forum-restored/
     fi
   done
+  cp -R ./forum-backup/mail ./forum-restored/mail
   cargo run -q -p persistence -- verify ./forum-restored --expect "$sequence"
-  FORUM_DATA_DIR=./forum-restored cargo run -p forum --bin serve
+  FORUM_DATA_DIR=./forum-restored FORUM_MAIL_DIR=./forum-restored/mail \
+    cargo run -p forum --bin serve
 )
 ```
 

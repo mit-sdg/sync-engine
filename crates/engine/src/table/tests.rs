@@ -191,7 +191,7 @@ fn inconsistent_order_edits_fault_the_flow_before_appending() {
         }],
         ..Default::default()
     };
-    let journal = MemoryJournal::default();
+    let journal = MemoryJournal::new().unwrap();
     let mut store = store
         .open_journal(Box::new(journal.clone()), &wire, schema, &[])
         .unwrap();

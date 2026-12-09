@@ -25,6 +25,8 @@ type Write = Box<dyn Fn(&mut Flow<'static>, &WireCx, Change) -> Result<(), BadIn
 
 pub(crate) struct Storage {
     name: String,
+    slot: usize,
+    order: Option<usize>,
     owned: Option<Origin>,
     read: Read,
     write: Write,
@@ -57,6 +59,7 @@ impl Selection {
 impl Storage {
     pub(crate) fn new(
         name: &str,
+        slot: usize,
         owned: Option<Origin>,
         read: impl Fn(&Flow, &WireCx, &Selection, &mut Vec<Change>) -> Result<(), BadInput>
         + Send
@@ -70,6 +73,8 @@ impl Storage {
         // Each registration owns a single declaration's codecs and slot handles.
         Self {
             name: name.into(),
+            slot,
+            order: None,
             owned,
             read: Box::new(move |flow, wire, selection, out| read(flow, wire, selection, out)),
             write: Box::new(write),
@@ -80,10 +85,16 @@ impl Storage {
 
     pub(crate) fn with_table(
         mut self,
+        order: Option<usize>,
         is_empty: impl Fn(&Flow) -> bool + Send + Sync + 'static,
     ) -> Self {
+        self.order = order;
         self.table_is_empty = Some(Box::new(is_empty));
         self
+    }
+
+    pub(crate) fn slots(&self) -> impl Iterator<Item = usize> {
+        std::iter::once(self.slot).chain(self.order)
     }
 
     pub(super) fn check_restore_target(&self, flow: &Flow) -> Result<(), LoadError> {
@@ -148,6 +159,7 @@ pub(crate) struct Persistence {
     pub(crate) wire: WireCx,
     schema: SchemaDescription,
     journal: Mutex<Box<dyn Journal>>,
+    pub(crate) store_id: [u8; 16],
     counters: BTreeMap<usize, u64>,
     next_trace: Option<u64>,
     committed: u64,
@@ -169,7 +181,7 @@ impl Persistence {
         previous: Option<(u64, TraceId, bool)>,
         storage: &[Storage],
         flow: &Flow,
-    ) -> Self {
+    ) -> Result<Self, LoadError> {
         let startup = match previous {
             None => Startup::Create,
             Some((_, _, true)) => Startup::Checkpoint,
@@ -183,16 +195,17 @@ impl Persistence {
             })
             .collect();
         let sequence = previous.map_or(0, |(sequence, _, _)| sequence);
-        Self {
+        Ok(Self {
             wire: stored_wire(storage, wire),
             schema,
+            store_id: journal.store_id().map_err(LoadError::Journal)?,
             journal: Mutex::new(journal),
             counters,
             next_trace: previous.map_or(Some(0), |(_, trace, _)| trace.0.checked_add(1)),
             committed: sequence,
             durable: AtomicU64::new(sequence),
             startup,
-        }
+        })
     }
 
     pub(crate) fn commit(
@@ -200,6 +213,7 @@ impl Persistence {
         storage: &[Storage],
         flow: &Flow,
         request: &str,
+        watched: &mut [(&'static str, u64)],
     ) -> Result<(), Fault> {
         let startup = &self.startup;
         let selection = if matches!(startup, Startup::Create) {
@@ -259,6 +273,16 @@ impl Persistence {
             .unwrap_or_else(PoisonError::into_inner)
             .append(sequence, &self.schema, &commit, checkpoint.as_ref())
             .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))?;
+        if !watched.is_empty() {
+            for change in &commit.changes {
+                if let Some((concept, _)) = change.block().split_once('.')
+                    && let Some((_, changed)) =
+                        watched.iter_mut().find(|(name, _)| *name == concept)
+                {
+                    *changed = sequence;
+                }
+            }
+        }
         self.committed = sequence;
         self.startup = Startup::Existing;
         self.next_trace = trace.checked_add(1);

@@ -7,6 +7,7 @@
 
 mod client;
 mod contract;
+mod drivers;
 mod http;
 mod log;
 mod response;
@@ -27,6 +28,7 @@ use std::{
 
 pub use client::client_ts;
 pub use contract::{Contract, ContractError, ContractIssue, SessionCookie};
+pub use drivers::{Driver, DriverContext, ExposureIssue, Wake};
 pub use log::{install_panic_hook, report_fatal};
 pub use server::serve;
 pub use writer::{RunError, WriterHandle};
@@ -34,6 +36,9 @@ pub use writer::{RunError, WriterHandle};
 /// Deployment settings for one server.
 pub struct Settings<A: 'static> {
     pub bind: SocketAddr,
+    pub drivers: Vec<Driver<A>>,
+    pub driver_shutdown_timeout: Duration,
+    pub test_only: Vec<&'static str>,
     pub public_origin: String,
     pub allowed_origins: Vec<String>,
     pub cross_origin_credentials: bool,
@@ -59,6 +64,9 @@ impl<A> Default for Settings<A> {
     fn default() -> Self {
         Self {
             bind: ([127, 0, 0, 1], 8080).into(),
+            drivers: Vec::new(),
+            driver_shutdown_timeout: Duration::from_secs(10),
+            test_only: Vec::new(),
             public_origin: "http://localhost:8080".into(),
             allowed_origins: Vec::new(),
             cross_origin_credentials: false,
@@ -91,6 +99,8 @@ impl<A> Default for Settings<A> {
 #[derive(Debug)]
 pub enum ServeError {
     Contract(ContractError),
+    Exposure(Vec<ExposureIssue>),
+    Driver(io::Error),
     Settings(&'static str),
     Origin {
         canonical: String,
@@ -109,6 +119,8 @@ impl fmt::Display for ServeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Contract(error) => error.fmt(f),
+            Self::Exposure(issues) => write!(f, "Invalid request exposure: {issues:?}"),
+            Self::Driver(error) => write!(f, "Driver stopped: {error}"),
             Self::Settings(message) => f.write_str(message),
             Self::Origin { canonical } => write!(f, "Configured origin must be {canonical}"),
             Self::Io(error) => error.fmt(f),

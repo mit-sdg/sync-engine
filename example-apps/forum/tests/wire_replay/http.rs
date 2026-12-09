@@ -99,6 +99,7 @@ impl Forum {
             .transpose()?;
         let settings = Settings {
             bind: ([127, 0, 0, 1], 0).into(),
+            test_only: crate::drivers::addresses().collect(),
             clock: Box::new(move || clock.load(Relaxed)),
             seed: Box::new(|| Ok(SEED)),
             on_listening: Box::new(move |addr, writer| {

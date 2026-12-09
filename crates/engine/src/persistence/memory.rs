@@ -5,8 +5,8 @@ use super::{
 };
 
 /// A shareable journal for in-process tests.
-#[derive(Default)]
 pub struct MemoryJournal {
+    store_id: [u8; 16],
     durable: Arc<Mutex<Option<Replay>>>,
     pending: Vec<MemoryCommit>,
 }
@@ -21,6 +21,7 @@ struct MemoryCommit {
 impl Clone for MemoryJournal {
     fn clone(&self) -> Self {
         Self {
+            store_id: self.store_id,
             durable: self.durable.clone(),
             pending: Vec::new(),
         }
@@ -28,6 +29,16 @@ impl Clone for MemoryJournal {
 }
 
 impl MemoryJournal {
+    pub fn new() -> Result<Self, getrandom::Error> {
+        let mut store_id = [0; 16];
+        getrandom::fill(&mut store_id)?;
+        Ok(Self {
+            store_id,
+            durable: Arc::default(),
+            pending: Vec::new(),
+        })
+    }
+
     pub fn replay(&self) -> Option<Replay> {
         self.durable
             .lock()
@@ -37,6 +48,10 @@ impl MemoryJournal {
 }
 
 impl Journal for MemoryJournal {
+    fn store_id(&self) -> Result<[u8; 16], JournalError> {
+        Ok(self.store_id)
+    }
+
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         self.replay().map(Replay::into_loaded).transpose()
     }
@@ -111,5 +126,23 @@ impl Journal for MemoryJournal {
         replay.snapshot = Some(snapshot.clone());
         replay.changes.clear();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reopening_a_memory_journal_preserves_its_identity() {
+        let mut journal = MemoryJournal::new().unwrap();
+        let mut reopened = journal.clone();
+        journal.load_state().unwrap();
+        reopened.load_state().unwrap();
+        assert_eq!(journal.store_id().unwrap(), reopened.store_id().unwrap());
+        assert_ne!(
+            journal.store_id().unwrap(),
+            MemoryJournal::new().unwrap().store_id().unwrap()
+        );
     }
 }

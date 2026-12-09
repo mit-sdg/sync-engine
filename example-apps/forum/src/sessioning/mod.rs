@@ -19,12 +19,13 @@ impl Actions for Sessioning {
             let _ = write!(text, "{byte:02x}");
         }
         let session = Token(text);
-        tx.sessions().add(Session {
+        let entry = tx.sessions().add(Session {
             user,
             token: session.clone(),
             expires_at,
         });
         StartOutput {
+            entry,
             session,
             expires_at,
         }
@@ -37,6 +38,19 @@ impl Actions for Sessioning {
             .ok_or(EndRefusal::SessionNotFound)?;
         let _ = sessions.remove(id);
         Ok(session)
+    }
+
+    fn expire(&self, tx: &mut Tx<'_>, session: SessionId) -> Result<(), ExpireRefusal> {
+        let now = tx.now();
+        let mut sessions = tx.sessions();
+        let row = sessions
+            .get(session)
+            .ok_or(ExpireRefusal::SessionNotFound)?;
+        if now < *row.expires_at() {
+            return Err(ExpireRefusal::SessionNotExpired);
+        }
+        let _ = sessions.remove(session);
+        Ok(())
     }
 
     fn end_all_for_user(&self, tx: &mut Tx<'_>, user: User) -> User {

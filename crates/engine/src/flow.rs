@@ -44,6 +44,9 @@ pub struct Store {
     commit_mode: CommitMode,
     stopped: OnceLock<Fault>,
     committed_now: u64,
+    memory_sequence: u64,
+    watched: Vec<(&'static str, u64)>,
+    watched_slots: Vec<(usize, usize)>,
 }
 
 impl Store {
@@ -83,6 +86,9 @@ impl Store {
             commit_mode: CommitMode::Immediate,
             stopped: OnceLock::new(),
             committed_now: 0,
+            memory_sequence: 0,
+            watched: Vec::new(),
+            watched_slots: Vec::new(),
         })
     }
 
@@ -133,6 +139,12 @@ impl Store {
         now.max(self.committed_now)
     }
 
+    pub fn store_id(&self) -> Option<[u8; 16]> {
+        self.persistence
+            .as_ref()
+            .map(|persistence| persistence.store_id)
+    }
+
     pub fn committed_now(&self) -> u64 {
         self.committed_now
     }
@@ -172,7 +184,7 @@ impl Store {
             relations.check(flow, touched).map_err(Failure::Fault)?;
         }
         let appended = self.persistence.as_mut().map_or(Ok(()), |persistence| {
-            persistence.commit(&self.storage, flow, name)
+            persistence.commit(&self.storage, flow, name, &mut self.watched)
         });
         if let Err(fault) = appended {
             if !matches!(
@@ -185,6 +197,17 @@ impl Store {
                 let _ = self.stopped.set(fault.clone());
             }
             return Err(Failure::Fault(fault));
+        }
+        // An in-memory server advances the durability watermark without a journal.
+        if self.persistence.is_none() && self.commit_mode == CommitMode::Grouped {
+            self.memory_sequence = self.memory_sequence.checked_add(1).ok_or_else(|| {
+                Failure::Fault(Fault::at(FaultKind::IdentityExhausted, "commit sequence"))
+            })?;
+            for &(slot, concept) in &self.watched_slots {
+                if flow.journal.wrote(slot) {
+                    self.watched[concept].1 = self.memory_sequence;
+                }
+            }
         }
         self.committed_now = self.committed_now.max(now);
         flow.journal.clear();
@@ -227,7 +250,7 @@ impl Store {
             previous,
             &self.storage,
             &self.transaction,
-        ));
+        )?);
         Ok(self)
     }
 
@@ -315,9 +338,33 @@ impl Store {
     }
 
     pub fn sequences(&self) -> CommitSequences {
-        self.persistence
-            .as_ref()
-            .map_or_else(CommitSequences::default, Persistence::sequences)
+        self.persistence.as_ref().map_or(
+            CommitSequences {
+                committed: self.memory_sequence,
+                durable: self.memory_sequence,
+            },
+            Persistence::sequences,
+        )
+    }
+
+    /// Tracks the latest commit that changed each requested concept instance.
+    pub fn watch_concepts(&mut self, concepts: &[&'static str]) {
+        self.watched = concepts.iter().map(|&concept| (concept, 0)).collect();
+        self.watched_slots.clear();
+        if self.persistence.is_none() {
+            for storage in &self.storage {
+                if let Some((name, _)) = storage.name().split_once('.')
+                    && let Some(concept) = concepts.iter().position(|&concept| concept == name)
+                {
+                    self.watched_slots
+                        .extend(storage.slots().map(|slot| (slot, concept)));
+                }
+            }
+        }
+    }
+
+    pub fn concept_changes(&self) -> &[(&'static str, u64)] {
+        &self.watched
     }
 
     pub fn set_commit_mode(&mut self, mode: CommitMode) {
@@ -330,7 +377,9 @@ impl Store {
         }
         self.persistence
             .as_ref()
-            .map_or(Ok(0), |persistence| persistence.sync(&self.stopped))
+            .map_or(Ok(self.memory_sequence), |persistence| {
+                persistence.sync(&self.stopped)
+            })
     }
 
     /// Checkpoints the committed state after the first commit under the current schema.

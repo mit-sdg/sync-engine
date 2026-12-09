@@ -6,5 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+# Assign fresh identities to in-memory journals.
+getrandom = "0.4"
 # Read and write the wire format's strict JSON text (shared by transports and persistence).
 serde_json = "1"

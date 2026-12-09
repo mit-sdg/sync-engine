@@ -23,6 +23,9 @@ impl App<'_> {
             "fn run_after_with(&mut self, next: impl FnMut(&mut Store) -> Option<(u64, u64)>) -> Vec<AfterOutcome> {{ {after} }}"
         );
         out.push_str("
+            fn store_id(&self) -> Option<[u8; 16]> { self.store.store_id() }
+            fn watch_concepts(&mut self, concepts: &[&'static str]) { self.store.watch_concepts(concepts); }
+            fn concept_changes(&self) -> &[(&'static str, u64)] { self.store.concept_changes() }
             fn committed_now(&self) -> u64 { self.store.committed_now() }
             fn sequences(&self) -> ::engine::CommitSequences { self.store.sequences() }
             fn set_commit_mode(&mut self, mode: ::engine::CommitMode) { self.store.set_commit_mode(mode); }

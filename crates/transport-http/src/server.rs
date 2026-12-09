@@ -24,7 +24,7 @@ use tokio::{
 };
 
 use crate::{
-    Contract, ServeError, Settings,
+    Contract, ServeError, Settings, drivers,
     http::Http,
     log::{FLUSH_TIMEOUT, Log},
     write_deadline::WriteDeadline,
@@ -48,6 +48,10 @@ fn serve_with_log<A: Served>(
     shutdown: impl Future<Output = ()>,
     sink: impl io::Write + Send + 'static,
 ) -> Result<(), ServeError> {
+    let exposure = drivers::check::<A>(&contract.addresses, &settings.drivers, &settings.test_only);
+    if !exposure.is_empty() {
+        return Err(ServeError::Exposure(exposure));
+    }
     let mut checked = contract.checked::<A>().map_err(ServeError::Contract)?;
     checked
         .routes
@@ -79,6 +83,7 @@ fn serve_with_log<A: Served>(
         settings.body_timeout,
         settings.queue_timeout,
         settings.response_timeout,
+        settings.driver_shutdown_timeout,
     ] {
         if duration.is_zero()
             || duration.as_millis() >= u128::from(u64::MAX - 2)
@@ -115,7 +120,25 @@ fn serve_with_log<A: Served>(
                 },
                 writer::Sources::new(settings.clock, settings.seed),
                 log.clone(),
+                settings
+                    .drivers
+                    .iter()
+                    .map(|driver| driver.watches)
+                    .collect(),
             )?;
+            let (failed, mut driver_failure) = tokio::sync::mpsc::unbounded_channel();
+            let mut drivers = Vec::new();
+            let mut driver_start = Ok(());
+            for (watcher, driver) in settings.drivers.into_iter().enumerate() {
+                match driver.spawn(handle.clone(), watcher, log.clone(), failed.clone()) {
+                    Ok(thread) => drivers.push(thread),
+                    Err(error) => {
+                        driver_start = Err(ServeError::Driver(error));
+                        break;
+                    }
+                }
+            }
+            drop(failed);
             let http = Arc::new(Http {
                 contract: checked,
                 session: contract.session,
@@ -136,8 +159,12 @@ fn serve_with_log<A: Served>(
             let mut accept_retry = pin!(time::sleep(Duration::ZERO));
             (settings.on_listening)(bound, handle.clone());
             let (result, writer_result) = loop {
+                if driver_start.is_err() {
+                    break (driver_start, None);
+                }
                 tokio::select! {
                     biased;
+                    Some(()) = driver_failure.recv() => break (Ok(()), None),
                     () = &mut shutdown => break (Ok(()), None),
                     result = &mut signals => break (result.map_err(ServeError::Io), None),
                     result = &mut done => {
@@ -168,11 +195,23 @@ fn serve_with_log<A: Served>(
                     }
                 }
             };
+            handle.stop_drivers();
+            drop(listener);
+            let _ = closing.send(true);
+            let mut driver_result = Ok(());
+            let deadline = time::Instant::now() + settings.driver_shutdown_timeout;
+            for driver in drivers {
+                match drivers::join(driver, deadline).await {
+                    Ok(true) => {}
+                    Ok(false) => http
+                        .log
+                        .write(format_args!("driver shutdown deadline elapsed")),
+                    Err(error) => driver_result = driver_result.and(Err(ServeError::Driver(error))),
+                }
+            }
             if writer_result.is_none() {
                 handle.close();
             }
-            drop(listener);
-            let _ = closing.send(true);
             let writer_result = match writer_result {
                 Some(result) => result,
                 None => done.await.unwrap_or(Err(ServeError::WriterStopped)),
@@ -192,7 +231,7 @@ fn serve_with_log<A: Served>(
             let joined = thread.join().map_err(|_| ServeError::WriterStopped);
             // Flush ordinary sinks without letting a stalled sink hold shutdown.
             let _ = time::timeout(FLUSH_TIMEOUT, log_done).await;
-            result.and(writer_result).and(joined)
+            result.and(writer_result).and(driver_result).and(joined)
         })
 }
 

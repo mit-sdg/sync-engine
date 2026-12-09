@@ -15,6 +15,10 @@ struct PausedJournal {
 }
 
 impl Journal for PausedJournal {
+    fn store_id(&self) -> Result<[u8; 16], JournalError> {
+        self.file.store_id()
+    }
+
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         self.file.load_state()
     }
@@ -73,6 +77,7 @@ fn serve_with_paused_sync() {
         forum::http(),
         Settings {
             bind: ([127, 0, 0, 1], 0).into(),
+            test_only: forum::drivers::addresses().collect(),
             reader_threads: 3,
             on_listening: Box::new(|address, _| println!("Forum listening on {address}")),
             ..Settings::default()

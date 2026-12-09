@@ -48,7 +48,7 @@ impl Schedule {
                                 ));
                             }
                             Ok(Ok(None)) | Err(RunError::Full | RunError::Unavailable) => {}
-                            Ok(Err(_)) | Err(RunError::Stopped | RunError::Reentrant) => break,
+                            Ok(Err(_)) | Err(RunError::Stopped | RunError::Reentrant | RunError::Unregistered) => break,
                         }
                     }
                 }

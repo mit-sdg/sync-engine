@@ -40,8 +40,8 @@ request registerInitialAdmin(setupSecret, username, password, displayName, email
 
 request login(username, password) at "/auth/login"
   user = Authenticating.authenticate(username, password)
-  (session, expiresAt) = Sessioning.start(user)
-  answer (session, expiresAt, user)
+  started = Sessioning.start(user)
+  answer (started.session, started.expiresAt, user)
 
 request logout(session) at "/auth/logout"
   check exists activeUser(session) otherwise Unauthorized

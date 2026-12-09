@@ -4,12 +4,13 @@
 Keep the app's `Contract` in its library and fill in deployment `Settings`
 in its server binary. This crate is early and unpublished.
 
-For a Blog instance started by `start_blog`, the server call looks like this:
+For a Blog instance with only the `/register` request started by `start_blog`, the server call looks like this:
 
 ```rust,ignore
 use transport_http::{Contract, Settings, serve};
 
-serve(start_blog, Contract::new("/api"), Settings::default(), std::future::pending())?;
+let contract = Contract::new("/api").expose(["/register"]);
+serve(start_blog, contract, Settings::default(), std::future::pending())?;
 ```
 
 The startup function receives the flow time, seed, and OS entropy function.
@@ -53,6 +54,23 @@ and the server keeps serving. A server executable can call
 `install_panic_hook()` at startup to record panic locations and messages
 through the bounded logger. This replaces the process-wide panic hook.
 Use `report_fatal` for an exit diagnostic, then return an exit code.
+### Request exposure and drivers
+
+List public request addresses with `Contract::expose`. That list controls
+both routing and `client_ts`. An address without an HTTP route returns 404.
+Register each in-process driver in `Settings::drivers` with its addresses
+and the concept instances it watches.
+Startup requires one transport per request. Test harnesses can reserve
+unserved addresses in `Settings::test_only`.
+
+A driver samples `durable_sequence` before querying for work and passes it to
+`wait_past` with the next deadline from the app clock, if any. A commit wakes
+the driver once a change to a watched instance becomes durable. Requests and
+reports wait for queue space and a durable reply. Claim work with a request
+before starting an effect. At shutdown, check for `Stopping` and finish
+in-flight effects by their deadlines. `report` stays available until the
+drivers have joined or the shutdown deadline expires. The writer then drains and syncs. A blocked driver is detached at the deadline.
+
 ### Outcomes
 
 When the server stops with a reply waiting, a request whose flow did not

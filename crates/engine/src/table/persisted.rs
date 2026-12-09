@@ -13,6 +13,7 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
         let block = name.to_owned();
         let storage = Storage::new(
             name,
+            self.rows.index,
             self.origin(),
             move |flow, wire, selection, out| {
                 let writes = selection.writes(self.rows.index);
@@ -105,7 +106,9 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
             },
         );
         store.register_storage(
-            storage.with_table(move |flow| flow.slot(self.rows).is_none_or(super::Rows::is_empty)),
+            storage.with_table(self.order.map(Order::index), move |flow| {
+                flow.slot(self.rows).is_none_or(super::Rows::is_empty)
+            }),
         );
     }
 

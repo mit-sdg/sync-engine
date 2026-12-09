@@ -27,6 +27,10 @@ struct PausedJournal {
 }
 
 impl Journal for PausedJournal {
+    fn store_id(&self) -> Result<[u8; 16], JournalError> {
+        self.memory.store_id()
+    }
+
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         self.memory.load_state()
     }
@@ -116,6 +120,10 @@ impl App {
 }
 
 impl Served for App {
+    fn store_id(&self) -> Option<[u8; 16]> {
+        self.store.store_id()
+    }
+
     fn requests() -> &'static [Request<Self>] {
         static REQUESTS: LazyLock<[Request<App>; 7]> = LazyLock::new(|| {
             [
@@ -184,7 +192,8 @@ impl Served for App {
                         let handle = WriterHandle::<App>(Arc::new(Handles(Arc::new(Queue {
                             senders: Mutex::new(None),
                             started: AtomicBool::new(false),
-                            release: Release::new(),
+                            release: Release::default(),
+                            sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
                         }))));
                         assert_eq!(handle.run(|_, _, _| ()), Err(RunError::Reentrant));
                         assert_eq!(handle.run_shared(|_, _, _| ()), Err(RunError::Reentrant));
@@ -323,7 +332,7 @@ impl Server {
                 move |_, _, _| {
                     Ok(App::start(
                         PausedJournal {
-                            memory: MemoryJournal::default(),
+                            memory: MemoryJournal::new().unwrap(),
                             appended: 0,
                             syncing,
                             complete: flush,
@@ -332,7 +341,7 @@ impl Server {
                         observed,
                     ))
                 },
-                Contract::new("/api"),
+                Contract::new("/api").expose(App::requests().iter().map(|request| request.address)),
                 settings,
                 async {
                     let _ = shutdown.await;
@@ -391,11 +400,11 @@ impl Server {
             .find(|request| request.name == name)
             .unwrap();
         let (reply, receive) = oneshot::channel();
-        let work = HttpWork {
+        let work = RequestWork {
             request,
             input,
             reply,
-            deadline: Instant::now() + WAIT,
+            delivery: Delivery::Http(Instant::now() + WAIT),
             progress: Arc::new(Progress::default()),
         };
         if request.reader().is_some() {
@@ -406,7 +415,7 @@ impl Server {
         } else {
             self.writer
                 .0
-                .submit(Work::Http(work), |senders| &senders.writes)
+                .submit(Work::Request(work), |senders| &senders.writes)
                 .unwrap();
         }
         receive
@@ -631,7 +640,7 @@ fn shutdown_syncs_after_runs_together_before_exiting() {
 
 #[test]
 fn failed_release_never_advances() {
-    let release = Release::new();
+    let release = Release::default();
     let (first, pending) = oneshot::channel();
     release.register(
         1,
@@ -640,7 +649,7 @@ fn failed_release_never_advances() {
         }),
     );
     release.fail();
-    release.advance(1);
+    release.advance(1, &[]);
     let (second, later) = oneshot::channel();
     release.register(
         1,
@@ -762,11 +771,11 @@ fn a_reader_error_fails_pending_answers_and_stops_the_server() {
         .writer
         .0
         .submit(
-            HttpWork {
+            RequestWork {
                 request: &App::requests()[0],
                 input: Value::Null,
                 reply,
-                deadline: Instant::now() + WAIT,
+                delivery: Delivery::Http(Instant::now() + WAIT),
                 progress: Arc::new(Progress::default()),
             },
             |senders| &senders.reads,
@@ -844,7 +853,7 @@ fn writer_callback_waits_until_transitive_after_runs_are_durable() {
 
 #[test]
 fn startup_reports_the_stored_after_run_that_cannot_progress() {
-    let memory = MemoryJournal::default();
+    let memory = MemoryJournal::new().unwrap();
     let (syncing, _) = mpsc::channel();
     let (complete, flush) = mpsc::channel();
     let (initial_sync, initial_syncing) = mpsc::channel();
@@ -881,7 +890,7 @@ fn startup_reports_the_stored_after_run_that_cannot_progress() {
                 mpsc::channel().0,
             ))
         },
-        Contract::new("/api"),
+        Contract::new("/api").expose(App::requests().iter().map(|request| request.address)),
         Settings {
             bind: ([127, 0, 0, 1], 0).into(),
             reader_threads: 1,

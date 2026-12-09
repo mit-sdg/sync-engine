@@ -156,3 +156,24 @@ request dismiss(session, notification) at "/notifications/dismiss"
   check readableNotification(notification, user) otherwise NotificationNotFound
   Notifying.dismiss(notification, recipient: user)
   answer (notification)
+
+request pendingMail(limit: Mailing.Count, optional after: Mailing.Message) at "mail pending"
+  answer (messages: Mailing.getPending(limit, after))
+
+request nextMail() at "mail next"
+  retryAt = Mailing.nextAttempt() otherwise none
+  answer (retryAt)
+
+request claimMail(message) at "mail claim"
+  attempt = Mailing.claim(message)
+  answer (attempt.generation, attempt.attempts, attempt.recipient, attempt.subject, attempt.text, attempt.html)
+
+request mailSent(message, generation) at "mail sent"
+  Mailing.markSent(message, generation)
+    on MessageNotFound: ignore
+  answer (message)
+
+request mailFailed(message, generation, attempts, reason) at "mail failed"
+  Mailing.markFailed(message, generation, attempts, reason)
+    on MessageNotFound: ignore
+  answer (message)

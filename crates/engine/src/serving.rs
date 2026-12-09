@@ -121,6 +121,7 @@ pub trait Served: Sized + Send + Sync + 'static {
     ///     fn run_after_with(&mut self, _: impl FnMut(&mut Store) -> Option<(u64, u64)>)
     ///         -> Vec<AfterOutcome> { Vec::new() }
     ///     fn trace(&self, _: TraceId) -> Option<Fault> { None }
+    ///     fn store_id(&self) -> Option<[u8; 16]> { None }
     /// }
     /// ```
     fn has_pending_after(&self) -> bool;
@@ -133,6 +134,10 @@ pub trait Served: Sized + Send + Sync + 'static {
         &mut self,
         next: impl FnMut(&mut Store) -> Option<(u64, u64)>,
     ) -> Vec<AfterOutcome>;
+    fn watch_concepts(&mut self, _concepts: &[&'static str]) {}
+    fn concept_changes(&self) -> &[(&'static str, u64)] {
+        &[]
+    }
     fn set_commit_mode(&mut self, _mode: CommitMode) {}
     fn sequences(&self) -> CommitSequences {
         CommitSequences::default()
@@ -145,6 +150,9 @@ pub trait Served: Sized + Send + Sync + 'static {
         None
     }
     fn trace(&self, id: TraceId) -> Option<Fault>;
+    /// The identity of the loaded journal, if this app has one.
+    fn store_id(&self) -> Option<[u8; 16]>;
+
     fn committed_now(&self) -> u64 {
         0
     }

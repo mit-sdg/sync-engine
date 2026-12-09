@@ -101,6 +101,9 @@ pub struct LogGrowth {
 
 /// The application's synchronous persistence boundary.
 pub trait Journal: Send {
+    /// The journal header's store identity, available after load.
+    fn store_id(&self) -> Result<[u8; 16], JournalError>;
+
     /// Loads and checks an existing store, or returns `None` for a new store.
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError>;
 
