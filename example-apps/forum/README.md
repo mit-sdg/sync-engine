@@ -299,13 +299,13 @@ Back up and verify the store before deploying a schema change. Stop the old
 server and wait for it to exit before starting the new one. Check
 `GET /health/ready` after starting. Startup replays durable changes and
 checks the application's promises before readiness. Check the journal
-format before upgrading a binary. Version 4 requires recreating version 3 stores.
+format before upgrading a binary. Recreate version 3 and 4 stores in version 5.
 See the [journal format](../../crates/persistence/FORMAT.md).
 
 The server accepts additive stored schema changes such as a new set,
 optional field, classification value, or identity origin, and renames covered
-by declared aliases. Added unique keys and containment rules are checked
-against the restored state. It checkpoints a changed schema before serving requests.
+by declared aliases. Added unique keys are checked against the restored state.
+It checkpoints a changed schema before serving requests.
 The old binary refuses the newer schema. To roll back after that checkpoint,
 restore the pre-deploy backup and start the old binary against the restored
 directory. The restored store contains writes through the backup's sequence.

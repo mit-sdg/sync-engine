@@ -26,7 +26,7 @@ cargo run -p codegen -- fixtures/concepts/examples/Publishing.concept
 
 Both entry points use the workspace's pinned `rustfmt` when installed. The output is an includable file, not a standalone module; its header notes the handwritten `values` module when one is needed.
 
-The generated file contains a fieldless `Status` enum and an `ItemStatus` enum whose `Published` variant requires a `published_at` value; `ItemFields` uses `ItemStatus`, and `ItemStatus::kind()` returns the fieldless `Status`. Because `ItemStatus::Published` cannot be constructed without `published_at`, a published item without a publication time is a compile error, and moving an item to `Archived` drops the field.
+The top-level set field `a Status that is Draft, Published, or Archived` generates a fieldless `Status` enum and an `ItemStatus` enum whose `Published` variant requires a `published_at` value; `ItemFields` uses `ItemStatus`, and `ItemStatus::kind()` returns the fieldless `Status`. Because `ItemStatus::Published` cannot be constructed without `published_at`, a published item without a publication time is a compile error, and moving an item to `Archived` drops the field.
 
 In an application, call `codegen::build` from `build.rs` and include the generated file inside each concept's module next to its hand-written `values` module (which defines value types such as `Time`):
 

@@ -22,13 +22,12 @@ their explicit order.
 
 Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
 
-When a flow commits, the store checks the five promises of the state:
+When a flow commits, the store checks the four promises of the state:
 
 1. Every member a field mentions is in its set.
 2. Required fields are present.
 3. A subset-typed field holds a subset member.
-4. Containment holds.
-5. Uniqueness holds.
+4. Uniqueness holds.
 
 ## Status
 

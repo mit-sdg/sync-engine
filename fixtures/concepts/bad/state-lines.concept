@@ -11,8 +11,8 @@ state
     a Title !
   a set of Open Flags
   a set of Dismissed Flags
-  a Status is Draft, Published, or Archived
-  a Status is
+  a Status that is Draft, Published, or Archived
+  a Status that is
     Draft or Published
   a set of Notes
     a Body
@@ -27,8 +27,8 @@ state
     a sxt of Tags
     a tags set of set of String
     a value Score½
-    a State is Draft, Published
-    a State is Draft, Pending, Published
+    a State that is Draft, Published
+    a State that is Draft, Pending, Published
     unique title, voter
     unique title, voter, kind
     unique and
@@ -37,12 +37,12 @@ state
     a unique unique Email
     a optional unique optional Email
     a unique optional set of Tags
-    a unique optional Status is Draft or Published
+    a unique optional Status that is Draft or Published
     a Title
       a Item
     a seq of Tags
       a Topic
-    a Kind is Direct or Group
+    a Kind that is Direct or Group
       a Theme
     Rule: This is
       a Item
@@ -55,7 +55,7 @@ state
 
   a set of Records with
     a Title
-      a Status is Waiting or Finished
+      a Status that is Waiting or Finished
   a set of Batches with
     a Waiting Record
 

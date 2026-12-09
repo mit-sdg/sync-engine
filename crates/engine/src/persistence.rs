@@ -163,7 +163,6 @@ pub enum SchemaIssue {
     ChangedParameter(String),
     ChangedConcept(String),
     RemovedConcept(String),
-    ChangedContainment { subject: String, target: String },
     RemovedUnique { block: String, fields: Vec<String> },
     InvalidAlias { original: String, current: String },
 }
@@ -196,9 +195,6 @@ impl fmt::Display for SchemaIssue {
             }
             Self::RemovedConcept(name) => write!(f, "Removed stored instance {name}"),
             Self::ChangedConcept(name) => write!(f, "Changed concept of stored instance {name}"),
-            Self::ChangedContainment { subject, target } => {
-                write!(f, "Changed containment of {subject} in {target}")
-            }
             Self::RemovedUnique { block, fields } => {
                 write!(f, "Removed unique key on {block} ({})", fields.join(", "))
             }

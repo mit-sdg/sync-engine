@@ -58,9 +58,6 @@ impl Check<'_> {
                     .filter(|_| owners.next().is_none())
                     .map(|member| Box::new((set.name.clone(), member.clone()))),
             ),
-            None if self.resolver.classification_values.contains(name) => {
-                (ValueTypeNameUse::ClassificationValue, None)
-            }
             None => return Some(ty),
         };
         let repaired = replacement

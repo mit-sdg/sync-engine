@@ -27,7 +27,7 @@ principle
 state
   a set of Posts with
     a prior Status
-    a workflow Status is Draft or Published
+    a workflow Status that is Draft or Published
   a set of Published Posts with
     a publishedAt Time
 
@@ -102,7 +102,7 @@ state
     a value Code
     unique code and value
   a set of Tasks with
-    a Status is Done or Todo
+    a Status that is Done or Todo
   a set of Done Tasks with
     an optional facts Entry
     an edit seq of Code
@@ -175,7 +175,7 @@ principle
 
 state
   a set of Posts with
-    a Status is Draft or Published
+    a Status that is Draft or Published
   a MoveOutput with
     a Status
   a SearchRow with

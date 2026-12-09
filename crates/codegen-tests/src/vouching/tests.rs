@@ -3,37 +3,6 @@ use engine::{Failure, Fault, FaultKind, Origin, Promise, Store};
 use super::{values::Reputation, *};
 
 #[test]
-fn entering_trusted_without_being_verified_breaks_containment() {
-    let mut store = Store::new().unwrap();
-    let state = State::new(&mut store).unwrap();
-    let people = Origin::new(&mut store).unwrap();
-    let bo = store
-        .startup(0, 0, |flow| {
-            let bo = User::bind(people.allocate(flow)?);
-            state.tx(flow)?.users().set(
-                bo,
-                UserFields {
-                    reputation: Reputation(0),
-                },
-            );
-            Ok::<_, Fault>(bo)
-        })
-        .unwrap();
-    let Err(Failure::Fault(fault)) = store.flow(0, 0, |flow| {
-        state.tx(flow)?.trusted_users().add(bo);
-        Ok::<_, Fault>(())
-    }) else {
-        panic!("trusted an unverified user");
-    };
-    assert_eq!(fault.kind, FaultKind::Promise(Promise::Containment));
-    assert_eq!(fault.members.len(), 1);
-    assert_eq!(
-        fault.to_string(),
-        "Containment is broken (a Trusted User is Verified): Users#1"
-    );
-}
-
-#[test]
 fn vouching_for_a_user_without_reputation_breaks_promise_one() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();

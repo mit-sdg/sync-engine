@@ -1,0 +1,8 @@
+ClassificationOutsideTopLevelCollection 8:7: error: Classifications belong directly in a top-level set or seq.
+  Remove `that is` and the values to make `PairStatus` a value type.
+ClassificationOutsideTopLevelCollection 10:5: error: Classifications belong directly in a top-level set or seq.
+  Move it to the block of `Tasks`.
+ClassificationOutsideTopLevelCollection 12:5: error: Classifications belong directly in a top-level set or seq.
+  Move it to the block of `Tasks`.
+ClassificationOutsideTopLevelCollection 15:5: error: Classifications belong directly in a top-level set or seq.
+  Remove `that is` and the values to make `Theme` a value type.

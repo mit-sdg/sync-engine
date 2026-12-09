@@ -16,7 +16,7 @@ principle
 state
   a set of Notes with
     a Title
-    a Status is Draft or Published
+    a Status that is Draft or Published
 actions
   record (Item, label: Caption, optional Note, chosen: set of Option) : (queued: seq of Note, Status, Receipt)
     A note -- even a draft -- is recorded.

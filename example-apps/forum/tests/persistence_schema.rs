@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use engine::{
-    Fault, FaultKind, Key, Promise, Relations, Store, Table, TableOrder, TableSource,
+    Fault, Key, Relations, Store, Table, TableOrder, TableSource,
     persistence::{Alias, Block, BlockKind, Collection, LoadError, SchemaDescription},
     wire::WireCx,
 };
@@ -33,8 +33,6 @@ concept!(old_publishing, "old", "publishing");
 concept!(new_publishing, "new", "publishing");
 concept!(old_roles, "old", "roles");
 concept!(new_roles, "new", "roles");
-concept!(old_grading, "old", "grading");
-concept!(new_grading, "new", "grading");
 concept!(old_listing, "old", "listing");
 concept!(new_listing, "new", "listing");
 
@@ -235,70 +233,6 @@ fn swapping_parameter_sources_cannot_change_the_kind_of_a_stored_identity() {
             Ok::<_, Fault>(())
         })
         .unwrap();
-}
-
-#[test]
-fn new_containment_checks_existing_nested_stage_members() {
-    for audited in [false, true] {
-        let directory = Directory::new();
-        let (store, state) = install!(directory, old_grading, "Grading", &[]);
-        let mut store = store.unwrap();
-        store
-            .startup(1, 0, |flow| {
-                let mut tx = state.tx(flow)?;
-                let id = tx.grades().add(old_grading::Grade {
-                    status: old_grading::GradeStatus::Released {
-                        timeliness: old_grading::ReleasedGradeTimeliness::Late,
-                    },
-                });
-                if audited {
-                    tx.audited_grades().add(id);
-                }
-                Ok::<_, Fault>(())
-            })
-            .unwrap();
-        drop(store);
-
-        let (upgrade, _) = install!(directory, new_grading, "Grading", &[]);
-        if audited {
-            let mut store = upgrade.unwrap();
-            store.startup(2, 0, |_| Ok::<_, Fault>(())).unwrap();
-            drop(store);
-            let (reopened, state) = install!(directory, new_grading, "Grading", &[]);
-            reopened
-                .unwrap()
-                .read(3, |flow| {
-                    let tx = state.read_tx(flow)?;
-                    let late: Vec<_> = tx.grades().late().collect();
-                    assert_eq!(late.len(), 1);
-                    assert_eq!(tx.audited_grades().iter().collect::<Vec<_>>(), late);
-                    Ok::<_, Fault>(())
-                })
-                .unwrap();
-        } else {
-            let LoadError::At { error, .. } = upgrade.err().unwrap() else {
-                panic!("expected a located startup error");
-            };
-            let LoadError::Promises(faults) = *error else {
-                panic!("expected a containment violation: {error}");
-            };
-            assert!(
-                faults
-                    .iter()
-                    .any(|fault| fault.kind == FaultKind::Promise(Promise::Containment))
-            );
-            let (reopened, state) = install!(directory, old_grading, "Grading", &[]);
-            reopened
-                .unwrap()
-                .read(3, |flow| {
-                    let tx = state.read_tx(flow)?;
-                    assert_eq!(tx.grades().late().count(), 1);
-                    assert_eq!(tx.audited_grades().iter().count(), 0);
-                    Ok::<_, Fault>(())
-                })
-                .unwrap();
-        }
-    }
 }
 
 #[test]

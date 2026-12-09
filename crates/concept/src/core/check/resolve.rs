@@ -23,22 +23,15 @@ pub(super) struct FieldBinding {
     pub optional: bool,
 }
 
-pub(super) struct ClassificationBinding {
-    pub at: Position,
-    pub values: HashSet<String>,
-}
-
 #[derive(Default)]
 pub(super) struct Resolver {
     pub parameters: HashSet<String>,
     pub sets: HashMap<String, usize>,
     pub members: HashMap<String, usize>,
     pub singletons: HashMap<String, usize>,
-    pub classifications: HashMap<String, ClassificationBinding>,
-    pub classification_values: HashSet<String>,
+    pub classifications: HashMap<String, HashSet<String>>,
     qualifiers: HashMap<usize, HashMap<String, usize>>,
     fields: HashMap<BlockId, HashMap<String, FieldBinding>>,
-    within: HashMap<BlockId, BlockId>,
 }
 
 impl Resolver {
@@ -85,8 +78,8 @@ impl Resolver {
     pub(super) fn duplicate_field(&self, block: &BlockId, at: Position, name: &str) -> bool {
         self.written_field(block, name) != Some(at)
             || self
-                .ancestors(block)
-                .any(|owner| self.written_field(&owner, name).is_some())
+                .base(block)
+                .is_some_and(|owner| self.written_field(&owner, name).is_some())
     }
 
     fn written_field(&self, block: &BlockId, name: &str) -> Option<Position> {
@@ -94,36 +87,20 @@ impl Resolver {
     }
 
     pub(super) fn field(&self, block: &BlockId, name: &str) -> Option<(BlockId, FieldBinding)> {
-        std::iter::once(*block)
-            .chain(self.ancestors(block))
-            .filter_map(|owner| {
+        // A local redeclaration never replaces an inherited field.
+        self.base(block)
+            .into_iter()
+            .chain([*block])
+            .find_map(|owner| {
                 let field = *self.fields.get(&owner)?.get(name)?;
                 Some((owner, field))
             })
-            // A local redeclaration never replaces an inherited field.
-            .last()
     }
 
-    pub fn ancestors(&self, block: &BlockId) -> impl Iterator<Item = BlockId> + '_ {
-        let set = match block {
+    fn base(&self, block: &BlockId) -> Option<BlockId> {
+        match block {
             BlockId::Subset(set, _) => Some(BlockId::Set(*set)),
             _ => None,
-        };
-        self.enclosing_subsets(block).cloned().chain(set)
-    }
-
-    pub fn would_cycle(&self, stage: &BlockId, owner: &BlockId) -> bool {
-        stage == owner || self.enclosing_subsets(owner).any(|parent| parent == stage)
-    }
-
-    pub fn link_stage(&mut self, stage: BlockId, owner: BlockId) {
-        self.within.insert(stage, owner);
-    }
-
-    fn enclosing_subsets<'a>(
-        &'a self,
-        block: &BlockId,
-    ) -> impl Iterator<Item = &'a BlockId> + use<'a> {
-        std::iter::successors(self.within.get(block), |parent| self.within.get(*parent))
+        }
     }
 }

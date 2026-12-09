@@ -43,7 +43,6 @@ pub mod surveying;
 pub mod vouching;
 
 #[cfg(test)]
-pub mod containment_checks;
 #[cfg(test)]
 pub mod post_publishing;
 #[cfg(test)]

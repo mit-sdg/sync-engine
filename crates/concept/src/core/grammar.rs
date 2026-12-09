@@ -10,8 +10,8 @@ use crate::Position;
 use crate::problem::{Edit, Problem, ProblemKind::*};
 use crate::recover::{self, line::LineForm};
 use crate::written::{
-    Collection, Containment, Count, Declaration, Field, FieldKind, Member, Name, Outputs, Part,
-    QueryShape, Refusal, Signature, Text, TopLevel, UniqueLine,
+    Collection, Count, Declaration, Field, FieldKind, Member, Name, Outputs, Part, QueryShape,
+    Refusal, Signature, Text, TopLevel, UniqueLine,
 };
 
 #[derive(Parser)]
@@ -19,8 +19,8 @@ use crate::written::{
 struct Grammar;
 
 // `Rule:` marks prose rather than acting as a keyword.
-pub const KEYWORDS: [&str; 11] = [
-    "a", "an", "and", "is", "of", "optional", "or", "seq", "set", "unique", "with",
+pub const KEYWORDS: [&str; 12] = [
+    "a", "an", "and", "is", "of", "optional", "or", "seq", "set", "that", "unique", "with",
 ];
 
 pub(super) fn starts_header(text: &str) -> bool {
@@ -52,7 +52,6 @@ pub fn top_line(text: &str, at: &dyn Fn(usize) -> Position) -> Option<TopLevel> 
     let pair = Grammar::parse(Rule::top_line, text).ok()?.next()?;
     match pair.as_rule() {
         Rule::declaration => declaration(pair, at).map(TopLevel::Declaration),
-        Rule::containment => containment(pair, at).map(TopLevel::Containment),
         Rule::rule_line => rule_text(pair, at).map(TopLevel::Rule),
         _ => None,
     }
@@ -231,14 +230,6 @@ fn declaration(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Decla
         singular: child(&pair, Rule::type_name).map(|part| name_of(&part, at)),
         with: child(&pair, Rule::with).is_some(),
         members: Vec::new(),
-        at: at(0),
-    })
-}
-
-fn containment(pair: Pair<Rule>, at: &dyn Fn(usize) -> Position) -> Option<Containment> {
-    Some(Containment {
-        subject: names(child(&pair, Rule::type_words)?, at)?,
-        target: name_of(&child(&pair, Rule::type_name)?, at),
         at: at(0),
     })
 }

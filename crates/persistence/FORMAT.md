@@ -76,15 +76,14 @@ The header's `schema` object contains these arrays in declaration order.
 | `concepts` | `[instanceName, conceptName]` |
 | `normalizations` | `[instanceValueTypePath, version]`, such as `["Topics.Name",1]` |
 | `parameters` | `[instanceParameterPath, [allowedOriginPath, …]]` |
-| `containments` | `[subjectPath, targetSubsetPath]` |
 | `blocks` | Block objects |
 
 Normalization entries cover value types used by stored fields, including
 collection elements, pair fields, and stage fields. Paths use dots between
-an instance and a declaration or nested name. A containment endpoint that
-names a stage uses the path of its defining field followed by the stage
-name. A block is `{"name": path, "kind": kind, "row": row}`. The
-`kind` tuple has one of these forms.
+an instance and a declaration or nested name. A stage uses the path of its
+defining field followed by the stage name. A block is
+`{"name": path, "kind": kind, "row": row}`. The `kind` tuple has one of
+these forms.
 
 | Form | Meaning |
 | --- | --- |
@@ -100,7 +99,8 @@ A row description is `{"fields":[field, …],"unique":[[declaringFieldPath, …]
 Each field has `name` (string), `optional` (boolean), and `atom` (tuple).
 It may also have `collection`, `pair` (a row description on each
 owner–element pair), or `stages` (an array of `[classificationValue, row]`
-tuples). The containing field defines each listed stage, including nested stages. Omission means that the field has no such property.
+tuples). Only fields directly on a top-level set or seq can define stages.
+Omission means that the field has no such property.
 
 | Atom form | Meaning |
 | --- | --- |

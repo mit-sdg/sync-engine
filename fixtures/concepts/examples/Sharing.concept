@@ -12,7 +12,7 @@ principle
 state
   a set of Shares with
     an Item
-    a Kind is Direct or Group
+    a Kind that is Direct or Group
 
   a set of Direct Shares with
     a Person

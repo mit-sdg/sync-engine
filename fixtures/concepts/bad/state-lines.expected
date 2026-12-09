@@ -1,4 +1,4 @@
-UnrecognizedLine 10:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 10:3: error: This line is not a declaration or a `Rule:` line.
   Did you mean `with` instead of `wiht`?
 UnrecognizedLine 11:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `!`.

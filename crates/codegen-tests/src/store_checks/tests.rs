@@ -178,15 +178,6 @@ fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
         FaultKind::Promise(Promise::Required),
         "Root Task",
     );
-
-    fault(
-        store.flow(5, 0, |flow| {
-            state.tx(flow)?.tasks().set_status(root, TaskStatus::Todo);
-            Ok(())
-        }),
-        FaultKind::Promise(Promise::Containment),
-        "a Root Task is Done",
-    );
 }
 
 #[test]

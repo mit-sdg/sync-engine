@@ -42,38 +42,19 @@ state
     a State
     a Tx
     a Store
-    a Visibility is ByUser or Everyone
+    a Visibility that is ByUser or Everyone
 
   a set of ByUser Posts with
     a delegate User
 
   a set of Tasks with
-    a Status is Done or Todo
+    a Status that is Done or Todo
+    a laterCode Code
 
   a set of Done Tasks with
     an edit seq of Code
-    a laterCode Code
-    a Phase is DoneLater or Closed
-
-  a set of DoneLater Tasks with
     a later_code Code
     unique laterCode and later_code
-
-  a set of Boxes (Box) with
-    a Code
-
-  a set of Big Boxes with
-    a Label is Marked or Unmarked
-
-  a set of Marked Boxes with
-    a mark Code
-    unique mark
-
-  an optional Featured Box with
-    a Placement is Shown or Hidden
-
-  a set of Shown Boxes with
-    a display Code
 
 actions
   act ()

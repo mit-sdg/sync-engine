@@ -18,10 +18,6 @@ pub(super) fn encode(schema: &SchemaDescription) -> Value {
                 list(value, |name| Text(name.clone()))
             }),
         ),
-        (
-            "containments",
-            pairs(&schema.containments, |target| Text(target.clone())),
-        ),
         ("blocks", list(&schema.blocks, block_value)),
     ];
     if !schema.after_payloads.is_empty() {
@@ -44,9 +40,6 @@ pub(super) fn decode(value: &Value) -> Option<SchemaDescription> {
         concepts: read_pairs(field(value, "concepts")?, |value| Some(text(value)?.into()))?,
         normalizations: read_pairs(field(value, "normalizations")?, unsigned)?,
         parameters: read_pairs(field(value, "parameters")?, strings)?,
-        containments: read_pairs(field(value, "containments")?, |value| {
-            Some(text(value)?.into())
-        })?,
         blocks: read_list(field(value, "blocks")?, block)?,
         after_payloads: match field(value, "after") {
             Some(payloads) => read_list(payloads, |value| {

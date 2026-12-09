@@ -18,8 +18,8 @@ UniqueCollection 22:5: error: A collection field cannot be unique.
   Put the field on the element's side (`a set of Learners with an optional Team`), or use a membership set with `a unique Learner`.
 SeqFieldBlock 23:5: error: Only set fields can have a `with` block.
   Fields on a seq field are not available yet. To record facts per position, declare an entry set such as `a seq of Lines with` and put the fields there.
-RepeatedClassificationValue 25:25: error: The classification `Status` lists `Open` more than once.
-  List each value once.
+ClassificationOutsideTopLevelCollection 25:7: error: Classifications belong directly in a top-level set or seq.
+  Remove `that is` and the values to make `Status` a value type.
 FieldTypeWordCount 26:7: error: A field type can have at most two words.
   Use one type name or a qualifier followed by a member type, as in `a Verified User`.
 UnknownUniqueField 28:14: error: The field `missing` is outside this `unique` line's scope.

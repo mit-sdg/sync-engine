@@ -19,7 +19,7 @@ state
 
   a set of Trusted Users
 
-  a Trusted User is Verified
+  Rule: Every trusted user must stay verified.
 
   a set of Vouches (Vouch) with
     a sponsor User

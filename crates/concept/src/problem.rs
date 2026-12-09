@@ -56,9 +56,8 @@ pub(crate) enum ProblemKind {
     ClassificationValuesDiffer(String),
     RepeatedClassificationValue(String, String),
     SharedStageValue(String, String),
+    ClassificationOutsideTopLevelCollection(ClassificationPlacement),
     SingleClassificationValue(String, String),
-    OwnSubsetAsStage(String, String),
-    StageInheritanceCycle(String, String),
     SubsetSingular,
     NamedCollectionSingular,
     IndentedFirstLine(String),
@@ -100,16 +99,6 @@ pub(crate) enum ProblemKind {
     RepeatedUniqueField(String),
     RepeatedUnique,
     OptionalUniqueField(String),
-    ContainmentSubjectWordCount,
-    UnknownContainmentMember(String),
-    ContainmentSetName(Box<ContainmentSpelling>),
-    UnknownContainmentSubject(String, String),
-    UnknownContainmentTarget(String, String),
-    SelfContainment(String),
-    RepeatedContainment,
-    WholeSetContainment(String, String),
-    EqualContainmentSubsets(Box<(String, String, String)>),
-    DisjointStageContainment(String, String),
     AccidentalSubset(Box<SubsetSpelling>),
     KeywordLikeField(String, String),
     NearValueType(String, String),
@@ -141,6 +130,12 @@ pub(crate) enum ValueTypeSite {
 }
 
 #[derive(Debug)]
+pub(crate) enum ClassificationPlacement {
+    Subset(String),
+    Field(String),
+}
+
+#[derive(Debug)]
 pub(crate) enum MissingSubset {
     Member,
     Qualifier,
@@ -158,14 +153,6 @@ pub(crate) enum Edit {
     InsertKeyword(&'static str),
     CloseSingular,
     OpenSingular,
-}
-
-#[derive(Debug)]
-pub(crate) struct ContainmentSpelling {
-    pub set: String,
-    pub member: String,
-    pub qualifier: Option<String>,
-    pub target: String,
 }
 
 #[derive(Debug)]

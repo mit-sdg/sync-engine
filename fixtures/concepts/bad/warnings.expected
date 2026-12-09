@@ -29,12 +29,11 @@ NearValueType 37:5: warning: `Pesron` is read as a value type.
 SingularLookingSetName 57:12: warning: `Address` looks singular. Its inferred member type is `Addres`.
   If you meant `Address` as the member type, write `a set of Addresses (Address)`.
 SingleClassificationValue 59:7: warning: The classification `Status` has only one value, `Draft`. Every member classified by it is in that stage.
-DisjointStageContainment 61:3: warning: `Open` and `Closed` are stages of the same classification. This sentence makes the `Open` stage always empty.
-PairFieldShadowsElementField 78:7: warning: The pair field `amount` has the same name as a field on `Active Components`.
+PairFieldShadowsElementField 73:7: warning: The pair field `amount` has the same name as a field on `Components`.
   Give the pair field a different name to distinguish the two fields.
-PairFieldShadowsElementField 79:7: warning: The pair field `weight` has the same name as a field on `Featured Components`.
+PairFieldShadowsElementField 74:7: warning: The pair field `weight` has the same name as a field on `Components`.
   Give the pair field a different name to distinguish the two fields.
-PairFieldShadowsElementField 80:7: warning: The pair field `label` has the same name as a field on `Chosen Components`.
+PairFieldShadowsElementField 75:7: warning: The pair field `label` has the same name as a field on `Chosen Components`.
   Give the pair field a different name to distinguish the two fields.
-PairFieldShadowsElementField 81:7: warning: The pair field `cost` has the same name as a field on `Components`.
+PairFieldShadowsElementField 76:7: warning: The pair field `cost` has the same name as a field on `Components`.
   Give the pair field a different name to distinguish the two fields.

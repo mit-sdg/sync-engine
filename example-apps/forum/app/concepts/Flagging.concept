@@ -16,7 +16,7 @@ state
     a Target
     a Reason
     a createdAt Time
-    a Stage is Open, Upheld, or Dismissed
+    a Stage that is Open, Upheld, or Dismissed
 
   a set of Open Flags with
     unique reporter and target

@@ -9,7 +9,7 @@ principle
 state
   a set of Posts with
     a prior Status
-    a workflow Status is Draft or Published
+    a workflow Status that is Draft or Published
 
 actions
   act ()

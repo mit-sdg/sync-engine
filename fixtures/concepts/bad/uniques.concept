@@ -9,7 +9,7 @@ principle
 state
   a Limits with
     a unique Code
-    a unique Mode is Low or High
+    a unique Mode that is Low or High
     unique code
   a set of Votes with
     a Title

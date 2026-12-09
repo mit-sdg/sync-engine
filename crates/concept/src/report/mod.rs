@@ -43,8 +43,7 @@ fn singular_hint(problems: &[Problem]) -> Option<&str> {
         .filter(|p| p.at.line > declaration.at.line)
         .filter_map(|p| match &p.what {
             UnknownSubsetSet(member, false)
-            | UnknownSubsetMember(_, member, MissingSubset::Member)
-            | UnknownContainmentMember(member) => Some(member.as_str()),
+            | UnknownSubsetMember(_, member, MissingSubset::Member) => Some(member.as_str()),
             _ => None,
         });
     let member = uses.next()?;

@@ -91,14 +91,11 @@ impl Writer<'_> {
         let is_single = matches!(item.kind, BlockKind::Singleton(_));
         let mut body = String::new();
         let mut bindings = vec![];
-        self.containment(id, None, &mut body);
-        let base = item.base.filter(|&base| base != id);
+        let base = item.base.filter(|&base| {
+            base != id && !matches!(self.model.blocks[base].kind, BlockKind::ImplicitSet)
+        });
         if let Some(base) = base {
-            if matches!(self.model.blocks[base].kind, BlockKind::ImplicitSet) {
-                self.containment(base, None, &mut body);
-            } else {
-                bindings.push(Binding::new(base, Some("base")));
-            }
+            bindings.push(Binding::new(base, Some("base")));
         }
         let row = self.block(Binding::new(id, Some("row")), &mut bindings, &mut body);
         if body.is_empty() {
@@ -237,44 +234,14 @@ impl Writer<'_> {
         };
         if let Some(key) = target.member_key {
             let _ = writeln!(out, "facts.set_member({key}, {value}.0, {declaration:?});");
-        } else {
-            if target.subset_key.is_none() {
-                let _ = writeln!(out, "facts.outside_reference({value}.0, {declaration:?});");
-            }
-            self.containment(target.set, Some(&format!("{value}.0")), out);
+        } else if target.subset_key.is_none() {
+            let _ = writeln!(out, "facts.outside_reference({value}.0, {declaration:?});");
         }
         if let Some(key) = target.subset_key {
             let _ = writeln!(
                 out,
                 "facts.subset_member({key}, {value}.0, {declaration:?});"
             );
-        }
-    }
-
-    fn containment(&self, id: BlockId, member: Option<&str>, out: &mut String) {
-        let block = &self.model.blocks[id];
-        let Some(base) = block.base else { return };
-        let set = &self.model.blocks[base].declaration;
-        for rule in &self.model.schema.containments {
-            if rule.set == *set
-                && rule.subject.as_deref() == block.qualifier
-                && let Some(target) = self.model.subset(set, &rule.target)
-            {
-                let name = self.model.member_name(set);
-                let qualifier = block
-                    .qualifier
-                    .map_or(String::new(), |within| format!("{within} "));
-                let description = format!("a {qualifier}{name} is {}", rule.target);
-                let key = &self.model.blocks[target].key;
-                if let Some(member) = member {
-                    let _ = writeln!(
-                        out,
-                        "facts.containment_of({key}, {member}, {description:?});"
-                    );
-                } else {
-                    let _ = writeln!(out, "facts.containment({key}, {description:?});");
-                }
-            }
         }
     }
 
@@ -287,7 +254,6 @@ impl Writer<'_> {
             let item = &self.model.blocks[id];
             let mut arm = String::new();
             let _ = writeln!(arm, "facts.member_of({});", item.key);
-            self.containment(id, None, &mut arm);
             let binding = self.block(Binding::new(id, None), bindings, &mut arm);
             let pattern = if item.fields.is_empty() {
                 String::new()

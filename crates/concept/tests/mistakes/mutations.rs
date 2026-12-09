@@ -63,7 +63,6 @@ const KEYWORD_TYPOS: [(&str, &str); 9] = [
 enum Role {
     Declaration,
     SetField,
-    Containment,
     Classification,
     Rule,
     WrappedHead,
@@ -166,10 +165,6 @@ pub fn state_lines<'a>(lines: &[&'a str], state: &[TopLevel]) -> Vec<StateLine<'
                     ..Form::default()
                 };
                 mark_fields(&declaration.members, &mut forms);
-            }
-            TopLevel::Containment(rule) => {
-                forms[rule.at.line - 1].role = Role::Containment;
-                forms[rule.at.line - 1].first_type = column(rule.subject.first());
             }
             TopLevel::Rule(rule) => forms[rule.at.line - 1].role = Role::Rule,
             TopLevel::Unrecognized(text) => panic!("unrecognized control line {text:?}"),
@@ -278,10 +273,8 @@ impl StateLine<'_> {
                 let after = &self.content[start + word.len()..];
                 let end = self.content.len() - after.trim_start().len();
                 let mut mutation = self.replace(kind, start..end, "");
-                if (self.form.role == Role::Containment && word == "is")
-                    || (matches!(word, "a" | "an") && after.trim_start().starts_with("unique "))
-                {
-                    // A containment can become a declaration; a field can become a unique line.
+                if matches!(word, "a" | "an") && after.trim_start().starts_with("unique ") {
+                    // A field can become a unique line.
                     mutation.expectation = Expectation::Error;
                 }
                 mutation
@@ -342,7 +335,7 @@ pub fn mutations(
             MissingConjunction
         };
         mutations.extend(line.remove_words(conjunction, &["or", "and"]));
-        // A wrapped head without `is` can be a valid field; only its continuation is wrong.
+        // A wrapped head needs its continuation to repair a missing `is`.
         let keywords: &[_] = if line.form.role == Role::WrappedHead {
             &["a", "an", "of"]
         } else {
@@ -355,18 +348,13 @@ pub fn mutations(
             }
         }
         // Lowercasing a qualifier can produce a written field name rather
-        // than a misspelled type. At the top, a containment can also be read
-        // as a misplaced classification.
+        // than a misspelled type.
         if !line.form.singleton_subset
             && !(line.form.value && line.form.words == 2 && line.form.field_name.is_none())
-            && let Some(mut mutation) =
-                line.change_case(LowercaseType, line.form.first_type, |first| {
-                    first.to_lowercase().collect()
-                })
+            && let Some(mutation) = line.change_case(LowercaseType, line.form.first_type, |first| {
+                first.to_lowercase().collect()
+            })
         {
-            if line.form.role == Role::Containment {
-                mutation.expectation = Expectation::Error;
-            }
             mutations.push(mutation);
         }
         if let Some(mut mutation) = line.change_case(CapitalField, line.form.field_name, |first| {

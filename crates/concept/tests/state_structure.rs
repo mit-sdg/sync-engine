@@ -58,7 +58,6 @@ fn tree_depths(state: &[TopLevel], count: usize) -> Vec<usize> {
     for top in state {
         let (at, children) = match top {
             TopLevel::Declaration(line) => (line.at, line.members.as_slice()),
-            TopLevel::Containment(line) => (line.at, &[][..]),
             TopLevel::Rule(line) => (line.at, &[][..]),
             TopLevel::Unrecognized(line) => (line.text.at, line.members.as_slice()),
         };

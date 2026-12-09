@@ -60,6 +60,11 @@ state
 
 With `a set of People (Person)`, the file reads with no diagnostics. `reading.schema` then holds two sets: `Groups` (member `Group`, fields `name` and `people`) and `Persons`, the set of the `Person` parameter.
 
+Declare classifications directly in a top-level set or seq block, with
+`that is` between the type and its values. For example, `a Status that is
+Open or Closed` adds a status field and defines one subset per value. State
+rules between subsets in actions or on a `Rule:` line.
+
 The same member types can appear in signatures:
 
 ```text

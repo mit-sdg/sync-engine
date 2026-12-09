@@ -1,8 +1,8 @@
 MalformedHeader 1:1: error: This is not a concept header.
   Did you mean `concept` instead of `concpet`?
 UnrecognizedLine 11:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Remove `is`.
-UnrecognizedLine 12:1: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 12:1: error: This line is not a declaration or a `Rule:` line.
   Start with a declaration such as `a set of Items` or put prose after `Rule:`.
 FieldTypeWordCount 14:5: error: A field type can have at most two words.
   Use one type name or a qualifier followed by a member type, as in `a Verified User`.

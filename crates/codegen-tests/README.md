@@ -1,6 +1,6 @@
 # codegen-tests
 
-`codegen-tests` is a test fixture, not a runnable application. Its build script generates Rust interfaces for the eleven example concepts in [`fixtures/concepts/examples/`](../../fixtures/concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/), including a containment example with a deliberate specification warning. Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
+`codegen-tests` is a test fixture, not a runnable application. Its build script generates Rust interfaces for the example concepts in [`fixtures/concepts/examples/`](../../fixtures/concepts/examples/) and compiles them alongside hand-written value types. It also compiles the fixture concepts under [`concepts/`](concepts/). Its tests run the principles of `Publishing`, `Flagging`, and `Sessioning` through the generated action and query traits in real flows.
 
 ## Status
 

@@ -1,0 +1,16 @@
+concept Example
+purpose
+principle
+state
+  a set of Tasks with
+    a Stage that is Open or Closed
+    a set of Items with
+      a PairStatus that is Packed or Loose
+  a set of Open Tasks with
+    an optional Outcome that is Upheld or Dismissed
+  a set of Pinned Tasks with
+    a workflow Workflow that is
+      Started or Finished
+  a Settings with
+    a Theme that is Dark or Light
+actions

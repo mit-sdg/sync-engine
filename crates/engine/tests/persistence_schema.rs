@@ -164,10 +164,6 @@ fn refuses_replaced_concepts_removed_constraints_and_changed_bindings() {
     stored
         .parameters
         .push(("Topics.P".into(), vec!["Topics.Categories".into()]));
-    stored.containments.push((
-        "Topics.Categories".into(),
-        "Topics.Categories.Visible".into(),
-    ));
     stored.blocks[0]
         .row
         .unique
@@ -177,7 +173,6 @@ fn refuses_replaced_concepts_removed_constraints_and_changed_bindings() {
     current.parameters.clear();
     current.blocks[0].row.unique.clear();
     current.normalizations.clear();
-    current.containments.clear();
     assert_eq!(
         current.compatibility(&stored, &[]).unwrap_err(),
         [
@@ -188,35 +183,23 @@ fn refuses_replaced_concepts_removed_constraints_and_changed_bindings() {
             },
             SchemaIssue::ChangedParameter("Topics.P".into()),
             SchemaIssue::ChangedValueNormalization("Topics.Text".into()),
-            SchemaIssue::ChangedContainment {
-                subject: "Topics.Categories".into(),
-                target: "Topics.Categories.Visible".into(),
-            },
         ]
     );
 
     let mut current = stored.clone();
     current.parameters[0].1[0] = "Other.Items".into();
-    current.containments[0].1 = "Topics.Categories.Highlighted".into();
     assert!(matches!(
         current.compatibility(&stored, &[]).unwrap_err().as_slice(),
-        [
-            SchemaIssue::ChangedParameter(_),
-            SchemaIssue::ChangedContainment { .. }
-        ]
+        [SchemaIssue::ChangedParameter(_)]
     ));
 }
 
 #[test]
-fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
+fn aliases_rename_an_instance_and_its_unique_key() {
     let mut stored = schema();
     stored
         .parameters
         .push(("Topics.P".into(), vec!["Topics.Categories".into()]));
-    stored.containments.push((
-        "Topics.Categories".into(),
-        "Topics.Categories.Visible".into(),
-    ));
     stored.blocks[0]
         .row
         .unique
@@ -231,10 +214,6 @@ fn aliases_rename_an_instance_and_its_unique_key_and_containment() {
     current.concepts[0].0 = "Sections".into();
     current.normalizations[0].0 = "Sections.Text".into();
     current.parameters[0] = ("Sections.P".into(), vec!["Sections.Categories".into()]);
-    current.containments[0] = (
-        "Sections.Categories".into(),
-        "Sections.Categories.Public".into(),
-    );
     let block = &mut current.blocks[0];
     block.name = "Sections.Categories".into();
     block.row.fields[0].name = "title".into();
@@ -392,49 +371,6 @@ fn aliases_cannot_merge_two_parameters_with_the_same_origins() {
             current: "Topics.Combined".into(),
         }])
     );
-}
-
-#[test]
-fn accepts_containment_between_new_subsets_in_an_existing_instance() {
-    let stored = schema();
-    let mut current = stored.clone();
-    for (name, kind) in [
-        ("Topics.Files", BlockKind::Owned(Collection::Set)),
-        ("Topics.Files.Active", BlockKind::Subset(Collection::Set)),
-        ("Topics.Files.Selected", BlockKind::Subset(Collection::Set)),
-    ] {
-        current.blocks.push(Block {
-            name: name.into(),
-            kind,
-            row: Row::default(),
-        });
-    }
-    current
-        .containments
-        .push(("Topics.Files.Selected".into(), "Topics.Files.Active".into()));
-    assert_eq!(current.compatibility(&stored, &[]), Ok(()));
-}
-
-#[test]
-fn accepts_new_containment_of_an_existing_classification_subset() {
-    let mut stored = schema();
-    stored.blocks[0].row.fields.push(Field {
-        atom: Atom::Classification {
-            name: "Status".into(),
-            values: vec!["Draft".into(), "Published".into()],
-        },
-        ..field("status", false)
-    });
-    let mut current = stored.clone();
-    current.blocks.push(Block {
-        name: "Topics.Categories.Shared".into(),
-        kind: BlockKind::Subset(Collection::Set),
-        row: Row::default(),
-    });
-    let subject = "Topics.Categories.Published".to_owned();
-    let target = "Topics.Categories.Shared".to_owned();
-    current.containments.push((subject, target));
-    assert_eq!(current.compatibility(&stored, &[]), Ok(()));
 }
 
 #[test]

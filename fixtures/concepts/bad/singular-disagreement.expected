@@ -1,6 +1,6 @@
 MissingSetSingular 5:12: error: The name `People` has no final `s` to remove.
   Write the member type in parentheses, as in `a set of People (Person)`.
-UnknownContainmentMember 6:14: error: No set has member type `Person`.
-  Use the member type of a declared set or a parameter.
-UnknownContainmentMember 7:14: error: No set has member type `Guest`.
-  Use the member type of a declared set or a parameter.
+UnknownSubsetSet 6:24: error: `Person` is not a known member type for this subset.
+  Use the member type of a declared set or a parameter's set, as in `an optional Featured User`.
+UnknownSubsetSet 7:24: error: `Guest` is not a known member type for this subset.
+  Use the member type of a declared set or a parameter's set, as in `an optional Featured User`.

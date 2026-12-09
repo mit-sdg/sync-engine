@@ -1,33 +1,33 @@
-UnrecognizedLine 10:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 10:3: error: This line is not a declaration or a `Rule:` line.
   Did you mean `of` instead of `fo`?
 UnrecognizedLine 13:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `and` before the last field.
 UnrecognizedLine 14:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write `reporter` with a lowercase letter.
-UnrecognizedLine 15:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 15:3: error: This line is not a declaration or a `Rule:` line.
   Did you mean `a` instead of `A`?
-UnrecognizedLine 17:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 17:3: error: This line is not a declaration or a `Rule:` line.
   Write `Notices` with a capital letter.
-UnrecognizedLine 19:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 19:3: error: This line is not a declaration or a `Rule:` line.
   Did you mean `with` instead of `wiht`?
 UnrecognizedLine 22:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `with`.
-UnrecognizedLine 24:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 24:3: error: This line is not a declaration or a `Rule:` line.
   Add `a`.
 UnrecognizedLine 26:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `is`.
-UnrecognizedLine 27:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 27:3: error: This line is not a declaration or a `Rule:` line.
   Add `of`.
-UnrecognizedLine 29:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 29:3: error: This line is not a declaration or a `Rule:` line.
   Add `)` after the singular.
-UnrecognizedLine 31:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 31:3: error: This line is not a declaration or a `Rule:` line.
   Add `(` before the singular.
 SingleClassificationValue 34:7: warning: The classification `Phase` has only one value, `Draft`. Every member classified by it is in that stage.
 UnrecognizedLine 35:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `a`.
 IndentedTooLittle 38:1: error: This line is indented 2 levels too little.
   Move the indentation 2 levels to the right.
-UnrecognizedLine 41:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 41:3: error: This line is not a declaration or a `Rule:` line.
   Remove `a`.
 UnrecognizedLine 43:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Remove `!`.

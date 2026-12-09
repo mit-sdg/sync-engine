@@ -2,15 +2,13 @@ header     = { SOI ~ "concept" ~ sp ~ type_name ~ parameters? ~ EOI }
 parameters = { sp? ~ "[" ~ sp? ~ type_name ~ (sp? ~ "," ~ sp? ~ type_name)* ~ sp? ~ "]" }
 
 // Optional matches avoid building errors for rejected forms.
-top_line = _{ (SOI ~ (rule_line | containment | declaration) ~ EOI)? }
+top_line = _{ (SOI ~ (rule_line | declaration) ~ EOI)? }
 member_line = _{ (SOI ~ (rule_line | unique_line | classification | field) ~ EOI)? }
 
 declaration = { article ~ sp ~ (count ~ sp)? ~ type_words ~ (sp ~ singular)? ~ (sp ~ with)? }
 count       = _{ set_of | seq_of | optional }
 set_of      = { "set" ~ sp ~ "of" }
 seq_of      = { "seq" ~ sp ~ "of" }
-
-containment = { article ~ sp ~ type_words ~ sp ~ "is" ~ sp ~ type_name }
 
 field            = { article ~ sp ~ modifiers ~ (collection_field | value_field) }
 modifiers        = _{ (optional ~ sp)? ~ (unique ~ sp)? }
@@ -20,7 +18,7 @@ value_field      = _{ (field_name ~ sp)? ~ type_words }
 
 classification_line = _{ (SOI ~ classification ~ EOI)? }
 classification = { classification_head ~ sp ~ values }
-classification_head = _{ article ~ sp ~ modifiers ~ (field_name ~ sp)? ~ type_name ~ sp ~ "is" ~ end }
+classification_head = _{ article ~ sp ~ modifiers ~ (field_name ~ sp)? ~ type_name ~ sp ~ "that" ~ sp ~ "is" ~ end }
 values         = { type_name ~ ((sp? ~ "," ~ sp ~ type_name)* ~ (sp? ~ ",")? ~ sp ~ "or" ~ sp ~ type_name)? }
 
 unique_line = { "unique" ~ sp ~ field_names }

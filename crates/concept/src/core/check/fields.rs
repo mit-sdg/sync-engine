@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::Position;
-use crate::problem::{Problem, ProblemKind::*, ValueTypeSite};
+use crate::problem::{ClassificationPlacement, Problem, ProblemKind::*, ValueTypeSite};
 use crate::schema::{Field, Type, Unique};
 use crate::written::{self, Collection, FieldKind, Member, Name, UniqueLine};
 
@@ -16,7 +16,9 @@ impl Check<'_> {
     pub(super) fn check_fields(&mut self, blocks: &[Block<'_>]) {
         let mut pair_fields = Vec::new();
         for block in blocks {
-            let kind = if block.declaration.is_singleton() {
+            let kind = if block.declaration.words.len() == 1 && !block.declaration.is_singleton() {
+                FieldBlock::TopLevelCollection
+            } else if block.declaration.is_singleton() {
                 FieldBlock::Singleton
             } else {
                 FieldBlock::Collection
@@ -53,6 +55,7 @@ struct CheckedBlock {
 
 #[derive(PartialEq, Eq)]
 enum FieldBlock {
+    TopLevelCollection,
     Singleton,
     Collection,
 }
@@ -73,6 +76,7 @@ impl Check<'_> {
     ) -> CheckedBlock {
         let mut checked = CheckedBlock::default();
         let singleton = kind == FieldBlock::Singleton;
+        let classifications_allowed = kind == FieldBlock::TopLevelCollection;
         for member in members {
             let line = match member {
                 Member::Field(line) => line,
@@ -82,6 +86,19 @@ impl Check<'_> {
                 }
                 _ => continue,
             };
+            if let FieldKind::Classification { type_name, .. } = &line.kind
+                && !classifications_allowed
+            {
+                let placement = match id {
+                    BlockId::Subset(set, _) => {
+                        ClassificationPlacement::Subset(self.schema.sets[*set].name.clone())
+                    }
+                    _ => ClassificationPlacement::Field(type_name.text.clone()),
+                };
+                self.problems
+                    .push(ClassificationOutsideTopLevelCollection(placement).at(line.at));
+                continue;
+            }
             let name = field_name(line);
             let duplicate = self.resolver.duplicate_field(id, line.at, &name);
             if duplicate {

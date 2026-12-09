@@ -11,7 +11,7 @@ fn value_types_can_resemble_member_parameter_and_classification_types() {
         "a set of Notes with",
         "  a Catgory",
         "  a source Owenr",
-        "  a Visibility is Shown or Hidden",
+        "  a Visibility that is Shown or Hidden",
         "  a Visibilty",
         "a set of Categories (Category)",
     ])
@@ -46,7 +46,7 @@ fn pair_fields_can_shadow_fields_of_set_and_subset_members() {
 }
 
 #[test]
-fn pair_fields_survive_shadowing_fields_on_the_element_and_its_ancestors() {
+fn pair_fields_survive_shadowing_fields_on_the_element_and_its_set() {
     let source = std::fs::read_to_string(common::concepts_path("bad/warnings.concept")).unwrap();
     let schema = read(&source).schema.unwrap();
     let products = schema

@@ -108,29 +108,7 @@ impl SchemaDescription {
                 issues.push(SchemaIssue::ChangedValueNormalization(name));
             }
         }
-        let previous = Declarations::new(stored);
         let current = Declarations::new(self);
-        let current_rules: BTreeSet<_> = self
-            .containments
-            .iter()
-            .filter_map(|(subject, target)| {
-                Some((
-                    current.endpoint(subject)?.to_owned(),
-                    current.endpoint(target)?.to_owned(),
-                ))
-            })
-            .collect();
-        for (subject, target) in &stored.containments {
-            let rule = previous.endpoint(subject).zip(previous.endpoint(target));
-            if !rule.is_some_and(|(subject, target)| {
-                current_rules.contains(&(renamed(subject, aliases), renamed(target, aliases)))
-            }) {
-                issues.push(SchemaIssue::ChangedContainment {
-                    subject: renamed(subject, aliases),
-                    target: renamed(target, aliases),
-                });
-            }
-        }
         let names = current
             .names()
             .chain(self.concepts.iter().map(|(name, _)| name.as_str()))

@@ -4,7 +4,7 @@ principle
 state
   a set of People
   an optional Featured Person
-  a Featured Person is Verified
   a set of Teams with
     a Verified Person
+    a Trusted Person
 actions

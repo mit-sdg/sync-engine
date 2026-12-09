@@ -23,7 +23,7 @@ state
     unique label
   set of Items with
     a Title
-    a Status Draft, Published, or Archived
+    a Status that Draft, Published, or Archived
   a set Logs with
     a Title
   a set of People (Person with
@@ -31,7 +31,7 @@ state
   a set of Children Child) with
     a Name
   a set of Notes with
-    a Phase is Draft
+    a Phase that is Draft
       ro Published
 
   a Settings with

@@ -54,21 +54,6 @@ pub(crate) fn render(model: &Model<'_>, out: &mut String) {
             "schema.normalizations.push((format!(\"{{instance}}.{{}}\", {value:?}), <values::{ty} as engine::wire::Wire>::NORMALIZATION_VERSION));"
         );
     }
-    for rule in &model.schema.containments {
-        let subject = rule.subject.as_deref().map_or_else(
-            || model.set(&rule.set),
-            |name| model.subset(&rule.set, name),
-        );
-        let (Some(subject), Some(target)) = (subject, model.subset(&rule.set, &rule.target)) else {
-            continue;
-        };
-        let subject = path(model, subject);
-        let target = path(model, target);
-        let _ = writeln!(
-            out,
-            "schema.containments.push((format!(\"{{instance}}.{{}}\", {subject:?}), format!(\"{{instance}}.{{}}\", {target:?})));"
-        );
-    }
     if model
         .blocks
         .iter()
@@ -135,7 +120,7 @@ fn path(model: &Model<'_>, id: BlockId) -> String {
         BlockKind::Stage { owner, field, .. } => {
             let field = &model.blocks[owner].fields[field].ssf.name;
             let qualifier = block.qualifier.unwrap_or_default();
-            format!("{}.{field}.{qualifier}", path(model, owner))
+            format!("{}.{field}.{qualifier}", model.blocks[owner].declaration)
         }
         BlockKind::Pair { owner, field, .. } => {
             let field = &model.blocks[owner].fields[field].ssf.name;

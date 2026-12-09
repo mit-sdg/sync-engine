@@ -1,7 +1,7 @@
 UniqueSingletonField 11:5: error: The singleton's field `code` cannot be unique.
   Remove `unique` from the field.
-UniqueSingletonField 12:5: error: The singleton's field `mode` cannot be unique.
-  Remove `unique` from the field.
+ClassificationOutsideTopLevelCollection 12:5: error: Classifications belong directly in a top-level set or seq.
+  Remove `that is` and the values to make `Mode` a value type.
 UniqueSingletonLine 13:5: error: A singleton cannot have a `unique` line in its own block.
   Remove the line. A singleton has at most one member.
 UnknownUniqueField 19:12: error: The field `nickname` is outside this `unique` line's scope.

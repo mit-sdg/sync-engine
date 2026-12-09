@@ -6,7 +6,7 @@ UnknownSection 12:1: error: `appendix` is not a section.
   The sections are `purpose`, `principle`, `state`, `actions`, and `queries`; their content is indented.
 DuplicateSection 15:1: error: The `state` section appears more than once.
   Merge the two into one section.
-UnrecognizedLine 17:3: error: This line is not a declaration, a containment sentence, or a `Rule:` line.
+UnrecognizedLine 17:3: error: This line is not a declaration or a `Rule:` line.
   Start with a declaration such as `a set of Items` or put prose after `Rule:`.
 UnknownSection 19:1: error: `principel` is not a section.
   Did you mean `principle`?

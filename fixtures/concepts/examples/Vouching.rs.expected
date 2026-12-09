@@ -1,4 +1,5 @@
 // Build trust among users without a central authority.
+// Rule: Every trusted user must stay verified.
 // Include next to the concept's handwritten `values` module.
 mod state_access {
     use super::values;
@@ -109,9 +110,7 @@ mod state_access {
                 TRUSTED_USERS,
                 engine::TableOrder::Set,
                 engine::TableSource::Subset(users.members()),
-                move |_, _, _, facts| {
-                    facts.containment(VERIFIED_USERS, "a Trusted User is Verified");
-                },
+                |_, _, _, _| {},
             )?;
             Ok(Self {
                 relations,
@@ -481,10 +480,6 @@ mod state_access {
             schema.normalizations.push((
                 format!("{instance}.{}", "Time"),
                 <values::Time as engine::wire::Wire>::NORMALIZATION_VERSION,
-            ));
-            schema.containments.push((
-                format!("{instance}.{}", "Users.Trusted"),
-                format!("{instance}.{}", "Users.Verified"),
             ));
             use engine::persistence::{Atom, Block, BlockKind, Collection, Field, Row};
             schema.blocks.push(Block {

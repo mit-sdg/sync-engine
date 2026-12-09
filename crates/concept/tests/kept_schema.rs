@@ -10,12 +10,8 @@ fn state_errors_keep_the_corrected_schema() {
     let notes = "a set of Notes with";
     let keeper = "a set of Notes with\n  a Title";
     let users = "a set of Users";
-    let trusted = "a set of Users\na set of Trusted Users";
-    let verified = "a set of Users\na set of Verified Users";
-    let both = "a set of Users\na set of Trusted Users\na set of Verified Users";
-    let contained = "a set of Users\na set of Trusted Users\na set of Verified Users\na Trusted User is Verified";
-    let status = "a set of Items with\n  a Status is Draft or Final";
-    let repeat = "  a Status is Draft, Final, or Draft\n  a Phase is Ready";
+    let status = "a set of Items with\n  a Status that is Draft or Final";
+    let repeat = "  a Status that is Draft, Final, or Draft\n  a Phase that is Ready";
     let value_list_kinds = &[
         (1, Kind::RepeatedClassificationValue),
         (2, Kind::SingleClassificationValue),
@@ -68,42 +64,24 @@ fn state_errors_keep_the_corrected_schema() {
             "  an items seq of Item (Other)",
             "  an items seq of Item",
         ),
-        remove(
-            contained,
-            "a Trusted User is Verified",
-            "a set of Accounts\na set of Trusted Accounts\na set of Verified Accounts\na Trusted Account is Verified\na Verified User is Trusted",
-        ),
-        remove(
-            "",
-            "a set of Items (Thing)\nan Open Thing is Kept\na Thing is Kept",
-            "",
-        ),
         (
             "a set of Users with",
-            "  a Status is Pending, Pending, or Verified",
-            "  a Status is Pending or Verified",
-            "a set of Trusted Users\na Trusted User is Verified\na Pending User is Trusted",
+            "  a Status that is Pending, Pending, or Verified",
+            "  a Status that is Pending or Verified",
+            "a set of Trusted Users",
             &[],
         ),
-        replace(
-            verified,
-            "a User is Verified\na User is Verified",
-            "a User is Verified",
-        ),
-        remove(trusted, "a Trusted User is Trusted", ""),
-        remove(users, "a Ghost User is Missing", ""),
-        remove(both, "a Ghost User is Verified", ""),
         (
             status,
-            "a set of Flagged Items with\n  a Status is\n    Final or Draft",
+            "a set of Flagged Items with\n  a Status that is\n    Final or Draft",
             "a set of Flagged Items",
             "",
-            &[(1, Kind::DuplicateField)],
+            &[(1, Kind::ClassificationOutsideTopLevelCollection)],
         ),
-        remove(status, "  a Status is Draft or Final", ""),
+        remove(status, "  a Status that is Draft or Final", ""),
         remove(
-            "a set of Notes with\n  a set of Parts with\n    a Kind is Whole or Broken",
-            "  a set of Parts with\n    a Kind is Whole or Damaged\n    a Shape is Round or Square",
+            "a set of Notes with\n  a set of Parts with\n    a Kind",
+            "  a set of Parts with\n    a Weight\n    a Color",
             "  a Shape",
         ),
         (
@@ -120,21 +98,21 @@ fn state_errors_keep_the_corrected_schema() {
             &format!("an optional Settings with\n{repeat}\n  a Unknown Person"),
             "",
             "a set of Notices with\n  a Status",
-            value_list_kinds,
+            &[],
         ),
         (
             "a set of Ready Items with\n  a Title",
             &format!("a set of Ready Items with\n{repeat}"),
             "",
             "a set of Notices with\n  a Status",
-            value_list_kinds,
+            &[],
         ),
         (
             users,
             &format!("a set of Active Usrs with\n{repeat}"),
             "",
             "",
-            value_list_kinds,
+            &[],
         ),
     ] {
         let read = |middle: &str| {

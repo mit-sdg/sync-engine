@@ -106,11 +106,11 @@ fn a_collection_field_is_a_set_or_seq_and_may_have_fields() {
 fn a_classification_lists_its_values() {
     let (state, diagnostics) = read_state(&[
         "a set of Items with",
-        "  a Status is Draft, Published or Archived",
+        "  a Status that is Draft, Published or Archived",
         "a set of Shares with",
-        "  a Kind is Direct or Group",
+        "  a Kind that is Direct or Group",
         "a set of Reports with",
-        "  an optional unique workflow Outcome is Upheld or Dismissed",
+        "  an optional unique workflow Outcome that is Upheld or Dismissed",
     ]);
     assert_eq!(diagnostics, Vec::<String>::new());
     let declarations = declarations(&state);
@@ -135,18 +135,18 @@ fn a_classification_can_wrap_at_word_boundaries() {
     for (lines, expected) in [
         (
             &[
-                "  a Stage is",
+                "  a Stage that is",
                 "    Draft, Submitted, InReview,",
                 "    Returned, or Accepted",
             ][..],
             &["Draft", "Submitted", "InReview", "Returned", "Accepted"][..],
         ),
         (
-            &["  a Status is Draft, Published", "    or Archived"],
+            &["  a Status that is Draft, Published", "    or Archived"],
             &["Draft", "Published", "Archived"],
         ),
         (
-            &["  a Status is Draft, Published, or", "    Archived"],
+            &["  a Status that is Draft, Published, or", "    Archived"],
             &["Draft", "Published", "Archived"],
         ),
     ] {
@@ -162,7 +162,7 @@ fn a_classification_can_wrap_at_word_boundaries() {
 fn comments_do_not_interrupt_a_wrapped_classification() {
     let (state, diagnostics) = read_state(&[
         "a set of Items with -- a declaration",
-        "  a Status is -- a field",
+        "  a Status that is -- a field",
         "         -- a comment at an odd indentation",
         "    Draft, -- a value",
         "-- a comment at declaration depth",
@@ -184,7 +184,7 @@ fn comments_do_not_interrupt_a_wrapped_classification() {
 fn a_wrap_does_not_absorb_standalone_fields_or_unique_lines() {
     let (schema, _) = common::check(&[
         "a set of Notes with",
-        "  a Status is",
+        "  a Status that is",
         "    Draft or Published",
         "    a Title",
         "    unique title",
@@ -197,7 +197,7 @@ fn a_wrap_does_not_absorb_standalone_fields_or_unique_lines() {
 fn wraps_leave_independent_unrecognized_lines_for_the_state_reader() {
     let reading = concept::read(&with_state(&[
         "a set of Items with",
-        "  a Status is",
+        "  a Status that is",
         "    Draft,",
         "      first unexpected line",
         "      second unexpected line",
@@ -212,27 +212,6 @@ fn wraps_leave_independent_unrecognized_lines_for_the_state_reader() {
         ["Draft", "Pending", "Released"]
     );
     assert_eq!(declarations[0].members.len(), 5);
-}
-
-#[test]
-fn containment_and_rule_lines_sit_at_the_top_level() {
-    let (state, diagnostics) = read_state(&[
-        "a set of Trusted Users",
-        "a Trusted User is Verified",
-        "Rule: a list holds at most 100 items",
-        "a set of Users",
-        "a set of Verified Users",
-    ]);
-    assert_eq!(diagnostics, Vec::<String>::new());
-    let TopLevel::Containment(containment) = &state[1] else {
-        panic!("expected containment")
-    };
-    assert_eq!(texts(&containment.subject), vec!["Trusted", "User"]);
-    assert_eq!(containment.target.text, "Verified");
-    let TopLevel::Rule(rule) = &state[2] else {
-        panic!("expected a rule line")
-    };
-    assert_eq!(rule.text, "a list holds at most 100 items");
 }
 
 #[test]
@@ -301,16 +280,13 @@ fn discarded_text_does_not_bind_names_in_the_checker() {
     let (schema, _) = common::check(&[
         "a set of Notes",
         "a set of Flagged Notes ! ? with",
-        "  a Status is Draft or Published",
+        "  a Status that is Draft or Published",
         "  a set of Tags with",
-        "    a Visibility is Visible or Hidden",
+        "    a Visibility that is Visible or Hidden",
         "a set of Reports with",
         "  a Draft Note",
         "  a Hidden Note",
         "  a Missing Note",
-        "a Draft Note is Published",
-        // The previous sentence keeps its first error (the missing subject).
-        "a Known Note is Published",
         "a set of Known Notes",
     ]);
     assert!(schema.sets[1].fields.is_empty());
@@ -318,24 +294,24 @@ fn discarded_text_does_not_bind_names_in_the_checker() {
 
 #[test]
 fn a_failed_wrap_keeps_each_physical_line() {
-    let (state, _) = read_state(&[
+    let reading = concept::read(&with_state(&[
         "a set of Items with",
-        "  a Status is",
+        "  a Status that is",
         "    Draft,",
         "    ! ? Published",
-    ]);
-    let members = &declarations(&state)[0].members;
+        "  a Title",
+    ]));
     assert!(
-        matches!(&members[0], Member::Field(field) if matches!(field.kind, FieldKind::Value { .. }))
+        reading
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.kind == concept::Kind::UnrecognizedLine)
+            .map(|diagnostic| diagnostic.at.line)
+            .eq(FIRST_STATE_LINE + 1..=FIRST_STATE_LINE + 3)
     );
-    let texts: Vec<_> = members[1..]
-        .iter()
-        .map(|member| match member {
-            Member::Unrecognized(line) => line.text.text.as_str(),
-            _ => panic!("expected a separate unrecognized line"),
-        })
-        .collect();
-    assert_eq!(texts, ["Draft,", "! ? Published"]);
+    let schema = reading.schema.unwrap();
+    assert_eq!(schema.sets[0].fields[0].name, "title");
+    assert!(schema.classifications.is_empty());
 }
 
 #[test]
@@ -375,7 +351,6 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         "  unique title and hidden",
         "  a Hidden",
         "  a Ready Flag",
-        "a Ready Flag is Hidden",
     ]));
     let concept = reading.concept.unwrap();
     let [
@@ -383,10 +358,9 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
         _,
         TopLevel::Declaration(notes),
         _,
-        TopLevel::Containment(_),
     ] = concept.state.as_slice()
     else {
-        panic!("expected an unrecognized line, three declarations, and a containment");
+        panic!("expected an unrecognized line, and three declarations");
     };
     let [Member::Unrecognized(field), Member::Unique(_)] = notes.members.as_slice() else {
         panic!("expected the unrecognized field and the unique line");
@@ -415,7 +389,6 @@ fn unrecognized_lines_are_kept_and_their_blocks_are_read_for_syntax() {
     assert_eq!(schema.subsets[0].fields.len(), 1);
     assert_eq!(schema.subsets[0].fields[0].name, "hidden");
     assert!(schema.sets[0].fields.is_empty());
-    assert!(schema.containments.is_empty());
 }
 
 #[test]

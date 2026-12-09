@@ -43,11 +43,11 @@ state
     a seat Number
     a sex Text
     a Code
-    a Mode is Low or High
-    a Time is Early or Late
+    a Mode that is Low or High
+    a Time that is Early or Late
     a Times
     a Modl
-    a Model is Basic or Advanced
+    a Model that is Basic or Advanced
     a X
     a Voter
   a set of Countries (Nation)
@@ -56,18 +56,13 @@ state
 
   a set of Address
   a set of Posts with
-    a Status is Draft
-    a Visibility is Open or Closed
-  a Open Post is Closed
-  a Open Post is Draft
+    a Status that is Draft
+    a Visibility that is Open or Closed
 
   a set of Components with
     a Cost
-  a set of Active Components with
-    a Feature is Featured or Spare
     an Amount
-  a set of Featured Components with
-    a Selection is Chosen or Skipped
+    a Selection that is Chosen or Skipped
     a Weight
   a set of Chosen Components with
     a Label

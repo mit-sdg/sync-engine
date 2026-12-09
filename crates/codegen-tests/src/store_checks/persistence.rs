@@ -321,7 +321,6 @@ fn renamed_rows_and_nested_fields_load_and_checkpoint() {
             block.name = format!("Work.Jobs.{suffix}");
         }
     }
-    old_schema.containments = vec![("Work.Jobs.Root".into(), "Work.Jobs.Done".into())];
     // The former name also appeared in identity field declarations.
     fn old_references(row: &mut engine::persistence::Row) {
         for field in &mut row.fields {
@@ -460,9 +459,6 @@ fn a_new_required_singleton_subset_must_be_set_by_startup() {
     former
         .blocks
         .retain(|block| block.name != "Work.Tasks.Root");
-    former
-        .containments
-        .retain(|(subject, _)| subject != "Work.Tasks.Root");
     let mut snapshot = store.snapshot(&wire).unwrap();
     snapshot.state.retain(|change| {
         !matches!(change,

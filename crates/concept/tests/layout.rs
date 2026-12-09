@@ -10,7 +10,7 @@ fn the_first_indented_line_sets_the_width_for_every_section() {
     let canonical = with_state(&[
         "a set of Items with",
         "  a Title",
-        "  a Status is Draft",
+        "  a Status that is Draft",
         "    or Published",
     ]);
     let schema = concept::read(&canonical).schema;

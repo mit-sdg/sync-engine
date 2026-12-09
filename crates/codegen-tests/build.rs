@@ -1,6 +1,6 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::{env, fs, path::PathBuf, process::ExitCode};
+use std::{env, path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
     match generate() {
@@ -33,15 +33,5 @@ fn generate() -> Result<(), String> {
         )?;
     }
 
-    let path = concepts.join("diagnostics/ContainmentChecks.concept");
-    println!("cargo:rerun-if-changed={}", path.display());
-    let mut warnings = Vec::new();
-    let source = codegen::file(&path, |warning| warnings.push(warning.to_owned()))?;
-    if warnings.len() != 1
-        || !warnings[0]
-            .ends_with("This sentence forces every member of `Tasks` into its `Done` subset.")
-    {
-        return Err(format!("Unexpected containment diagnostics: {warnings:?}"));
-    }
-    fs::write(out.join("containment_checks.rs"), source).map_err(|error| error.to_string())
+    Ok(())
 }

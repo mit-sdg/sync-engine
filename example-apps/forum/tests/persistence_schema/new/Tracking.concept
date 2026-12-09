@@ -8,14 +8,10 @@ principle
 
 state
   a set of Grades (Grade) with
-    a Status is Draft or Released
-
-  a set of Released Grades with
-    a Timeliness is Late or Punctual
+    a Timeliness that is Late or Punctual
+    an optional note Text
 
   a set of Audited Grades
-
-  a Punctual Grade is Audited
 
 actions
   act ()

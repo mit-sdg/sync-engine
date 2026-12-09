@@ -164,7 +164,7 @@ fn repair_at_rank<T: PartialEq>(
             Rank::Insertion => {
                 let keywords: &[_] = match form {
                     LineForm::State if range.start == 0 => &["a"],
-                    LineForm::State => &["of", "is", "or", "and"],
+                    LineForm::State => &["of", "that", "is", "or", "and"],
                     LineForm::Signature => &["of"],
                     LineForm::Refusal => &[],
                 };

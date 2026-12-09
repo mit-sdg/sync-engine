@@ -80,38 +80,28 @@ fn checkpoint_requires_a_commit_before_publishing_the_new_schema() {
 }
 
 #[test]
-fn a_surviving_stage_cannot_be_aliased_to_rebind_containment() {
+fn a_surviving_stage_cannot_be_aliased_to_another_stage() {
     let directory = Directory::new();
-    let (store, state) = install!(
-        directory,
-        old_tracking,
-        "Tracking",
-        &[],
-        |schema: &mut SchemaDescription| {
-            schema.containments[0].0 = "Tracking.Grades.Late".into();
-        }
-    );
+    let (store, state) = install!(directory, old_tracking, "Tracking", &[]);
     store
         .unwrap()
         .startup(1, 0, |flow| {
             let mut tx = state.tx(flow)?;
             let id = tx.grades().add(old_tracking::Grade {
-                status: old_tracking::GradeStatus::Released {
-                    timeliness: old_tracking::ReleasedGradeTimeliness::Late,
-                },
+                timeliness: old_tracking::GradeTimeliness::Late,
             });
             tx.audited_grades().add(id);
             Ok::<_, Fault>(())
         })
         .unwrap();
     let aliases = &[Alias {
-        original: "Tracking.Grades.Late",
-        current: "Tracking.Grades.Punctual",
+        original: "Tracking.Grades.timeliness.Late",
+        current: "Tracking.Grades.timeliness.Punctual",
     }];
     let (upgrade, _) = install!(directory, new_tracking, "Tracking", aliases);
     let error = upgrade.err().unwrap().to_string();
     assert!(
-        error.contains("Invalid stored name alias Tracking.Grades.Late"),
+        error.contains("Invalid stored name alias Tracking.Grades.timeliness.Late"),
         "{error}"
     );
 

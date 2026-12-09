@@ -28,7 +28,7 @@ fn fields_resolve_members_subset_members_classifications_and_value_types() {
         "  a müəllif Müəllif",
         "a set of Categories (Category)",
         "a set of Users with",
-        "  a Status is Verified or Banned",
+        "  a Status that is Verified or Banned",
     ]);
     assert_eq!(diagnostics, Vec::<String>::new());
     let fields = &schema.sets[0].fields;
@@ -142,7 +142,7 @@ fn only_set_fields_can_have_a_with_block() {
         let (schema, _) = check(&[
             "a set of Lists with",
             seq,
-            "    a Status is Open, Open, or Closed",
+            "    a Status that is Open, Open, or Closed",
             "    a Title",
             "    Rule: kept sequence position",
         ]);

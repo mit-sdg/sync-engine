@@ -20,10 +20,10 @@ use mutations::{
 const SUBSET_STAGE: &[&str] = &[
     "a set of Items with",
     "  a Title",
-    "a set of Active Items with",
     "  a priority Number",
-    "  a Stage is",
+    "  a Stage that is",
     "    Ready or Waiting",
+    "a set of Active Items",
     "a set of Ready Items with",
     "  unique priority",
 ];
@@ -34,7 +34,7 @@ const SET_FIELD: &[&str] = &[
     "  unique label",
     "  a set of Tags with",
     "    a label Text",
-    "    a Status is Open or Closed",
+    "    a Status",
     "    unique label and status",
     "    unique status",
 ];
@@ -59,7 +59,6 @@ const PEOPLE: &[&str] = &[
     "  unique name",
     "a set of Verified People",
     "an optional Featured Person",
-    "a Featured Person is Verified",
     "a set of Teams with",
     "  a Verified Person",
     "  a set of People",
@@ -130,9 +129,6 @@ fn written_lines(reading: &Reading) -> BTreeSet<usize> {
                 lines.insert(line.text.at.line);
                 members(&mut lines, &line.members);
             }
-            TopLevel::Containment(line) => {
-                lines.insert(line.at.line);
-            }
             TopLevel::Rule(line) => {
                 lines.insert(line.at.line);
             }
@@ -159,7 +155,12 @@ fn check_mutation(
     } = mutation;
     let error = error_at(&reading, *error_line)
         || error_at(&reading, opener)
-        || edits.iter().any(|(line, _)| error_at(&reading, line + 1));
+        || edits.iter().any(|(line, _)| error_at(&reading, line + 1))
+        // The first line in a recovered indentation run can precede the edit.
+        || (*kind == Mistake::ColumnOne
+            && reading.diagnostics.iter().any(|d| {
+                d.kind == Kind::IndentedTooLittle && d.at.line < *error_line
+            }));
     let reported = match expectation {
         Expectation::Clean | Expectation::ValidChange => reading.diagnostics.is_empty(),
         Expectation::Warning => reading
@@ -376,22 +377,19 @@ fn an_unknown_heading_does_not_bind_its_name_or_its_body() {
 #[test]
 fn conflicting_classification_values_are_reported_on_the_later_definition() {
     let mut state = [
-        "a Settings with",
-        "  a Status is Open or Closed",
+        "a set of Notes with",
+        "  a Status that is Open or Closed",
         "a set of Orders with",
-        "  a Status is Draft or Sent",
+        "  a Status that is Draft or Sent",
     ];
-    for _ in 0..2 {
+    for first in [["Open", "Closed"], ["Draft", "Sent"]] {
         let reading = concept::read(&with_state(&state));
         assert_eq!(
             located(&reading),
             ["13:7 ClassificationValuesDiffer"],
             "{state:?}"
         );
-        assert_eq!(
-            reading.schema.unwrap().classifications[0].values,
-            ["Draft", "Sent"]
-        );
+        assert_eq!(reading.schema.unwrap().classifications[0].values, first);
         state.rotate_left(2);
     }
 }

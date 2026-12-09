@@ -1,7 +1,7 @@
 //! Diagnostic kinds, severity, and wording.
 
 use crate::problem::{
-    ContainmentSpelling, Edit, ProblemKind, SubsetSpelling, ValueTypeNameUse, ValueTypeSite,
+    ClassificationPlacement, Edit, ProblemKind, SubsetSpelling, ValueTypeNameUse, ValueTypeSite,
 };
 use crate::schema::Owner;
 use crate::written::Collection;
@@ -58,7 +58,7 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
         ),
         SubsetWordCount => error(
             "A subset name takes one qualifier and one set or member name.",
-            "Use one qualifier and write the relationship separately, as in `a Trusted User is Verified`.",
+            "Use one qualifier. State any rule between subsets in actions or as a `Rule:` line.",
         ),
         UnknownSubsetSet(name, collection) => {
             let (form, example) = if collection {
@@ -131,13 +131,16 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             format!("Another classification already defines the stage `{value} {set}`."),
             "Give the shared value a different name in one of the classifications.",
         ),
-        OwnSubsetAsStage(value, set) => error(
-            format!("A classification inside `{value} {set}` cannot define that same subset as a stage."),
-            "Give the stage a different name, or move the classification to the parent set.",
+        ClassificationOutsideTopLevelCollection(placement) => error(
+            "Classifications belong directly in a top-level set or seq.",
+            match placement {
+                ClassificationPlacement::Subset(set) => format!("Move it to the block of `{set}`."),
+                ClassificationPlacement::Field(ty) => format!("Remove `that is` and the values to make `{ty}` a value type."),
+            },
         ),
-        StageInheritanceCycle(value, set) as OwnSubsetAsStage => error(
-            format!("Defining the stage `{value} {set}` here would create a cycle in stage inheritance."),
-            "Give the stage a different name, or move the classification to the parent set.",
+        SingleClassificationValue(classification, value) => warning(
+            format!("The classification `{classification}` has only one value, `{value}`. Every member classified by it is in that stage."),
+            None,
         ),
         SubsetSingular => error(
             "A subset declaration cannot specify a singular.",
@@ -310,60 +313,6 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
             format!("The field `{name}` is optional. Members without it never collide under this `unique` line."),
             None,
         ),
-        ContainmentSubjectWordCount => error(
-            "A containment subject takes a member type and at most one qualifier.",
-            "Write a subject such as `Trusted User`.",
-        ),
-        UnknownContainmentMember(member) => error(
-            format!("No set has member type `{member}`."),
-            "Use the member type of a declared set or a parameter.",
-        ),
-        ContainmentSetName(names) => {
-            let ContainmentSpelling { set, member, qualifier, target } = *names;
-            let subject = match qualifier {
-                Some(qualifier) => format!("{qualifier} {member}"),
-                None => member.clone(),
-            };
-            error(
-                format!("`{set}` is a set name. A containment subject uses its member type `{member}`."),
-                format!("Write the member type: `a {subject} is {target}`."),
-            )
-        },
-        UnknownContainmentSubject(qualifier, member) => error(
-            format!("`{qualifier} {member}` does not name a known subset."),
-            "Use a subset qualifier of the set whose member type follows it.",
-        ),
-        UnknownContainmentTarget(target, set) => error(
-            format!("`{target}` does not name a subset of `{set}`."),
-            "Use the qualifier of a subset of the subject's set.",
-        ),
-        SelfContainment(qualifier) => error(
-            format!("This sentence contains the `{qualifier}` subset within itself."),
-            "Remove this sentence or use a different target subset.",
-        ),
-        RepeatedContainment => error(
-            "This containment sentence is already written.",
-            "Remove the repeated sentence.",
-        ),
-        WholeSetContainment(set, target) => warning(
-            format!("This sentence forces every member of `{set}` into its `{target}` subset."),
-            None,
-        ),
-        EqualContainmentSubsets(names) => {
-            let (subject, target, set) = *names;
-            warning(
-                format!("These containment sentences make `{subject}` and `{target}` equal subsets of `{set}`."),
-                None,
-            )
-        },
-        DisjointStageContainment(subject, target) => warning(
-            format!("`{subject}` and `{target}` are stages of the same classification. This sentence makes the `{subject}` stage always empty."),
-            None,
-        ),
-        SingleClassificationValue(classification, value) => warning(
-            format!("The classification `{classification}` has only one value, `{value}`. Every member classified by it is in that stage."),
-            None,
-        ),
         AccidentalSubset(names) => {
             let SubsetSpelling { qualifier, base, parent, owner_set, owner, collection } = *names;
             let collection = collection_keyword(collection);
@@ -459,7 +408,7 @@ fn unrecognized(top_level: bool, line: Result<String, Box<Edit>>) -> Message {
         Err(edit) => (Some(*edit), String::new()),
     };
     let message = if top_level {
-        "This line is not a declaration, a containment sentence, or a `Rule:` line."
+        "This line is not a declaration or a `Rule:` line."
     } else {
         "This line is not a field, a classification, a `unique` line, or a `Rule:` line."
     };

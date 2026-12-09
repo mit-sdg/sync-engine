@@ -13,7 +13,7 @@ fn unique_modifiers_are_recorded_before_unique_lines() {
         "  unique item and voter",
         "  an Item",
         "  a unique Voter",
-        "  a Kind is Approval or Objection",
+        "  a Kind that is Approval or Objection",
         "  unique item, voter, and kind",
         "  a Time",
         "  unique item, voter and time",
@@ -38,7 +38,7 @@ fn unique_lines_in_subsets_use_local_and_set_fields() {
         "  unique email and team",
         "a set of Users with",
         "  an Email",
-        "  a Status is Active or Inactive",
+        "  a Status that is Active or Inactive",
     ]);
     assert_eq!(diagnostics, Vec::<String>::new());
     assert!(schema.sets[0].uniques.is_empty());
@@ -84,7 +84,7 @@ fn unique_lines_report_out_of_scope_names_at_their_positions() {
     let state = [
         "a set of Users with",
         "  a Name",
-        "  a Status is Active or Inactive",
+        "  a Status that is Active or Inactive",
         "  unique name and verifiedOn",
         "  a set of Roles with",
         "    a Label",
@@ -183,7 +183,7 @@ fn a_unique_modifier_can_apply_to_optional_and_classification_fields() {
     let (schema, diagnostics) = check(&[
         "a set of Items with",
         "  an optional unique Code",
-        "  a unique State is Draft or Published",
+        "  a unique State that is Draft or Published",
     ]);
     assert_eq!(diagnostics, Vec::<String>::new());
     assert_eq!(schema.sets[0].uniques[0].fields, ["code"]);

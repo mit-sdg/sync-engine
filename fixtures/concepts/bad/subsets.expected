@@ -1,5 +1,5 @@
 SubsetWordCount 10:3: error: A subset name takes one qualifier and one set or member name.
-  Use one qualifier and write the relationship separately, as in `a Trusted User is Verified`.
+  Use one qualifier. State any rule between subsets in actions or as a `Rule:` line.
 UnknownSubsetSet 11:19: error: `Item` is not a known set name for this subset.
   Use the set name of a declared set or a parameter's set, as in `a set of Verified Users`.
 UnknownSubsetSet 12:14: error: `Items` is not a known member type for this subset.

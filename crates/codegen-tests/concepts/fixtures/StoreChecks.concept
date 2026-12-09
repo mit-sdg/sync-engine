@@ -4,21 +4,21 @@ purpose
   Exercise the state promises through the generated accessors.
 
 principle
-  The root task is done. Its parts and reviews must still exist.
+  The root task, its parts, and its reviews must still exist.
 
 state
   a seq of Tasks with
     an optional next Task
     a priority Code
     an optional unique Alias
-    a Status is Todo or Done
+    a Status that is Todo or Done
     a trail seq of Task
     a set of Parts with
       a unique Step
 
   a set of Parts with
     a Code
-    a Readiness is Ready or Waiting
+    a Readiness that is Ready or Waiting
 
   a set of Done Tasks with
     a notes seq of Task
@@ -28,7 +28,6 @@ state
 
   a Root Task
   an optional Featured Task
-  a Root Task is Done
 
   a set of Reviews with
     a Done Task

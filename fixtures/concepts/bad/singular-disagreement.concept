@@ -3,6 +3,6 @@ purpose
 principle
 state
   a set of People
-  a Featured Person is Verified
-  a Featured Guest is Verified
+  an optional Featured Person
+  an optional Featured Guest
 actions

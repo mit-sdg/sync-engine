@@ -72,7 +72,7 @@ fn a_set_with_no_singular_keeps_its_set_name_without_binding_a_member_type() {
 fn a_subset_uses_its_parent_sets_member_type_without_an_explicit_singular() {
     let state = [
         "a set of Items with",
-        "  a Status is Draft or Published",
+        "  a Status that is Draft or Published",
         "a set of Published Items (Other) with",
         "  a publishedAt Time",
     ];

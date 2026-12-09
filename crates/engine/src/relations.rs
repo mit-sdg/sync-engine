@@ -61,16 +61,6 @@ impl Facts {
         self.reference(key, id, declaration, Promise::SubsetMember);
     }
 
-    pub fn containment(&mut self, key: Key, declaration: &'static str) {
-        if let Some(id) = self.source.id() {
-            self.containment_of(key, id, declaration);
-        }
-    }
-
-    pub fn containment_of(&mut self, key: Key, id: Ref, declaration: &'static str) {
-        self.reference(key, id, declaration, Promise::Containment);
-    }
-
     pub fn outside_reference(&mut self, id: Ref, declaration: &'static str) {
         self.edge((None, id), declaration, None);
     }

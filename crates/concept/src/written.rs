@@ -72,7 +72,6 @@ pub struct Refusal {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TopLevel {
     Declaration(Declaration),
-    Containment(Containment),
     Rule(Text),
     Unrecognized(Unrecognized),
 }
@@ -106,14 +105,6 @@ impl Declaration {
     pub(crate) fn is_singleton(&self) -> bool {
         matches!(self.count, Count::One | Count::Optional)
     }
-}
-
-/// A written containment sentence.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Containment {
-    pub subject: Vec<Name>,
-    pub target: Name,
-    pub at: Position,
 }
 
 /// A line inside a `with` block.

@@ -209,17 +209,8 @@ impl<'a> Model<'a> {
                 SubsetKind::Stage {
                     classification,
                     field,
-                    within,
                 } => {
-                    let owner = within
-                        .as_deref()
-                        .and_then(|name| model.subset(&subset.set, name))
-                        .unwrap_or(base);
-                    let fields = if owner == base {
-                        &schema.sets[base].fields
-                    } else {
-                        &schema.subsets[owner - schema.sets.len() - schema.singletons.len()].fields
-                    };
+                    let fields = &schema.sets[base].fields;
                     let Some(field) = fields.iter().position(|candidate| candidate.name == *field)
                     else {
                         continue;
@@ -236,10 +227,9 @@ impl<'a> Model<'a> {
                     else {
                         continue;
                     };
-                    // A stage can be declared before its owner.
-                    model.link_stage(owner, field, kind, variant, id);
+                    model.link_stage(base, field, kind, variant, id);
                     BlockKind::Stage {
-                        owner,
+                        owner: base,
                         field,
                         variant: variant_name,
                     }
@@ -311,23 +301,13 @@ impl<'a> Model<'a> {
         }
     }
 
-    fn field_names(&self, block: BlockId) -> Names {
-        let mut names = self.enclosing_field_names(block);
-        for field in &self.blocks[block].fields {
-            names.claim(&snake(&field.ssf.name));
-        }
-        names
-    }
-
-    fn enclosing_field_names(&self, block: BlockId) -> Names {
-        match self.blocks[block].kind {
-            BlockKind::Stage { owner, .. } => self.field_names(owner),
-            _ => Names::default(),
-        }
-    }
-
     fn name_fields(&mut self, block: BlockId, kinds: &[Kind<'_>]) {
-        let mut names = self.enclosing_field_names(block);
+        let mut names = Names::default();
+        if let BlockKind::Stage { owner, .. } = self.blocks[block].kind {
+            for field in &self.blocks[owner].fields {
+                names.claim(&snake(&field.ssf.name));
+            }
+        }
         for field in 0..self.blocks[block].fields.len() {
             let entry = &self.blocks[block].fields[field];
             let ssf = entry.ssf;
@@ -529,18 +509,14 @@ impl<'a> Model<'a> {
     }
 
     pub fn key_field(&self, block: BlockId, name: &str) -> Option<(BlockId, usize)> {
-        let mut candidate = Some(block);
-        while let Some(id) = candidate {
-            let block = &self.blocks[id];
-            if let Some(i) = block.fields.iter().position(|field| field.ssf.name == name) {
-                return Some((id, i));
-            }
-            candidate = match block.kind {
-                BlockKind::Stage { owner, .. } => Some(owner),
-                _ => block.base.filter(|&base| base != id),
-            };
-        }
-        None
+        let base = self.blocks[block].base.filter(|&base| base != block);
+        std::iter::once(block).chain(base).find_map(|id| {
+            let field = self.blocks[id]
+                .fields
+                .iter()
+                .position(|field| field.ssf.name == name)?;
+            Some((id, field))
+        })
     }
 }
 

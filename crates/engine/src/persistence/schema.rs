@@ -18,7 +18,6 @@ pub struct SchemaDescription {
     pub concepts: Vec<(String, String)>,
     pub normalizations: Vec<(String, u64)>,
     pub parameters: Vec<(String, Vec<String>)>,
-    pub containments: Vec<(String, String)>,
     pub blocks: Vec<Block>,
     pub after_payloads: Vec<AfterPayload>,
 }

@@ -9,7 +9,7 @@ principle
 state
   a set of Items with
     a title Text
-    a Status is Open or Closed
+    a Status that is Open or Closed
     a set of Tags
 
   a set of Tags

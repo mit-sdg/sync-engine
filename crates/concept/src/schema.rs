@@ -12,7 +12,6 @@ pub struct Schema {
     /// Declared subsets followed by undeclared stages.
     pub subsets: Vec<Subset>,
     pub classifications: Vec<ClassificationType>,
-    pub containments: Vec<ContainmentRule>,
     /// Value types in first-use order.
     pub value_types: Vec<String>,
     pub rules: Vec<String>,
@@ -116,8 +115,6 @@ pub enum SubsetKind {
         classification: String,
         /// The defining classification field.
         field: String,
-        /// The enclosing subset's qualifier.
-        within: Option<String>,
     },
 }
 
@@ -161,13 +158,4 @@ pub struct Unique {
 pub struct ClassificationType {
     pub name: String,
     pub values: Vec<String>,
-}
-
-/// A subset containment rule.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ContainmentRule {
-    pub set: String,
-    /// The subject qualifier, absent for the whole set.
-    pub subject: Option<String>,
-    pub target: String,
 }

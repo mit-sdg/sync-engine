@@ -13,9 +13,6 @@ fn stage_fields_use_their_owners_classification() {
         title: post_publishing::values::Title("First post".into()),
         status: post_publishing::PostStatus::Published {
             published_at: post_publishing::values::Time(1),
-            timeliness: post_publishing::PublishedPostTimeliness::Late {
-                reason: post_publishing::values::Title("Delayed".into()),
-            },
         },
         prior: post_publishing::Status::Draft,
         preview: None,
@@ -24,15 +21,10 @@ fn stage_fields_use_their_owners_classification() {
     };
     let _: Option<post_publishing::PostId> = post.preview;
     assert_eq!(post.status.kind(), post_publishing::Status::Published);
-    let post_publishing::PostStatus::Published {
-        published_at,
-        timeliness,
-    } = post.status
-    else {
+    let post_publishing::PostStatus::Published { published_at } = post.status else {
         panic!("expected a published post");
     };
     assert_eq!(published_at.0, 1);
-    assert_eq!(timeliness.kind(), post_publishing::Timeliness::Late);
 
     let revision = post_publishing::Revision {
         status: post_publishing::RevisionStatus::Published {

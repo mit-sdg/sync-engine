@@ -7,7 +7,6 @@ pub enum Promise {
     SetMember,
     Required,
     SubsetMember,
-    Containment,
     Unique,
 }
 
@@ -123,7 +122,6 @@ impl fmt::Display for Fault {
             FaultKind::Promise(Promise::SetMember) => "Referenced member is not in its set",
             FaultKind::Promise(Promise::Required) => "Required state is missing",
             FaultKind::Promise(Promise::SubsetMember) => "Referenced member is not in its subset",
-            FaultKind::Promise(Promise::Containment) => "Containment is broken",
             FaultKind::Promise(Promise::Unique) => "Members share a unique key",
             FaultKind::AmbiguousLookup => "Unique lookup found more than one member",
             FaultKind::WrongStore => "State belongs to another store",

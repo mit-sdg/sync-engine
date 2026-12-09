@@ -20,7 +20,7 @@ fn fields_recover_the_member_type_of_a_stage_a_subset_or_a_set() {
         "  a set of Picks (Items)",
         "  a set of Notes",
         "a set of Notes with",
-        "  a Status is Draft or Published",
+        "  a Status that is Draft or Published",
         "a set of Featured Items",
     ]);
     assert_eq!(
@@ -56,7 +56,7 @@ purpose
 principle
 state
   a set of Items with
-    a Status is Draft or Published
+    a Status that is Draft or Published
   a set of Featured Items
 actions
   submit (Draft) : (Featured)
@@ -92,7 +92,7 @@ queries
 fn names_shared_across_sets_do_not_recover_to_an_arbitrary_member_type() {
     let source = with_state(&[
         "a set of Notes with",
-        "  a Review is Draft or Published",
+        "  a Review that is Draft or Published",
         "a set of Draft Items",
         "a set of Published Notes",
         "a set of Items Notes",
@@ -125,24 +125,6 @@ fn names_shared_across_sets_do_not_recover_to_an_arbitrary_member_type() {
     assert_eq!(schema.actions[0].inputs[0].ty, member("Notes"));
     assert!(schema.queries.is_empty());
     assert!(schema.value_types.is_empty());
-}
-
-#[test]
-fn classification_values_with_no_set_are_not_new_value_types() {
-    let (schema, diagnostics) = check(&[
-        "a Settings with",
-        "  a Theme is Dark or Light",
-        "  a Dark",
-        "  a set of Entries (Entry) with",
-        "    a Status is Draft or Published",
-        "  a Draft",
-    ]);
-    assert_eq!(
-        diagnostics,
-        ["12:5 ValueTypeNameInUse", "15:5 ValueTypeNameInUse"]
-    );
-    assert_eq!(schema.value_types, ["Entry"]);
-    assert_eq!(schema.singletons[0].fields.len(), 2);
 }
 
 #[test]

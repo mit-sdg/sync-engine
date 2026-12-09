@@ -1,7 +1,6 @@
 //! Resolves a written concept into a checked schema.
 
 mod classifications;
-mod containment;
 mod fields;
 mod names;
 mod resolve;
@@ -34,7 +33,6 @@ pub fn check(concept: &Concept, problems: &mut Vec<Problem>) -> Schema {
     let blocks = check.bind_names(concept);
     check.bind_classifications(&blocks);
     check.check_fields(&blocks);
-    check.check_containments(concept);
     for line in &concept.state {
         match line {
             TopLevel::Rule(rule) => check.schema.rules.push(rule.text.clone()),
@@ -42,7 +40,6 @@ pub fn check(concept: &Concept, problems: &mut Vec<Problem>) -> Schema {
                 collect_rules(&declaration.members, &mut check.schema.rules)
             }
             TopLevel::Unrecognized(line) => check.check_unread_block(&line.members),
-            TopLevel::Containment(_) => {}
         }
     }
     check.check_signatures(concept);

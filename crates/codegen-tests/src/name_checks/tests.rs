@@ -2,14 +2,12 @@ use engine::{Failure, Fault, FaultKind, Origin, Store as EngineStore};
 
 use super::{values::Code, *};
 
-fn done_later(later_code: u64) -> Task {
+fn done(later_code: u64) -> Task {
     Task {
+        later_code: Code(later_code),
         status: TaskStatus::Done {
             edit: engine::Sequence::new(),
-            later_code: Code(later_code),
-            phase: DoneTaskPhase::DoneLater {
-                later_code_field: Code(7),
-            },
+            later_code_field: Code(7),
         },
     }
 }
@@ -47,7 +45,7 @@ fn initialize(tx: &mut Tx<'_>) -> EntryId {
 }
 
 #[test]
-fn a_nested_stage_key_uses_both_enclosing_and_inner_fields() {
+fn a_stage_key_uses_both_set_and_stage_fields() {
     let mut store = EngineStore::new().unwrap();
     let state = new_state(&mut store);
     let first = store
@@ -55,24 +53,24 @@ fn a_nested_stage_key_uses_both_enclosing_and_inner_fields() {
             let mut tx = state.tx(flow)?;
             initialize(&mut tx);
             let mut tasks = tx.tasks();
-            let first = tasks.add(done_later(1));
+            let first = tasks.add(done(1));
             assert_eq!(
-                tasks.find_done_later_by_later_code_and_later_code_field(&Code(1), &Code(7)),
+                tasks.find_done_by_later_code_and_later_code_field(&Code(1), &Code(7)),
                 Some(first)
             );
             Ok::<_, Fault>(first)
         })
         .unwrap();
     let Err(Failure::Fault(duplicate)) = store.flow(0, 0, |flow| {
-        Ok::<_, Fault>(state.tx(flow)?.tasks().add(done_later(1)))
+        Ok::<_, Fault>(state.tx(flow)?.tasks().add(done(1)))
     }) else {
-        panic!("a duplicate nested stage key committed");
+        panic!("a duplicate stage key committed");
     };
     assert_eq!(duplicate.kind, FaultKind::Promise(engine::Promise::Unique));
 
     let second = store
         .flow(0, 0, |flow| {
-            Ok::<_, Fault>(state.tx(flow)?.tasks().add(done_later(2)))
+            Ok::<_, Fault>(state.tx(flow)?.tasks().add(done(2)))
         })
         .unwrap();
     store
@@ -89,15 +87,12 @@ fn a_nested_stage_key_uses_both_enclosing_and_inner_fields() {
             let mut tasks = tx.tasks();
             for (later_code, id) in [(1, first), (2, second)] {
                 assert_eq!(
-                    tasks.find_done_later_by_later_code_and_later_code_field(
-                        &Code(later_code),
-                        &Code(7)
-                    ),
+                    tasks.find_done_by_later_code_and_later_code_field(&Code(later_code), &Code(7)),
                     Some(id)
                 );
             }
             assert_eq!(
-                tasks.find_done_later_by_later_code_and_later_code_field(&Code(7), &Code(7)),
+                tasks.find_done_by_later_code_and_later_code_field(&Code(7), &Code(7)),
                 None
             );
             Ok::<_, Fault>(())
@@ -195,55 +190,6 @@ fn reading_an_unset_singleton_subset_before_setting_it_does_not_fault() {
             assert!(tx.main_entry().fields().is_none());
             assert_eq!(tx.main_entry_picks().iter().count(), 0);
             initialize(&mut tx);
-            Ok::<_, Fault>(())
-        })
-        .unwrap();
-}
-
-#[test]
-fn classifications_on_plain_and_singleton_subsets_follow_their_own_rows() {
-    let mut store = EngineStore::new().unwrap();
-    let state = new_state(&mut store);
-    let (large, featured) = store
-        .startup(0, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            initialize(&mut tx);
-            let large = tx.boxes().add(Box { code: Code(1) });
-            let featured = tx.boxes().add(Box { code: Code(2) });
-            tx.big_boxes().add(
-                large,
-                BigBox {
-                    label: BigBoxLabel::Marked { mark: Code(3) },
-                },
-            );
-            tx.featured_box().set(
-                featured,
-                FeaturedBox {
-                    placement: FeaturedBoxPlacement::Shown { display: Code(4) },
-                },
-            );
-            Ok::<_, Fault>((large, featured))
-        })
-        .unwrap();
-    store
-        .flow(0, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            assert_eq!(tx.boxes().marked().collect::<Vec<_>>(), [large]);
-            assert_eq!(tx.boxes().shown().collect::<Vec<_>>(), [featured]);
-            assert_eq!(tx.boxes().find_marked_by_mark(&Code(3)), Some(large));
-            tx.big_boxes().set_label(large, BigBoxLabel::Unmarked);
-            tx.featured_box().clear();
-            Ok::<_, Fault>(())
-        })
-        .unwrap();
-    store
-        .flow(0, 0, |flow| {
-            let mut tx = state.tx(flow)?;
-            assert!(tx.big_boxes().contains(large));
-            assert!(tx.boxes().contains(featured));
-            assert_eq!(tx.boxes().marked().next(), None);
-            assert_eq!(tx.boxes().shown().next(), None);
-            assert_eq!(tx.boxes().find_marked_by_mark(&Code(3)), None);
             Ok::<_, Fault>(())
         })
         .unwrap();

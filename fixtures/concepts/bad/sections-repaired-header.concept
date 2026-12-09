@@ -8,7 +8,7 @@ principle
 
 state
   a set of Items with
-    a Status is
+    a Status that is
 Draft, Published, or Archived
   a set of Published Items with
     a Big Red Thing

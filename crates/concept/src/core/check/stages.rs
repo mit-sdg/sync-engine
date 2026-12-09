@@ -11,47 +11,24 @@ use super::resolve::BlockId;
 impl Check<'_> {
     pub(super) fn bind_stages(
         &mut self,
-        owner: BlockId,
+        set: usize,
         values: &[&Name],
         classification: &str,
         field: &str,
     ) {
-        let (set, within) = match owner {
-            BlockId::Set(set) => (set, None),
-            BlockId::Subset(set, index) => {
-                (set, Some(self.schema.subsets[index].qualifier.clone()))
-            }
-            _ => return,
-        };
         let set_name = &self.schema.sets[set].name;
         for &value in values {
             let kind = SubsetKind::Stage {
                 classification: classification.into(),
                 field: field.into(),
-                within: within.clone(),
             };
-            let index = if let Some(index) = self.resolver.qualifier(set, &value.text) {
-                let stage = BlockId::Subset(set, index);
-                if owner == stage {
-                    self.problems.push(
-                        OwnSubsetAsStage((value.text).to_owned(), set_name.to_owned()).at(value.at),
-                    );
-                    continue;
-                }
+            if let Some(index) = self.resolver.qualifier(set, &value.text) {
                 if matches!(self.schema.subsets[index].kind, SubsetKind::Stage { .. }) {
                     self.problems
                         .push(SharedStageValue(value.text.clone(), set_name.clone()).at(value.at));
                     continue;
                 }
-                if self.resolver.would_cycle(&stage, &owner) {
-                    self.problems.push(
-                        StageInheritanceCycle((value.text).to_owned(), set_name.to_owned())
-                            .at(value.at),
-                    );
-                    continue;
-                }
                 self.schema.subsets[index].kind = kind;
-                index
             } else {
                 let index = self.schema.subsets.len();
                 self.resolver.bind_qualifier(set, value.text.clone(), index);
@@ -62,10 +39,6 @@ impl Check<'_> {
                     fields: Vec::new(),
                     uniques: Vec::new(),
                 });
-                index
-            };
-            if within.is_some() {
-                self.resolver.link_stage(BlockId::Subset(set, index), owner);
             }
         }
     }

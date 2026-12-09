@@ -1,6 +1,6 @@
-SharedStageValue 12:24: error: Another classification already defines the stage `Published Items`.
+SharedStageValue 12:29: error: Another classification already defines the stage `Published Items`.
   Give the shared value a different name in one of the classifications.
-SharedStageValue 13:15: error: Another classification already defines the stage `Draft Items`.
+SharedStageValue 13:20: error: Another classification already defines the stage `Draft Items`.
   Give the shared value a different name in one of the classifications.
 RepeatedClassificationValue 16:17: error: The classification `Mood` lists `Calm` more than once.
   List each value once.
@@ -10,22 +10,11 @@ StageDeclaration 18:12: error: `Draft` is a classification value, so its stage m
   Write `a set of Draft Items` to add fields to the stage, or choose a different qualifier.
 ClassificationValuesDiffer 20:7: error: The classification type `Status` already has different values.
   Use the same values or give this classification type another name.
-OwnSubsetAsStage 22:21: error: A classification inside `Hidden Notes` cannot define that same subset as a stage.
-  Give the stage a different name, or move the classification to the parent set.
-UnrecognizedLine 24:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 22:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `or` before the last value.
-DisjointStageContainment 27:3: warning: `Draft` and `Published` are stages of the same classification. This sentence makes the `Draft` stage always empty.
-UnrecognizedLine 30:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
-  Remove `is`.
-UnrecognizedLine 31:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+UnrecognizedLine 27:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
-UnknownSubsetMember 33:5: error: `Pending Report` does not name a member of a known subset.
+UnrecognizedLine 28:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
+UnknownSubsetMember 30:5: error: `Pending Report` does not name a member of a known subset.
   Declare that subset, or use `Report` if the field need not require membership in it.
-UnknownContainmentSubject 34:5: error: `Pending Report` does not name a known subset.
-  Use a subset qualifier of the set whose member type follows it.
-OwnSubsetAsStage 39:19: error: Defining the stage `First Items` here would create a cycle in stage inheritance.
-  Give the stage a different name, or move the classification to the parent set.
-DuplicateField 42:5: error: The field name `dispatch` is already used in this block's scope.
-  Give this field a different name, or remove the repeated field.
-SharedStageValue 44:19: error: Another classification already defines the stage `Pending Logs`.
-  Give the shared value a different name in one of the classifications.
