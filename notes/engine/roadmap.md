@@ -305,6 +305,10 @@ to be designed with the board before it is built:
    After round 30: drivers are in-process transports that deliver ordinary
    requests, and each transport serves only the requests it lists
    ([design](10-effects-and-drivers.md), [task](tasks/drivers.md)).
+   Built and reviewed 2026-12-09: the forum expires sessions through
+   `Timing` and delivers mail through a driver. Next: concurrent mail
+   delivery ([task](tasks/mail-concurrency.md)), since one send at a time
+   falls behind the benchmark.
 2. **Safe retries and offline creation:** request keys and temporary
    references (designed in `../ssf/08-identities.md`, "Deferred").
 3. **App-wide rules and paged views in the language:** a check written
