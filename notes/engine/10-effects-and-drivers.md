@@ -68,6 +68,15 @@ what a crash leaves:
   twice, bounded by the sends in flight, and Mailing's principle says so.
 - An Unknown outcome (for providers where a duplicate is unacceptable, such
   as payments) is added with the first concept that needs it.
+- **Re-enqueuing coalesces.** Enqueuing a key whose generation is still
+  undelivered (Attempting or Failed) replaces it with a new generation: one
+  key is one logical message, and the newest content is what is delivered.
+  A late report for the replaced generation changes nothing.
+- **A success report is authoritative for its generation,** even if a newer
+  attempt of it is in flight: every attempt uses the same key, so the
+  provider accepted the message.
+- **Every journal states its store id;** only the in-memory journal picks a
+  random one. A defaulted id would change the key after a restart.
 
 ## Time
 
@@ -103,6 +112,57 @@ its job fires).
 - **Shutdown:** Stopping wakes every driver; they stop claiming; sends in
   flight get a deadline and report; drivers are joined; then the writer
   drains and syncs. Rows left Attempting are reclaimed after the lease.
+- **A driver wakes only for its own concepts** (decided after the first
+  build, 2026-12-09). A driver names the concept instances it watches, and
+  a durable commit wakes it only if it changed one of them; otherwise every
+  write would cost each driver a few read requests.
+- **One bad item never stops the app.** A driver request that faults or
+  answers an unexpected code is logged with its trace id, and the driver
+  goes back to waiting, as HTTP keeps serving after a fault. A driver ends
+  only when the writer stops; a driver that panics stops the app. After a
+  fault a driver retries on a capped backoff (a quiet app would otherwise
+  never wake it), keeps going with the rest of its batch, and steps past an
+  item that keeps faulting.
+- **Shutdown never waits on a stuck provider.** Drivers are joined with a
+  deadline; past it the writer drains and syncs anyway, and the unresolved
+  claim stays Attempting until its lease expires.
+
+## First build (2026-12-09)
+
+The forum expires sessions through Timing jobs and delivers mail through a
+file provider (one delivery per key, every raw attempt logged). Choices made
+in the build: one send in flight, a 60-second claim lease, a 10-second
+provider deadline, failure reports scoped to the generation and the attempt,
+and `MailGenerationExhausted` when a key's generation counter runs out.
+
+Single-core forum benchmark, requests per second (median of three 10-second
+runs; drivers off means no mail is delivered):
+
+| Clients | Before | Drivers off | Drivers on |
+| ---: | ---: | ---: | ---: |
+| 1 | 247 | 269 | 188 |
+| 10 | 562 | 527 | 554 |
+| 50 | 580 | 533 | 541 |
+| 100 | 533 | 567 | 495 |
+
+Drivers off matches before, so the request path pays nothing. Drivers on
+pays for delivering mail: each message costs a claim and a report commit and
+the provider's three file syncs, on the same core. **Next:** delivery (about
+20 messages per second) falls behind what the benchmark produces (over 100
+per second at 10 clients or more). Claim several messages in one request,
+send them concurrently up to the in-flight bound, and report them together.
+
+Limits, stated rather than coded around: a provider enforces its own
+deadline (the driver can't interrupt a blocking call, so a stuck provider
+stops delivery until it returns). Restoring an older backup reuses the
+identities handed out after the backup point, so a deduplicating provider
+can drop a new message whose key it saw before, and mail sent after the
+backup point may go out again; restore the journal and the provider's state
+from the same stopped point, or start against a fresh provider account.
+
+The driver loop, per-item backoff, and reply parsing are generic but live in
+the forum's `drivers` module, next to `Timing`; they move into the driver
+runtime, and `Timing` into a library, when a second app needs them.
 
 ## Not chosen
 
