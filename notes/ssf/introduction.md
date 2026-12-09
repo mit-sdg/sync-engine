@@ -18,11 +18,11 @@ state
     an Email
 ```
 
-`a set of Users` declares a set of members, each with an identity. The engine
-picks each identity, and an identity carries no information about the user.
-Each line under `with` is a field, required unless it says `optional`. A field
-takes its type's name with a lowercase first letter (`username`), unless you
-give it one (`a reporter User`). `unique` means no two users can share a
+`a set of Users` declares a collection of members, each with an identity. The
+engine picks each identity, and an identity carries no information about the
+user. Each line under `with` is a field, required unless it says `optional`. A
+field takes its type's name with a lowercase first letter (`username`), unless
+you give it one (`a reporter User`). `unique` means no two users can share a
 username.
 
 SSF has no built-in primitive types: `Username`, `PasswordVerifier`, and
@@ -48,13 +48,13 @@ state
 `User` is a parameter: an identity belonging to another concept. Sessioning
 can store it and compare it, but can't look inside it. Identities are immutable
 and never reused, so a stale reference can never point to a new member.
-Credentials are values: the browser holds a `Token`, and the session's identity
-never leaves the server. That lets you replace a token without changing an
-identity other concepts hold.
+Credentials are values, not identities. The browser holds a `Token`, and the
+session's identity never leaves the server. That lets you replace a token without changing
+an identity other concepts hold.
 
-`a Limits with ...` declares a singleton: one `Limits` record for the concept.
-Startup initializes it before the first request; if it's still missing, the app
-doesn't start. `an optional Limits` allows zero or one.
+`a Limits with ...` declares a singleton, giving the concept one `Limits`
+record. Startup initializes it before the first request; if it's still missing,
+the app doesn't start. `an optional Limits` allows zero or one.
 
 ## 3. Classifications
 
@@ -72,14 +72,15 @@ state
     a doneAt Time
 ```
 
-`a Stage is Open, Done, or Canceled` is a classification: it partitions `Tasks`
-so every task is in exactly one stage. Like any field, it's named after its
-type, so each task has a `stage` field of type `Stage`, and `Stage` can appear
-in signatures (`getTasks() : many (Task, stage: Stage)`). Write a name to
-change the field's name: `a workflow Stage is Open or Closed`. As with any
-field, other concepts and compositions see a task's stage only through a query
-that returns it. Each value also defines a subset (`Open Tasks`, `Done Tasks`,
-`Canceled Tasks`).
+`a Stage is Open, Done, or Canceled` is a classification that partitions `Tasks`
+so every task is in exactly one stage. Each value names a subset (`Open Tasks`,
+`Done Tasks`, `Canceled Tasks`).
+
+The same line declares both a field and a type. Each task has a `stage` field of
+type `Stage`, named after its type like any field, and `Stage` can appear in
+signatures (`getTasks() : many (Task, stage: Stage)`). Writing a name changes
+the field's name (`a workflow Stage is Open or Closed`). Other concepts and
+compositions see a task's stage only through a query that returns it.
 
 `a set of Done Tasks with` adds fields that only done tasks have: `doneAt` is
 required while a task is Done and removed when it leaves Done.
@@ -137,8 +138,8 @@ A reporter can have at most one open flag per target. Once a moderator
 dismisses it, the reporter can flag the same target again; the dismissed flags
 stay.
 
-Keeping the rule is the `flag` action's job: it looks for an existing open
-flag and refuses if there is one. The engine doesn't de-duplicate anything. It
+The `flag` action keeps the rule. It looks for an existing open flag and
+refuses if there is one. The engine doesn't de-duplicate anything. It
 keeps an index for that lookup and checks at each commit that the rule still
 holds. If an action ever breaks it, the whole request rolls back and the client
 gets an internal error with a trace id.
@@ -237,7 +238,7 @@ CREATE UNIQUE INDEX one_open_flag ON flags (reporter, target) WHERE stage = 'Ope
 ```
 
 A plain subset maps to a boolean column or a separate table of ids. Fields on a
-set field become a table with primary key (`grade, criterion`) that cascades on
+set field become a table with primary key `(grade, criterion)` that cascades on
 delete when the grade is removed. A singleton is a one-row table; a value type
 is closest to a SQL `DOMAIN`.
 
