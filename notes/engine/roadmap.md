@@ -302,8 +302,9 @@ to be designed with the board before it is built:
    recorded before sending with a visible Unknown outcome); retries and
    giving up are concept state. A due flow gets the writer's clamped `now`;
    missed one-shot timers fire once, late; tests step time explicitly.
-   Open (round 30): drivers as in-process transports that deliver ordinary
-   requests, and how each transport chooses the requests it serves.
+   After round 30: drivers are in-process transports that deliver ordinary
+   requests, and each transport serves only the requests it lists
+   ([design](10-effects-and-drivers.md), [task](tasks/drivers.md)).
 2. **Safe retries and offline creation:** request keys and temporary
    references (designed in `../ssf/08-identities.md`, "Deferred").
 3. **App-wide rules and paged views in the language:** a check written
