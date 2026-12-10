@@ -152,6 +152,22 @@ the provider's three file syncs, on the same core. **Next:** delivery (about
 per second at 10 clients or more). Claim several messages in one request,
 send them concurrently up to the in-flight bound, and report them together.
 
+**Concurrent delivery** ([task](tasks/mail-concurrency.md), 2026-12-09): the
+mail driver runs eight senders by default, each claiming, sending, and
+reporting through ordinary requests; group commit batches their syncs
+(journal writes per sync rose from 1.8 to 4.8 at 100 clients). Single core,
+median of three runs, per second:
+
+| Clients | Requests before → after | Mail produced | Mail delivered before → after |
+| ---: | ---: | ---: | ---: |
+| 1 | 166 → 176 | 44 | 23 → 44 |
+| 10 | 492 → 474 | 113 | 15 → 113 |
+| 50 | 511 → 445 | 110 | 16 → 113 |
+| 100 | 504 → 473 | 119 | 17 → 122 |
+
+Delivery now keeps up with what the benchmark produces; the request rate
+pays for delivering about seven times more mail on the same core.
+
 Limits, stated rather than coded around: a provider enforces its own
 deadline (the driver can't interrupt a blocking call, so a stuck provider
 stops delivery until it returns). Restoring an older backup reuses the
