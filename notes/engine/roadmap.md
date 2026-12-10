@@ -327,6 +327,10 @@ to be designed with the board before it is built:
    whole rows until a workload shows them growing. Tables give memory
    back by page ([task](tasks/paged-tables.md)): the request-keys review
    found every table with churn keeping a slot per identity ever used.
+   Built 2026-12-10: a million insertions and removals with 300 live rows
+   keep at most two pages; after removing a pointer hop and walking page
+   slices directly, the forum benchmark matches or beats the unpaged build
+   at 1 to 100 clients (one core).
    Snapshots are built in the background from the log
    ([design](13-background-snapshots.md),
    [task](tasks/background-snapshots.md); round 33).
