@@ -1,0 +1,73 @@
+# Snapshots that don't stop writes
+
+Decided 2026-12-10 with the advisory board (round 33), for the lead
+designer to comment on.
+
+## The problem
+
+A snapshot is written once per 64 MB of log or once a day, synchronously
+between flows: the writer stops, encodes the whole state, writes and syncs
+it, and continues. Every write waits: 124 ms for a million-row store, and
+about 1 s for a 14 MB forum snapshot under load.
+
+## The decision
+
+**Build snapshots in the background from the log, with recovery's code.**
+
+- **The writer only rolls segments over,** at a group-commit boundary, as it
+  already does: sync, close the segment, create the next one with its
+  header, sync the directory. It never encodes a snapshot or waits on one.
+  The triggers are unchanged (64 MB, daily).
+- **A checkpointer thread** takes the newest closed segment's end S, loads
+  the previous snapshot plus the closed segments up to S into a private
+  store through the same load path recovery uses (stopping exactly at S, and
+  never opening the active segment), runs the full promise check, and writes
+  `snap-S` through the existing snapshot writer: a staging file, sync,
+  rename, directory sync, then today's retention rule.
+- **One build at a time.** If segments close faster than snapshots are
+  built, the next build skips to the newest closed segment; the lag is
+  reported in sequences, and only start-up time grows with it.
+- **A crash during a build** leaves the staging file, which is ignored;
+  recovery starts from the older snapshot and a longer log, the existing
+  fallback.
+- **Nothing about durability changes:** a snapshot covers only durable
+  sequences, answers never wait on it, and group commit and the release rule
+  are untouched.
+- **What a snapshot holds** is exactly what the log carries, through
+  recovery's code: rows, identity counters, seq orders (whole, rebuilt from
+  order edits), singletons, pending and failed `after` runs, request-key
+  records, and the schema. Indexes are rebuilt on load. There is no second
+  encoder or loader to keep in step.
+- **Cost:** one extra copy of the stored state while a build runs (about
+  14 MB for the forum), and replay CPU on another core.
+
+## When the checkpointer finds a problem
+
+- **A closed segment fails its checksum or can't be read** (damage on
+  disk): the live state, which every acknowledged write is in, is still
+  right. The app logs it loudly and writes one snapshot from the live state
+  through the synchronous path (a single pause), so the store is
+  recoverable without the damaged segment. If that fails too, the app stops,
+  as for a failed sync.
+- **Replay succeeds but breaks a promise, or differs from the live state:**
+  that is an engine bug, and the app stops loudly with recovery's message.
+- **Writing the snapshot fails** (a full disk): the log is kept, the failure
+  reported, and the next rollover tries again; writes continue as long as
+  the journal itself can sync.
+
+## Stays synchronous
+
+The first snapshot after a migration or a schema change, before serving
+([migrations](12-migrations.md)).
+
+## Not chosen
+
+- **Copy-on-write pages** shared between the writer and a snapshot thread
+  (now that tables are paged): no replay, less memory, but every kind of
+  stored state (pages, orders, singletons, pending runs, records) must be
+  captured by hand at the boundary, a checklist that can drift from
+  recovery. Revisit only if a measurement shows replay's memory or CPU is a
+  problem.
+- **A full clone at the barrier:** keeps a pause that grows with the state.
+- **`fork`:** unsafe with threads and locks.
+- **Incremental snapshots:** the log already is the incremental record.

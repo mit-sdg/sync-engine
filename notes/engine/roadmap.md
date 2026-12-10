@@ -327,6 +327,9 @@ to be designed with the board before it is built:
    whole rows until a workload shows them growing. Tables give memory
    back by page ([task](tasks/paged-tables.md)): the request-keys review
    found every table with churn keeping a slot per identity ever used.
+   Snapshots are built in the background from the log
+   ([design](13-background-snapshots.md),
+   [task](tasks/background-snapshots.md); round 33).
 5. **Parallel writes:** only once a workload needs them (one writer serves
    the forum benchmark at 501 req/s on one core); to discuss.
 
