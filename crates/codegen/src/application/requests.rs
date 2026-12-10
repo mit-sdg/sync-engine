@@ -37,6 +37,8 @@ impl App<'_> {
             fn sequences(&self) -> ::engine::CommitSequences { self.store.sequences() }
             fn set_commit_mode(&mut self, mode: ::engine::CommitMode) { self.store.set_commit_mode(mode); }
             fn sync(&self) -> Result<u64, Fault> { self.store.sync() }
+            fn maintain_journal(&self, now: u64) -> Result<(), Fault> { self.store.maintain_journal(now) }
+            fn finish_journal(&self) -> Result<(), Fault> { self.store.finish_journal() }
             fn requests() -> &'static [::engine::Request<Self>] { &REQUESTS }
             fn stopped(&self) -> Option<&Fault> { self.stopped() }
             fn trace(&self, id: TraceId) -> Option<Fault> { self.trace(id) }

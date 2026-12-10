@@ -38,6 +38,7 @@ enum Work<A: 'static> {
     Request(RequestWork<A>),
     Local(LocalWrite<A>),
     Shared(LocalRead<A>),
+    Maintain,
 }
 
 struct RequestWork<A: 'static> {
@@ -223,6 +224,10 @@ impl<A> Clone for WriterHandle<A> {
 }
 
 impl<A> WriterHandle<A> {
+    pub(crate) fn maintain(&self) {
+        let _ = self.0.submit(Work::Maintain, |senders| &senders.writes);
+    }
+
     /// Runs in-process work with the writer's flow time and seed.
     pub fn run<R: Send + 'static>(
         &self,
@@ -550,7 +555,21 @@ impl<A: Served> Workers<'_, A> {
             app.concept_changes(),
             writes_waiting,
             || app.sync(),
-        )
+        )?;
+        let sequences = app.sequences();
+        if sequences.durable == sequences.committed {
+            self.maintain(&*app, app.committed_now())?;
+        }
+        Ok(())
+    }
+
+    fn maintain(&self, app: &A, now: u64) -> Result<(), ServeError> {
+        if let Err(fault) = app.maintain_journal(now) {
+            self.log.write(format_args!("{fault}"));
+            self.release.fail();
+            return Err(ServeError::WriterStopped);
+        }
+        Ok(())
     }
 
     fn run(
@@ -644,6 +663,14 @@ impl<A: Served> Workers<'_, A> {
                     check_stopped(&*app, |message| self.log.write(message))?;
                     (answer, true, false)
                 }
+                Work::Maintain => {
+                    let app = self.read()?;
+                    let sequences = app.sequences();
+                    if sequences.durable == sequences.committed {
+                        self.maintain(&*app, self.now(app.committed_now())?)?;
+                    }
+                    continue;
+                }
                 Work::Shared(work) => {
                     self.sync(&mut batch, false)?;
                     let app = self.read()?;
@@ -659,6 +686,10 @@ impl<A: Served> Workers<'_, A> {
             let watermark = self.read()?.sequences().committed;
             self.release.register(watermark, answer);
             self.sync(&mut batch, !barrier && !queue.is_empty())?;
+        }
+        if let Err(fault) = self.read()?.finish_journal() {
+            self.log.write(format_args!("{fault}"));
+            return Err(ServeError::WriterStopped);
         }
         Ok(())
     }

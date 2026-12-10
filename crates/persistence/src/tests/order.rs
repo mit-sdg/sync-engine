@@ -415,3 +415,64 @@ fn a_bad_checkpoint_is_reported_before_a_later_edit() {
         }
     );
 }
+
+#[test]
+fn a_background_snapshot_has_the_live_order_and_deleted_highest_identity() {
+    let dir = Directory::new();
+    let oracle = Directory::new();
+    let (store, table, wire) = install();
+    let journal = open_with_snapshots(&dir.0, OpenMode::CreateIfMissing, 1, |loaded| {
+        let (store, _, wire) = install();
+        store.snapshot_from_loaded(&wire, &schema(), loaded)
+    })
+    .unwrap();
+    let mut store = store.open_journal(journal, &wire, schema(), &[]).unwrap();
+    let (first, second) = store
+        .startup(1, 0, |flow| {
+            let mut rows = table.tx(flow);
+            Ok::<_, ()>((rows.add(()), rows.add(())))
+        })
+        .unwrap();
+    store.maintain_journal(1).unwrap();
+    super::background::await_condition(|| {
+        store.maintain_journal(1).unwrap();
+        dir.0.join("snap-1").is_file()
+    });
+
+    store
+        .flow(2, 0, |flow| {
+            let mut rows = table.tx(flow);
+            let highest = rows.add(());
+            assert!(rows.move_before(second, first));
+            assert!(rows.remove(highest));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    let live = store.snapshot(&wire).unwrap();
+    store.maintain_journal(2).unwrap();
+    super::background::await_condition(|| {
+        store.maintain_journal(2).unwrap();
+        dir.0.join("snap-2").is_file()
+    });
+    for name in ["snap-1", "log-2", "log-3"] {
+        fs::copy(dir.0.join(name), oracle.0.join(name)).unwrap();
+    }
+    let mut journal = oracle.journal();
+    journal.load_state().unwrap();
+    journal.checkpoint(&live).unwrap();
+    assert_eq!(
+        fs::read(dir.0.join("snap-2")).unwrap(),
+        fs::read(oracle.0.join("snap-2")).unwrap()
+    );
+
+    store
+        .flow(3, 0, |flow| {
+            assert!(table.tx(flow).move_before(first, second));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    let final_state = store.snapshot(&wire).unwrap();
+    drop(store);
+    let (recovered, _, wire) = reopen(&dir);
+    assert_eq!(recovered.snapshot(&wire).unwrap(), final_state);
+}

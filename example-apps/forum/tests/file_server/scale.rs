@@ -91,11 +91,11 @@ fn release_scale() {
     assert_eq!(profile["profile"]["bio"], bios[(RECORDS - 1) % 2]);
 
     let deadline = Instant::now() + Duration::from_secs(15);
-    let pause = loop {
+    let build = loop {
         if let Some(line) = scratch
             .log()
             .lines()
-            .find(|line| line.contains("writer paused"))
+            .find(|line| line.contains("snapshot saved at sequence"))
         {
             break line.to_owned();
         }
@@ -105,7 +105,7 @@ fn release_scale() {
     let snapshot_bytes = fs::metadata(scratch.data().join(format!("snap-{RECORDS}")))
         .unwrap()
         .len();
-    eprintln!("Launch to readiness {startup:?}; snapshot {snapshot_bytes} bytes; {pause}");
+    eprintln!("Launch to readiness {startup:?}; snapshot {snapshot_bytes} bytes; {build}");
     server.kill();
     measure_sync_latency(&verifier);
     assert!(

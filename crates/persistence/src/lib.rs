@@ -9,6 +9,7 @@ mod files;
 mod frame;
 mod inspection;
 mod recovery;
+mod snapshots;
 
 use std::{
     fs::{self, DirBuilder, File, TryLockError},
@@ -20,8 +21,8 @@ use std::{
 use engine::{
     TraceId,
     persistence::{
-        ChangeSet, Journal, JournalError, LoadError, LoadedState, LogGrowth, MigrationJournal,
-        SchemaDescription, Snapshot,
+        ChangeSet, CheckpointRequest, Journal, JournalError, JournalMaintenance, LoadError,
+        LoadedState, LogGrowth, MigrationJournal, SchemaDescription, Snapshot,
     },
 };
 
@@ -45,6 +46,23 @@ pub fn open(
     mode: OpenMode,
 ) -> Result<Box<dyn Journal + Send>, JournalError> {
     Ok(Box::new(FileJournal::open(directory.as_ref(), mode, Disk)?))
+}
+
+/// Opens a journal that builds snapshots from closed log segments.
+pub fn open_with_snapshots(
+    directory: impl AsRef<Path>,
+    mode: OpenMode,
+    segment_bytes: u64,
+    rebuild: impl Fn(LoadedState) -> Result<Snapshot, LoadError> + Send + 'static,
+) -> Result<Box<dyn Journal + Send>, JournalError> {
+    let mut journal = FileJournal::open(directory.as_ref(), mode, Disk)?;
+    journal.snapshots = Some(snapshots::Schedule::start(
+        &journal.directory,
+        Disk,
+        segment_bytes,
+        Box::new(rebuild),
+    )?);
+    Ok(Box::new(journal))
 }
 
 /// Replays a journal for verification without creating or repairing files.
@@ -86,8 +104,9 @@ struct FileJournal<L> {
     layer: L,
     mode: OpenMode,
     state: State,
-    _lock: Lock,
     repair: Option<Repair>,
+    snapshots: Option<snapshots::Schedule>,
+    _lock: Lock,
 }
 
 struct Repair {
@@ -121,7 +140,21 @@ struct Active {
     committed_now: u64,
     schema: SchemaDescription,
     checkpoint: Option<Boundary>,
+    start: u64,
+    segment_growth: Option<LogGrowth>,
     log_growth: Option<LogGrowth>,
+}
+
+impl Active {
+    fn target(&self) -> snapshots::Target {
+        snapshots::Target {
+            sequence: self.sequence,
+            id: self.id,
+            trace: self.trace,
+            now: self.committed_now,
+            schema: self.schema.clone(),
+        }
+    }
 }
 
 enum Publication {
@@ -172,6 +205,7 @@ impl<L: FileLayer> FileJournal<L> {
             state: State::Unloaded,
             _lock: lock,
             repair: None,
+            snapshots: None,
         })
     }
 
@@ -216,6 +250,8 @@ impl<L: FileLayer> FileJournal<L> {
             committed_now: history.committed_now,
             schema,
             checkpoint,
+            start: history.active_start,
+            segment_growth: history.segment_growth,
             log_growth,
         };
         self.repair = Some(Repair {
@@ -231,33 +267,11 @@ impl<L: FileLayer> FileJournal<L> {
             .map_err(|error| io_error(path, "sync data", error))
     }
 
-    fn write_pending(&self, header: &[u8], data: &[u8]) -> Result<File, JournalError> {
-        let pending = self.directory.join(".pending");
-        match self.layer.remove(&pending) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io_error(&pending, "remove", error)),
+    fn files(&self) -> files::Publication<'_> {
+        files::Publication {
+            layer: &self.layer,
+            directory: &self.directory,
         }
-        let mut output = restricted()
-            .read(true)
-            .append(true)
-            .create_new(true)
-            .open(&pending)
-            .map_err(|error| io_error(&pending, "create", error))?;
-        self.layer
-            .write(&mut output, header)
-            .and_then(|()| self.layer.write(&mut output, data))
-            .map_err(|error| io_error(&pending, "write", error))?;
-        Ok(output)
-    }
-
-    fn publish_pending(&self, output: &File, file: &Path) -> Result<(), JournalError> {
-        let pending = self.directory.join(".pending");
-        self.sync_file(output, &pending)?;
-        self.layer
-            .rename(&pending, file)
-            .map_err(|error| io_error(file, "publish", error))?;
-        sync_directory(&self.layer, &self.directory)
     }
 
     fn archive_migration_source(&self, source: &Active) -> Result<(), JournalError> {
@@ -320,84 +334,48 @@ impl<L: FileLayer> FileJournal<L> {
         sync_directory(&self.layer, &self.directory)
     }
 
-    fn segment(
-        &self,
-        sequence: u64,
-        header: &[u8],
-        record: &[u8],
-    ) -> Result<(File, PathBuf), JournalError> {
-        let path = path(&self.directory, Kind::Log, sequence);
-        let file = self.write_pending(header, record)?;
-        self.publish_pending(&file, &path)?;
-        Ok((file, path))
+    fn rollover(&self, active: &mut Active) -> Result<Boundary, JournalError> {
+        let next = successor(active.sequence)?;
+        if active.start < next {
+            let path = path(&self.directory, Kind::Log, next);
+            let files = self.files();
+            let header = header(active.id, Kind::Log, &active.schema, next)?;
+            let file = files.stage(Kind::Log, &header, &[])?;
+            files.publish(Kind::Log, &file, &path)?;
+            (active.file, active.path, active.start) = (file, path, next);
+            active.segment_growth = None;
+        }
+        Ok(Boundary {
+            sequence: active.sequence,
+            log_start: next,
+        })
     }
 
-    fn save(&self, active: &mut Active, snapshot: &Snapshot) -> Result<(), JournalError> {
-        let sequence = active.sequence;
-        let snapshot_path = path(&self.directory, Kind::Snapshot, sequence);
-        if active
-            .checkpoint
-            .is_some_and(|checkpoint| checkpoint.sequence == sequence)
-        {
-            return Ok(());
+    fn schedule_snapshot(&mut self, request: snapshots::Request) -> Result<bool, LoadError> {
+        let State::Loaded(mut active) = std::mem::replace(&mut self.state, State::Failed) else {
+            return Err(LoadError::Journal(JournalError::Unavailable));
+        };
+        let started = std::time::Instant::now();
+        self.rollover(&mut active).map_err(LoadError::Journal)?;
+        let durable = active.durable;
+        if let Some(schedule) = &mut self.snapshots {
+            schedule.submit(active.target(), started.elapsed(), request);
         }
-        let next = successor(sequence)?;
-        let payload = codec::encode(&codec::snapshot_value(
-            snapshot,
-            active.trace,
-            active.committed_now,
-        ))?;
-        let data = frame::encode(sequence, sequence, &payload)?;
-        let snapshot_header = header(active.id, Kind::Snapshot, &active.schema, sequence)?;
-        let successor = self.segment(
-            next,
-            &header(active.id, Kind::Log, &active.schema, next)?,
-            &[],
-        )?;
-        (active.file, active.path) = successor;
-        let snapshot = self.write_pending(&snapshot_header, &data)?;
-        self.publish_pending(&snapshot, &snapshot_path)?;
-        self.retain(
-            active,
-            Boundary {
-                sequence,
-                log_start: next,
-            },
-        )
+        self.state = State::Loaded(active);
+        self.snapshots
+            .as_mut()
+            .map_or(Ok(false), |schedule| schedule.check(durable))
     }
 
     fn retain(&self, active: &mut Active, current: Boundary) -> Result<(), JournalError> {
-        self.prune(current.sequence, active.checkpoint)?;
+        let previous = active.checkpoint;
+        self.files().prune(
+            current.sequence,
+            previous,
+            previous.map(|boundary| boundary.log_start),
+        )?;
         active.checkpoint = Some(current);
         active.log_growth = None;
-        Ok(())
-    }
-
-    fn prune(&self, current: u64, previous: Option<Boundary>) -> Result<(), JournalError> {
-        let catalog = catalog(&self.directory)?;
-        let mut removed = false;
-        for file in catalog.snapshots {
-            if file.sequence != current
-                && previous.is_none_or(|previous| file.sequence != previous.sequence)
-            {
-                self.layer
-                    .remove(&file.path)
-                    .map_err(|error| io_error(&file.path, "remove", error))?;
-                removed = true;
-            }
-        }
-        // A retired snapshot must stay retired before removing its replay history.
-        if removed {
-            sync_directory(&self.layer, &self.directory)?;
-        }
-        for file in catalog.logs {
-            if previous.is_some_and(|previous| file.sequence < previous.log_start) {
-                self.layer
-                    .remove(&file.path)
-                    .map_err(|error| io_error(&file.path, "remove", error))?;
-                sync_directory(&self.layer, &self.directory)?;
-            }
-        }
         Ok(())
     }
 }
@@ -498,7 +476,7 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
         let mut active = match (std::mem::replace(&mut self.state, State::Failed), header) {
             (State::Empty(_), Some(header)) => Box::new(Active {
                 id,
-                file: self.write_pending(&header, &record)?,
+                file: self.files().stage(Kind::Log, &header, &record)?,
                 path: path(&self.directory, Kind::Log, sequence),
                 sequence,
                 durable: 0,
@@ -507,12 +485,16 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
                 committed_now: commit.now,
                 schema: schema.clone(),
                 checkpoint: None,
+                start: sequence,
+                segment_growth: None,
                 log_growth: None,
             }),
             (State::Loaded(mut active), header) => {
                 if let Some(header) = header {
-                    active.file = self.write_pending(&header, &record)?;
+                    active.file = self.files().stage(Kind::Log, &header, &record)?;
                     active.path = path(&self.directory, Kind::Log, sequence);
+                    active.start = sequence;
+                    active.segment_growth = None;
                     active.publication = Some(Publication::SchemaChange);
                     active.schema = schema.clone();
                 } else {
@@ -529,6 +511,7 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
         };
         if checkpoint.is_none() {
             recovery::record_growth(&mut active.log_growth, commit.now, record.len());
+            recovery::record_growth(&mut active.segment_growth, commit.now, record.len());
         }
         self.state = State::Loaded(active);
         Ok(())
@@ -543,7 +526,8 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
         };
         let sequence = active.sequence;
         if let Some(publication) = active.publication.take() {
-            self.publish_pending(&active.file, &active.path)?;
+            self.files()
+                .publish(Kind::Log, &active.file, &active.path)?;
             match publication {
                 Publication::Create => {
                     let _ = writeln!(
@@ -570,8 +554,58 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
 
     fn log_growth(&self) -> Option<LogGrowth> {
         match &self.state {
-            State::Loaded(active) => active.log_growth,
+            State::Loaded(active) if self.snapshots.is_none() => active.log_growth,
             _ => None,
+        }
+    }
+
+    fn maintain(&mut self, now: u64) -> Result<JournalMaintenance, LoadError> {
+        let (Some(schedule), State::Loaded(active)) = (&mut self.snapshots, &self.state) else {
+            return Ok(JournalMaintenance::Continue);
+        };
+        if active.durable != active.sequence || active.sequence == 0 {
+            return Ok(JournalMaintenance::Continue);
+        }
+        if schedule.check(active.durable)? {
+            return Ok(JournalMaintenance::RepairSnapshot);
+        }
+        let due = active
+            .segment_growth
+            .is_some_and(|growth| schedule.due(growth, now));
+        let closed = !schedule.submitted(active.sequence)
+            && active.start > active.sequence
+            && active
+                .checkpoint
+                .is_none_or(|saved| saved.sequence < active.sequence);
+        if (due || closed) && self.schedule_snapshot(snapshots::Request::Automatic)? {
+            return Ok(JournalMaintenance::RepairSnapshot);
+        }
+        Ok(JournalMaintenance::Continue)
+    }
+
+    fn finish(&mut self) -> Result<JournalMaintenance, LoadError> {
+        if let Some(schedule) = &mut self.snapshots
+            && schedule.finish()?
+        {
+            return Ok(JournalMaintenance::RepairSnapshot);
+        }
+        Ok(JournalMaintenance::Continue)
+    }
+
+    fn request_checkpoint(&mut self) -> Result<CheckpointRequest, LoadError> {
+        let Some(schedule) = &self.snapshots else {
+            return Ok(CheckpointRequest::Snapshot);
+        };
+        if schedule.repairing() {
+            return Ok(CheckpointRequest::Snapshot);
+        }
+        if !matches!(&self.state, State::Loaded(active) if active.sequence == active.durable) {
+            return Err(LoadError::CheckpointPendingSync);
+        }
+        if self.schedule_snapshot(snapshots::Request::Explicit)? {
+            Ok(CheckpointRequest::Snapshot)
+        } else {
+            Ok(CheckpointRequest::Queued)
         }
     }
 
@@ -583,7 +617,38 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
             self.state = State::Loaded(active);
             return Err(JournalError::Unavailable);
         }
-        self.save(&mut active, snapshot)?;
+        let repairing = match &self.snapshots {
+            Some(schedule) if schedule.repairing() => true,
+            Some(_) => {
+                self.state = State::Loaded(active);
+                return Err(JournalError::Unavailable);
+            }
+            None => false,
+        };
+        if repairing
+            || active
+                .checkpoint
+                .is_none_or(|saved| saved.sequence != active.sequence)
+        {
+            let current = self.rollover(&mut active)?;
+            snapshots::save(&self.files(), &active.target(), snapshot)?;
+            if repairing {
+                // The previous generation needs the damaged segment.
+                self.files()
+                    .prune(current.sequence, None, Some(current.log_start))?;
+                if let Some(schedule) = &mut self.snapshots {
+                    schedule.repaired(current);
+                }
+                active.checkpoint = Some(current);
+                active.log_growth = None;
+                snapshots::report(format_args!(
+                    "Repaired journal with live snapshot at sequence {}",
+                    current.sequence
+                ));
+            } else {
+                self.retain(&mut active, current)?;
+            }
+        }
         self.state = State::Loaded(active);
         Ok(())
     }
@@ -628,14 +693,17 @@ impl<L: FileLayer + Send> MigrationJournal for FileJournal<L> {
         } else {
             self.sync_file(file, path)?;
         }
-        // A restored copy may still have dirty data in files other than the active log.
-        for entry in repair
+        // The files needed for recovery may be a restored copy with dirty data.
+        let checkpoint = active.checkpoint;
+        let needed_logs = repair.files.logs.iter().filter(|entry| {
+            entry.path != *path && checkpoint.is_none_or(|saved| entry.sequence >= saved.log_start)
+        });
+        let needed_snapshot = repair
             .files
-            .logs
+            .snapshots
             .iter()
-            .chain(&repair.files.snapshots)
-            .filter(|entry| entry.path != *path)
-        {
+            .filter(|entry| checkpoint.is_some_and(|saved| entry.sequence == saved.sequence));
+        for entry in needed_logs.chain(needed_snapshot) {
             let file = File::open(&entry.path)
                 .map_err(|error| io_error(&entry.path, "open to sync", error))?;
             self.sync_file(&file, &entry.path)?;

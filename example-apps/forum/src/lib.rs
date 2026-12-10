@@ -131,6 +131,27 @@ fn concepts(computing: Computing) -> generated::Concepts {
     }
 }
 
+/// Rebuilds a snapshot under the forum's current schema.
+pub fn rebuild_snapshot(
+    loaded: engine::persistence::LoadedState,
+) -> Result<engine::persistence::Snapshot, engine::persistence::LoadError> {
+    let installed = generated::App::install_store(
+        generated::Initial {},
+        |_| Err(engine::EntropyUnavailable),
+        &generated::Aliases::default(),
+        true,
+    )
+    .map_err(|fault| engine::persistence::LoadError::State {
+        block: "forum".into(),
+        detail: fault.to_string(),
+    })?;
+    installed.store.snapshot_from_loaded(
+        &installed.wire,
+        &generated::App::schema_description(),
+        loaded,
+    )
+}
+
 /// Checks the stored data with the same migrations used at startup.
 pub fn verify_migration(
     loaded: engine::persistence::LoadedState,

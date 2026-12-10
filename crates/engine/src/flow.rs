@@ -374,6 +374,17 @@ impl Store {
         Ok(self)
     }
 
+    /// Checks and exports a replayed store without running application flows.
+    pub fn snapshot_from_loaded(
+        mut self,
+        wire: &WireCx,
+        schema: &SchemaDescription,
+        loaded: LoadedState,
+    ) -> Result<Snapshot, LoadError> {
+        self.restore_state(wire, schema, loaded, &[], &BTreeSet::new())?;
+        self.snapshot(wire)
+    }
+
     fn restore_state(
         &mut self,
         wire: &WireCx,
@@ -482,6 +493,37 @@ impl Store {
             .map_or(Ok(self.memory_sequence), |persistence| {
                 persistence.sync(&self.stopped)
             })
+    }
+
+    /// Maintains persistence at a durable writer boundary.
+    pub fn maintain_journal(&self, now: u64) -> Result<(), Fault> {
+        self.maintain(|journal| journal.maintain(now))
+    }
+
+    /// Finishes persistence while the live store can still repair a closed segment.
+    pub fn finish_journal(&self) -> Result<(), Fault> {
+        self.maintain(|journal| journal.finish())
+    }
+
+    fn maintain(
+        &self,
+        work: impl FnOnce(&mut dyn Journal) -> Result<persistence::JournalMaintenance, LoadError>,
+    ) -> Result<(), Fault> {
+        if let Some(fault) = self.stopped() {
+            return Err(fault.clone());
+        }
+        if let Some(persistence) = &self.persistence {
+            match persistence.maintain(work) {
+                Ok(persistence::JournalMaintenance::Continue) => {}
+                Ok(persistence::JournalMaintenance::RepairSnapshot) => self.checkpoint()?,
+                Err(error) => {
+                    let fault = Fault::persistence(FaultKind::Journal, error);
+                    let _ = self.stopped.set(fault.clone());
+                    return Err(fault);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Checkpoints the committed state after the first commit under the current schema.

@@ -127,7 +127,12 @@ pub fn encode_limited(value: &Value, limit: usize) -> Option<Vec<u8>> {
 
 /// Encodes journal values without losing decimal or integer variants.
 pub fn encode_exact(value: &Value) -> Option<Vec<u8>> {
-    encode_with(value, Encoding::Journal, usize::MAX)
+    encode_exact_limited(value, usize::MAX)
+}
+
+/// Encodes journal values within a byte limit.
+pub fn encode_exact_limited(value: &Value, limit: usize) -> Option<Vec<u8>> {
+    encode_with(value, Encoding::Journal, limit)
 }
 
 /// Encodes inspected journal values with one extra level for the dump envelope.

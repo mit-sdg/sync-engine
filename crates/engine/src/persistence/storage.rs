@@ -336,6 +336,13 @@ impl Persistence {
             .log_growth()
     }
 
+    pub(crate) fn maintain(
+        &self,
+        work: impl FnOnce(&mut dyn Journal) -> Result<super::JournalMaintenance, LoadError>,
+    ) -> Result<super::JournalMaintenance, LoadError> {
+        work(&mut **self.journal.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     pub(crate) fn checkpoint(&self, storage: &[Storage], flow: &Flow) -> Result<(), Fault> {
         if !matches!(self.startup, Startup::Existing) {
             return Err(Fault::persistence(
@@ -343,14 +350,13 @@ impl Persistence {
                 LoadError::CheckpointPendingCommit,
             ));
         }
-        let snapshot = self
-            .snapshot(storage, flow)
-            .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
-        self.journal
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .checkpoint(&snapshot)
-            .map_err(journal_fault)
+        let mut journal = self.journal.lock().unwrap_or_else(PoisonError::into_inner);
+        let fault = |error| Fault::persistence(FaultKind::Journal, error);
+        if journal.request_checkpoint().map_err(fault)? == super::CheckpointRequest::Queued {
+            return Ok(());
+        }
+        let snapshot = self.snapshot(storage, flow).map_err(fault)?;
+        journal.checkpoint(&snapshot).map_err(journal_fault)
     }
 
     pub(crate) fn snapshot(&self, storage: &[Storage], flow: &Flow) -> Result<Snapshot, LoadError> {

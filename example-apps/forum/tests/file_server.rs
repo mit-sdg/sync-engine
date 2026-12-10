@@ -379,6 +379,7 @@ fn checkpoints_at_size_limit_and_exits_on_journal_failure() {
 
     let saved = scratch.data().join("snap-1");
     fs::remove_file(&saved).unwrap();
+    fs::remove_file(scratch.data().join("log-2")).unwrap();
     let blocked = scratch.data().join(".pending");
     fs::create_dir(&blocked).unwrap();
     let mut server = Server::spawn(&scratch, 1, None, OpenMode::Existing);
@@ -418,7 +419,9 @@ fn checkpoints_old_commits_after_a_restart() {
 
 fn wait_for_snapshot(scratch: &Scratch) {
     let deadline = Instant::now() + TEST_DEADLINE;
-    while !scratch.data().join("snap-1").exists() || !scratch.log().contains("writer paused") {
+    while !scratch.data().join("snap-1").exists()
+        || !scratch.log().contains("snapshot saved at sequence 1,")
+    {
         assert!(Instant::now() < deadline, "{}", scratch.log());
         thread::sleep(Duration::from_millis(10));
     }

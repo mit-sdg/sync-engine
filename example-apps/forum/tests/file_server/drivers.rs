@@ -1,3 +1,5 @@
+#[path = "drivers/checkpoints.rs"]
+mod checkpoints;
 #[path = "drivers/exposure.rs"]
 mod exposure;
 #[path = "drivers/mail.rs"]

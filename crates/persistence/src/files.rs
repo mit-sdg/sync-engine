@@ -36,6 +36,7 @@ pub(crate) trait FileLayer {
     fn sync_directory(&self, directory: &Path) -> io::Result<()>;
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Disk;
 
 impl FileLayer for Disk {
@@ -64,6 +65,86 @@ pub(crate) fn sync_directory(layer: &dyn FileLayer, directory: &Path) -> Result<
     layer
         .sync_directory(directory)
         .map_err(|error| io_error(directory, "sync directory", error))
+}
+
+pub(crate) struct Publication<'a> {
+    pub layer: &'a dyn FileLayer,
+    pub directory: &'a Path,
+}
+
+impl Publication<'_> {
+    fn pending(&self, kind: Kind) -> PathBuf {
+        self.directory.join(match kind {
+            Kind::Log => ".pending",
+            Kind::Snapshot => ".snapshot-pending",
+        })
+    }
+
+    pub fn stage(&self, kind: Kind, header: &[u8], data: &[u8]) -> Result<File, JournalError> {
+        let pending = self.pending(kind);
+        match self.layer.remove(&pending) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_error(&pending, "remove", error)),
+        }
+        let mut output = restricted()
+            .read(true)
+            .append(true)
+            .create_new(true)
+            .open(&pending)
+            .map_err(|error| io_error(&pending, "create", error))?;
+        self.layer
+            .write(&mut output, header)
+            .and_then(|()| self.layer.write(&mut output, data))
+            .map_err(|error| io_error(&pending, "write", error))?;
+        Ok(output)
+    }
+
+    pub fn publish(&self, kind: Kind, output: &File, file: &Path) -> Result<(), JournalError> {
+        let pending = self.pending(kind);
+        self.layer
+            .sync_data(output)
+            .map_err(|error| io_error(&pending, "sync data", error))?;
+        self.layer
+            .rename(&pending, file)
+            .map_err(|error| io_error(file, "publish", error))?;
+        sync_directory(self.layer, self.directory)
+    }
+
+    pub fn prune(
+        &self,
+        current: u64,
+        previous: Option<super::Boundary>,
+        log_start: Option<u64>,
+    ) -> Result<(), JournalError> {
+        let catalog = catalog(self.directory)?;
+        let mut removed = false;
+        for file in catalog.snapshots {
+            if file.sequence != current
+                && previous.is_none_or(|previous| file.sequence != previous.sequence)
+            {
+                self.remove(&file.path)?;
+                removed = true;
+            }
+        }
+        // A retired snapshot must stay retired before removing its replay history.
+        if removed {
+            sync_directory(self.layer, self.directory)?;
+        }
+        for file in catalog.logs {
+            if log_start.is_some_and(|start| file.sequence < start) {
+                self.remove(&file.path)?;
+                sync_directory(self.layer, self.directory)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn remove(&self, path: &Path) -> Result<(), JournalError> {
+        self.layer
+            .remove(path)
+            .map_err(|error| io_error(path, "remove", error))
+    }
 }
 
 pub(crate) struct Entry {

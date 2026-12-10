@@ -15,7 +15,8 @@ edits in commits. Recreate version 3 and 4 stores in version 5.
 | `log-N` | Log header and consecutive commit frames starting at sequence N. The active segment may contain only its header. |
 | `snap-N` | Snapshot header and one snapshot frame, both at sequence N. |
 | `LOCK` | Operating-system lock file. The writer locks it before reading and explicitly unlocks it when dropped. |
-| `.pending` | Staging file. Readers ignore it. |
+| `.pending` | Log staging file. Readers ignore it. |
+| `.snapshot-pending` | Snapshot staging file. Readers ignore it. |
 
 Sequence numbers start at 1. File names use unpadded decimal.
 
@@ -179,13 +180,13 @@ the normal schema transition.
 ## Publication and recovery
 
 New files use mode 0600 and a newly created data directory uses 0700,
-subject to the process umask. The writer syncs
-staged data, renames the file into place, and syncs the directory. The first
-log includes the complete creation and startup commit. For an ordinary
-checkpoint at N, the writer publishes `log-(N+1)` before `snap-N`. A
-schema transition has its own segment with a complete checkpoint in its
-first commit. It counts as a checkpoint for retention. The writer rotates a
-segment or saves a checkpoint only when the committed sequence is durable.
+subject to the process umask. Publication syncs the staged file, renames it into
+place, then syncs the directory. The first log includes the complete
+creation and startup commit. At a durable commit boundary N the writer
+publishes `log-(N+1)`. A checkpointer can then replay the closed segments
+through N and publish `snap-N` while the writer continues appending. A
+schema transition synchronously publishes its own segment with a complete
+checkpoint in its first commit. It counts as a checkpoint for retention.
 
 Ordinary appends sync data before the app releases its answer. An encoding
 failure writes nothing and rolls back the flow. An I/O failure stops writes. A commit can survive even when the client received
@@ -195,7 +196,10 @@ honor sync requests.
 Recovery selects the latest valid checkpoint and applies later commits in
 sequence order. The writer retains the two newest checkpoint generations
 and the log needed to replay from the older one. Until there is a second
-checkpoint, it retains the creation log. Before publishing a declared
+checkpoint, it retains the creation log. If a closed segment fails to load
+during checkpointing, the writer publishes a repair snapshot from the live
+durable state. That snapshot replaces the affected generations and their
+logs. Before publishing a declared
 migration, the writer also saves the old generation in the
 `before-migration-<sequence>` directory. This directory is a separate
 journal and remains available after normal checkpoint rotation. Damaged snapshot frames permit

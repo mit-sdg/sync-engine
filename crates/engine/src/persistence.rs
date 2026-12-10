@@ -100,6 +100,19 @@ pub struct LogGrowth {
     pub since: u64,
 }
 
+/// Maintenance requested at a durable writer boundary.
+pub enum JournalMaintenance {
+    Continue,
+    RepairSnapshot,
+}
+
+/// How the journal handles an explicit checkpoint.
+#[derive(PartialEq, Eq)]
+pub enum CheckpointRequest {
+    Queued,
+    Snapshot,
+}
+
 /// The application's synchronous persistence boundary.
 pub trait Journal: Send {
     /// The journal header's store identity, available after load.
@@ -131,6 +144,21 @@ pub trait Journal: Send {
     /// Committed records since the latest snapshot, if tracked and nonempty.
     fn log_growth(&self) -> Option<LogGrowth> {
         None
+    }
+
+    /// Maintains the journal and checks the background checkpointer.
+    fn maintain(&mut self, _now: u64) -> Result<JournalMaintenance, LoadError> {
+        Ok(JournalMaintenance::Continue)
+    }
+
+    /// Finishes outstanding journal work while the live store is available.
+    fn finish(&mut self) -> Result<JournalMaintenance, LoadError> {
+        Ok(JournalMaintenance::Continue)
+    }
+
+    /// Requests a checkpoint at the current durable sequence.
+    fn request_checkpoint(&mut self) -> Result<CheckpointRequest, LoadError> {
+        Ok(CheckpointRequest::Snapshot)
     }
 
     /// Saves the current state at a durability barrier.

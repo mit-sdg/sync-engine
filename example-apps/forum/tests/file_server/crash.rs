@@ -607,7 +607,7 @@ fn crash_rounds(rounds: usize, mut random: u64) {
         .flat_map(|(_, attempts)| attempts)
         .filter(|attempt| attempt.response.is_some())
         .count();
-    let snapshots = scratch.log().matches("Forum snapshot saved").count();
+    let snapshots = scratch.log().matches("snapshot saved at sequence").count();
     assert!(snapshots >= 2, "kill test did not exercise snapshots");
     assert!(
         !scratch.data().join("log-1").exists(),

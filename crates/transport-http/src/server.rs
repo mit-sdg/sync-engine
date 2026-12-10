@@ -159,6 +159,9 @@ fn serve_with_log<A: Served>(
             let mut shutdown = pin!(shutdown);
             let mut signals = pin!(signals);
             let mut accept_retry = pin!(time::sleep(Duration::ZERO));
+            let tick = Duration::from_secs(1);
+            let mut maintenance = time::interval_at(time::Instant::now() + tick, tick);
+            maintenance.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
             (settings.on_listening)(bound, handle.clone());
             let (result, writer_result) = loop {
                 if driver_start.is_err() {
@@ -172,6 +175,7 @@ fn serve_with_log<A: Served>(
                     result = &mut done => {
                         break (Ok(()), Some(result.unwrap_or(Err(ServeError::WriterStopped))));
                     }
+                    _ = maintenance.tick() => handle.maintain(),
                     Some(task) = connections.join_next() => observe_connection(&http.log, task),
                     accepted = async {
                         accept_retry.as_mut().await;

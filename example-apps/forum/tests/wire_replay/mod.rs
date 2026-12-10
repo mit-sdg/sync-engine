@@ -19,6 +19,8 @@ use engine::{
 };
 use serde_json::Value as Json;
 
+#[path = "background.rs"]
+mod background;
 #[path = "direct.rs"]
 mod direct;
 #[path = "http.rs"]
@@ -452,6 +454,7 @@ fn check_replay(fixture: &str, count: usize, known: &[&str]) {
     let steps = steps(&fixture).unwrap();
     check_fixture(&steps, count);
     check_persistence(&steps, known);
+    background::check_fixture_snapshots(&steps, known);
     let differences = http::replay(&steps).unwrap();
     assert_eq!(differences, known, "\n{}", differences.join("\n"));
 }

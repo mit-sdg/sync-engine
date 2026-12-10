@@ -179,6 +179,12 @@ pub trait Served: Sized + Send + Sync + 'static {
     fn sync(&self) -> Result<u64, Fault> {
         Ok(0)
     }
+    fn maintain_journal(&self, _now: u64) -> Result<(), Fault> {
+        Ok(())
+    }
+    fn finish_journal(&self) -> Result<(), Fault> {
+        Ok(())
+    }
     /// The fatal fault that stopped the application, if any.
     fn stopped(&self) -> Option<&Fault> {
         None

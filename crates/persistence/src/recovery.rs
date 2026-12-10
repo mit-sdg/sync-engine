@@ -43,6 +43,7 @@ pub(crate) struct LogRecord {
 #[derive(Clone, Copy)]
 pub(crate) enum Scan {
     State { until: u64 },
+    Closed { until: u64 },
     Inspect { until: u64 },
     Log,
 }
@@ -50,7 +51,7 @@ pub(crate) enum Scan {
 impl Scan {
     fn until(self) -> u64 {
         match self {
-            Self::State { until } | Self::Inspect { until } => until,
+            Self::State { until } | Self::Closed { until } | Self::Inspect { until } => until,
             Self::Log => u64::MAX,
         }
     }
@@ -64,6 +65,8 @@ pub(crate) struct History {
     pub retained: Option<Boundary>,
     base: Option<(JournalLocation, SchemaDescription)>,
     pub active: Option<PathBuf>,
+    pub active_start: u64,
+    pub segment_growth: Option<LogGrowth>,
     pub last: u64,
     pub last_trace: Option<TraceId>,
     pub committed_now: u64,
@@ -179,10 +182,12 @@ pub(crate) fn scan(
     let mut history = History::default();
     let until = scan.until();
     let mut snapshots = BTreeMap::new();
+    let latest = matches!(scan, Scan::State { .. } | Scan::Closed { .. });
     for file in catalog
         .snapshots
         .iter()
-        .take_while(|file| file.sequence <= until)
+        .rev()
+        .filter(|file| file.sequence <= until)
     {
         let sequence = file.sequence;
         let next = sequence
@@ -271,14 +276,23 @@ pub(crate) fn scan(
             next,
             scan,
         );
+        if latest {
+            break;
+        }
     }
 
+    let start = if latest {
+        history.retained.map_or(1, |boundary| boundary.log_start)
+    } else {
+        1
+    };
     let mut previous = None;
     for (index, file) in catalog
         .logs
         .iter()
         .enumerate()
         .take_while(|(_, file)| file.sequence <= until)
+        .filter(|(_, file)| file.sequence >= start)
     {
         if let Some((expected, _)) = &previous {
             if file.sequence < *expected {
@@ -288,7 +302,7 @@ pub(crate) fn scan(
                 return Err(missing_log(directory, *expected, "missing log segment"));
             }
         }
-        let last = index + 1 == catalog.logs.len();
+        let last = index + 1 == catalog.logs.len() && !matches!(scan, Scan::Closed { .. });
         previous = Some(read_log(
             &mut history,
             file,
@@ -375,6 +389,7 @@ fn read_log(
     if file.sequence == 1 && history.base.is_none() {
         history.begin(file.at(0, 1), schema.clone(), scan);
     }
+    history.segment_growth = None;
     let mut first = true;
     let mut synced_through = sequence - 1;
     while sequence <= scan.until() {
@@ -443,6 +458,7 @@ fn read_log(
         if after_checkpoint {
             history.last_trace = Some(commit.trace);
             record_growth(&mut history.log_growth, commit.now, frame.size);
+            record_growth(&mut history.segment_growth, commit.now, frame.size);
         }
         if matches!(scan, Scan::Log | Scan::Inspect { .. }) {
             let edits: Vec<_> = commit
@@ -479,7 +495,15 @@ fn read_log(
             "missing first record in log segment",
         ));
     }
+    if matches!(scan, Scan::Closed { .. }) && reader.has_more() {
+        return Err(file.corrupt(
+            reader.offset,
+            sequence,
+            "data after the closed segment boundary",
+        ));
+    }
     history.active = Some(file.path.clone());
+    history.active_start = file.sequence;
     history.last = sequence - 1;
     Ok((sequence, schema))
 }
