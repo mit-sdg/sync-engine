@@ -2,6 +2,9 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/subscribing.rs"));
 
+use std::cmp::Reverse;
+
+use engine::Ref;
 use values::Boolean;
 
 /// The targets a person follows.
@@ -64,8 +67,9 @@ impl Queries for Subscribing {
 
     fn get_subscribers(&self, tx: &ReadTx<'_>, target: Target) -> Vec<Person> {
         let subscriptions = tx.subscriptions();
-        subscriptions
-            .by_target(target)
+        let mut ids: Vec<_> = subscriptions.by_target(target).collect();
+        ids.sort_unstable_by_key(|&id| Ref::from(id));
+        ids.into_iter()
             .filter_map(|id| subscriptions.get(id))
             .map(|row| *row.user())
             .collect()
@@ -75,15 +79,19 @@ impl Queries for Subscribing {
         let subscriptions = tx.subscriptions();
         let mut rows: Vec<_> = subscriptions
             .by_user(user)
-            .filter_map(|id| subscriptions.get(id))
-            .map(|row| GetSubscriptionsRow {
-                target: *row.target(),
-                subscribed_at: *row.subscribed_at(),
+            .filter_map(|id| {
+                let row = subscriptions.get(id)?;
+                Some((
+                    id,
+                    GetSubscriptionsRow {
+                        target: *row.target(),
+                        subscribed_at: *row.subscribed_at(),
+                    },
+                ))
             })
             .collect();
-        rows.sort_by_key(|row| row.subscribed_at);
-        rows.reverse();
-        rows
+        rows.sort_unstable_by_key(|(id, row)| Reverse((row.subscribed_at, Ref::from(*id))));
+        rows.into_iter().map(|(_, row)| row).collect()
     }
 
     fn is_subscribed(&self, tx: &ReadTx<'_>, user: Person, target: Target) -> Boolean {

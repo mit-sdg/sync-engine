@@ -2,6 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/tracking.rs"));
 
+use engine::Ref;
 use values::Count;
 
 /// Items registered in scopes and their readers' seen marks.
@@ -45,7 +46,7 @@ impl Actions for Tracking {
     }
 
     fn mark_all_seen(&self, tx: &mut Tx<'_>, user: User, scope: Scope) {
-        let registrations: Vec<_> = tx.registrations().by_scope(scope).collect();
+        let registrations = registration_order(tx.registrations().by_scope(scope));
         let mut marks = tx.seen_marks();
         for registration in registrations {
             if marks
@@ -61,8 +62,8 @@ impl Actions for Tracking {
 impl Queries for Tracking {
     fn in_scope(&self, tx: &ReadTx<'_>, scope: Scope) -> Vec<Item> {
         let registrations = tx.registrations();
-        registrations
-            .by_scope(scope)
+        registration_order(registrations.by_scope(scope))
+            .into_iter()
             .filter_map(|id| registrations.get(id))
             .map(|row| *row.item())
             .collect()
@@ -70,10 +71,16 @@ impl Queries for Tracking {
 
     fn get_unread(&self, tx: &ReadTx<'_>, user: User, scope: Scope) -> Vec<Item> {
         let registrations = tx.registrations();
-        unread_registrations(&registrations, &tx.seen_marks(), user, scope)
-            .filter_map(|id| registrations.get(id))
-            .map(|row| *row.item())
-            .collect()
+        registration_order(unread_registrations(
+            &registrations,
+            &tx.seen_marks(),
+            user,
+            scope,
+        ))
+        .into_iter()
+        .filter_map(|id| registrations.get(id))
+        .map(|row| *row.item())
+        .collect()
     }
 
     fn get_unread_count(&self, tx: &ReadTx<'_>, user: User, scope: Scope) -> Count {
@@ -90,4 +97,10 @@ fn unread_registrations<'a>(
     registrations
         .by_scope(scope)
         .filter(move |id| marks.find_by_user_and_registration(&user, id).is_none())
+}
+
+fn registration_order(ids: impl Iterator<Item = RegistrationId>) -> Vec<RegistrationId> {
+    let mut ids: Vec<_> = ids.collect();
+    ids.sort_unstable_by_key(|&id| Ref::from(id));
+    ids
 }

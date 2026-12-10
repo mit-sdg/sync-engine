@@ -33,7 +33,7 @@ fn set_links_replaces_the_ordered_list_and_clear_is_idempotent() {
 }
 
 #[test]
-fn backlinks_list_each_source_in_identity_order_and_clear_all_occurrences() {
+fn backlinks_list_each_source_once_and_clear_all_occurrences() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [guide, first, second] = outside(&mut store).map(Source::bind);
@@ -46,7 +46,9 @@ fn backlinks_list_each_source_in_identity_order_and_clear_all_occurrences() {
         linking.set_links(&mut tx, first, vec![two, three]);
         linking.set_links(&mut tx, second, vec![one, two, two]);
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(linking.get_backlinks(&read, two), [first, second]);
+        let mut backlinks = linking.get_backlinks(&read, two);
+        backlinks.sort_unstable_by_key(|&id| engine::Ref::from(id));
+        assert_eq!(backlinks, [first, second]);
         assert!(linking.get_backlinks(&read, nobody).is_empty());
 
         let mut tx = state.tx(flow).unwrap();
@@ -56,7 +58,9 @@ fn backlinks_list_each_source_in_identity_order_and_clear_all_occurrences() {
 
         linking.set_links(&mut state.tx(flow).unwrap(), second, vec![one, two, two]);
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(linking.get_backlinks(&read, two), [first, second]);
+        let mut backlinks = linking.get_backlinks(&read, two);
+        backlinks.sort_unstable_by_key(|&id| engine::Ref::from(id));
+        assert_eq!(backlinks, [first, second]);
 
         let mut tx = state.tx(flow).unwrap();
         linking.clear_backlinks(&mut tx, two);

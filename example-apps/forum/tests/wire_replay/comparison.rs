@@ -17,10 +17,9 @@ impl Comparison {
         expected: &Json,
         actual: &Value,
         now: u64,
-        unordered: &[(&str, &str)],
-        step: &str,
+        unordered: &[&str],
     ) -> Result<(), String> {
-        self.field(expected, actual, "", now, unordered, step)?;
+        self.field(expected, actual, "", now, unordered)?;
         if !self.interrupted
             && self
                 .identities
@@ -43,8 +42,7 @@ impl Comparison {
         actual: &Value,
         path: &str,
         now: u64,
-        unordered: &[(&str, &str)],
-        step: &str,
+        unordered: &[&str],
     ) -> Result<(), String> {
         let matches = match (expected, actual) {
             (Json::Object(fields), Value::Object(values)) => {
@@ -54,9 +52,7 @@ impl Comparison {
                     let result = actual
                         .required_field(name)
                         .map_err(|error| format!("{nested}: {error}"))
-                        .and_then(|actual| {
-                            self.field(expected, actual, &nested, now, unordered, step)
-                        });
+                        .and_then(|actual| self.field(expected, actual, &nested, now, unordered));
                     if let Err(difference) = result {
                         differences.push(difference);
                     }
@@ -74,8 +70,8 @@ impl Comparison {
                 };
             }
             (Json::Array(expected), Value::List(actual)) if expected.len() == actual.len() => {
-                if unordered.contains(&(step, path)) {
-                    self.multiset(expected, actual, path, now, unordered, step)
+                if unordered.contains(&path) {
+                    self.multiset(expected, actual, path, now, unordered)
                 } else {
                     for (index, (expected, actual)) in expected.iter().zip(actual).enumerate() {
                         self.field(
@@ -84,7 +80,6 @@ impl Comparison {
                             &child(path, &index.to_string()),
                             now,
                             unordered,
-                            step,
                         )?;
                     }
                     true
@@ -125,8 +120,7 @@ impl Comparison {
         actual: &[Value],
         path: &str,
         now: u64,
-        unordered: &[(&str, &str)],
-        step: &str,
+        unordered: &[&str],
     ) -> bool {
         let Some((first, rest)) = expected.split_first() else {
             return true;
@@ -140,7 +134,6 @@ impl Comparison {
                     &child(path, &index.to_string()),
                     now,
                     unordered,
-                    step,
                 )
                 .is_err()
             {
@@ -148,7 +141,7 @@ impl Comparison {
             }
             let mut remaining = actual.to_vec();
             remaining.remove(index);
-            if candidate.multiset(rest, &remaining, path, now, unordered, step) {
+            if candidate.multiset(rest, &remaining, path, now, unordered) {
                 *self = candidate;
                 return true;
             }

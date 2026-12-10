@@ -1,5 +1,7 @@
 include!(concat!(env!("OUT_DIR"), "/linking.rs"));
 
+use std::collections::HashSet;
+
 use engine::{Ref, Sequence};
 
 /// Ordered links between typed sources and targets.
@@ -21,7 +23,9 @@ impl Actions for Linking {
 
     fn clear_backlinks(&self, tx: &mut Tx<'_>, target: Target) {
         let mut sources = tx.sources();
-        for source in matching_sources(sources.by_links(target)) {
+        let mut matching: Vec<_> = matching_sources(sources.by_links(target)).collect();
+        matching.sort_unstable_by_key(|&id| Ref::from(id));
+        for source in matching {
             if let Some(row) = sources.get(source) {
                 let links = sequence(row.links().iter().copied().filter(|&link| link != target));
                 sources.set_links(source, links);
@@ -39,15 +43,13 @@ impl Queries for Linking {
     }
 
     fn get_backlinks(&self, tx: &ReadTx<'_>, target: Target) -> Vec<Source> {
-        matching_sources(tx.sources().by_links(target))
+        matching_sources(tx.sources().by_links(target)).collect()
     }
 }
 
-fn matching_sources(ids: impl Iterator<Item = Source>) -> Vec<Source> {
-    let mut ids: Vec<_> = ids.collect();
-    ids.sort_unstable_by_key(|&id| Ref::from(id));
-    ids.dedup();
-    ids
+fn matching_sources(ids: impl Iterator<Item = Source>) -> impl Iterator<Item = Source> {
+    let mut seen = HashSet::new();
+    ids.filter(move |&id| seen.insert(id))
 }
 
 fn sequence(targets: impl IntoIterator<Item = Target>) -> Sequence<Target> {

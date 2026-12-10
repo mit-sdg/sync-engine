@@ -253,11 +253,13 @@ impl Relations {
         flow: &'a Flow<'_>,
         scope: Key,
     ) -> impl Iterator<Item = Ref> + use<'a> {
-        flow.slot(self.0)
-            .and_then(|graph| graph.members.get(&scope))
-            .into_iter()
-            .flatten()
-            .copied()
+        flow.set_iter(
+            flow.slot(self.0)
+                .and_then(|graph| graph.members.get(&scope))
+                .into_iter()
+                .flatten()
+                .copied(),
+        )
     }
 
     pub(crate) fn by_field<'a>(

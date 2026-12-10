@@ -76,6 +76,8 @@ impl Store {
                 watch_writes: false,
                 now: Time(0),
                 random: 0,
+                #[cfg(debug_assertions)]
+                shuffle_seed: 0,
                 entropy: Some(Box::new(entropy)),
                 _tail: [],
             },
@@ -112,6 +114,7 @@ impl Store {
         if let Some(fault) = self.stopped() {
             return Err(Failure::Fault(fault.clone()));
         }
+        let now = self.read_now(now);
         let mut reading = Transaction {
             slots: Slots {
                 namespace: self.transaction.slots.namespace,
@@ -124,8 +127,10 @@ impl Store {
             reaction_path: Vec::new(),
             #[cfg(debug_assertions)]
             watch_writes: false,
-            now: Time(self.read_now(now)),
+            now: Time(now),
             random: 0,
+            #[cfg(debug_assertions)]
+            shuffle_seed: now,
             entropy: None,
             _tail: [],
         };
@@ -176,6 +181,10 @@ impl Store {
         let flow = &mut *running.0;
         flow.now = Time(now);
         flow.random = seed;
+        #[cfg(debug_assertions)]
+        {
+            flow.shuffle_seed = seed;
+        }
         flow.journal.begin();
         let result = action(flow);
         if let Some(fault) = flow.fault.take() {
@@ -668,6 +677,8 @@ pub struct Transaction<'a, Tail: ?Sized> {
     pub(crate) watch_writes: bool,
     now: Time,
     random: u64,
+    #[cfg(debug_assertions)]
+    shuffle_seed: u64,
     entropy: Option<Entropy>,
     // Callbacks see an unsized view, so they cannot replace the transaction.
     _tail: Tail,
@@ -701,6 +712,25 @@ impl Flow<'_> {
 
     pub fn now(&self) -> Time {
         self.now
+    }
+
+    pub(crate) fn set_iter<I: Iterator>(
+        &self,
+        members: I,
+    ) -> impl Iterator<Item = I::Item> + use<I> {
+        #[cfg(debug_assertions)]
+        {
+            let mut members: Vec<_> = members.collect();
+            let mut seed = self.shuffle_seed;
+            for first in 0..members.len().saturating_sub(1) {
+                let remaining = members.len() - first;
+                let offset = (draw(&mut seed) % remaining as u64) as usize;
+                members.swap(first, first + offset);
+            }
+            members.into_iter()
+        }
+        #[cfg(not(debug_assertions))]
+        members
     }
 
     pub(crate) fn fault(&self, fault: Fault) {
@@ -756,11 +786,7 @@ impl Flow<'static> {
 
     /// A non-cryptographic SplitMix64 draw.
     pub fn random(&mut self) -> u64 {
-        self.random = self.random.wrapping_add(0x9e3779b97f4a7c15);
-        let mut n = self.random;
-        n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
-        n ^ (n >> 31)
+        draw(&mut self.random)
     }
 
     /// Draws secure bytes. A source failure faults the flow and returns zeros.
@@ -818,6 +844,14 @@ impl Flow<'static> {
     pub(crate) fn touched(&mut self, index: usize, relations: Relations) -> &mut Touched {
         touched(&mut self.touched, index, relations)
     }
+}
+
+fn draw(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e3779b97f4a7c15);
+    let mut n = *state;
+    n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
+    n ^ (n >> 31)
 }
 
 fn touched(

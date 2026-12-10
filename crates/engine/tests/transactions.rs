@@ -70,7 +70,9 @@ fn a_refusal_restores_rows_cells_order_indexes_and_flow_randomness() {
             assert_eq!(things.get(first).map(|row| row.0), Some("one"));
             assert!(things.get(failed).is_none());
             assert_eq!(things.iter().collect::<Vec<_>>(), [first, last]);
-            assert_eq!(things.members(THINGS).collect::<Vec<_>>(), [first, last]);
+            let mut members: Vec<_> = things.members(THINGS).collect();
+            members.sort_unstable();
+            assert_eq!(members, [first, last]);
             assert_eq!(
                 things.find_parts(NAME, vec![KeyPart::new(&"one")]),
                 Some(first)

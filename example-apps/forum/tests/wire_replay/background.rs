@@ -15,7 +15,7 @@ pub(super) fn check_fixture_snapshots(steps: &[Step<'_>]) {
         crate::rebuild_snapshot,
     );
     let mut app = start_journal_app(START, SEED, Arc::default(), Some(journal)).unwrap();
-    let differences = replay(steps, "Hosting.Forums~1", &[], |step, now, seed, input| {
+    let differences = replay(steps, "Hosting.Forums~1", |step, now, seed, input| {
         let answer = execute(&mut app, step, now, seed, input);
         oracle.maintain(&app, || app.snapshot().unwrap(), now);
         app.run_after(now, seed);

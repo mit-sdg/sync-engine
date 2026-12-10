@@ -194,7 +194,7 @@ impl Forum {
             })?;
         let mut random = 17_u64;
         let mut restarts = 0;
-        let differences = super::replay(steps, forum, &[], |step, now, _, input| {
+        let differences = super::replay(steps, forum, |step, now, _, input| {
             random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
             if random.is_multiple_of(7) {
                 self.restart()

@@ -83,7 +83,7 @@ fn freed_outside_pages_keep_the_sparse_cutoff_and_count_reservations() {
 }
 
 #[test]
-fn removing_a_page_preserves_reads_iteration_and_snapshot_order_after_rollback() {
+fn removing_a_page_preserves_members_and_snapshot_order_after_rollback() {
     const BLOCK: &str = "Example.Things";
     let mut store = Store::new().unwrap();
     let relations = Relations::new(&mut store, &[THINGS]);
@@ -121,7 +121,9 @@ fn removing_a_page_preserves_reads_iteration_and_snapshot_order_after_rollback()
         assert_eq!(rows.get(first), Some(&1));
         assert_eq!(rows.get(middle).copied(), middle_value);
         assert_eq!(rows.get(last), Some(&3));
-        assert_eq!(rows.iter().collect::<Vec<_>>(), members);
+        let mut actual: Vec<_> = rows.iter().collect();
+        actual.sort_unstable();
+        assert_eq!(actual, members);
         assert_eq!(flow.slot(things.rows).unwrap().allocated_pages(), pages);
     };
     let change = |number, value| Change::Row {

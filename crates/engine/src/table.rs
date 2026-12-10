@@ -357,10 +357,27 @@ impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> TableAccess<T, F> {
         declaration: &'static str,
         id: Ref,
     ) -> impl Iterator<Item = Ref> + '_ {
+        let flow = self.flow.flow();
+        let matches = || {
+            self.table
+                .members
+                .relations
+                .by_field(flow, target_set, declaration, id)
+        };
         self.table
-            .members
-            .relations
-            .by_field(self.flow.flow(), target_set, declaration, id)
+            .order
+            .is_some()
+            .then(matches)
+            .into_iter()
+            .flatten()
+            .chain(
+                self.table
+                    .order
+                    .is_none()
+                    .then(|| flow.set_iter(matches()))
+                    .into_iter()
+                    .flatten(),
+            )
     }
 }
 

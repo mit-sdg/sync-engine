@@ -148,10 +148,9 @@ fn deleting_a_tag_withdraws_all_its_applications_but_preserves_other_tags() {
             .unwrap();
     }
     run(&mut store, 0, |flow| {
-        assert_eq!(
-            Tagging.get_targets(&state.read_tx(flow).unwrap(), tag),
-            [report, memo]
-        );
+        let mut targets = Tagging.get_targets(&state.read_tx(flow).unwrap(), tag);
+        targets.sort_unstable_by_key(|&id| engine::Ref::from(id));
+        assert_eq!(targets, [report, memo]);
     });
     run(&mut store, 0, |flow| {
         Tagging.delete_tag(&mut state.tx(flow).unwrap(), tag)

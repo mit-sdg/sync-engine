@@ -815,11 +815,11 @@ fn optional_unit_and_raw_values_survive_reopening() {
     store
         .read(2, |flow| {
             let read = table.read(flow);
-            let actual: Vec<_> = read
-                .iter()
-                .map(|id| read.get(id).unwrap().clone())
-                .collect();
-            assert_eq!(actual, rows);
+            let actual: Vec<_> = read.iter().map(|id| read.get(id).unwrap()).collect();
+            assert_eq!(actual.len(), rows.len());
+            for row in &rows {
+                assert!(actual.contains(&row), "missing row: {row:?}");
+            }
             Ok::<_, ()>(())
         })
         .unwrap();

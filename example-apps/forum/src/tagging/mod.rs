@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/tagging.rs"));
 
-use engine::{Ref, Sequence};
+use engine::Sequence;
 use values::Name;
 
 /// A tag catalog and ordered applications to targets.
@@ -79,9 +79,7 @@ impl Queries for Tagging {
     }
 
     fn get_targets(&self, tx: &ReadTx<'_>, tag: TagId) -> Vec<Target> {
-        let mut targets: Vec<_> = tx.targets().by_applied(tag).collect();
-        targets.sort_unstable_by_key(|&target| Ref::from(target));
-        targets
+        tx.targets().by_applied(tag).collect()
     }
 
     fn get_by_name(&self, tx: &ReadTx<'_>, name: Name) -> Option<TagId> {

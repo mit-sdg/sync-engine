@@ -118,7 +118,9 @@ fn parameter_rows_keep_origins_apart_and_restore_removed_slots() {
     assert_eq!(
         store.flow(0, 0, |flow| {
             let mut rows = table.tx(flow);
-            assert_eq!(rows.iter().collect::<Vec<_>>(), [a, b, c, foreign]);
+            let mut members: Vec<_> = rows.iter().collect();
+            members.sort_unstable();
+            assert_eq!(members, [a, b, c, foreign]);
             assert!(rows.remove(a));
             rows.set(c, 30);
             assert_eq!(rows.get(a), None);
@@ -130,13 +132,9 @@ fn parameter_rows_keep_origins_apart_and_restore_removed_slots() {
     store
         .flow(0, 0, |flow| {
             let rows = table.read(flow);
-            assert_eq!(
-                rows.iter()
-                    .filter_map(|id| rows.get(id))
-                    .copied()
-                    .collect::<Vec<_>>(),
-                [1, 2, 3, 4]
-            );
+            let mut values: Vec<_> = rows.iter().filter_map(|id| rows.get(id)).copied().collect();
+            values.sort_unstable();
+            assert_eq!(values, [1, 2, 3, 4]);
             Ok::<_, ()>(())
         })
         .unwrap();

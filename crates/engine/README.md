@@ -69,6 +69,10 @@ must be set by commit. A unique lookup with more than one match returns
 lookups such as `read.reviews().by_item(item)` share the promise checks'
 reverse index. They reflect uncommitted edits and roll back with the rows.
 
+Debug builds shuffle set iteration, including stage membership and collection
+field accessors. Write flows use the supplied seed. Shared reads use their
+effective read time. A sequence keeps its stored order.
+
 The store reports faults separately from declared refusals. A dispatcher
 can use `Flow::savepoint` and `undo_to` to discard a refused call's writes
 without clearing a fault or reusing identities. `Reply::from_flow` turns a

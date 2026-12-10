@@ -174,7 +174,9 @@ impl<R: Send + Sync + 'static, T: Eq, K, F: crate::flow::FlowAccess, W>
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.collection().into_iter().flat_map(Set::iter)
+        self.flow
+            .flow()
+            .set_iter(self.collection().into_iter().flat_map(Set::iter))
     }
 }
 
@@ -230,9 +232,9 @@ impl<R: Send + Sync + 'static, K: Eq, V: PairRow, A, F: crate::flow::FlowAccess,
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&K, V::View<'_>)> {
-        self.collection()
-            .into_iter()
-            .flat_map(Pairs::iter)
+        self.flow
+            .flow()
+            .set_iter(self.collection().into_iter().flat_map(Pairs::iter))
             .map(|(key, row)| (key, row.view()))
     }
 }

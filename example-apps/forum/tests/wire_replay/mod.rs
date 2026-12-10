@@ -87,13 +87,21 @@ impl<'a> Step<'a> {
             Operation::Concept(name) => name,
         }
     }
+
+    fn unordered(&self) -> &[&str] {
+        match self.target() {
+            "/links/backlinks" => &["sources"],
+            "/tags/targets" | "/tags/targetsByName" => &["targets"],
+            "Linking._getBacklinks" => &[""],
+            _ => &[],
+        }
+    }
 }
 
 /// Replay keeps actual responses for references, even when a response differs.
 fn replay(
     steps: &[Step<'_>],
     forum: &str,
-    unordered: &[(&str, &str)],
     mut execute: impl FnMut(&Step<'_>, u64, u64, &Value) -> Result<Value, String>,
 ) -> Vec<String> {
     let mut responses = BTreeMap::new();
@@ -105,7 +113,7 @@ fn replay(
             .and_then(|body| adapt_input(body, forum))
             .and_then(|input| execute(step, now, SEED, &input));
         let result = result.and_then(|response| {
-            let diff = comparison.compare(step.response, &response, now, unordered, step.id);
+            let diff = comparison.compare(step.response, &response, now, step.unordered());
             responses.insert(step.id, response);
             diff
         });
@@ -178,9 +186,9 @@ fn replay_uses_actual_responses_and_keeps_running_after_a_mismatch() {
     let fixture = json!([
         {"id": "post", "kind": "send", "target": "/threads/create", "body": {},
          "response": {"post": "uuid#1", "createdAt": "<date>"}},
-        {"id": "reply", "kind": "send", "target": "/threads/reply",
+        {"id": "reply", "kind": "send", "target": "/links/backlinks",
          "body": {"content": "see [[$post.post]]"},
-         "response": {"users": ["uuid#1", "uuid#2"], "stage": "Open"}},
+         "response": {"sources": ["uuid#1", "uuid#2"], "stage": "Open"}},
         {"id": "unknown", "kind": "send", "target": "/threads/get",
          "body": {"conversation": "$reply.missing"},
          "response": {"thread": []}},
@@ -193,23 +201,18 @@ fn replay_uses_actual_responses_and_keeps_running_after_a_mismatch() {
         .iter()
         .map(|step| Step::read(step).unwrap())
         .collect();
-    let differences = replay(
-        &steps,
-        "Hosting.Forums~1",
-        &[("reply", "users")],
-        |step, now, seed, input| {
-            assert_eq!(seed, SEED);
-            Ok(match step.id {
-                "post" => wire(&json!({"post": "Posting.Posts~1", "createdAt": now})),
-                "reply" => {
-                    assert_eq!(*input, wire(&json!({"content": "see [[Posting.Posts~1]]"})));
-                    wire(&json!({"users": ["Posting.Posts~2", "Posting.Posts~1"], "stage": "Open"}))
-                }
-                "forbidden" => support::reply(engine::Reply::Failed("BadInput"))?,
-                other => panic!("unresolved reference unexpectedly reached {other}"),
-            })
-        },
-    );
+    let differences = replay(&steps, "Hosting.Forums~1", |step, now, seed, input| {
+        assert_eq!(seed, SEED);
+        Ok(match step.id {
+            "post" => wire(&json!({"post": "Posting.Posts~1", "createdAt": now})),
+            "reply" => {
+                assert_eq!(*input, wire(&json!({"content": "see [[Posting.Posts~1]]"})));
+                wire(&json!({"sources": ["Posting.Posts~2", "Posting.Posts~1"], "stage": "Open"}))
+            }
+            "forbidden" => support::reply(engine::Reply::Failed("BadInput"))?,
+            other => panic!("unresolved reference unexpectedly reached {other}"),
+        })
+    });
     assert_eq!(
         differences,
         ["unknown (/threads/get): unresolved reference $reply.missing"]
@@ -253,7 +256,6 @@ fn replay_keeps_identities_after_a_different_field_mismatches() {
             ]),
             START,
             &[],
-            "created",
         )
         .unwrap_err();
     assert!(mismatch.starts_with("title:"));
@@ -264,7 +266,6 @@ fn replay_keeps_identities_after_a_different_field_mismatches() {
                 &wire(&json!({"post":"Posting.Posts~2"})),
                 START,
                 &[],
-                "read",
             )
             .is_err()
     );
@@ -375,6 +376,27 @@ fn creation_changes(snapshot: Snapshot) -> Vec<Change> {
         .collect()
 }
 
+fn canonical_response(step: &Step<'_>, mut response: Value) -> Value {
+    let unordered = step.unordered();
+    let sort = |value: &mut Value| {
+        if let Value::List(items) = value {
+            items.sort_by_cached_key(|item| engine::wire::json::encode_exact(item).unwrap());
+        }
+    };
+    match &mut response {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                if unordered.contains(&name.as_str()) {
+                    sort(value);
+                }
+            }
+        }
+        value if unordered.contains(&"") => sort(value),
+        _ => {}
+    }
+    response
+}
+
 fn check_persistence(steps: &[Step<'_>]) {
     let draw = Arc::default();
     let directory = JournalDirectory::new("journal");
@@ -393,12 +415,13 @@ fn check_persistence(steps: &[Step<'_>]) {
     let mut random = 17_u64;
     let mut restarts = 0;
     let mut live = Some(live);
-    let differences = replay(steps, "Hosting.Forums~1", &[], |step, now, seed, input| {
+    let differences = replay(steps, "Hosting.Forums~1", |step, now, seed, input| {
         let mut app = live.take().unwrap();
         let answer = execute(&mut app, step, now, seed, input);
         assert_eq!(
-            answer,
-            execute(&mut uninterrupted, step, now, seed, input),
+            answer.clone().map(|value| canonical_response(step, value)),
+            execute(&mut uninterrupted, step, now, seed, input)
+                .map(|value| canonical_response(step, value)),
             "{}",
             step.id
         );

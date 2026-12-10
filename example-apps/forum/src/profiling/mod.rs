@@ -4,6 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/profiling.rs"));
 
 use std::collections::HashSet;
 
+use engine::Ref;
 use values::{Avatar, Bio, DisplayName, Email, Profile};
 
 /// Profile details keyed by user.
@@ -125,7 +126,7 @@ impl Queries for Profiling {
                 name.starts_with(&prefix).then_some((name, user))
             })
             .collect();
-        matches.sort_by(|a, b| a.0.cmp(&b.0));
+        matches.sort_unstable_by(|a, b| (&a.0, Ref::from(a.1)).cmp(&(&b.0, Ref::from(b.1))));
         matches.into_iter().take(10).map(|(_, user)| user).collect()
     }
 }

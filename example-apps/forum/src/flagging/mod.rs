@@ -56,7 +56,11 @@ impl Queries for Flagging {
         let flags = tx.flags();
         let mut positions = HashMap::new();
         let mut rows: Vec<GetOpenTargetsRow> = Vec::new();
-        for flag in flags.open().filter_map(|id| flags.get(id)) {
+        for flag in flags
+            .iter()
+            .filter_map(|id| flags.get(id))
+            .filter(|flag| flag.stage().kind() == Stage::Open)
+        {
             let target = *flag.target();
             let index = *positions.entry(target).or_insert_with(|| {
                 rows.push(GetOpenTargetsRow {
@@ -74,10 +78,10 @@ impl Queries for Flagging {
     fn get_flags(&self, tx: &ReadTx<'_>, target: Target) -> Vec<GetFlagsRow> {
         let flags = tx.flags();
         flags
-            .by_target(target)
+            .iter()
             .filter_map(|flag| {
                 let row = flags.get(flag)?;
-                Some(GetFlagsRow {
+                (*row.target() == target).then(|| GetFlagsRow {
                     flag,
                     reporter: *row.reporter(),
                     reason: row.reason().clone(),

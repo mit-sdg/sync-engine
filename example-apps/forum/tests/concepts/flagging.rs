@@ -38,12 +38,12 @@ fn flag(
 }
 
 #[test]
-fn flags_read_in_creation_order_and_queue_counts_busiest_first() {
+fn flags_read_in_sequence_order_and_queue_counts_busiest_first() {
     let (mut store, state, [sam, rita], [first, second, third]) = setup();
-    flag(&mut store, &state, sam, third, "spam", 40);
+    let third_flag = flag(&mut store, &state, sam, third, "spam", 40);
     let id = flag(&mut store, &state, sam, first, "spam", 40);
     let next = flag(&mut store, &state, rita, first, "off-topic", 50);
-    flag(&mut store, &state, sam, second, "spam", 60);
+    let second_flag = flag(&mut store, &state, sam, second, "spam", 60);
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         let flags = Flagging
@@ -78,6 +78,25 @@ fn flags_read_in_creation_order_and_queue_counts_busiest_first() {
             .map(|row| (row.target, row.count.0))
             .collect::<Vec<_>>();
         assert_eq!(queue, [(first, 2), (third, 1), (second, 1)]);
+    });
+    run(&mut store, 0, |flow| {
+        let mut tx = state.tx(flow).unwrap();
+        let mut flags = tx.flags();
+        assert!(flags.move_before(second_flag, third_flag));
+        assert!(flags.move_before(next, id));
+        let read = state.read_tx(flow).unwrap();
+        let flags: Vec<_> = Flagging
+            .get_flags(&read, first)
+            .into_iter()
+            .map(|row| row.flag)
+            .collect();
+        assert_eq!(flags, [next, id]);
+        let queue: Vec<_> = Flagging
+            .get_open_targets(&read)
+            .into_iter()
+            .map(|row| (row.target, row.count.0))
+            .collect();
+        assert_eq!(queue, [(first, 2), (second, 1), (third, 1)]);
     });
 }
 

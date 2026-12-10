@@ -113,6 +113,109 @@ fn reservations_allow_cycles_and_a_failed_flow_does_not_publish_its_identity() {
         .unwrap();
 }
 
+#[cfg(debug_assertions)]
+#[test]
+fn sets_follow_the_flow_seed_and_sequences_follow_their_stored_order() {
+    let mut store = Store::new().unwrap();
+    let state = State::new(&mut store).unwrap();
+    let labels = engine::Origin::new(&mut store).unwrap();
+    let (label, tasks, parts, markers) = store
+        .startup(0, 0, |flow| {
+            let label = Label::bind(labels.allocate(flow)?);
+            let mut tx = state.tx(flow)?;
+            let tasks = [1, 2].map(|priority| tx.tasks().append(task(priority, None)));
+            let [first, second] = tasks;
+            tx.root_task().set(first);
+            assert!(tx.tasks().move_before(second, first));
+            let parts = [1, 2].map(|code| {
+                tx.parts().add(Part {
+                    code: Code(code),
+                    readiness: PartReadiness::Ready,
+                })
+            });
+            for (index, (task, part)) in tasks.into_iter().zip(parts).enumerate() {
+                tx.flagged_tasks().add(task);
+                assert!(tx.defaults_parts().add(part));
+                assert!(tx.task_parts(first).set(
+                    part,
+                    TaskPart {
+                        step: Step(index as u64),
+                    }
+                ));
+                tx.task_trail(first).append(task);
+            }
+            assert_eq!(tx.parts().iter().collect::<Vec<_>>(), [parts[1], parts[0]]);
+            let markers = [0, 1].map(|_| tx.markers().add(Marker { label }));
+            Ok::<_, Fault>((label, tasks, parts, markers))
+        })
+        .unwrap();
+
+    let check = |flow: &engine::Flow<'_>, reverse: bool| {
+        let read = state.read_tx(flow).unwrap();
+        let [first, second] = tasks;
+        let (mut expected_tasks, mut expected_parts, mut expected_markers) =
+            (tasks, parts, markers);
+        if reverse {
+            expected_tasks.reverse();
+            expected_parts.reverse();
+            expected_markers.reverse();
+        }
+        assert_eq!(read.parts().iter().collect::<Vec<_>>(), expected_parts);
+        assert_eq!(read.parts().ready().collect::<Vec<_>>(), expected_parts);
+        assert_eq!(read.tasks().done().collect::<Vec<_>>(), expected_tasks);
+        assert_eq!(
+            read.flagged_tasks().iter().collect::<Vec<_>>(),
+            expected_tasks
+        );
+        assert_eq!(
+            read.defaults_parts().iter().copied().collect::<Vec<_>>(),
+            expected_parts
+        );
+        assert_eq!(
+            read.task_parts(first)
+                .iter()
+                .map(|(&part, _)| part)
+                .collect::<Vec<_>>(),
+            expected_parts
+        );
+        assert_eq!(
+            read.markers().by_label(label).collect::<Vec<_>>(),
+            expected_markers
+        );
+        assert_eq!(read.tasks().iter().collect::<Vec<_>>(), [second, first]);
+        assert_eq!(
+            read.task_trail(first).iter().copied().collect::<Vec<_>>(),
+            tasks
+        );
+    };
+
+    let first_draw = store
+        .flow(0, 0, |flow| {
+            check(flow, true);
+            Ok::<_, ()>(flow.random())
+        })
+        .unwrap();
+    store
+        .flow(0, 0, |flow| {
+            assert_eq!(flow.random(), first_draw);
+            check(flow, true);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    store
+        .flow(0, 2, |flow| {
+            check(flow, false);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    store
+        .read(1, |flow| {
+            check(flow, true);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+}
+
 #[test]
 fn reverse_indexes_guard_a_referenced_set_member_and_stage() {
     let mut store = Store::new().unwrap();
