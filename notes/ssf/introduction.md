@@ -60,10 +60,10 @@ an identity other concepts hold.
 record. Startup initializes it before the first request; if it's still missing,
 the app doesn't start. `an optional Limits` allows zero or one.
 
-A singleton can also be a subset. The forum's Hosting declares `a set of
-Forums` and `a Hosted Forum`: exactly one forum is the hosted one from startup
-on. That names one member; it doesn't limit `Forums` to one member, which is
-up to the actions.
+A singleton can also be a subset. In the forum, Hosting declares `a set of
+Forums` and `a Hosted Forum`. From startup on, exactly one forum is the hosted
+one. That names a single member; it doesn't limit `Forums` itself. Limiting
+`Forums` to one member is up to the actions.
 
 ## 3. Classifications
 
@@ -167,11 +167,11 @@ dismisses a flag, the reporter can flag the same target again, and the dismissed
 flags stay.
 
 A key counts only when all of its fields are present, so two flags without a
-reporter never collide. The promise holds for the state a request leaves when
-it commits; a lookup made while two rows briefly share a key (in the middle of
-swapping two values) faults. Values are compared with their value type's own
-equality, so if `Username` ignores case, `Ada` and `ada` are the same key while
-each account still shows its name as typed.
+reporter never collide. Uniqueness holds for the state a request leaves when it
+commits. Two rows can briefly share a key (for example, while swapping two
+values), though a lookup made while the duplicate exists faults. Values are
+compared with their value type's own equality. If `Username` ignores case, `Ada`
+and `ada` are the same key, while each account still shows its name as typed.
 
 In the forum, every `unique` line except one is a key on a set, and Flagging's
 is the only policy. Leaving a policy rule to the actions alone would lose the
@@ -197,16 +197,16 @@ state
     an applied seq of Tag
 ```
 
-`Target` is a parameter, so `Targets` holds outside identities: every target
-that Tagging's state mentions has a row there (commit check 1), here with its
-applied tags in order, possibly none. Each row is keyed by the target's
-identity, so no new identity is created and finding a target's row needs no
-index. Writing `a seq of TagLists with a unique Target` instead would give each
-list an unused identity and require an index to find it.
+`Target` is a parameter, so `Targets` holds outside identities. Every target
+that Tagging's state mentions has a row there (commit check 1), with its applied
+tags in order, possibly none. Each row is keyed by the target's identity, so no
+new identity is created and finding a target's row needs no index. Writing
+`a seq of TagLists with a unique Target` instead would give each list an unused
+identity and require an index to find it.
 
-Because every target the state mentions is in `Targets`, a required field on it
-applies to all of them. If only some targets have a value, put it on a named
-subset (`a set of Rated Targets with a Rating`).
+Because every target the state mentions is in `Targets`, a required field on
+`Targets` applies to all of them. If only some targets have a value, put the
+field on a named subset (`a set of Rated Targets with a Rating`).
 
 **A relationship that can grow without bound gets its own set.**
 
@@ -276,41 +276,44 @@ Derived values (an average, a count) belong in queries rather than state.
 
 ## 8. What SSF doesn't promise
 
-The four commit checks are everything the engine promises about state. Some
-rules come up often and stay with the actions (with a `Rule:` line for
-readers):
+The four commit checks are all the engine promises about state. Several common
+rules stay with the actions, with a `Rule:` line for readers.
 
 - **A reference that must share an owner.** In `a set of ReadPositions with a
-  User, a Room, a lastRead Message`, the message can belong to another room.
-- **Ranges that must not overlap.** Reservations of one room for 10:00 to 12:00
-  and 11:00 to 13:00 satisfy every declaration.
-- **Counts and quorums.** "Approved after two of three approvers sign" is an
-  action deciding when to move a request to Approved. A stage's fields go away
-  when a member leaves the stage, so signatures that must outlive Pending
-  belong outside it.
+  User, a Room, a lastRead Message`, nothing stops the message from belonging
+  to a different room.
+- **Ranges that must not overlap.** Two reservations for the same room, from
+  10:00 to 12:00 and from 11:00 to 13:00, satisfy every declaration.
+- **Counts and quorums.** "Approved after two of three approvers sign" is up
+  to an action deciding when to move a request to Approved. Because a stage's
+  fields go away when a member leaves that stage, signatures that must outlive
+  Pending belong outside it.
 - **The shape of a graph.** Nothing stops a version from being its own
-  ancestor, or a reply's parent from sitting in another conversation. Actions
+  ancestor, or a reply's parent from being in another conversation. Actions
   keep a tree a tree, for example by only ever attaching to existing nodes.
-- **Sums that must balance.** Each posting of a ledger transfer can be valid
-  while the transfer doesn't sum to zero.
-- **A list without repeats.** A ranked ballot's `a choices seq of Candidate`
-  can name a candidate twice.
-- **One subset inside another.** If every trusted user must be verified, the
-  actions keep it; revoking verification while trust stays commits.
+- **Sums that must balance.** Every posting in a ledger transfer can be valid
+  even if the transfer as a whole doesn't sum to zero.
+- **A list without repeats.** In a ranked ballot, `a choices seq of Candidate`
+  can list the same candidate twice.
+- **One subset inside another.** If every trusted user must also be verified,
+  the actions have to maintain that rule. Revoking verification without
+  removing trust will still commit.
 - **Identities for computed things.** The occurrences of a recurring event
   have no identity until a concept stores them.
 
 Two small extensions would cover the most common of these: a reference that
-must share an owner with another field, and uniqueness across several stages
-of one classification (at most one Held or Confirmed reservation per room and
-slot). We're leaving both out to keep SSF minimal yet useful, and would add
-one only if real concepts keep needing it.
+must share an owner with another field, and uniqueness across several stages of
+one classification (at most one Held or Confirmed reservation per room and
+slot). We're leaving both out to keep SSF minimal yet useful, and we'd add one
+only if real concepts keep needing it.
 
 ## 9. Tempting mistakes
 
-These come from commons' concepts, written before the current rules.
+These examples come from concepts in commons, written before the current rules
+existed.
 
-**Separate subsets for states that exclude each other.** Commons' Flagging has
+**Separate subsets for states that exclude each other.** In commons, Flagging
+declares
 
 ```text
 a set of Open Reports
@@ -318,16 +321,16 @@ a set of Upheld Reports
 a set of Dismissed Reports
 ```
 
-and nothing stops a report from being Upheld and Dismissed at once. Publishing
-says the same kind of thing in prose ("Rule: every edition is in exactly one of
-open or closed"). A classification makes "exactly one" part of the structure:
-`a Stage that is Open, Upheld, or Dismissed`.
+Written this way, nothing stops a report from being Upheld and Dismissed at the
+same time. Publishing states the same kind of rule in prose ("Rule: every
+edition is in exactly one of open or closed"). A classification builds "exactly
+one" into the structure: `a Stage that is Open, Upheld, or Dismissed`.
 
-**A state hidden in a value.** Commissioning has `a status String` with "Rule:
-status is exactly one of prepared, declined, accepted, completed, failed", and
-"an empty preparation account prepares work; a nonempty account declines it".
-The states, and the data each one has, belong in a classification with stage
-fields:
+**A state hidden in a value.** Commissioning uses `a status String` with "Rule:
+status is exactly one of prepared, declined, accepted, completed, failed". It
+also writes "an empty preparation account prepares work; a nonempty account
+declines it". A classification with stage fields expresses both the states and
+the data each one holds:
 
 ```text
 a Stage that is Prepared, Declined, Accepted, Completed, or Failed
@@ -336,13 +339,14 @@ a set of Accepted Commissions with
   an acceptedAt Time
 ```
 
-**An optional field that stands for a stage.** Publishing's `an optional
-closedAt Date` means "closed", and Commissioning's `an optional acceptedAt
-Date` means "accepted". As a stage field (`a set of Closed Editions with a
-closedAt Time`), it is required in the stage and absent outside it, checked at
-every commit.
+**An optional field that stands for a stage.** In Publishing, `an optional
+closedAt Date` means "closed", and in Commissioning, `an optional acceptedAt
+Date` means "accepted". Written as a stage field (`a set of Closed Editions
+with a closedAt Time`), the field is required in that stage and absent outside
+it, and the engine checks that at every commit.
 
-**A new identity for data about an outside member.** Commons' Profiling has
+**A new identity for data about an outside member.** In commons, Profiling
+declares
 
 ```text
 a set of Profiles with
@@ -353,26 +357,27 @@ a set of Profiles with
 Rule: each user has at most one profile.
 ```
 
-which gives each profile an identity nothing needs and keeps "at most one" in
-prose. Fields on the parameter's set say it in the structure: `a set of Users
-with a DisplayName, a Bio`. Tagging's `Tagged` entries, one per target, are the
-same case.
+That gives each profile an identity nothing needs and leaves "at most one" in
+prose. Putting the fields on the parameter's set expresses the same thing in
+the structure: `a set of Users with a DisplayName, a Bio`. Tagging's `Tagged`
+entries, one per target, are the same case.
 
 **A stored value that can be computed.** Conversing stores `a depth Number`
 next to `an optional parent Node`, with a rule that a reply is one level deeper
-than its parent. Every action that adds or moves a node must keep the depth
-right. A query can compute it instead.
+than its parent. Every action that adds or moves a node then has to keep the
+depth in sync. A query can compute it instead.
 
-**Primitives.** `a reason String`, `a createdAt Date`, and `a successful Flag`
-say how a value is stored, not what it means. A value type (`Reason`, `Time`)
-lets the implementation choose the representation and the equality, and a
-yes-or-no fact is usually a plain subset (`a set of Successful Receipts`).
+**Primitives.** Fields like `a reason String`, `a createdAt Date`, and `a
+successful Flag` say how a value is stored rather than what it means. A value
+type (`Reason`, `Time`) lets the implementation choose the representation and
+equality. A yes-or-no fact is usually a plain subset (`a set of Successful
+Receipts`).
 
-**An identity used as a credential.** Commons' Sessioning has no token: the
-browser sends the session's own identity. Identities are permanent and
-sequential on the wire, so a client can guess them. A credential is a value
-(`a unique Token`), which can be replaced without changing the identity other
-concepts hold.
+**An identity used as a credential.** In commons, Sessioning has no token, so
+the browser sends the session's own identity. Because identities are permanent
+and sequential on the wire, a client can guess them. Making the credential a
+value (`a unique Token`) lets you replace it without changing the identity
+other concepts hold.
 
 ## 10. SSF as relations
 
