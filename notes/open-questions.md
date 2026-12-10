@@ -47,7 +47,7 @@ These go into the SSF proposal as open questions.
   the specification format and the Rust interface.
 - **Guidance for other choices, and the proposed warning** for a
   classification input whose stage needs fields the action does not take
-  (see "Classifications in signatures" in [Classifications](ssf/05-classifications.md)).
+  (see "Classifications in signatures" in [Classifications](ssf/introduction.md)).
 - **Wire casing of multi-word classification values** (`"inreview"` or
   `"in_review"`). *Port note (2026-12-07):* the generated wire codec writes value names as declared (`Upheld`); commons sends lowercase (`upheld`) and uppercase (`PUBLISHED`) in different places. The forum's fixture replay maps them at the edge until this is decided with the server piece.
 
@@ -65,7 +65,7 @@ These go into the SSF proposal as open questions.
 - **Reactions that match on a value** (`direction: Up`) or respond to either of
   two actions. This belongs with compositions.
 - **Creating members on the client, and retries:** request keys for idempotent
-  creation, and client-side temporary references (see [Identities](ssf/08-identities.md)).
+  creation, and client-side temporary references (see [Identities](ssf/introduction.md)).
 
 ## Engine and operations
 

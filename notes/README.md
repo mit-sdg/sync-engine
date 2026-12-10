@@ -7,7 +7,7 @@ decided, one piece at a time.
 
 | Path | What it holds |
 | --- | --- |
-| [ssf/](ssf/) | The agreed design for concepts and their state (SSF), one file per topic. Start with [ssf/README.md](ssf/README.md). |
+| [ssf/](ssf/) | The agreed design for concepts and their state (SSF): [introduction.md](ssf/introduction.md), the proposal and source of truth, and [examples.md](ssf/examples.md), its complete example concepts. |
 | [spec/](spec/) | The specification format: the `.concept` file, actions, and queries. |
 | [compositions/](compositions/) | How an application connects its concepts (`.sync` files), one piece at a time. Start with [compositions/README.md](compositions/README.md). |
 | [open-questions.md](open-questions.md) | Everything still undecided, with current thinking, grouped by area. |
