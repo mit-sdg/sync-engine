@@ -13,7 +13,8 @@ fn main() -> ExitCode {
 }
 
 fn generate() -> Result<(), String> {
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let manifest =
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").map_err(|error| error.to_string())?);
     let out = PathBuf::from(env::var("OUT_DIR").map_err(|error| error.to_string())?);
     let fixtures = manifest.join("../../fixtures");
     codegen::build_app(

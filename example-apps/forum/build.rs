@@ -4,9 +4,10 @@ use std::{env, path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
     let result = env::var("OUT_DIR")
+        .and_then(|out| Ok((out, env::var("CARGO_MANIFEST_DIR")?)))
         .map_err(|error| error.to_string())
-        .and_then(|out| {
-            let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        .and_then(|(out, manifest)| {
+            let manifest = PathBuf::from(manifest);
             let app = manifest.join("app");
             let out = PathBuf::from(out);
             codegen::build_app(
