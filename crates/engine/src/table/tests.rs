@@ -1,6 +1,8 @@
 use super::*;
 use crate::Failure;
 
+mod paged;
+
 const THINGS: Key = Key::new("Things");
 
 fn table(store: &mut Store, source: TableSource) -> Table<u64> {

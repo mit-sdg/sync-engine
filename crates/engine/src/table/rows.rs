@@ -8,20 +8,106 @@ pub(super) enum Entry<T> {
 }
 
 type Origin = (u32, u32);
-type Slots<T> = Vec<Option<Entry<T>>>;
+
+const PAGE_SIZE: usize = 1024;
 
 pub(super) struct Rows<T> {
     owned: Option<Origin>,
-    local: Slots<T>,
-    outside: BTreeMap<Origin, Slots<T>>,
+    local: Pages<T>,
+    outside: BTreeMap<Origin, Pages<T>>,
     sparse: BTreeMap<Ref, Entry<T>>,
+}
+
+struct Pages<T> {
+    directory: Vec<Option<Page<T>>>,
+    dense_len: usize,
+}
+
+struct Page<T> {
+    slots: Box<[Option<Entry<T>>; PAGE_SIZE]>,
+    occupied: u16,
+}
+
+impl<T> Default for Pages<T> {
+    fn default() -> Self {
+        Self {
+            directory: Vec::new(),
+            dense_len: 0,
+        }
+    }
+}
+
+impl<T> Pages<T> {
+    fn get(&self, index: usize) -> Option<&Entry<T>> {
+        let page = self.directory.get(index / PAGE_SIZE)?.as_ref()?;
+        page.slots[index % PAGE_SIZE].as_ref()
+    }
+
+    fn allocated(&self) -> impl Iterator<Item = (usize, &Page<T>)> {
+        self.directory
+            .iter()
+            .enumerate()
+            .filter_map(|(number, page)| Some((number, page.as_ref()?)))
+    }
+
+    fn page_for_write(&mut self, index: usize) -> Option<&mut Option<Page<T>>> {
+        // Use the previous high-water mark even after freeing pages.
+        if index.saturating_sub(self.dense_len) >= PAGE_SIZE {
+            return None;
+        }
+        let len = index.checked_add(1)?;
+        let number = index / PAGE_SIZE;
+        if number >= self.directory.len() {
+            self.directory
+                .try_reserve(number + 1 - self.directory.len())
+                .ok()?;
+            self.directory.resize_with(number + 1, || None);
+        }
+        let page = &mut self.directory[number];
+        if page.is_none() {
+            let mut slots = Vec::new();
+            slots.try_reserve_exact(PAGE_SIZE).ok()?;
+            slots.resize_with(PAGE_SIZE, || None);
+            *page = Some(Page {
+                slots: slots.into_boxed_slice().try_into().ok()?,
+                occupied: 0,
+            });
+        }
+        self.dense_len = self.dense_len.max(len);
+        Some(page)
+    }
+
+    fn replace(
+        &mut self,
+        index: usize,
+        entry: Option<Entry<T>>,
+    ) -> Result<Option<Entry<T>>, Entry<T>> {
+        let page = if entry.is_some() {
+            self.page_for_write(index)
+        } else {
+            self.directory.get_mut(index / PAGE_SIZE)
+        };
+        if let Some(page) = page
+            && let Some(allocated) = page
+        {
+            let present = u16::from(entry.is_some());
+            let old = mem::replace(&mut allocated.slots[index % PAGE_SIZE], entry);
+            allocated.occupied = allocated.occupied + present - u16::from(old.is_some());
+            if allocated.occupied == 0 {
+                *page = None;
+            }
+            Ok(old)
+        } else {
+            entry.map_or(Ok(None), Err)
+        }
+    }
 }
 
 impl<T> Rows<T> {
     pub(super) fn new(owned: Option<Ref>) -> Self {
         Self {
             owned: owned.map(origin),
-            local: Vec::new(),
+            local: Pages::default(),
             outside: BTreeMap::new(),
             sparse: BTreeMap::new(),
         }
@@ -29,21 +115,23 @@ impl<T> Rows<T> {
 
     pub(super) fn get(&self, id: Ref) -> Option<&Entry<T>> {
         let origin = origin(id);
-        let slots = if self.owned == Some(origin) {
+        let pages = if self.owned == Some(origin) {
             Some(&self.local)
         } else {
             self.outside.get(&origin)
         };
-        slots
-            .and_then(|slots| slots.get(index(id)?))
-            .and_then(Option::as_ref)
+        pages
+            .and_then(|pages| pages.get(index(id)?))
             .or_else(|| self.sparse.get(&id))
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.sparse.is_empty()
-            && self.local.iter().all(Option::is_none)
-            && self.outside.values().flatten().all(Option::is_none)
+            && self.local.allocated().next().is_none()
+            && self
+                .outside
+                .values()
+                .all(|pages| pages.allocated().next().is_none())
     }
 
     pub(super) fn ids(&self) -> Vec<Ref> {
@@ -52,20 +140,25 @@ impl<T> Rows<T> {
             .iter()
             .map(|origin| (origin, &self.local))
             .chain(&self.outside);
-        let mut ids: Vec<_> = dense
-            .flat_map(|(&(namespace, origin), slots)| {
-                slots.iter().enumerate().filter_map(move |(index, entry)| {
-                    entry.as_ref()?;
-                    let number = u64::try_from(index).ok()?.checked_add(1)?;
-                    Some(Ref {
-                        namespace,
-                        origin,
-                        number,
-                    })
-                })
-            })
-            .chain(self.sparse.keys().copied())
-            .collect();
+        let mut ids = Vec::new();
+        for (&(namespace, origin), pages) in dense {
+            for (number, page) in pages.allocated() {
+                let start = number * PAGE_SIZE;
+                for (offset, entry) in page.slots.iter().enumerate() {
+                    if entry.is_some()
+                        && let Ok(index) = u64::try_from(start + offset)
+                        && let Some(number) = index.checked_add(1)
+                    {
+                        ids.push(Ref {
+                            namespace,
+                            origin,
+                            number,
+                        });
+                    }
+                }
+            }
+        }
+        ids.extend(self.sparse.keys().copied());
         ids.sort_unstable();
         ids
     }
@@ -78,28 +171,30 @@ impl<T> Rows<T> {
             return Some(old);
         }
         let origin = origin(id);
-        let slots = if self.owned == Some(origin) {
+        let pages = if self.owned == Some(origin) {
             &mut self.local
         } else if entry.is_some() {
             self.outside.entry(origin).or_default()
         } else {
             self.outside.get_mut(&origin)?
         };
-        if let Some(index) = index(id) {
-            if let Some(slot) = slots.get_mut(index) {
-                return mem::replace(slot, entry);
-            }
-            // A far-away identity must not force allocation for every intervening slot.
-            if entry.is_some()
-                && index - slots.len() < 1024
-                && slots.try_reserve(index - slots.len() + 1).is_ok()
-            {
-                slots.resize_with(index, || None);
-                slots.push(entry);
-                return None;
-            }
+        match index(id) {
+            Some(index) => match pages.replace(index, entry) {
+                Ok(old) => old,
+                Err(entry) => self.sparse.insert(id, entry),
+            },
+            None => self.sparse.insert(id, entry?),
         }
-        self.sparse.insert(id, entry?)
+    }
+
+    #[cfg(test)]
+    pub(super) fn allocated_pages(&self) -> usize {
+        self.local.allocated().count()
+            + self
+                .outside
+                .values()
+                .map(|pages| pages.allocated().count())
+                .sum::<usize>()
     }
 }
 
