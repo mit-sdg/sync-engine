@@ -306,9 +306,9 @@ to be designed with the board before it is built:
    requests, and each transport serves only the requests it lists
    ([design](10-effects-and-drivers.md), [task](tasks/drivers.md)).
    Built and reviewed 2026-12-09: the forum expires sessions through
-   `Timing` and delivers mail through a driver. Next: concurrent mail
-   delivery ([task](tasks/mail-concurrency.md)), since one send at a time
-   falls behind the benchmark.
+   `Timing` and delivers mail through a driver; concurrent mail delivery
+   ([task](tasks/mail-concurrency.md)) built 2026-12-10, keeping up with
+   the benchmark's mail.
 2. **Safe retries and offline creation:** request keys and temporary
    references (designed in `../ssf/08-identities.md`, "Deferred").
    *Decided 2026-12-09 with the board (round 31):* request keys now
