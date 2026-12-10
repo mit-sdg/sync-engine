@@ -21,7 +21,6 @@ state
     a unique Item
     a home Category
 
-  Rule: Categorizing neither creates nor validates items.
 
 actions
   createCategory(Name, Description) : (Category)
@@ -31,14 +30,14 @@ actions
   ensureCategory(Name, Description) : (Category)
     Returns the category with the exact name without changing it, or creates it.
 
-  renameCategory(Category, Name) : (Category)
+  renameCategory(Category, Name)
     Changes the category's name without changing its contents.
     refuses CategoryAlreadyExists when another category already has the exact name
 
-  assign(Item, Category) : (Item)
+  assign(Item, Category)
     Sets the item's home, replacing any prior home without moving the membership.
 
-  unassign(Item) : (Item)
+  unassign(Item)
     Removes the item's membership.
     refuses ItemNotCategorized when the item has no home
 

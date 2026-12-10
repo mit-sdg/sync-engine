@@ -1,0 +1,351 @@
+{"concepts": [
+  ["Authenticating","Authenticating"],
+  ["Bookmarking","Bookmarking"],
+  ["Categorizing","Categorizing"],
+  ["Conversing","Conversing"],
+  ["Flagging","Flagging"],
+  ["Formatting","Formatting"],
+  ["Hosting","Hosting"],
+  ["Linking","Linking"],
+  ["Locking","Locking"],
+  ["Mailing","Mailing"],
+  ["Notifying","Notifying"],
+  ["Pinning","Pinning"],
+  ["Posting","Posting"],
+  ["Profiling","Profiling"],
+  ["Reacting","Reacting"],
+  ["Resolving","Resolving"],
+  ["Revising","Revising"],
+  ["Roling","Roling"],
+  ["Sessioning","Sessioning"],
+  ["Subscribing","Subscribing"],
+  ["Tagging","Tagging"],
+  ["Timing","Timing"],
+  ["Tracking","Tracking"],
+  ["Trashing","Trashing"]
+], "normalizations": [
+  ["Authenticating.Username",1],
+  ["Authenticating.PasswordVerifier",1],
+  ["Bookmarking.Time",1],
+  ["Categorizing.Name",1],
+  ["Categorizing.Description",1],
+  ["Conversing.Time",1],
+  ["Conversing.Depth",1],
+  ["Flagging.Reason",1],
+  ["Flagging.Time",1],
+  ["Formatting.Source",1],
+  ["Formatting.Rendered",1],
+  ["Locking.Time",1],
+  ["Mailing.Recipient",1],
+  ["Mailing.Subject",1],
+  ["Mailing.Text",1],
+  ["Mailing.Html",1],
+  ["Mailing.Time",1],
+  ["Mailing.Generation",1],
+  ["Mailing.Count",1],
+  ["Mailing.FailureReason",1],
+  ["Notifying.Kind",1],
+  ["Notifying.Time",1],
+  ["Pinning.Priority",1],
+  ["Pinning.Time",1],
+  ["Posting.Content",1],
+  ["Posting.Time",1],
+  ["Profiling.DisplayName",1],
+  ["Profiling.Bio",1],
+  ["Profiling.Avatar",1],
+  ["Profiling.Email",1],
+  ["Reacting.Kind",1],
+  ["Reacting.Time",1],
+  ["Resolving.Time",1],
+  ["Revising.Number",1],
+  ["Revising.Content",1],
+  ["Revising.Time",1],
+  ["Roling.Name",1],
+  ["Roling.Capability",1],
+  ["Sessioning.Token",1],
+  ["Sessioning.Time",1],
+  ["Sessioning.Duration",1],
+  ["Subscribing.Time",1],
+  ["Tagging.Name",1],
+  ["Timing.Topic",1],
+  ["Timing.Time",1],
+  ["Trashing.Time",1]
+], "parameters": [
+  ["Bookmarking.User",["Authenticating.Users"]],
+  ["Bookmarking.Item",["Posting.Posts"]],
+  ["Categorizing.Item",["Posting.Posts"]],
+  ["Conversing.Item",["Posting.Posts"]],
+  ["Flagging.User",["Authenticating.Users"]],
+  ["Flagging.Target",["Posting.Posts"]],
+  ["Formatting.Target",["Posting.Posts"]],
+  ["Linking.Source",["Posting.Posts"]],
+  ["Linking.Target",["Posting.Posts"]],
+  ["Locking.Target",["Posting.Posts","Conversing.Conversations"]],
+  ["Mailing.Key",["Notifying.Notifications"]],
+  ["Notifying.Person",["Authenticating.Users"]],
+  ["Notifying.Subject",["Posting.Posts"]],
+  ["Notifying.Link",["Posting.Posts"]],
+  ["Pinning.Item",["Posting.Posts"]],
+  ["Pinning.Scope",["Hosting.Forums","Conversing.Conversations"]],
+  ["Posting.Author",["Authenticating.Users"]],
+  ["Profiling.User",["Authenticating.Users"]],
+  ["Reacting.Person",["Authenticating.Users"]],
+  ["Reacting.Target",["Posting.Posts"]],
+  ["Resolving.User",["Authenticating.Users"]],
+  ["Resolving.Question",["Posting.Posts"]],
+  ["Resolving.Answer",["Posting.Posts"]],
+  ["Revising.Item",["Posting.Posts"]],
+  ["Roling.User",["Authenticating.Users"]],
+  ["Roling.Context",["Hosting.Forums","Conversing.Conversations"]],
+  ["Sessioning.User",["Authenticating.Users"]],
+  ["Subscribing.Person",["Authenticating.Users"]],
+  ["Subscribing.Target",["Conversing.Conversations"]],
+  ["Tagging.Target",["Posting.Posts"]],
+  ["Timing.Subject",["Sessioning.Sessions"]],
+  ["Tracking.User",["Authenticating.Users"]],
+  ["Tracking.Item",["Posting.Posts"]],
+  ["Tracking.Scope",["Conversing.Conversations"]],
+  ["Trashing.User",["Authenticating.Users"]],
+  ["Trashing.Item",["Posting.Posts"]],
+  ["$after.Run",["$after.pending"]]
+], "blocks": [
+  {"name": "Authenticating.Users", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "username", "optional": false, "atom": ["value","Authenticating.Username"]},
+    {"name": "passwordVerifier", "optional": false, "atom": ["value","Authenticating.PasswordVerifier"]}
+  ], "unique": [
+    ["Authenticating.Users.username"]
+  ]}},
+  {"name": "Bookmarking.Bookmarks", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "user", "optional": false, "atom": ["identity","Bookmarking.Users"]},
+    {"name": "item", "optional": false, "atom": ["identity","Bookmarking.Items"]},
+    {"name": "savedAt", "optional": false, "atom": ["value","Bookmarking.Time"]}
+  ], "unique": [
+    ["Bookmarking.Bookmarks.user","Bookmarking.Bookmarks.item"]
+  ]}},
+  {"name": "Bookmarking.Users", "kind": ["parameter",["set","Bookmarking.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Bookmarking.Items", "kind": ["parameter",["set","Bookmarking.Item"]], "row": {"fields": [], "unique": []}},
+  {"name": "Categorizing.Categories", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "name", "optional": false, "atom": ["value","Categorizing.Name"]},
+    {"name": "description", "optional": false, "atom": ["value","Categorizing.Description"]}
+  ], "unique": [
+    ["Categorizing.Categories.name"]
+  ]}},
+  {"name": "Categorizing.Memberships", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "item", "optional": false, "atom": ["identity","Categorizing.Items"]},
+    {"name": "home", "optional": false, "atom": ["identity","Categorizing.Categories"]}
+  ], "unique": [
+    ["Categorizing.Memberships.item"]
+  ]}},
+  {"name": "Categorizing.Items", "kind": ["parameter",["set","Categorizing.Item"]], "row": {"fields": [], "unique": []}},
+  {"name": "Conversing.Conversations", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "root", "optional": false, "atom": ["identity","Conversing.Nodes"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Conversing.Time"]}
+  ], "unique": []}},
+  {"name": "Conversing.Nodes", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "conversation", "optional": false, "atom": ["identity","Conversing.Conversations"]},
+    {"name": "item", "optional": false, "atom": ["identity","Conversing.Items"]},
+    {"name": "parent", "optional": true, "atom": ["identity","Conversing.Nodes"]},
+    {"name": "depth", "optional": false, "atom": ["value","Conversing.Depth"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Conversing.Time"]}
+  ], "unique": [
+    ["Conversing.Nodes.item"]
+  ]}},
+  {"name": "Conversing.Items", "kind": ["parameter",["set","Conversing.Item"]], "row": {"fields": [], "unique": []}},
+  {"name": "Flagging.Flags", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "reporter", "optional": false, "atom": ["identity","Flagging.Users"]},
+    {"name": "target", "optional": false, "atom": ["identity","Flagging.Targets"]},
+    {"name": "reason", "optional": false, "atom": ["value","Flagging.Reason"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Flagging.Time"]},
+    {"name": "stage", "optional": false, "atom": ["classification","Flagging.Stage",["Open","Upheld","Dismissed"]], "stages": [
+      ["Open", {"fields": [], "unique": [
+        ["Flagging.Flags.reporter","Flagging.Flags.target"]
+      ]}],
+      ["Upheld", {"fields": [], "unique": []}],
+      ["Dismissed", {"fields": [], "unique": []}]
+    ]}
+  ], "unique": []}},
+  {"name": "Flagging.Users", "kind": ["parameter",["set","Flagging.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Flagging.Targets", "kind": ["parameter",["set","Flagging.Target"]], "row": {"fields": [], "unique": []}},
+  {"name": "Formatting.Targets", "kind": ["parameter",["set","Formatting.Target"]], "row": {"fields": [
+    {"name": "source", "optional": false, "atom": ["value","Formatting.Source"]},
+    {"name": "rendered", "optional": false, "atom": ["value","Formatting.Rendered"]}
+  ], "unique": []}},
+  {"name": "Hosting.Forums", "kind": ["owned","set"], "row": {"fields": [], "unique": []}},
+  {"name": "Hosting.Forums.Hosted", "kind": ["singleton-subset",true], "row": {"fields": [], "unique": []}},
+  {"name": "Linking.Sources", "kind": ["parameter",["set","Linking.Source"]], "row": {"fields": [
+    {"name": "links", "optional": false, "atom": ["identity","Linking.Targets"], "collection": "seq"}
+  ], "unique": []}},
+  {"name": "Linking.Targets", "kind": ["parameter",["set","Linking.Target"]], "row": {"fields": [], "unique": []}},
+  {"name": "Locking.Locks", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "target", "optional": false, "atom": ["identity","Locking.Targets"]},
+    {"name": "lockedAt", "optional": false, "atom": ["value","Locking.Time"]}
+  ], "unique": [
+    ["Locking.Locks.target"]
+  ]}},
+  {"name": "Locking.Targets", "kind": ["parameter",["set","Locking.Target"]], "row": {"fields": [], "unique": []}},
+  {"name": "Mailing.Messages", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "key", "optional": false, "atom": ["identity","Mailing.Keys"]},
+    {"name": "recipient", "optional": false, "atom": ["value","Mailing.Recipient"]},
+    {"name": "subject", "optional": false, "atom": ["value","Mailing.Subject"]},
+    {"name": "text", "optional": false, "atom": ["value","Mailing.Text"]},
+    {"name": "html", "optional": false, "atom": ["value","Mailing.Html"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Mailing.Time"]},
+    {"name": "generation", "optional": false, "atom": ["value","Mailing.Generation"]},
+    {"name": "attempts", "optional": false, "atom": ["value","Mailing.Count"]},
+    {"name": "stage", "optional": false, "atom": ["classification","Mailing.Stage",["Queued","Attempting","Sent","Failed"]], "stages": [
+      ["Queued", {"fields": [], "unique": []}],
+      ["Attempting", {"fields": [
+        {"name": "attemptedAt", "optional": false, "atom": ["value","Mailing.Time"]}
+      ], "unique": []}],
+      ["Sent", {"fields": [
+        {"name": "sentAt", "optional": false, "atom": ["value","Mailing.Time"]}
+      ], "unique": []}],
+      ["Failed", {"fields": [
+        {"name": "reason", "optional": false, "atom": ["value","Mailing.FailureReason"]},
+        {"name": "retryAt", "optional": false, "atom": ["value","Mailing.Time"]}
+      ], "unique": []}]
+    ]}
+  ], "unique": [
+    ["Mailing.Messages.key"]
+  ]}},
+  {"name": "Mailing.Keys", "kind": ["parameter",["set","Mailing.Key"]], "row": {"fields": [], "unique": []}},
+  {"name": "Notifying.Notifications", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "recipient", "optional": false, "atom": ["identity","Notifying.Persons"]},
+    {"name": "kind", "optional": false, "atom": ["value","Notifying.Kind"]},
+    {"name": "subject", "optional": false, "atom": ["identity","Notifying.Subjects"]},
+    {"name": "link", "optional": true, "atom": ["identity","Notifying.Links"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Notifying.Time"]}
+  ], "unique": []}},
+  {"name": "Notifying.Persons", "kind": ["parameter",["set","Notifying.Person"]], "row": {"fields": [], "unique": []}},
+  {"name": "Notifying.Subjects", "kind": ["parameter",["set","Notifying.Subject"]], "row": {"fields": [], "unique": []}},
+  {"name": "Notifying.Links", "kind": ["parameter",["set","Notifying.Link"]], "row": {"fields": [], "unique": []}},
+  {"name": "Notifying.Notifications.Unread", "kind": ["subset","set"], "row": {"fields": [], "unique": []}},
+  {"name": "Pinning.Pins", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "item", "optional": false, "atom": ["identity","Pinning.Items"]},
+    {"name": "scope", "optional": false, "atom": ["identity","Pinning.Scopes"]},
+    {"name": "priority", "optional": false, "atom": ["value","Pinning.Priority"]},
+    {"name": "pinnedAt", "optional": false, "atom": ["value","Pinning.Time"]}
+  ], "unique": [
+    ["Pinning.Pins.item","Pinning.Pins.scope"]
+  ]}},
+  {"name": "Pinning.Items", "kind": ["parameter",["set","Pinning.Item"]], "row": {"fields": [], "unique": []}},
+  {"name": "Pinning.Scopes", "kind": ["parameter",["set","Pinning.Scope"]], "row": {"fields": [], "unique": []}},
+  {"name": "Posting.Posts", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "author", "optional": false, "atom": ["identity","Posting.Authors"]},
+    {"name": "content", "optional": false, "atom": ["value","Posting.Content"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Posting.Time"]},
+    {"name": "editedAt", "optional": true, "atom": ["value","Posting.Time"]}
+  ], "unique": []}},
+  {"name": "Posting.Authors", "kind": ["parameter",["set","Posting.Author"]], "row": {"fields": [], "unique": []}},
+  {"name": "Profiling.Users", "kind": ["parameter",["set","Profiling.User"]], "row": {"fields": [
+    {"name": "displayName", "optional": false, "atom": ["value","Profiling.DisplayName"]},
+    {"name": "bio", "optional": false, "atom": ["value","Profiling.Bio"]},
+    {"name": "avatar", "optional": false, "atom": ["value","Profiling.Avatar"]},
+    {"name": "email", "optional": false, "atom": ["value","Profiling.Email"]}
+  ], "unique": []}},
+  {"name": "Reacting.Reactions", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "reactor", "optional": false, "atom": ["identity","Reacting.Persons"]},
+    {"name": "target", "optional": false, "atom": ["identity","Reacting.Targets"]},
+    {"name": "kind", "optional": false, "atom": ["value","Reacting.Kind"]},
+    {"name": "reactedAt", "optional": false, "atom": ["value","Reacting.Time"]}
+  ], "unique": [
+    ["Reacting.Reactions.reactor","Reacting.Reactions.target","Reacting.Reactions.kind"]
+  ]}},
+  {"name": "Reacting.Persons", "kind": ["parameter",["set","Reacting.Person"]], "row": {"fields": [], "unique": []}},
+  {"name": "Reacting.Targets", "kind": ["parameter",["set","Reacting.Target"]], "row": {"fields": [], "unique": []}},
+  {"name": "Resolving.Resolutions", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "question", "optional": false, "atom": ["identity","Resolving.Questions"]},
+    {"name": "answer", "optional": false, "atom": ["identity","Resolving.Answers"]},
+    {"name": "resolvedBy", "optional": false, "atom": ["identity","Resolving.Users"]},
+    {"name": "resolvedAt", "optional": false, "atom": ["value","Resolving.Time"]}
+  ], "unique": [
+    ["Resolving.Resolutions.question"]
+  ]}},
+  {"name": "Resolving.Users", "kind": ["parameter",["set","Resolving.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Resolving.Questions", "kind": ["parameter",["set","Resolving.Question"]], "row": {"fields": [], "unique": []}},
+  {"name": "Resolving.Answers", "kind": ["parameter",["set","Resolving.Answer"]], "row": {"fields": [], "unique": []}},
+  {"name": "Revising.Revisions", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "item", "optional": false, "atom": ["identity","Revising.Items"]},
+    {"name": "number", "optional": false, "atom": ["value","Revising.Number"]},
+    {"name": "content", "optional": false, "atom": ["value","Revising.Content"]},
+    {"name": "savedAt", "optional": false, "atom": ["value","Revising.Time"]}
+  ], "unique": [
+    ["Revising.Revisions.item","Revising.Revisions.number"]
+  ]}},
+  {"name": "Revising.Items", "kind": ["parameter",["set","Revising.Item"]], "row": {"fields": [], "unique": []}},
+  {"name": "Roling.Roles", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "name", "optional": false, "atom": ["value","Roling.Name"]},
+    {"name": "capabilities", "optional": false, "atom": ["value","Roling.Capability"], "collection": "seq"}
+  ], "unique": [
+    ["Roling.Roles.name"]
+  ]}},
+  {"name": "Roling.Grants", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "user", "optional": false, "atom": ["identity","Roling.Users"]},
+    {"name": "context", "optional": false, "atom": ["identity","Roling.Contexts"]},
+    {"name": "role", "optional": false, "atom": ["identity","Roling.Roles"]}
+  ], "unique": [
+    ["Roling.Grants.user","Roling.Grants.context","Roling.Grants.role"]
+  ]}},
+  {"name": "Roling.Users", "kind": ["parameter",["set","Roling.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Roling.Contexts", "kind": ["parameter",["set","Roling.Context"]], "row": {"fields": [], "unique": []}},
+  {"name": "Sessioning.Sessions", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "user", "optional": false, "atom": ["identity","Sessioning.Users"]},
+    {"name": "token", "optional": false, "atom": ["value","Sessioning.Token"]},
+    {"name": "expiresAt", "optional": false, "atom": ["value","Sessioning.Time"]}
+  ], "unique": [
+    ["Sessioning.Sessions.token"]
+  ]}},
+  {"name": "Sessioning.Users", "kind": ["parameter",["set","Sessioning.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Sessioning.Limits", "kind": ["singleton",true], "row": {"fields": [
+    {"name": "sessionLifetime", "optional": false, "atom": ["value","Sessioning.Duration"]}
+  ], "unique": []}},
+  {"name": "Subscribing.Subscriptions", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "user", "optional": false, "atom": ["identity","Subscribing.Persons"]},
+    {"name": "target", "optional": false, "atom": ["identity","Subscribing.Targets"]},
+    {"name": "subscribedAt", "optional": false, "atom": ["value","Subscribing.Time"]}
+  ], "unique": [
+    ["Subscribing.Subscriptions.user","Subscribing.Subscriptions.target"]
+  ]}},
+  {"name": "Subscribing.Persons", "kind": ["parameter",["set","Subscribing.Person"]], "row": {"fields": [], "unique": []}},
+  {"name": "Subscribing.Targets", "kind": ["parameter",["set","Subscribing.Target"]], "row": {"fields": [], "unique": []}},
+  {"name": "Tagging.Tags", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "name", "optional": false, "atom": ["value","Tagging.Name"]}
+  ], "unique": [
+    ["Tagging.Tags.name"]
+  ]}},
+  {"name": "Tagging.Targets", "kind": ["parameter",["set","Tagging.Target"]], "row": {"fields": [
+    {"name": "applied", "optional": false, "atom": ["identity","Tagging.Tags"], "collection": "seq"}
+  ], "unique": []}},
+  {"name": "Timing.Jobs", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "subject", "optional": false, "atom": ["identity","Timing.Subjects"]},
+    {"name": "topic", "optional": false, "atom": ["value","Timing.Topic"]},
+    {"name": "scheduledFor", "optional": false, "atom": ["value","Timing.Time"]}
+  ], "unique": [
+    ["Timing.Jobs.subject","Timing.Jobs.topic"]
+  ]}},
+  {"name": "Timing.Subjects", "kind": ["parameter",["set","Timing.Subject"]], "row": {"fields": [], "unique": []}},
+  {"name": "Tracking.Registrations", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "item", "optional": false, "atom": ["identity","Tracking.Items"]},
+    {"name": "scope", "optional": false, "atom": ["identity","Tracking.Scopes"]}
+  ], "unique": [
+    ["Tracking.Registrations.item"]
+  ]}},
+  {"name": "Tracking.SeenMarks", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "user", "optional": false, "atom": ["identity","Tracking.Users"]},
+    {"name": "registration", "optional": false, "atom": ["identity","Tracking.Registrations"]}
+  ], "unique": [
+    ["Tracking.SeenMarks.user","Tracking.SeenMarks.registration"]
+  ]}},
+  {"name": "Tracking.Users", "kind": ["parameter",["set","Tracking.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Tracking.Items", "kind": ["parameter",["set","Tracking.Item"]], "row": {"fields": [], "unique": []}},
+  {"name": "Tracking.Scopes", "kind": ["parameter",["set","Tracking.Scope"]], "row": {"fields": [], "unique": []}},
+  {"name": "Trashing.Items", "kind": ["parameter",["seq","Trashing.Item"]], "row": {"fields": [
+    {"name": "trashedBy", "optional": false, "atom": ["identity","Trashing.Users"]},
+    {"name": "trashedAt", "optional": false, "atom": ["value","Trashing.Time"]}
+  ], "unique": []}},
+  {"name": "Trashing.Users", "kind": ["parameter",["set","Trashing.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "$after.pending", "kind": ["owned","seq"], "row": {"fields": [], "unique": []}},
+  {"name": "$after.failed", "kind": ["parameter",["seq","$after.Run"]], "row": {"fields": [], "unique": []}},
+  {"name": "$requesting.records", "kind": ["owned","set"], "row": {"fields": [], "unique": []}},
+  {"name": "$requesting.prunedThrough", "kind": ["singleton",false], "row": {"fields": [], "unique": []}}
+]}

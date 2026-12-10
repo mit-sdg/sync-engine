@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/pinning.rs"));
 
-use values::{Boolean, Priority, Time, compare_priorities};
+use values::{Boolean, Priority, compare_priorities};
 
 /// Prioritized pins within a scope.
 pub struct Pinning;
@@ -14,8 +14,8 @@ impl Actions for Pinning {
         item: Item,
         scope: Scope,
         priority: Priority,
-        at: Time,
     ) -> Result<PinId, PinRefusal> {
+        let at = tx.now();
         let mut pins = tx.pins();
         if pins.find_by_item_and_scope(&item, &scope).is_some() {
             return Err(PinRefusal::ItemAlreadyPinned);
@@ -52,13 +52,12 @@ impl Actions for Pinning {
         Ok(pin)
     }
 
-    fn clear_item(&self, tx: &mut Tx<'_>, item: Item) -> Item {
+    fn clear_item(&self, tx: &mut Tx<'_>, item: Item) {
         let mut pins = tx.pins();
         let ids: Vec<_> = pins.by_item(item).collect();
         for id in ids {
             let _ = pins.remove(id);
         }
-        item
     }
 }
 

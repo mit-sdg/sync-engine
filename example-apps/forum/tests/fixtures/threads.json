@@ -351,9 +351,7 @@
         "item": "$reply2.post",
         "by": "$meAlice.user"
       },
-      "response": {
-        "item": "uuid#10"
-      }
+      "response": {}
     },
     {
       "id": "getAfterTrash",
@@ -439,9 +437,7 @@
       "body": {
         "target": "$create1.conversation"
       },
-      "response": {
-        "target": "uuid#6"
-      }
+      "response": {}
     },
     {
       "id": "replyLocked",

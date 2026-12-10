@@ -20,11 +20,10 @@ state
     a pinnedAt Time
     unique item and scope
 
-  Rule: Pinning neither creates nor validates items or scopes.
 
 actions
-  pin(Item, Scope, Priority, at: Time) : (Pin)
-    Appends a pin for the item in the scope, with the given priority and time.
+  pin(Item, Scope, Priority) : (Pin)
+    Appends a pin for the item in the scope, with the given priority and the current time.
     refuses ItemAlreadyPinned when the item is already pinned in the scope
 
   unpin(Item, Scope)
@@ -35,7 +34,7 @@ actions
     Changes the pin's priority without changing its time or place in pin order.
     refuses ItemNotPinned when the item has no pin in the scope
 
-  clearItem(Item) : (Item)
+  clearItem(Item)
     Removes every pin of the item, if any.
 
 queries

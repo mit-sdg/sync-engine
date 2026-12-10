@@ -398,12 +398,11 @@ impl Response {
                 | "InvalidBody"
                 | "PasswordInvalidLength"
                 | "UsernameInvalidChars"
-                | "UsernameInvalidLength"
-                | "ValidationFailed",
+                | "UsernameInvalidLength",
             ) => 400,
             Some("Unauthorized" | "InvalidCredentials") => 401,
             Some("Forbidden") => 403,
-            Some("VerifierUnavailable") => 500,
+            Some("NoOpenFlags") => 404,
             Some(code) if code.ends_with("NotFound") => 404,
             Some(_) => 409,
         };

@@ -11,10 +11,7 @@ fn set_links_replaces_the_ordered_list_and_clear_is_idempotent() {
     let [one, two] = outside(&mut store).map(Target::bind);
     let linking = Linking;
     run(&mut store, 0, |flow| {
-        assert_eq!(
-            linking.set_links(&mut state.tx(flow).unwrap(), guide, vec![one, two]),
-            guide
-        );
+        linking.set_links(&mut state.tx(flow).unwrap(), guide, vec![one, two]);
         assert_eq!(
             linking.get_links(&state.read_tx(flow).unwrap(), guide),
             [one, two]
@@ -25,10 +22,7 @@ fn set_links_replaces_the_ordered_list_and_clear_is_idempotent() {
             [two]
         );
         for _ in 0..2 {
-            assert_eq!(
-                linking.clear_links(&mut state.tx(flow).unwrap(), guide),
-                guide
-            );
+            linking.clear_links(&mut state.tx(flow).unwrap(), guide);
             assert!(
                 linking
                     .get_links(&state.read_tx(flow).unwrap(), guide)
@@ -65,8 +59,8 @@ fn backlinks_list_each_source_in_identity_order_and_clear_all_occurrences() {
         assert_eq!(linking.get_backlinks(&read, two), [first, second]);
 
         let mut tx = state.tx(flow).unwrap();
-        assert_eq!(linking.clear_backlinks(&mut tx, two), two);
-        assert_eq!(linking.clear_backlinks(&mut tx, two), two);
+        linking.clear_backlinks(&mut tx, two);
+        linking.clear_backlinks(&mut tx, two);
         let read = state.read_tx(flow).unwrap();
         assert_eq!(linking.get_links(&read, first), [three]);
         assert_eq!(linking.get_links(&read, second), [one]);

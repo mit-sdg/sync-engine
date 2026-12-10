@@ -41,8 +41,8 @@ actions
     Returns the trimmed, lowercased recipient.
     refuses MailRecipientInvalid when the recipient does not look like an email address
 
-  enqueue(Key, Recipient, Subject, Text, Html, at: Time) : (Message)
-    Queues the rendered message and preserves the identity of an existing key.
+  enqueue(Key, Recipient, Subject, Text, Html) : (Message)
+    Queues the rendered message and records the current time, preserving the identity of an existing key.
     refuses MailRecipientInvalid when the recipient does not look like an email address
     refuses MailGenerationExhausted when the key cannot start another generation
 
@@ -50,11 +50,11 @@ actions
     Claims a queued message, a failed message ready to retry, or an expired attempt.
     refuses NotClaimable when the message is not ready or attempts are exhausted
 
-  markSent(Message, Generation) : (Message)
+  markSent(Message, Generation)
     Records acceptance of the current generation, including when a newer attempt is in progress.
     All attempts of the generation use the same delivery key. Repeated reports succeed.
 
-  markFailed(Message, Generation, attempts: Count, reason: FailureReason) : (Message)
+  markFailed(Message, Generation, attempts: Count, reason: FailureReason)
     Records a failure and the next retry for the current attempt and succeeds when repeated.
 
 queries

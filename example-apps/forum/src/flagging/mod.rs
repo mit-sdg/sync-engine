@@ -4,7 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/flagging.rs"));
 
 use std::{cmp::Reverse, collections::HashMap};
 
-use values::{Outcome, Reason, Time};
+use values::Reason;
 
 /// Reports and their moderation stages.
 pub struct Flagging;
@@ -16,8 +16,8 @@ impl Actions for Flagging {
         reporter: User,
         target: Target,
         reason: Reason,
-        at: Time,
     ) -> Result<FlagId, FlagRefusal> {
+        let at = tx.now();
         let mut flags = tx.flags();
         if flags
             .find_open_by_reporter_and_target(&reporter, &target)
@@ -34,42 +34,20 @@ impl Actions for Flagging {
         }))
     }
 
-    fn resolve(
-        &self,
-        tx: &mut Tx<'_>,
-        target: Target,
-        outcome: Outcome,
-    ) -> Result<Target, ResolveRefusal> {
-        let stage = match outcome.0.as_str() {
-            "upheld" => FlagStage::Upheld,
-            "dismissed" => FlagStage::Dismissed,
-            _ => return Err(ResolveRefusal::ValidationFailed),
-        };
-        let mut flags = tx.flags();
-        let open: Vec<_> = flags
-            .by_target(target)
-            .filter(|&id| {
-                flags
-                    .get(id)
-                    .is_some_and(|row| row.stage().kind() == Stage::Open)
-            })
-            .collect();
-        if open.is_empty() {
-            return Err(ResolveRefusal::FlagNotFound);
-        }
-        for id in open {
-            flags.set_stage(id, stage.clone());
-        }
-        Ok(target)
+    fn uphold(&self, tx: &mut Tx<'_>, target: Target) -> Result<(), UpholdRefusal> {
+        settle(tx, target, FlagStage::Upheld).ok_or(UpholdRefusal::NoOpenFlags)
     }
 
-    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {
+    fn dismiss(&self, tx: &mut Tx<'_>, target: Target) -> Result<(), DismissRefusal> {
+        settle(tx, target, FlagStage::Dismissed).ok_or(DismissRefusal::NoOpenFlags)
+    }
+
+    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) {
         let mut flags = tx.flags();
         let ids: Vec<_> = flags.by_target(target).collect();
         for id in ids {
             let _ = flags.remove(id);
         }
-        target
     }
 }
 
@@ -100,10 +78,29 @@ impl Queries for Flagging {
                     flag,
                     reporter: *row.reporter(),
                     reason: row.reason().clone(),
-                    status: row.stage().kind(),
+                    stage: row.stage().kind(),
                     created_at: *row.created_at(),
                 })
             })
             .collect()
     }
+}
+
+fn settle(tx: &mut Tx<'_>, target: Target, stage: FlagStage) -> Option<()> {
+    let mut flags = tx.flags();
+    let open: Vec<_> = flags
+        .by_target(target)
+        .filter(|&id| {
+            flags
+                .get(id)
+                .is_some_and(|row| row.stage().kind() == Stage::Open)
+        })
+        .collect();
+    if open.is_empty() {
+        return None;
+    }
+    for id in open {
+        flags.set_stage(id, stage.clone());
+    }
+    Some(())
 }

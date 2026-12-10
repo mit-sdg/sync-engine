@@ -30,8 +30,8 @@ impl Actions for Mailing {
         subject: Subject,
         text: Text,
         html: Html,
-        at: Time,
     ) -> Result<MessageId, EnqueueRefusal> {
+        let at = tx.now();
         let recipient = normalize(recipient).ok_or(EnqueueRefusal::MailRecipientInvalid)?;
         let mut messages = tx.messages();
         if let Some(id) = messages.find_by_key(&key) {
@@ -91,7 +91,7 @@ impl Actions for Mailing {
         Ok(answer)
     }
 
-    fn mark_sent(&self, tx: &mut Tx<'_>, message: MessageId, generation: Generation) -> MessageId {
+    fn mark_sent(&self, tx: &mut Tx<'_>, message: MessageId, generation: Generation) {
         let now = tx.now();
         let mut messages = tx.messages();
         if messages.get(message).is_some_and(|row| {
@@ -103,7 +103,6 @@ impl Actions for Mailing {
         }) {
             messages.set_stage(message, MessageStage::Sent { sent_at: now });
         }
-        message
     }
 
     fn mark_failed(
@@ -113,7 +112,7 @@ impl Actions for Mailing {
         generation: Generation,
         attempts: Count,
         reason: FailureReason,
-    ) -> MessageId {
+    ) {
         let retry_at = Time(tx.now().0.saturating_add(RETRY_MILLIS));
         let mut messages = tx.messages();
         if messages.get(message).is_some_and(|row| {
@@ -123,7 +122,6 @@ impl Actions for Mailing {
         }) {
             messages.set_stage(message, MessageStage::Failed { reason, retry_at });
         }
-        message
     }
 }
 

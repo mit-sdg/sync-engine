@@ -1,12 +1,12 @@
-use engine::{Failure, Reply, Time, wire::Wire};
+use engine::{Failure, Reply, wire::Wire};
 use forum::{
     Computing,
-    authenticating::values::{Email, Password, Username},
+    authenticating::values::{Password, Username},
     generated::*,
     mailing::ClaimOutput,
     notifying::values::Kind,
     posting::values::Content,
-    profiling::values::DisplayName,
+    profiling::values::{DisplayName, Email},
     sessioning::values::Token,
 };
 
@@ -24,12 +24,15 @@ fn app() -> App {
 
 fn person(app: &mut App, name: &str) -> (AuthenticatingUserId, Token) {
     app.without_reactions(2, 0, |direct| {
-        let user = direct.authenticating.register(
-            Username(name.into()),
-            Password("long-enough-secret".into()),
+        let user = direct
+            .authenticating
+            .register(Username(name.into()), Password("long-enough-secret".into()))?;
+        direct.profiling.create_profile(
+            user,
+            DisplayName(String::new()),
             Email(format!("{name}@example.test")),
         )?;
-        Ok((user, direct.sessioning.start(user)?.session))
+        Ok((user, direct.sessioning.start(user)?.token))
     })
     .unwrap()
 }
@@ -69,11 +72,9 @@ fn mail_names_the_author_and_includes_only_the_notified_post() {
     let (_, carol_session) = person(&mut app, "carol");
     person(&mut app, "diana");
     app.without_reactions(2, 0, |direct| {
-        direct.profiling.create_profile(
-            bob,
-            DisplayName(" Bob Lecturer ".into()),
-            Email("bob@example.test".into()),
-        )
+        direct
+            .profiling
+            .set_display_name(bob, DisplayName(" Bob Lecturer ".into()))
     })
     .unwrap();
 
@@ -164,10 +165,8 @@ fn mail_names_the_author_and_includes_only_the_notified_post() {
         assert_eq!(original.html, saved.html);
     }
 
-    app.without_reactions(8, 0, |direct| {
-        direct.trashing.trash(root.post, alice, Time(8))
-    })
-    .unwrap();
+    app.without_reactions(8, 0, |direct| direct.trashing.trash(root.post, alice))
+        .unwrap();
     answered(app.reply_to_thread(
         9,
         0,

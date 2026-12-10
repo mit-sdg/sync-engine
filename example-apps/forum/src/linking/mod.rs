@@ -6,22 +6,20 @@ use engine::{Ref, Sequence};
 pub struct Linking;
 
 impl Actions for Linking {
-    fn set_links(&self, tx: &mut Tx<'_>, source: Source, targets: Vec<Target>) -> Source {
+    fn set_links(&self, tx: &mut Tx<'_>, source: Source, targets: Vec<Target>) {
         tx.sources().set(
             source,
             SourceFields {
                 links: sequence(targets),
             },
         );
-        source
     }
 
-    fn clear_links(&self, tx: &mut Tx<'_>, source: Source) -> Source {
+    fn clear_links(&self, tx: &mut Tx<'_>, source: Source) {
         let _ = tx.sources().remove(source);
-        source
     }
 
-    fn clear_backlinks(&self, tx: &mut Tx<'_>, target: Target) -> Target {
+    fn clear_backlinks(&self, tx: &mut Tx<'_>, target: Target) {
         let mut sources = tx.sources();
         for source in matching_sources(sources.by_links(target)) {
             if let Some(row) = sources.get(source) {
@@ -29,7 +27,6 @@ impl Actions for Linking {
                 sources.set_links(source, links);
             }
         }
-        target
     }
 }
 

@@ -13,16 +13,12 @@ use std::sync::{
     mpsc,
 };
 
-use engine::{
-    Time,
-    persistence::{
-        Change, ChangeSet, Journal, JournalError, LoadError, LoadedState, SchemaDescription,
-        Snapshot,
-    },
+use engine::persistence::{
+    Change, ChangeSet, Journal, JournalError, LoadError, LoadedState, SchemaDescription, Snapshot,
 };
 use forum::{
     Computing,
-    authenticating::values::{Email, Password, Username},
+    authenticating::values::{Password, Username},
     drivers as forum_drivers,
     generated::{App, NotifyingNotificationId},
     notifying::values::Kind,
@@ -111,17 +107,13 @@ fn start(journal: Option<Box<dyn Journal>>, now: u64) -> Result<App, engine::Fau
 
 fn seed(app: &mut App) -> NotifyingNotificationId {
     app.without_reactions(NOW, 0, |direct| {
-        let user = direct.authenticating.register(
-            Username(USERNAME.into()),
-            Password(PASSWORD.into()),
-            Email("member@example.test".into()),
-        )?;
-        let post = direct
-            .posting
-            .create(user, Content("A post".into()), Time(NOW))?;
+        let user = direct
+            .authenticating
+            .register(Username(USERNAME.into()), Password(PASSWORD.into()))?;
+        let post = direct.posting.create(user, Content("A post".into()))?;
         direct
             .notifying
-            .notify(user, Kind("reply".into()), post, None, Time(NOW))
+            .notify(user, Kind("reply".into()), post, None)
     })
     .unwrap()
 }

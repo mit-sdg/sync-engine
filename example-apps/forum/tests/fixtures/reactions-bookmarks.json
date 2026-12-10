@@ -671,7 +671,18 @@
       "body": {
         "user": "$loginMara.user"
       },
-      "response": []
+      "response": [
+        {
+          "reaction": "uuid#16",
+          "target": "uuid#7",
+          "kind": "up"
+        },
+        {
+          "reaction": "uuid#17",
+          "target": "uuid#7",
+          "kind": "heart"
+        }
+      ]
     },
     {
       "id": "savedMaraConcept",

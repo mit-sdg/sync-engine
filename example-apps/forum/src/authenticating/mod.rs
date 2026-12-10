@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/authenticating.rs"));
 
-use values::{Count, Email, Password, Ref, Username};
+use values::{Count, Password, Username};
 
 /// Accounts and password authentication.
 pub struct Authenticating;
@@ -13,12 +13,8 @@ impl Actions for Authenticating {
         tx: &mut Tx<'_>,
         username: Username,
         password: Password,
-        email: Email,
     ) -> Result<UserId, RegisterRefusal> {
-        if !email.0.contains('@') {
-            return Err(RegisterRefusal::InvalidBody);
-        }
-        if !(3..=32).contains(&username.0.encode_utf16().count()) {
+        if !(3..=32).contains(&username.0.chars().count()) {
             return Err(RegisterRefusal::UsernameInvalidLength);
         }
         if !well_formed(&username) {
@@ -30,13 +26,12 @@ impl Actions for Authenticating {
         if tx.users().find_by_username(&username).is_some() {
             return Err(RegisterRefusal::UsernameTaken);
         }
-        let password_verifier = password
-            .derive_verifier(tx.entropy())
-            .ok_or(RegisterRefusal::VerifierUnavailable)?;
+        let Some(password_verifier) = derive_verifier(tx, &password) else {
+            return Err(RegisterRefusal::PasswordInvalidLength);
+        };
         Ok(tx.users().add(User {
             username,
             password_verifier,
-            email,
         }))
     }
 
@@ -59,33 +54,28 @@ impl Actions for Authenticating {
         &self,
         tx: &mut Tx<'_>,
         user: UserId,
-        old_password: Password,
-        new_password: Password,
-    ) -> Result<UserId, ChangePasswordRefusal> {
+        current: Password,
+        replacement: Password,
+    ) -> Result<(), ChangePasswordRefusal> {
         let users = tx.users();
         let row = users.get(user);
-        if !old_password.matches(row.as_ref().map(UserView::password_verifier)) {
+        if !current.matches(row.as_ref().map(UserView::password_verifier)) {
             return Err(ChangePasswordRefusal::InvalidCredentials);
         }
-        if !new_password.valid_length() {
+        if !replacement.valid_length() {
             return Err(ChangePasswordRefusal::PasswordInvalidLength);
         }
-        let verifier = new_password
-            .derive_verifier(tx.entropy())
-            .ok_or(ChangePasswordRefusal::VerifierUnavailable)?;
+        let Some(verifier) = derive_verifier(tx, &replacement) else {
+            return Err(ChangePasswordRefusal::PasswordInvalidLength);
+        };
         tx.users().set_password_verifier(user, verifier);
-        Ok(user)
+        Ok(())
     }
 }
 
 impl Queries for Authenticating {
-    fn get_by_id(&self, tx: &ReadTx<'_>, user: UserId) -> Option<GetByIdRow> {
-        let users = tx.users();
-        let row = users.get(user)?;
-        Some(GetByIdRow {
-            username: row.username().clone(),
-            email: row.email().clone(),
-        })
+    fn get_username(&self, tx: &ReadTx<'_>, user: UserId) -> Option<Username> {
+        Some(tx.users().get(user)?.username().clone())
     }
 
     fn get_by_username(&self, tx: &ReadTx<'_>, username: Username) -> Option<UserId> {
@@ -95,52 +85,14 @@ impl Queries for Authenticating {
     fn get_user_count(&self, tx: &ReadTx<'_>) -> Count {
         tx.users().iter().count()
     }
+}
 
-    fn search(&self, tx: &ReadTx<'_>, query: Username) -> Vec<SearchRow> {
-        let needle = query.0.to_lowercase();
-        let users = tx.users();
-        let mut rows: Vec<_> = users
-            .iter()
-            .filter_map(|user| {
-                let row = users.get(user)?;
-                let username = row.username();
-                username
-                    .0
-                    .to_lowercase()
-                    .starts_with(&needle)
-                    .then(|| SearchRow {
-                        user,
-                        username: username.clone(),
-                    })
-            })
-            .collect();
-        rows.sort_unstable_by(|a, b| a.username.0.cmp(&b.username.0));
-        rows.truncate(10);
-        rows
+fn derive_verifier(tx: &mut Tx<'_>, password: &Password) -> Option<values::PasswordVerifier> {
+    let verifier = password.derive_verifier(tx.entropy());
+    if verifier.is_none() {
+        tx.record_fault(engine::Fault::execution("Authenticating.passwordVerifier"));
     }
-
-    fn resolve_identity(&self, tx: &ReadTx<'_>, reference: Ref) -> Option<ResolveIdentityRow> {
-        let users = tx.users();
-        let user = if let Some(user) = users.find_by_username(&Username(reference.0.clone())) {
-            user
-        } else {
-            let folded = reference.0.to_lowercase();
-            let mut matches = users.iter().filter(|&user| {
-                users
-                    .get(user)
-                    .is_some_and(|row| row.username().0.eq_ignore_ascii_case(&folded))
-            });
-            let only = matches.next()?;
-            if matches.next().is_some() {
-                return None;
-            }
-            only
-        };
-        Some(ResolveIdentityRow {
-            user,
-            username: users.get(user)?.username().clone(),
-        })
-    }
+    verifier
 }
 
 fn well_formed(username: &Username) -> bool {

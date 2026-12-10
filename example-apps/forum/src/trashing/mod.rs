@@ -2,13 +2,14 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/trashing.rs"));
 
-use values::{Boolean, Time};
+use values::Boolean;
 
 /// Trash records for items.
 pub struct Trashing;
 
 impl Actions for Trashing {
-    fn trash(&self, tx: &mut Tx<'_>, item: Item, by: User, at: Time) -> Result<Item, TrashRefusal> {
+    fn trash(&self, tx: &mut Tx<'_>, item: Item, by: User) -> Result<(), TrashRefusal> {
+        let at = tx.now();
         let mut items = tx.items();
         if items.contains(item) {
             return Err(TrashRefusal::ItemAlreadyTrashed);
@@ -20,20 +21,20 @@ impl Actions for Trashing {
                 trashed_at: at,
             },
         );
-        Ok(item)
+        Ok(())
     }
 
-    fn restore(&self, tx: &mut Tx<'_>, item: Item) -> Result<Item, RestoreRefusal> {
+    fn restore(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), RestoreRefusal> {
         tx.items()
             .remove(item)
-            .then_some(item)
+            .then_some(())
             .ok_or(RestoreRefusal::ItemNotTrashed)
     }
 
-    fn purge(&self, tx: &mut Tx<'_>, item: Item) -> Result<Item, PurgeRefusal> {
+    fn purge(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), PurgeRefusal> {
         tx.items()
             .remove(item)
-            .then_some(item)
+            .then_some(())
             .ok_or(PurgeRefusal::ItemNotTrashed)
     }
 }

@@ -3,8 +3,8 @@ use engine::{
     wire::{Value, Wire, WireCx},
 };
 use forum::flagging::{
-    Actions, FlagId, FlagRefusal, Flagging, Queries, ResolveRefusal, Stage, State, Target, User,
-    values::{Outcome, Reason},
+    Actions, DismissRefusal, FlagId, FlagRefusal, Flagging, Queries, Stage, State, Target,
+    UpholdRefusal, User, values::Reason,
 };
 
 use super::{outside, run};
@@ -26,20 +26,15 @@ fn flag(
     at: u64,
 ) -> FlagId {
     store
-        .flow(0, 0, |flow| {
+        .flow(at, 0, |flow| {
             Flagging.flag(
                 &mut state.tx(flow).unwrap(),
                 reporter,
                 target,
                 Reason(reason.into()),
-                Time(at),
             )
         })
         .unwrap()
-}
-
-fn outcome(value: &str) -> Outcome {
-    Outcome(value.into())
 }
 
 #[test]
@@ -47,8 +42,8 @@ fn flags_read_in_creation_order_and_queue_counts_busiest_first() {
     let (mut store, state, [sam, rita], [first, second, third]) = setup();
     flag(&mut store, &state, sam, third, "spam", 40);
     let id = flag(&mut store, &state, sam, first, "spam", 40);
-    let next = flag(&mut store, &state, rita, first, "off-topic", 10);
-    flag(&mut store, &state, sam, second, "spam", 20);
+    let next = flag(&mut store, &state, rita, first, "off-topic", 50);
+    flag(&mut store, &state, sam, second, "spam", 60);
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         let flags = Flagging
@@ -59,7 +54,7 @@ fn flags_read_in_creation_order_and_queue_counts_busiest_first() {
                     row.flag,
                     row.reporter,
                     row.reason,
-                    row.status,
+                    row.stage,
                     row.created_at,
                 )
             })
@@ -73,7 +68,7 @@ fn flags_read_in_creation_order_and_queue_counts_busiest_first() {
                     rita,
                     Reason("off-topic".into()),
                     Stage::Open,
-                    Time(10)
+                    Time(50)
                 ),
             ]
         );
@@ -95,51 +90,44 @@ fn a_second_open_flag_by_the_same_reporter_is_refused() {
             &mut state.tx(flow).unwrap(),
             sam,
             post,
-            Reason("again".into()),
-            Time(20)
+            Reason("again".into())
         )),
         Err(Failure::Refused(FlagRefusal::FlagAlreadyExists))
     );
 }
 
 #[test]
-fn resolve_settles_all_open_flags_and_the_reporter_can_flag_again() {
+fn settling_all_open_flags_and_the_reporter_can_flag_again() {
     let (mut store, state, [sam, rita], [post, ..]) = setup();
     let id = flag(&mut store, &state, sam, post, "spam", 10);
     flag(&mut store, &state, rita, post, "off-topic", 10);
     assert_eq!(
-        store.flow(0, 0, |flow| Flagging.resolve(
-            &mut state.tx(flow).unwrap(),
-            post,
-            outcome("dismissed")
-        )),
-        Ok(post)
+        store.flow(0, 0, |flow| Flagging
+            .dismiss(&mut state.tx(flow).unwrap(), post)),
+        Ok(())
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         let stages = Flagging
             .get_flags(&read, post)
             .into_iter()
-            .map(|row| row.status)
+            .map(|row| row.stage)
             .collect::<Vec<_>>();
         assert_eq!(stages, [Stage::Dismissed, Stage::Dismissed]);
         assert!(Flagging.get_open_targets(&read).is_empty());
     });
     assert_ne!(flag(&mut store, &state, sam, post, "still spam", 20), id);
     assert_eq!(
-        store.flow(0, 0, |flow| Flagging.resolve(
-            &mut state.tx(flow).unwrap(),
-            post,
-            outcome("upheld")
-        )),
-        Ok(post)
+        store.flow(0, 0, |flow| Flagging
+            .uphold(&mut state.tx(flow).unwrap(), post)),
+        Ok(())
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         let stages = Flagging
             .get_flags(&read, post)
             .into_iter()
-            .map(|row| row.status)
+            .map(|row| row.stage)
             .collect::<Vec<_>>();
         assert_eq!(stages, [Stage::Dismissed, Stage::Dismissed, Stage::Upheld]);
         assert_eq!(
@@ -150,23 +138,18 @@ fn resolve_settles_all_open_flags_and_the_reporter_can_flag_again() {
 }
 
 #[test]
-fn resolve_refuses_bad_outcomes_and_targets_without_open_flags() {
-    let (mut store, state, [sam, _], [post, empty, _]) = setup();
-    flag(&mut store, &state, sam, post, "spam", 10);
-    for (target, value, refusal) in [
-        (post, "shrugged", ResolveRefusal::ValidationFailed),
-        (empty, "shrugged", ResolveRefusal::ValidationFailed),
-        (empty, "upheld", ResolveRefusal::FlagNotFound),
-    ] {
-        assert_eq!(
-            store.flow(0, 0, |flow| Flagging.resolve(
-                &mut state.tx(flow).unwrap(),
-                target,
-                outcome(value)
-            )),
-            Err(Failure::Refused(refusal))
-        );
-    }
+fn settling_refuses_targets_without_open_flags() {
+    let (mut store, state, _, [empty, ..]) = setup();
+    assert_eq!(
+        store.flow(0, 0, |flow| Flagging
+            .uphold(&mut state.tx(flow).unwrap(), empty)),
+        Err(Failure::Refused(UpholdRefusal::NoOpenFlags))
+    );
+    assert_eq!(
+        store.flow(0, 0, |flow| Flagging
+            .dismiss(&mut state.tx(flow).unwrap(), empty)),
+        Err(Failure::Refused(DismissRefusal::NoOpenFlags))
+    );
 }
 
 #[test]
@@ -175,16 +158,13 @@ fn clearing_a_target_removes_its_open_and_closed_flags_and_is_idempotent() {
     flag(&mut store, &state, sam, post, "spam", 10);
     store
         .flow(0, 0, |flow| {
-            Flagging.resolve(&mut state.tx(flow).unwrap(), post, outcome("dismissed"))
+            Flagging.dismiss(&mut state.tx(flow).unwrap(), post)
         })
         .unwrap();
     flag(&mut store, &state, rita, post, "off-topic", 10);
     flag(&mut store, &state, sam, other, "spam", 10);
     run(&mut store, 0, |flow| {
-        assert_eq!(
-            Flagging.clear_target(&mut state.tx(flow).unwrap(), post),
-            post
-        )
+        Flagging.clear_target(&mut state.tx(flow).unwrap(), post);
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
@@ -192,9 +172,6 @@ fn clearing_a_target_removes_its_open_and_closed_flags_and_is_idempotent() {
         assert_eq!(Flagging.get_flags(&read, other).len(), 1);
     });
     run(&mut store, 0, |flow| {
-        assert_eq!(
-            Flagging.clear_target(&mut state.tx(flow).unwrap(), post),
-            post
-        )
+        Flagging.clear_target(&mut state.tx(flow).unwrap(), post);
     });
 }

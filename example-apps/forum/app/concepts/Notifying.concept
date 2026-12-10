@@ -25,21 +25,21 @@ state
   Rule: actions that name a recipient operate only on that person's notifications.
 
 actions
-  notify(recipient: Person, Kind, Subject, link: optional Link, at: Time) : (Notification)
-    Adds an unread notification with the supplied fields and creation time.
+  notify(recipient: Person, Kind, Subject, link: optional Link) : (Notification)
+    Adds an unread notification with the supplied fields, recording the current time.
 
-  markRead(Notification, recipient: Person) : (Notification)
+  markRead(Notification, recipient: Person)
     Removes the notification from Unread; marking an already-read notification changes nothing.
     refuses NotificationNotFound when the notification belongs to another recipient
 
-  markAllRead(recipient: Person) : (recipient: Person)
+  markAllRead(recipient: Person)
     Removes every notification of the recipient from Unread, if any.
 
   dismiss(Notification, recipient: Person)
     Deletes the notification.
     refuses NotificationNotFound when the notification belongs to another recipient
 
-  clearSubject(Subject) : (Subject)
+  clearSubject(Subject)
     Deletes every notification about the subject.
 
 queries

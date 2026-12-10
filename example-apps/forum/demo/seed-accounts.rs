@@ -14,9 +14,9 @@ use std::{
 use engine::wire::{Value, Wire};
 use forum::{
     Computing,
-    authenticating::values::{Email, Password, Username},
+    authenticating::values::{Password, Username},
     generated::HostingForumOrConversingConversationId,
-    profiling::values::DisplayName,
+    profiling::values::{DisplayName, Email},
     roling::values::{Capability, Name},
 };
 
@@ -54,7 +54,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let user = d.authenticating.register(
                     Username((*username).into()),
                     Password((*password).into()),
-                    email.clone(),
                 )?;
                 d.profiling
                     .create_profile(user, DisplayName((*display_name).into()), email)?;

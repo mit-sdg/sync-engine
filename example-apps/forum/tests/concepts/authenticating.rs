@@ -5,13 +5,12 @@ use engine::{
 use forum::authenticating::{
     Actions, AuthenticateRefusal, Authenticating, ChangePasswordRefusal, Queries, ReadTx,
     RegisterRefusal, State, Tx, User, UserId,
-    values::{Email, Password, Ref, Username},
+    values::{Password, Username},
 };
 
 use super::{run, store_with_test_entropy};
 
 const PASSWORD: &str = "long-enough-secret";
-const EMAIL: &str = "nadia@example.edu";
 
 struct Accounts {
     store: Store,
@@ -57,32 +56,22 @@ impl Accounts {
         &mut self,
         username: &str,
         password: &str,
-        email: &str,
     ) -> Result<UserId, Failure<RegisterRefusal>> {
-        self.act(|auth, tx| {
-            auth.register(
-                tx,
-                Username(username.into()),
-                Password(password.into()),
-                Email(email.into()),
-            )
-        })
+        self.act(|auth, tx| auth.register(tx, Username(username.into()), Password(password.into())))
     }
 
     fn add(&mut self, username: &str) -> UserId {
-        self.register(username, PASSWORD, EMAIL).unwrap()
+        self.register(username, PASSWORD).unwrap()
     }
 }
 
 #[test]
-fn register_stores_username_email_and_a_salted_verifier_but_no_password() {
+fn register_stores_username_and_a_salted_verifier_but_no_password() {
     let mut accounts = Accounts::new();
     let user = accounts.add("nadia");
     let other = accounts.add("other");
     accounts.ask(|auth, read| {
-        let row = auth.get_by_id(read, user).unwrap();
-        assert_eq!(row.username.0, "nadia");
-        assert_eq!(row.email.0, EMAIL);
+        assert_eq!(auth.get_username(read, user).unwrap().0, "nadia");
         assert_eq!(
             auth.get_by_username(read, Username("nadia".into())),
             Some(user)
@@ -98,7 +87,6 @@ fn register_stores_username_email_and_a_salted_verifier_but_no_password() {
         let row = User {
             username: stored.username().clone(),
             password_verifier: stored.password_verifier().clone(),
-            email: stored.email().clone(),
         }
         .encode(&wire);
         assert_eq!(row.field("password").unwrap(), None);
@@ -114,26 +102,25 @@ fn register_stores_username_email_and_a_salted_verifier_but_no_password() {
 }
 
 #[test]
-fn register_checks_email_username_and_password_in_commons_order() {
+fn register_checks_username_and_password() {
     use RegisterRefusal::*;
     let mut accounts = Accounts::new();
-    for (name, password, email, refusal) in [
-        ("ab", "short", "not-an-address", InvalidBody),
-        ("ab", PASSWORD, EMAIL, UsernameInvalidLength),
-        (&"a".repeat(33), PASSWORD, EMAIL, UsernameInvalidLength),
-        ("9lives", PASSWORD, EMAIL, UsernameInvalidChars),
-        ("na dia", PASSWORD, EMAIL, UsernameInvalidChars),
-        ("nadia", "short", EMAIL, PasswordInvalidLength),
-        ("nadia", &"p".repeat(129), EMAIL, PasswordInvalidLength),
-        ("nadia", "😀😀😀", EMAIL, PasswordInvalidLength),
+    for (name, password, refusal) in [
+        ("ab", PASSWORD, UsernameInvalidLength),
+        (&"a".repeat(33), PASSWORD, UsernameInvalidLength),
+        ("9lives", PASSWORD, UsernameInvalidChars),
+        ("na dia", PASSWORD, UsernameInvalidChars),
+        ("nadia", "short", PasswordInvalidLength),
+        ("nadia", &"p".repeat(129), PasswordInvalidLength),
+        ("nadia", "😀😀😀", PasswordInvalidLength),
     ] {
         assert_eq!(
-            accounts.register(name, password, email),
+            accounts.register(name, password),
             Err(Failure::Refused(refusal))
         );
     }
     assert_eq!(accounts.ask(|auth, read| auth.get_user_count(read)), 0);
-    assert!(accounts.register("a-1_", "😀😀😀😀", "@").is_ok());
+    assert!(accounts.register("a-1_", "😀😀😀😀😀😀😀😀").is_ok());
 }
 
 #[test]
@@ -141,82 +128,9 @@ fn register_refuses_a_taken_username() {
     let mut accounts = Accounts::new();
     accounts.add("nadia");
     assert_eq!(
-        accounts.register("nadia", PASSWORD, "other@example.edu"),
+        accounts.register("nadia", PASSWORD),
         Err(Failure::Refused(RegisterRefusal::UsernameTaken)),
     );
-}
-
-#[test]
-fn search_answers_case_blind_prefixes_in_username_order_at_most_ten() {
-    let mut accounts = Accounts::new();
-    let mara = accounts.add("Mara");
-    let mara_v = accounts.add("mara_v");
-    for name in ["noah", "nadia", "Nate"] {
-        accounts.add(name);
-    }
-    let mut search = |prefix: &str| {
-        accounts.ask(|auth, read| {
-            auth.search(read, Username(prefix.into()))
-                .into_iter()
-                .map(|row| (row.user, row.username.0))
-                .collect::<Vec<_>>()
-        })
-    };
-    assert_eq!(
-        search("MA"),
-        [(mara, "Mara".into()), (mara_v, "mara_v".into())]
-    );
-    assert_eq!(
-        search("n")
-            .into_iter()
-            .map(|(_, name)| name)
-            .collect::<Vec<_>>(),
-        ["Nate", "nadia", "noah"]
-    );
-    assert!(search("zzz").is_empty());
-    for i in (0..12).rev() {
-        accounts.add(&format!("zed{i:02}"));
-    }
-    let dozen = accounts.ask(|auth, read| {
-        auth.search(read, Username("zed".into()))
-            .into_iter()
-            .map(|row| row.username.0)
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(
-        dozen,
-        (0..10).map(|i| format!("zed{i:02}")).collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn resolution_prefers_exact_name_then_unique_folded_name() {
-    let mut accounts = Accounts::new();
-    let title = accounts.add("Elena");
-    let resolve = |accounts: &mut Accounts, text: &str| {
-        accounts.ask(|auth, read| {
-            auth.resolve_identity(read, Ref(text.into()))
-                .map(|row| (row.user, row.username.0))
-        })
-    };
-    assert_eq!(
-        resolve(&mut accounts, "elena"),
-        Some((title, "Elena".into()))
-    );
-    assert_eq!(resolve(&mut accounts, "nobody"), None);
-    assert_eq!(resolve(&mut accounts, "opaque-user"), None);
-    assert_eq!(resolve(&mut accounts, "Authenticating.Users~999"), None);
-
-    let lower = accounts.add("elena");
-    assert_eq!(
-        resolve(&mut accounts, "Elena"),
-        Some((title, "Elena".into()))
-    );
-    assert_eq!(
-        resolve(&mut accounts, "elena"),
-        Some((lower, "elena".into()))
-    );
-    assert_eq!(resolve(&mut accounts, "ELENA"), None);
 }
 
 #[test]
@@ -266,7 +180,7 @@ fn change_password_checks_the_current_password_first_and_updates_the_verifier() 
             ChangePasswordRefusal::PasswordInvalidLength
         ))
     );
-    assert_eq!(change(PASSWORD, "another-secret"), Ok(user));
+    assert_eq!(change(PASSWORD, "another-secret"), Ok(()));
     let mut authenticate = |secret: &str| {
         accounts.act(|auth, tx| {
             auth.authenticate(tx, Username("nadia".into()), Password(secret.into()))
@@ -291,7 +205,7 @@ fn password_changes_survive_a_fresh_implementation_using_the_same_state() {
             Password(PASSWORD.into()),
             Password("second-password".into())
         )),
-        Ok(user)
+        Ok(())
     );
     accounts.auth = Authenticating;
     assert_eq!(
@@ -314,7 +228,6 @@ fn unavailable_salt_entropy_faults_registration_and_leaves_no_account() {
             &mut state.tx(flow).unwrap(),
             Username("nadia".into()),
             Password(PASSWORD.into()),
-            Email(EMAIL.into()),
         )
     });
     assert!(

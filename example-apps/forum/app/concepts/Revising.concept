@@ -18,14 +18,13 @@ state
     a savedAt Time
     unique item and number
 
-  Rule: Revising neither creates nor validates items.
 
 actions
-  record(Item, Content, at: Time) : (Revision, Number)
-    Adds a revision with the given content and time, numbered one higher
+  record(Item, Content) : (Revision, Number)
+    Adds a revision with the given content and the current time, numbered one higher
     than the item's highest standing revision, or one for a new history.
 
-  clearItem(Item) : (Item)
+  clearItem(Item)
     Removes all the item's revisions, if any.
 
 queries

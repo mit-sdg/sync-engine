@@ -19,7 +19,7 @@ fn register_places_items_in_their_scope_in_registration_order() {
     let (mut store, state, _, [second, first, third, _], [algebra, biology, _]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        assert_eq!(Tracking.register(&mut tx, first, algebra), Ok(first));
+        assert_eq!(Tracking.register(&mut tx, first, algebra), Ok(()));
         Tracking.register(&mut tx, second, algebra).unwrap();
         Tracking.register(&mut tx, third, biology).unwrap();
         let read = state.read_tx(flow).unwrap();
@@ -53,10 +53,7 @@ fn unregister_removes_an_item_and_is_idempotent() {
             .register(&mut state.tx(flow).unwrap(), first, algebra)
             .unwrap();
         for _ in 0..2 {
-            assert_eq!(
-                Tracking.unregister(&mut state.tx(flow).unwrap(), first),
-                first
-            );
+            Tracking.unregister(&mut state.tx(flow).unwrap(), first);
             assert!(
                 Tracking
                     .in_scope(&state.read_tx(flow).unwrap(), algebra)
@@ -89,7 +86,7 @@ fn mark_seen_only_affects_the_reader_and_refuses_duplicates_and_unregistered_ite
         let mut tx = state.tx(flow).unwrap();
         Tracking.register(&mut tx, p1, scope).unwrap();
         Tracking.register(&mut tx, r1, scope).unwrap();
-        assert_eq!(Tracking.mark_seen(&mut tx, bob, p1), Ok(p1));
+        assert_eq!(Tracking.mark_seen(&mut tx, bob, p1), Ok(()));
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Tracking.get_unread(&read, bob, scope), [r1]);
         assert_eq!(Tracking.get_unread_count(&read, bob, scope), 1);
@@ -120,10 +117,7 @@ fn mark_all_seen_only_sweeps_the_scope_and_is_idempotent() {
         }
         Tracking.mark_seen(&mut tx, bob, p1).unwrap();
         for _ in 0..2 {
-            assert_eq!(
-                Tracking.mark_all_seen(&mut state.tx(flow).unwrap(), bob, a),
-                bob
-            );
+            Tracking.mark_all_seen(&mut state.tx(flow).unwrap(), bob, a);
             let read = state.read_tx(flow).unwrap();
             assert_eq!(Tracking.get_unread_count(&read, bob, a), 0);
             assert_eq!(Tracking.get_unread_count(&read, bob, b), 1);

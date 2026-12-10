@@ -3,12 +3,12 @@ use super::*;
 #[test]
 fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
     use crate::generated::{
-        AuthenticatingUserId, Initial, MailingMessageId, NotifyingNotificationId, PendingMailInput,
+        AuthenticatingUserId, MailingMessageId, NotifyingNotificationId, PendingMailInput,
         StartOptions,
     };
     use crate::mailing::values::{Html, Recipient, Subject};
     use engine::{
-        Reply, RequestEnd, RequestReply, Time, TraceId,
+        Reply, RequestEnd, RequestReply, TraceId,
         application::RequestKey,
         persistence::{
             Atom, ChangeSet, Field,
@@ -57,7 +57,7 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
     let session = app
         .without_reactions(START + 1, SEED, |direct| {
             direct.mailing.claim(id)?;
-            Ok(direct.sessioning.start(user)?.session)
+            Ok(direct.sessioning.start(user)?.token)
         })
         .unwrap();
     let request = REQUESTS
@@ -86,7 +86,6 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
                 Subject("Retry".into()),
                 "retry".into(),
                 Html("<p>retry</p>".into()),
-                Time(attempted_at),
             )?;
             assert_eq!(same, id);
             Ok(direct.mailing.claim(same)?.generation)
@@ -176,7 +175,7 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
         crate::rebuild_snapshot,
     );
     let mut app = App::start(
-        Initial {},
+        crate::initial(),
         crate::concepts(crate::Computing::new("http://localhost:8080".into(), None)),
         now,
         SEED,

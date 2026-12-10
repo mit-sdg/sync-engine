@@ -9,7 +9,7 @@ use values::{Rendered, Source};
 pub struct Formatting;
 
 impl Actions for Formatting {
-    fn set_source(&self, tx: &mut Tx<'_>, target: Target, source: Source) -> SetSourceOutput {
+    fn set_source(&self, tx: &mut Tx<'_>, target: Target, source: Source) -> Rendered {
         let rendered = Rendered(render::html(&source.0));
         tx.targets().set(
             target,
@@ -18,12 +18,11 @@ impl Actions for Formatting {
                 rendered: rendered.clone(),
             },
         );
-        SetSourceOutput { target, rendered }
+        rendered
     }
 
-    fn clear(&self, tx: &mut Tx<'_>, target: Target) -> Target {
+    fn clear(&self, tx: &mut Tx<'_>, target: Target) {
         let _ = tx.targets().remove(target);
-        target
     }
 }
 

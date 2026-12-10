@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/subscribing.rs"));
 
-use values::{Boolean, Time};
+use values::Boolean;
 
 /// The targets a person follows.
 pub struct Subscribing;
@@ -13,8 +13,8 @@ impl Actions for Subscribing {
         tx: &mut Tx<'_>,
         user: Person,
         target: Target,
-        at: Time,
     ) -> Result<SubscriptionId, SubscribeRefusal> {
+        let at = tx.now();
         let mut subscriptions = tx.subscriptions();
         if subscriptions
             .find_by_user_and_target(&user, &target)
@@ -43,13 +43,12 @@ impl Actions for Subscribing {
         Ok(())
     }
 
-    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {
+    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) {
         let mut subscriptions = tx.subscriptions();
         let ids: Vec<_> = subscriptions.by_target(target).collect();
         for id in ids {
             let _ = subscriptions.remove(id);
         }
-        target
     }
 }
 

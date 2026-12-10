@@ -181,6 +181,7 @@ impl<T: Clone + Send + Sync + 'static> AfterQueue<T> {
             let Some((now, seed)) = next(store) else {
                 break;
             };
+            let now = store.read_now(now);
             let reaction = name(&payload);
             let before = store.sequences().committed;
             let result = store.named_flow(reaction, now, seed, |flow| {

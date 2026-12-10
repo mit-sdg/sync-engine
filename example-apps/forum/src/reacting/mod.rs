@@ -4,7 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/reacting.rs"));
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use values::{Boolean, Kind, Time};
+use values::{Boolean, Kind};
 
 /// Named responses to targets.
 pub struct Reacting;
@@ -16,8 +16,8 @@ impl Actions for Reacting {
         reactor: Person,
         target: Target,
         kind: Kind,
-        at: Time,
     ) -> Result<ReactionId, ReactRefusal> {
+        let at = tx.now();
         let mut reactions = tx.reactions();
         if reactions
             .find_by_reactor_and_target_and_kind(&reactor, &target, &kind)
@@ -48,13 +48,12 @@ impl Actions for Reacting {
         Ok(())
     }
 
-    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {
+    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) {
         let mut reactions = tx.reactions();
         let ids: Vec<_> = reactions.by_target(target).collect();
         for id in ids {
             let _ = reactions.remove(id);
         }
-        target
     }
 }
 

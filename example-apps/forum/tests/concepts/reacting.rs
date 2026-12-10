@@ -1,4 +1,4 @@
-use engine::{Failure, Store, Time};
+use engine::{Failure, Store};
 use forum::reacting::{
     Actions, Person, Queries, ReactRefusal, Reacting, State, Target, UnreactRefusal, values::Kind,
 };
@@ -22,15 +22,9 @@ fn reaction_kinds_and_reactors_coexist_in_creation_order() {
     let (mut store, state, [mara, noah], [post, _]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let first = Reacting
-            .react(&mut tx, noah, post, kind("up"), Time(20))
-            .unwrap();
-        let second = Reacting
-            .react(&mut tx, mara, post, kind("up"), Time(5))
-            .unwrap();
-        let third = Reacting
-            .react(&mut tx, mara, post, kind("heart"), Time(5))
-            .unwrap();
+        let first = Reacting.react(&mut tx, noah, post, kind("up")).unwrap();
+        let second = Reacting.react(&mut tx, mara, post, kind("up")).unwrap();
+        let third = Reacting.react(&mut tx, mara, post, kind("heart")).unwrap();
         let read = state.read_tx(flow).unwrap();
         let rows: Vec<_> = Reacting
             .get_reactions_for_target(&read, post)
@@ -53,13 +47,7 @@ fn repeated_reaction_is_refused() {
     let (mut store, state, [noah, _], [post, _]) = setup();
     run(&mut store, 0, |flow| {
         Reacting
-            .react(
-                &mut state.tx(flow).unwrap(),
-                noah,
-                post,
-                kind("up"),
-                Time(10),
-            )
+            .react(&mut state.tx(flow).unwrap(), noah, post, kind("up"))
             .unwrap();
     });
     assert_eq!(
@@ -67,8 +55,7 @@ fn repeated_reaction_is_refused() {
             &mut state.tx(flow).unwrap(),
             noah,
             post,
-            kind("up"),
-            Time(20)
+            kind("up")
         )),
         Err(Failure::Refused(ReactRefusal::ReactionAlreadyExists))
     );
@@ -79,12 +66,8 @@ fn unreact_removes_only_the_named_reaction_and_refuses_repetition() {
     let (mut store, state, [noah, _], [post, _]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Reacting
-            .react(&mut tx, noah, post, kind("up"), Time(10))
-            .unwrap();
-        Reacting
-            .react(&mut tx, noah, post, kind("heart"), Time(10))
-            .unwrap();
+        Reacting.react(&mut tx, noah, post, kind("up")).unwrap();
+        Reacting.react(&mut tx, noah, post, kind("heart")).unwrap();
         assert_eq!(Reacting.unreact(&mut tx, noah, post, kind("up")), Ok(()));
         let read = state.read_tx(flow).unwrap();
         let kinds: Vec<_> = Reacting
@@ -111,15 +94,10 @@ fn clear_target_reaches_all_reactors_and_is_idempotent() {
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
         for (person, target) in [(noah, post), (mara, post), (mara, other)] {
-            Reacting
-                .react(&mut tx, person, target, kind("up"), Time(10))
-                .unwrap();
+            Reacting.react(&mut tx, person, target, kind("up")).unwrap();
         }
         for _ in 0..2 {
-            assert_eq!(
-                Reacting.clear_target(&mut state.tx(flow).unwrap(), post),
-                post
-            );
+            Reacting.clear_target(&mut state.tx(flow).unwrap(), post);
             let read = state.read_tx(flow).unwrap();
             assert!(Reacting.get_reactions_for_target(&read, post).is_empty());
             assert!(Reacting.count_by_kind(&read, post).is_empty());
@@ -133,17 +111,11 @@ fn queries_answer_counts_in_first_occurrence_order_and_reactions_by_person() {
     let (mut store, state, [noah, mara], [post, other]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Reacting
-            .react(&mut tx, noah, post, kind("up"), Time(10))
-            .unwrap();
-        let up = Reacting
-            .react(&mut tx, mara, post, kind("up"), Time(10))
-            .unwrap();
-        let heart = Reacting
-            .react(&mut tx, mara, post, kind("heart"), Time(10))
-            .unwrap();
+        Reacting.react(&mut tx, noah, post, kind("up")).unwrap();
+        let up = Reacting.react(&mut tx, mara, post, kind("up")).unwrap();
+        let heart = Reacting.react(&mut tx, mara, post, kind("heart")).unwrap();
         let open = Reacting
-            .react(&mut tx, mara, other, kind("anything"), Time(10))
+            .react(&mut tx, mara, other, kind("anything"))
             .unwrap();
         let read = state.read_tx(flow).unwrap();
         let counts: Vec<_> = Reacting

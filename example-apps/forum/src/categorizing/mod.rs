@@ -33,7 +33,7 @@ impl Actions for Categorizing {
         tx: &mut Tx<'_>,
         category: CategoryId,
         name: Name,
-    ) -> Result<CategoryId, RenameCategoryRefusal> {
+    ) -> Result<(), RenameCategoryRefusal> {
         let mut categories = tx.categories();
         if categories
             .find_by_name(&name)
@@ -42,10 +42,10 @@ impl Actions for Categorizing {
             return Err(RenameCategoryRefusal::CategoryAlreadyExists);
         }
         categories.set_name(category, name);
-        Ok(category)
+        Ok(())
     }
 
-    fn assign(&self, tx: &mut Tx<'_>, item: Item, category: CategoryId) -> Item {
+    fn assign(&self, tx: &mut Tx<'_>, item: Item, category: CategoryId) {
         let mut memberships = tx.memberships();
         if let Some(id) = memberships.find_by_item(&item) {
             memberships.set_home(id, category);
@@ -55,16 +55,15 @@ impl Actions for Categorizing {
                 home: category,
             });
         }
-        item
     }
 
-    fn unassign(&self, tx: &mut Tx<'_>, item: Item) -> Result<Item, UnassignRefusal> {
+    fn unassign(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), UnassignRefusal> {
         let mut memberships = tx.memberships();
         let id = memberships
             .find_by_item(&item)
             .ok_or(UnassignRefusal::ItemNotCategorized)?;
         let _ = memberships.remove(id);
-        Ok(item)
+        Ok(())
     }
 
     fn delete_category(&self, tx: &mut Tx<'_>, category: CategoryId) {

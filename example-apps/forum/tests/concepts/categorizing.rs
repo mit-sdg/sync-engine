@@ -77,10 +77,7 @@ fn assignment_replaces_the_only_home_and_preserves_membership_order() {
     let homework = create(&mut store, &state, "Homework", "");
     let exams = create(&mut store, &state, "Exams", "");
     run(&mut store, 0, |flow| {
-        assert_eq!(
-            Categorizing.assign(&mut state.tx(flow).unwrap(), quiz, homework),
-            quiz
-        );
+        Categorizing.assign(&mut state.tx(flow).unwrap(), quiz, homework);
         let read = state.read_tx(flow).unwrap();
         let row = Categorizing.get_category(&read, quiz).unwrap();
         assert_eq!(
@@ -137,7 +134,8 @@ fn a_category_from_another_instance_cannot_be_assigned_or_renamed_here() {
     let other = State::new(&mut store).unwrap();
     let unknown = create(&mut store, &other, "Ghost", "");
     let result = store.flow(0, 0, |flow| {
-        Ok::<_, ()>(Categorizing.assign(&mut state.tx(flow).unwrap(), quiz, unknown))
+        Categorizing.assign(&mut state.tx(flow).unwrap(), quiz, unknown);
+        Ok::<_, ()>(())
     });
     assert!(
         matches!(result, Err(Failure::Fault(fault)) if fault.kind == FaultKind::Promise(Promise::SetMember))
@@ -163,7 +161,7 @@ fn unassign_removes_the_home_and_refuses_when_there_is_none() {
     assert_eq!(
         store.flow(0, 0, |flow| Categorizing
             .unassign(&mut state.tx(flow).unwrap(), quiz)),
-        Ok(quiz)
+        Ok(())
     );
     run(&mut store, 0, |flow| {
         assert!(
@@ -218,7 +216,7 @@ fn rename_keeps_items_and_refuses_a_name_another_category_holds() {
                 homework,
                 name("Practice")
             )),
-            Ok(homework)
+            Ok(())
         );
     }
     assert_eq!(

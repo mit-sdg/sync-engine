@@ -16,13 +16,13 @@ state
     a links seq of Target
 
 actions
-  setLinks(Source, targets: seq of Target) : (Source)
+  setLinks(Source, targets: seq of Target)
     Replaces the source's links with the supplied targets in order.
 
-  clearLinks(Source) : (Source)
+  clearLinks(Source)
     Removes the source's list of links, if any.
 
-  clearBacklinks(Target) : (Target)
+  clearBacklinks(Target)
     Removes every occurrence of the target from each source's links.
 
 queries

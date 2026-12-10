@@ -87,6 +87,9 @@ mod state_access {
         pub fn now(&self) -> engine::Time {
             self.flow.now()
         }
+        pub fn record_fault(&self, fault: engine::Fault) {
+            self.flow.record_fault(fault)
+        }
         pub fn random(&mut self) -> u64 {
             self.flow.random()
         }

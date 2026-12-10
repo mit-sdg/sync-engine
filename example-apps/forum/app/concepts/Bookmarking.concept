@@ -1,13 +1,12 @@
 concept Bookmarking [User, Item]
 
 purpose
-  Let a user keep a private list of items they want to return to later.
+  Let a user keep a private list of items to come back to.
 
 principle
-  Ada saves a post, then saves another. Her list shows the newer bookmark first.
-  Saving the first post again is refused. Removing it succeeds once and is refused
-  the second time. Bob's bookmarks are independent of Ada's. Clearing an item
-  removes its bookmarks from every user's list and succeeds when none exist.
+  Ada saves a post and then another, and her list shows the newer one first.
+  Saving the first post again is refused. Bob's bookmarks are separate from
+  Ada's. When an item goes away, clearing it removes it from everyone's list.
 
 state
   a set of Bookmarks with
@@ -16,26 +15,24 @@ state
     a savedAt Time
     unique user and item
 
-  Rule: items are opaque identities; Bookmarking neither creates nor validates them.
-
 actions
-  save(User, Item, at: Time) : (Bookmark)
-    Adds the bookmark with the supplied time.
+  save(User, Item) : (Bookmark)
+    Adds a bookmark, recording the current time as savedAt.
     refuses BookmarkAlreadyExists when the user already saved the item
 
   unsave(User, Item)
     Deletes the bookmark.
-    refuses BookmarkNotFound when the user has not saved the item
+    refuses BookmarkNotFound when the user hasn't saved the item
 
-  clearItem(Item) : (Item)
-    Removes every bookmark of the item, if any.
+  clearItem(Item)
+    Deletes every bookmark of the item.
 
 queries
-  getBookmark(User, Item) : optional (Bookmark)
-    Answers the matching bookmark, or no row if the user has not saved the item.
-
   getSaved(User) : many (Item, savedAt: Time)
-    Answers the user's bookmarks newest first, with later saves breaking equal-time ties.
+    Answers the user's bookmarks, newest first; bookmarks saved at the same time come in no particular order.
 
   isSaved(User, Item) : (saved: Boolean)
-    Answers whether the user has bookmarked the item.
+    Answers whether the user has saved the item.
+
+  getBookmark(User, Item) : optional (Bookmark)
+    Answers the identity of the bookmark, if any.

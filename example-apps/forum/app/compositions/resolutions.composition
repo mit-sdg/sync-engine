@@ -4,7 +4,7 @@ view theResolutionOf(question) : many (answer, resolvedBy, resolvedAt)
   readable(answer)
 
 reaction PurgedPostClearsResolutions
-  when Trashing.purge() : (item)
+  when Trashing.purge(item)
   then
     if Resolving.isResolved(item)
       Resolving.clear(item)
@@ -16,8 +16,8 @@ request acceptAnswer(session, question, answer) at "/resolutions/accept"
   check readable(question) otherwise NotFound
   check readable(answer) otherwise NotFound
   check authored(user, post: question) otherwise Forbidden
-  resolution = Resolving.accept(question, answer, by: user, at: now)
-  answer (resolution)
+  Resolving.accept(question, answer, by: user)
+  answer (resolution: question)
 
 request clearResolution(session, question) at "/resolutions/clear"
   user = activeUser(session) otherwise Unauthorized

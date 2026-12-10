@@ -18,18 +18,17 @@ state
     a reactedAt Time
     unique reactor, target, and kind
 
-  Rule: targets are opaque identities; Reacting neither creates nor validates them.
 
 actions
-  react(reactor: Person, Target, Kind, at: Time) : (Reaction)
-    Adds the reaction with the supplied time.
+  react(reactor: Person, Target, Kind) : (Reaction)
+    Adds the reaction with the current time.
     refuses ReactionAlreadyExists when the person already reacted with that kind on the target
 
   unreact(reactor: Person, Target, Kind)
     Deletes the reaction.
     refuses ReactionNotFound when the person has no reaction of that kind on the target
 
-  clearTarget(Target) : (Target)
+  clearTarget(Target)
     Removes every reaction on the target, if any.
 
 queries

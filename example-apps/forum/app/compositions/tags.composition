@@ -16,7 +16,7 @@ view theTargetsTaggedWithName(name) : many (target)
   each target in theTargetsTagged(tag)
 
 reaction PurgeClearsTags
-  when Trashing.purge() : (item)
+  when Trashing.purge(item)
   then Tagging.clearTarget(item)
 
 request createTag(session, name) at "/tags/create"

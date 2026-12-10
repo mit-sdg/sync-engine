@@ -108,7 +108,7 @@ impl Comparison {
             }
             (Json::String(text), Value::String(value)) => {
                 let text = self.expand(text);
-                text == *value || classification(path, &text, value)
+                text == *value
             }
             _ => wire(expected) == *actual,
         };
@@ -202,14 +202,6 @@ fn identity(text: &str) -> bool {
 
 fn placeholder(text: &str) -> Option<usize> {
     text.strip_prefix("uuid#")?.parse().ok()
-}
-
-fn classification(path: &str, expected: &str, actual: &str) -> bool {
-    path.ends_with("status")
-        && matches!(
-            (expected, actual),
-            ("open", "Open") | ("upheld", "Upheld") | ("dismissed", "Dismissed")
-        )
 }
 
 fn child(path: &str, field: &str) -> String {

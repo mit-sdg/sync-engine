@@ -1,3 +1,5 @@
+use engine::Time;
+
 use engine::{
     Reply,
     wire::{Value as Wire, Wire as _, object_from},
@@ -111,13 +113,14 @@ fn cancelled_and_rescheduled_jobs_stay_quiet_and_missed_jobs_expire_in_order() {
     assert_eq!(timer_step(context, &mut Retry::default()).unwrap(), None);
     assert_eq!(timer_step(context, &mut Retry::default()).unwrap(), None);
     assert!(
-        !harness
+        harness
             .writer
-            .run(move |app, now, seed| {
-                app.without_reactions(now, seed, |direct| direct.sessioning.is_expired(session))
+            .run(|app, now, seed| {
+                app.without_reactions(now, seed, |direct| Ok(direct.sessioning.get_expired()))
             })
             .unwrap()
             .unwrap()
+            .is_empty()
     );
     let changes = changes.lock().unwrap();
     let removals: Vec<_> = changes

@@ -17,22 +17,21 @@ state
     an Avatar
     an Email
 
-  Rule: Each member of Users has one profile; other users have no profile.
 
 actions
-  createProfile(User, DisplayName, Email) : (User)
+  createProfile(User, DisplayName, Email)
     Creates the user's profile with an empty bio and avatar.
     refuses ProfileAlreadyExists when the user already has a profile
 
-  setDisplayName(User, DisplayName) : (User)
+  setDisplayName(User, DisplayName)
     Sets the display name, which may be empty.
     refuses ProfileNotFound when the user has no profile
 
-  setBio(User, Bio) : (User)
+  setBio(User, Bio)
     Sets the bio.
     refuses ProfileNotFound when the user has no profile
 
-  setAvatar(User, Avatar) : (User)
+  setAvatar(User, Avatar)
     Sets the avatar.
     refuses ProfileNotFound when the user has no profile
 
@@ -45,3 +44,6 @@ queries
 
   getProfilesOf(users: seq of User) : many (User, DisplayName, Bio, Avatar)
     Answers public profile fields in request order, skipping repeats and users without profiles.
+
+  searchDisplayNames(query: DisplayName) : many (User)
+    Answers up to ten users whose display names start with the query, ignoring case, in display name order.

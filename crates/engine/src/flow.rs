@@ -100,7 +100,7 @@ impl Store {
         seed: u64,
         action: impl FnOnce(&mut Flow<'static>) -> Result<T, E>,
     ) -> Result<T, Failure<E>> {
-        self.named_flow("startup", self.read_now(now), seed, action)
+        self.named_flow("startup", now, seed, action)
     }
 
     /// Reads committed state in a flow with its own time and fault record.
@@ -170,6 +170,7 @@ impl Store {
         if let Some(fault) = self.stopped() {
             return Err(Failure::Fault(fault.clone()));
         }
+        let now = self.read_now(now);
         self.transaction.touched.clone_from(&self.installed);
         let running = Running(&mut self.transaction);
         let flow = &mut *running.0;
@@ -210,7 +211,7 @@ impl Store {
                 }
             }
         }
-        self.committed_now = self.committed_now.max(now);
+        self.committed_now = now;
         flow.journal.clear();
         self.installed.clear();
         drop(running);

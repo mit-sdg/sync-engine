@@ -11,15 +11,15 @@ view theLatestRevisionOf(item) : many (revision, number, content, savedAt)
   include revision, number, content, savedAt from entry
 
 reaction RecordRevisionOnCreate
-  when Posting.create(content, at) : (post)
-  then Revising.record(item: post, content, at)
+  when Posting.create(content) : (post)
+  then Revising.record(item: post, content)
 
 reaction RecordRevisionOnEdit
-  when Posting.edit(content, at) : (post)
-  then Revising.record(item: post, content, at)
+  when Posting.edit(post, content)
+  then Revising.record(item: post, content)
 
 reaction PurgeClearsRevisions
-  when Trashing.purge() : (item)
+  when Trashing.purge(item)
   then Revising.clearItem(item)
 
 request listRevisions(item) at "/revisions/list"

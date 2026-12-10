@@ -1,6 +1,6 @@
 use crate::{self as f, generated::App};
 use engine::{
-    Failure, Reply, Time,
+    Failure, Reply,
     wire::{Value, Wire},
 };
 
@@ -43,27 +43,26 @@ pub(super) fn execute(
     let result = app.without_reactions(now, seed, |d| {
         Ok(match target {
             "register-user" => {
-                let email: f::authenticating::values::Email = input!("email");
-                let user = d.authenticating.register(input!("username"), input!("password"), email.clone())?;
+                let email: f::profiling::values::Email = input!("email");
+                let user = d.authenticating.register(input!("username"), input!("password"))?;
                 d.profiling.create_profile(user, input!("displayName"), email)?;
                 column!("user", user)
             }
-            "Trashing.trash" => column!("item", d.trashing.trash(
-                input!("item"),
-                input!("by"),
-                Time(now),
-            )?),
-            "Locking.lock" => column!("target", d.locking.lock(
-                input!("target"),
-                Time(now),
-            )?),
+            "Trashing.trash" => {
+                d.trashing.trash(input!("item"), input!("by"))?;
+                Value::Object(vec![])
+            }
+            "Locking.lock" => {
+                d.locking.lock(input!("target"))?;
+                Value::Object(vec![])
+            }
             "Profiling._getProfile" => rows!(
                 d.profiling.get_profile(input!("user")),
                 |profile| column!("profile", profile)
             ),
-            "Authenticating._search" => rows!(
-                d.authenticating.search(input!("query")),
-                |account| row!("user": account.user, "username": account.username)
+            "Profiling._searchDisplayNames" => rows!(
+                d.profiling.search_display_names(input!("query")),
+                |user| column!("user", user)
             ),
             "Reacting._countByKind" => rows!(
                 d.reacting.count_by_kind(input!("target")),

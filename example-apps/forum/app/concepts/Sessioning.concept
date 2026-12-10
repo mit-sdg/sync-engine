@@ -1,12 +1,12 @@
 concept Sessioning [User]
 
 purpose
-  Give a user a session that identifies them until it ends or expires.
+  Keep a user signed in for a while after they authenticate.
 
 principle
-  Maya starts a session and receives a token that expires one day later.
-  Before expiry it identifies her. Ending the session makes the token
-  unknown; ending it again is refused.
+  Maya starts a session and receives a token. Until the session's lifetime
+  runs out, the token identifies her; after that, or once she ends the
+  session, it identifies nobody.
 
 state
   a set of Sessions with
@@ -14,26 +14,31 @@ state
     a unique Token
     an expiresAt Time
 
-actions
-  start(User) : (entry: Session, session: Token, expiresAt: Time)
-    Adds a session with a new token from secure entropy and one day until expiry.
+  a Limits with
+    a sessionLifetime Duration
 
-  end(session: Token) : (session: Token)
-    Removes the session with the token, even if it has expired.
+actions
+  start(User) : (Session, Token, expiresAt: Time)
+    Adds a session with a new random token, expiring one session lifetime after the current time.
+
+  end(Token)
+    Removes the session with the token.
     refuses SessionNotFound when no session has the token
 
   expire(Session)
-    Removes a session that has reached expiry.
-    refuses SessionNotFound when the session does not exist
-    refuses SessionNotExpired when the current time is before expiry
+    Removes a session whose expiry has passed.
+    refuses SessionNotFound when the session no longer exists
+    refuses SessionNotExpired when the current time is before the session's expiry
 
-  endAllForUser(User) : (User)
-    Removes every session for the user and succeeds when none remain.
+  setLifetime(sessionLifetime: Duration)
+    Sets the lifetime of sessions started from now on.
+
+  endAllForUser(User)
+    Removes every session for the user.
 
 queries
-  getUser(session: Token) : optional (User)
-    Answers the user only while the session exists and the current time is before expiry.
+  getUser(Token) : optional (User)
+    Answers the session's user while the session exists and hasn't expired.
 
-  isExpired(session: Token) : (expired: Boolean)
-    Answers true when a retained session has reached or passed expiry.
-    Answers false if the token is unknown.
+  getExpired() : many (Session)
+    Answers the sessions whose expiry has passed.

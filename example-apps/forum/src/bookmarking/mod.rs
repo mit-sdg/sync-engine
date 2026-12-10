@@ -2,19 +2,14 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/bookmarking.rs"));
 
-use values::{Boolean, Time};
+use values::Boolean;
 
 /// Private lists of saved items.
 pub struct Bookmarking;
 
 impl Actions for Bookmarking {
-    fn save(
-        &self,
-        tx: &mut Tx<'_>,
-        user: User,
-        item: Item,
-        at: Time,
-    ) -> Result<BookmarkId, SaveRefusal> {
+    fn save(&self, tx: &mut Tx<'_>, user: User, item: Item) -> Result<BookmarkId, SaveRefusal> {
+        let at = tx.now();
         let mut bookmarks = tx.bookmarks();
         if bookmarks.find_by_user_and_item(&user, &item).is_some() {
             return Err(SaveRefusal::BookmarkAlreadyExists);
@@ -35,13 +30,12 @@ impl Actions for Bookmarking {
         Ok(())
     }
 
-    fn clear_item(&self, tx: &mut Tx<'_>, item: Item) -> Item {
+    fn clear_item(&self, tx: &mut Tx<'_>, item: Item) {
         let mut bookmarks = tx.bookmarks();
         let ids: Vec<_> = bookmarks.by_item(item).collect();
         for id in ids {
             let _ = bookmarks.remove(id);
         }
-        item
     }
 }
 

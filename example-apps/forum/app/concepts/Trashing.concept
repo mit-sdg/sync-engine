@@ -13,19 +13,17 @@ state
     a trashedBy User
     a trashedAt Time
 
-  Rule: the sequence is the trash, in the order items entered it.
-  Rule: Trashing neither creates nor validates items.
 
 actions
-  trash(Item, by: User, at: Time) : (Item)
-    Adds the item to the trash with who moved it and when.
+  trash(Item, by: User)
+    Adds the item to the trash with who moved it and the current time.
     refuses ItemAlreadyTrashed when the item is already in the trash
 
-  restore(Item) : (Item)
+  restore(Item)
     Removes the item from the trash.
     refuses ItemNotTrashed when the item is not in the trash
 
-  purge(Item) : (Item)
+  purge(Item)
     Removes the trash record so the item can be deleted by its owner.
     refuses ItemNotTrashed when the item is not in the trash
 

@@ -14,11 +14,11 @@ state
     a lockedAt Time
 
 actions
-  lock(Target, at: Time) : (Target)
-    Locks the target at the given time.
+  lock(Target)
+    Locks the target at the current time.
     refuses TargetAlreadyLocked when the target is already locked
 
-  unlock(Target) : (Target)
+  unlock(Target)
     Removes the target's lock.
     refuses TargetNotLocked when the target is not locked
 

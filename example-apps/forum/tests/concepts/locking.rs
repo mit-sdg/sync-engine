@@ -8,22 +8,16 @@ fn locking_keeps_time_and_lock_order_and_refuses_a_duplicate() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [first, second] = outside(&mut store).map(Target::bind);
-    for (target, at) in [(second, Time(30)), (first, Time(20))] {
+    for (target, at) in [(second, Time(20)), (first, Time(30))] {
         assert_eq!(
-            store.flow(0, 0, |flow| Locking.lock(
-                &mut state.tx(flow).unwrap(),
-                target,
-                at
-            )),
-            Ok(target)
+            store.flow(at.0, 0, |flow| Locking
+                .lock(&mut state.tx(flow).unwrap(), target)),
+            Ok(())
         );
     }
     assert_eq!(
-        store.flow(0, 0, |flow| Locking.lock(
-            &mut state.tx(flow).unwrap(),
-            second,
-            Time(40)
-        )),
+        store.flow(0, 0, |flow| Locking
+            .lock(&mut state.tx(flow).unwrap(), second)),
         Err(Failure::Refused(LockRefusal::TargetAlreadyLocked))
     );
     run(&mut store, 0, |flow| {
@@ -34,7 +28,7 @@ fn locking_keeps_time_and_lock_order_and_refuses_a_duplicate() {
             .into_iter()
             .map(|row| (row.target, row.locked_at))
             .collect::<Vec<_>>();
-        assert_eq!(locks, [(second, Time(30)), (first, Time(20))]);
+        assert_eq!(locks, [(second, Time(20)), (first, Time(30))]);
     });
 }
 
@@ -45,13 +39,13 @@ fn unlock_releases_the_hold_and_refuses_when_there_is_no_lock() {
     let [target] = outside(&mut store).map(Target::bind);
     store
         .flow(0, 0, |flow| {
-            Locking.lock(&mut state.tx(flow).unwrap(), target, Time(30))
+            Locking.lock(&mut state.tx(flow).unwrap(), target)
         })
         .unwrap();
     assert_eq!(
         store.flow(0, 0, |flow| Locking
             .unlock(&mut state.tx(flow).unwrap(), target)),
-        Ok(target)
+        Ok(())
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();

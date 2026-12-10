@@ -8,17 +8,16 @@ fn interleaved_items_number_independently_and_queries_find_revisions() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [one, two, ghost] = outside(&mut store).map(Item::bind);
-    let [a1, b1, a2, b2, a3] = run(&mut store, 0, |flow| {
-        let mut tx = state.tx(flow).unwrap();
-        [
-            (one, "a1", 10),
-            (two, "b1", 12),
-            (one, "a2", 9),
-            (two, "b2", 13),
-            (one, "a3", 14),
-        ]
-        .map(|(item, content, at)| {
-            Revising.record(&mut tx, item, Content(content.into()), Time(at))
+    let [a1, b1, a2, b2, a3] = [
+        (one, "a1", 10),
+        (two, "b1", 12),
+        (one, "a2", 13),
+        (two, "b2", 13),
+        (one, "a3", 14),
+    ]
+    .map(|(item, content, at)| {
+        run(&mut store, at, |flow| {
+            Revising.record(&mut state.tx(flow).unwrap(), item, Content(content.into()))
         })
     });
     assert_eq!(
@@ -34,7 +33,7 @@ fn interleaved_items_number_independently_and_queries_find_revisions() {
                 .collect::<Vec<_>>(),
             [
                 (a1.revision, 1, "a1", Time(10)),
-                (a2.revision, 2, "a2", Time(9)),
+                (a2.revision, 2, "a2", Time(13)),
                 (a3.revision, 3, "a3", Time(14))
             ]
         );
@@ -67,18 +66,18 @@ fn clear_item_removes_only_that_history_and_is_idempotent() {
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
         for (item, content) in [(one, "v1"), (one, "v2"), (two, "keep")] {
-            Revising.record(&mut tx, item, Content(content.into()), Time(1));
+            Revising.record(&mut tx, item, Content(content.into()));
         }
-        assert_eq!(Revising.clear_item(&mut tx, one), one);
+        Revising.clear_item(&mut tx, one);
         let read = state.read_tx(flow).unwrap();
         assert!(Revising.get_revisions(&read, one).is_empty());
         assert_eq!(Revising.get_revisions(&read, two).len(), 1);
         let mut tx = state.tx(flow).unwrap();
-        assert_eq!(Revising.clear_item(&mut tx, one), one);
-        assert_eq!(Revising.clear_item(&mut tx, never), never);
+        Revising.clear_item(&mut tx, one);
+        Revising.clear_item(&mut tx, never);
         assert_eq!(
             Revising
-                .record(&mut tx, one, Content("restart".into()), Time(2))
+                .record(&mut tx, one, Content("restart".into()))
                 .number,
             1
         );

@@ -16,7 +16,7 @@ impl Actions for Profiling {
         user: User,
         display_name: DisplayName,
         email: Email,
-    ) -> Result<User, CreateProfileRefusal> {
+    ) -> Result<(), CreateProfileRefusal> {
         let mut users = tx.users();
         if users.contains(user) {
             return Err(CreateProfileRefusal::ProfileAlreadyExists);
@@ -30,7 +30,7 @@ impl Actions for Profiling {
                 email,
             },
         );
-        Ok(user)
+        Ok(())
     }
 
     fn set_display_name(
@@ -38,22 +38,22 @@ impl Actions for Profiling {
         tx: &mut Tx<'_>,
         user: User,
         display_name: DisplayName,
-    ) -> Result<User, SetDisplayNameRefusal> {
+    ) -> Result<(), SetDisplayNameRefusal> {
         let mut users = tx.users();
         if !users.contains(user) {
             return Err(SetDisplayNameRefusal::ProfileNotFound);
         }
         users.set_display_name(user, display_name);
-        Ok(user)
+        Ok(())
     }
 
-    fn set_bio(&self, tx: &mut Tx<'_>, user: User, bio: Bio) -> Result<User, SetBioRefusal> {
+    fn set_bio(&self, tx: &mut Tx<'_>, user: User, bio: Bio) -> Result<(), SetBioRefusal> {
         let mut users = tx.users();
         if !users.contains(user) {
             return Err(SetBioRefusal::ProfileNotFound);
         }
         users.set_bio(user, bio);
-        Ok(user)
+        Ok(())
     }
 
     fn set_avatar(
@@ -61,13 +61,13 @@ impl Actions for Profiling {
         tx: &mut Tx<'_>,
         user: User,
         avatar: Avatar,
-    ) -> Result<User, SetAvatarRefusal> {
+    ) -> Result<(), SetAvatarRefusal> {
         let mut users = tx.users();
         if !users.contains(user) {
             return Err(SetAvatarRefusal::ProfileNotFound);
         }
         users.set_avatar(user, avatar);
-        Ok(user)
+        Ok(())
     }
 }
 
@@ -114,5 +114,18 @@ impl Queries for Profiling {
                 })
             })
             .collect()
+    }
+    fn search_display_names(&self, tx: &ReadTx<'_>, query: DisplayName) -> Vec<User> {
+        let prefix = query.0.to_lowercase();
+        let users = tx.users();
+        let mut matches: Vec<_> = users
+            .iter()
+            .filter_map(|user| {
+                let name = users.get(user)?.display_name().0.to_lowercase();
+                name.starts_with(&prefix).then_some((name, user))
+            })
+            .collect();
+        matches.sort_by(|a, b| a.0.cmp(&b.0));
+        matches.into_iter().take(10).map(|(_, user)| user).collect()
     }
 }

@@ -2,20 +2,14 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/resolving.rs"));
 
-use values::{Boolean, Time};
+use values::Boolean;
 
 /// Accepted answers keyed by question.
 pub struct Resolving;
 
 impl Actions for Resolving {
-    fn accept(
-        &self,
-        tx: &mut Tx<'_>,
-        question: Question,
-        answer: Answer,
-        by: User,
-        at: Time,
-    ) -> Question {
+    fn accept(&self, tx: &mut Tx<'_>, question: Question, answer: Answer, by: User) {
+        let at = tx.now();
         let mut resolutions = tx.resolutions();
         if let Some(id) = resolutions.find_by_question(&question) {
             resolutions.set_answer(id, answer);
@@ -29,16 +23,15 @@ impl Actions for Resolving {
                 resolved_at: at,
             });
         }
-        question
     }
 
-    fn clear(&self, tx: &mut Tx<'_>, question: Question) -> Result<Question, ClearRefusal> {
+    fn clear(&self, tx: &mut Tx<'_>, question: Question) -> Result<(), ClearRefusal> {
         let mut resolutions = tx.resolutions();
         let id = resolutions
             .find_by_question(&question)
             .ok_or(ClearRefusal::ResolutionNotFound)?;
         let _ = resolutions.remove(id);
-        Ok(question)
+        Ok(())
     }
 }
 

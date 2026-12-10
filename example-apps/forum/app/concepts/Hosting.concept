@@ -1,13 +1,11 @@
 concept Hosting
 
 purpose
-  Give the whole forum an identity, so that roles and pins can apply to the
-  forum or to one conversation alike.
+  Give a single forum a stable identity to use as a scope for forum-wide state.
 
 principle
-  When Commons starts, it makes sure Hosting has its forum. Staff hold their
-  roles in that forum; checking a capability in the forum passes the forum's
-  identity, as checking it in a conversation passes that conversation's.
+  A forum starts with a single identity. Requests for the forum's identity
+  keep returning the same identity, including after a restart.
 
 state
   a set of Forums

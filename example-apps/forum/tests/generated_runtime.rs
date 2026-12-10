@@ -27,12 +27,11 @@ fn generated_startup_and_user_reference_computation_use_the_apps_origins() {
             d.authenticating.register(
                 authenticating::values::Username("Elena".into()),
                 authenticating::values::Password("long-enough-secret".into()),
-                authenticating::values::Email("elena@example.test".into()),
             )
         })
         .unwrap();
     let raw = app.wire().encode_identity(user.into());
-    for reference in [raw, Value::String("elena".into())] {
+    for reference in [raw, Value::String("Elena".into())] {
         let value = Value::Object(vec![("ref".into(), reference)]);
         let Some(Reply::Answered(answer)) = app.dispatch("/users/resolve", 4, 0, &value) else {
             panic!("expected the user")
@@ -54,7 +53,7 @@ fn generated_startup_and_user_reference_computation_use_the_apps_origins() {
     let target = app
         .without_reactions(5, 0, |d| {
             d.posting
-                .create(user, posting::values::Content("target".into()), Time(5))
+                .create(user, posting::values::Content("target".into()))
         })
         .unwrap();
     let Value::String(target_wire) = app.wire().encode_identity(target.into()) else {
@@ -79,13 +78,12 @@ fn derived_links_drop_nonmembers_and_keep_repeated_current_posts() {
             let user = d.authenticating.register(
                 authenticating::values::Username("links".into()),
                 authenticating::values::Password("long-enough-secret".into()),
-                authenticating::values::Email("links@example.test".into()),
             )?;
             let session = d.sessioning.start(user)?;
-            let target =
-                d.posting
-                    .create(user, posting::values::Content("target".into()), Time(10))?;
-            Ok((session.session, target))
+            let target = d
+                .posting
+                .create(user, posting::values::Content("target".into()))?;
+            Ok((session.token, target))
         })
         .unwrap();
     let Value::String(target_wire) = app.wire().encode_identity(target.into()) else {
@@ -144,3 +142,44 @@ const _: fn() = || {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<App>();
 };
+
+#[test]
+fn thread_creation_stamps_the_post_conversation_and_revision_with_request_time() {
+    let mut app = app();
+    let token = app
+        .without_reactions(20, 0, |direct| {
+            let user = direct.authenticating.register(
+                authenticating::values::Username("author".into()),
+                authenticating::values::Password("long-enough-secret".into()),
+            )?;
+            Ok(direct.sessioning.start(user)?.token)
+        })
+        .unwrap();
+    let Reply::Answered(thread) = app.create_thread(
+        19,
+        0,
+        CreateThreadInput {
+            session: token,
+            content: posting::values::Content("A new thread".into()),
+        },
+    ) else {
+        panic!("thread creation must commit");
+    };
+
+    let times = app
+        .without_reactions(21, 0, |direct| {
+            let post = direct.posting.get_post(thread.post).unwrap();
+            let conversation = direct
+                .conversing
+                .get_conversations()
+                .into_iter()
+                .find(|row| {
+                    engine::Ref::from(row.conversation) == engine::Ref::from(thread.conversation)
+                })
+                .unwrap();
+            let revision = direct.revising.get_latest(thread.post).unwrap();
+            Ok([post.created_at, conversation.created_at, revision.saved_at])
+        })
+        .unwrap();
+    assert_eq!(times, [Time(20); 3]);
+}

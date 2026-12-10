@@ -305,10 +305,20 @@
       "target": "/users/search",
       "body": {
         "session": "$loginAdmin.session",
-        "query": "u4_m"
+        "query": "ma"
       },
       "response": {
-        "error": "NOT_FOUND"
+        "users": [
+          {
+            "user": "uuid#3",
+            "username": "u4_mara",
+            "profile": {
+              "displayName": "Mara V.",
+              "bio": "Ports engines by day.",
+              "avatar": "https://example.com/mara.png"
+            }
+          }
+        ]
       }
     },
     {
@@ -321,7 +331,7 @@
         "query": "u4_"
       },
       "response": {
-        "error": "NOT_FOUND"
+        "users": []
       }
     },
     {
@@ -334,7 +344,35 @@
         "query": ""
       },
       "response": {
-        "error": "NOT_FOUND"
+        "users": [
+          {
+            "user": "uuid#1",
+            "username": "u4_admin",
+            "profile": {
+              "displayName": "Admin",
+              "bio": "",
+              "avatar": ""
+            }
+          },
+          {
+            "user": "uuid#3",
+            "username": "u4_mara",
+            "profile": {
+              "displayName": "Mara V.",
+              "bio": "Ports engines by day.",
+              "avatar": "https://example.com/mara.png"
+            }
+          },
+          {
+            "user": "uuid#5",
+            "username": "u4_noah",
+            "profile": {
+              "displayName": "Noah",
+              "bio": "",
+              "avatar": ""
+            }
+          }
+        ]
       }
     },
     {
@@ -347,7 +385,7 @@
         "query": "zzz"
       },
       "response": {
-        "error": "NOT_FOUND"
+        "users": []
       }
     },
     {
@@ -493,14 +531,13 @@
       "id": "conceptSearchCase",
       "phase": "assert",
       "kind": "concept",
-      "target": "Authenticating._search",
+      "target": "Profiling._searchDisplayNames",
       "body": {
-        "query": "U4_M"
+        "query": "MA"
       },
       "response": [
         {
-          "user": "uuid#3",
-          "username": "u4_mara"
+          "user": "uuid#3"
         }
       ]
     }

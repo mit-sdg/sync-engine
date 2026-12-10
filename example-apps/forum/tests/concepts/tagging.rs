@@ -60,7 +60,7 @@ fn adding_tags_preserves_application_order_and_refuses_repeats() {
                 report,
                 tag
             )),
-            Ok(report)
+            Ok(())
         );
     }
     run(&mut store, 0, |flow| {
@@ -118,7 +118,7 @@ fn removing_a_tag_takes_it_off_and_refuses_when_not_applied() {
             report,
             tag
         )),
-        Ok(report)
+        Ok(())
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
@@ -188,10 +188,7 @@ fn clearing_a_target_removes_its_tags_and_is_idempotent() {
     }
     for _ in 0..2 {
         run(&mut store, 0, |flow| {
-            assert_eq!(
-                Tagging.clear_target(&mut state.tx(flow).unwrap(), report),
-                report
-            );
+            Tagging.clear_target(&mut state.tx(flow).unwrap(), report);
             let read = state.read_tx(flow).unwrap();
             assert!(Tagging.get_tags(&read, report).is_empty());
             assert_eq!(Tagging.get_targets(&read, urgent), [memo]);

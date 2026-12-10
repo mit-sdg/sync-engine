@@ -5716,7 +5716,11 @@ mod generated_app {
                     <RegisterAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = RegisterInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5755,7 +5759,11 @@ mod generated_app {
                     <PublishAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = PublishInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5830,7 +5838,11 @@ mod generated_app {
                     <LabelAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = LabelInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5857,7 +5869,11 @@ mod generated_app {
                     <ClearLabelsAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = ClearLabelsInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -5953,7 +5969,11 @@ mod generated_app {
                     <CreatePostAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = CreatePostInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6419,7 +6439,11 @@ mod generated_app {
                     <ReplaceBodyAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = ReplaceBodyInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6452,7 +6476,11 @@ mod generated_app {
                     <RecordChoicesAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = RecordChoicesInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6537,7 +6565,11 @@ mod generated_app {
                     <CreateAnnouncementAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = CreateAnnouncementInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6596,7 +6628,11 @@ mod generated_app {
                     <RenameAndRejectAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = RenameAndRejectInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6629,7 +6665,11 @@ mod generated_app {
                     <BeginSessionAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = BeginSessionInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6662,7 +6702,11 @@ mod generated_app {
                     <RejectAfterEnqueueAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = RejectAfterEnqueueInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6695,7 +6739,11 @@ mod generated_app {
                     <DiscardAfterEnqueueAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = DiscardAfterEnqueueInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6728,7 +6776,11 @@ mod generated_app {
                     <EditPostAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = EditPostInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6860,7 +6912,11 @@ mod generated_app {
                     <RegisterOrNoneAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = RegisterOrNoneInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6893,7 +6949,11 @@ mod generated_app {
                     <RegisterAndIgnoreAnswer as Wire>::shape(),
                     |app: &mut App, now, seed, input| {
                         if let Some(fault) = app.stopped().cloned() {
-                            return Reply::Faulted(app.traces.record(fault, now, seed));
+                            return Reply::Faulted(app.traces.record(
+                                fault,
+                                app.store.read_now(now),
+                                seed,
+                            ));
                         }
                         let Ok(input) = RegisterAndIgnoreInput::decode(input, app.wire()) else {
                             return Reply::Failed("BadInput");
@@ -6943,7 +7003,9 @@ mod generated_app {
                 runtime::request_end(flow, result)
                     .map(|end| end.map_answer(|value| answer(value, cx.wire, flow)))
             });
-            Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
+            Reply::from_flow(result, |fault| {
+                self.traces.record(fault, self.store.read_now(now), seed)
+            })
         }
     }
     type ReadRequest<I, A> = fn(&Cx<'_>, &Flow<'_>, I) -> Result<RequestEnd<A, Code>, Exit>;
@@ -6982,7 +7044,11 @@ mod generated_app {
         ) -> ::engine::RequestReply {
             use ::engine::RequestReply;
             if let Some(fault) = self.stopped().cloned() {
-                return RequestReply::Fresh(Reply::Faulted(self.traces.record(fault, now, seed)));
+                return RequestReply::Fresh(Reply::Faulted(self.traces.record(
+                    fault,
+                    self.store.read_now(now),
+                    seed,
+                )));
             }
             let Ok(input) = I::decode(input, self.wire()) else {
                 return RequestReply::Fresh(Reply::Failed("BadInput"));
@@ -7013,7 +7079,7 @@ mod generated_app {
             ) {
                 runtime::KeyedEnd::Fresh(result) => {
                     RequestReply::Fresh(Reply::from_flow(result, |fault| {
-                        self.traces.record(fault, now, seed)
+                        self.traces.record(fault, self.store.read_now(now), seed)
                     }))
                 }
                 runtime::KeyedEnd::Replayed(outcome) => RequestReply::Replayed(outcome),

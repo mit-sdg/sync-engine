@@ -8,13 +8,13 @@ view theReactionCountsOn(target) : many (kind, count)
   include kind, count from entry
 
 reaction PurgeClearsReactions
-  when Trashing.purge() : (item)
+  when Trashing.purge(item)
   then Reacting.clearTarget(item)
 
 request addReaction(session, target, kind) at "/reactions/add"
   user = activeUser(session) otherwise Unauthorized
   check readable(target) otherwise NotFound
-  reaction = Reacting.react(reactor: user, target, kind, at: now)
+  reaction = Reacting.react(reactor: user, target, kind)
   answer (reaction)
 
 request removeReaction(session, target, kind) at "/reactions/remove"

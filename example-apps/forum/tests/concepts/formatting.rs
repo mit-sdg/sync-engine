@@ -11,13 +11,9 @@ fn setting_source_keeps_escaped_html_and_replaces_it_on_repeat() {
     run(&mut store, 0, |flow| {
         let first = Source("2 < 3 & 4 > 1".into());
         let output = Formatting.set_source(&mut state.tx(flow).unwrap(), target, first.clone());
-        assert_eq!(output.target, target);
-        assert_eq!(output.rendered.0, "<p>2 &lt; 3 &amp; 4 &gt; 1</p>\n");
+        assert_eq!(output.0, "<p>2 &lt; 3 &amp; 4 &gt; 1</p>\n");
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(
-            Formatting.get_rendered(&read, target),
-            Some(output.rendered)
-        );
+        assert_eq!(Formatting.get_rendered(&read, target), Some(output));
         assert_eq!(read.targets().get(target).unwrap().source(), &first);
     });
     run(&mut store, 0, |flow| {
@@ -40,10 +36,7 @@ fn clear_removes_the_formatting_and_is_idempotent() {
     run(&mut store, 0, |flow| {
         Formatting.set_source(&mut state.tx(flow).unwrap(), target, Source("draft".into()));
         for _ in 0..2 {
-            assert_eq!(
-                Formatting.clear(&mut state.tx(flow).unwrap(), target),
-                target
-            );
+            Formatting.clear(&mut state.tx(flow).unwrap(), target);
             assert!(
                 Formatting
                     .get_rendered(&state.read_tx(flow).unwrap(), target)
@@ -150,7 +143,6 @@ fn rendered(source: &str) -> String {
     run(&mut store, 0, |flow| {
         Formatting
             .set_source(&mut state.tx(flow).unwrap(), target, Source(source.into()))
-            .rendered
             .0
     })
 }

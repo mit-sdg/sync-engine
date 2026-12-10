@@ -11,10 +11,10 @@ fn trash_records_who_and_when_then_restore_and_purge_remove_the_record() {
     let state = State::new(&mut store).unwrap();
     let [maya] = outside(&mut store).map(User::bind);
     let [draft] = outside(&mut store).map(Item::bind);
-    run(&mut store, 0, |flow| {
+    run(&mut store, 1, |flow| {
         assert_eq!(
-            Trashing.trash(&mut state.tx(flow).unwrap(), draft, maya, Time(1)),
-            Ok(draft)
+            Trashing.trash(&mut state.tx(flow).unwrap(), draft, maya),
+            Ok(())
         );
     });
     run(&mut store, 0, |flow| {
@@ -31,25 +31,21 @@ fn trash_records_who_and_when_then_restore_and_purge_remove_the_record() {
         store.flow(0, 0, |flow| Trashing.trash(
             &mut state.tx(flow).unwrap(),
             draft,
-            maya,
-            Time(2)
+            maya
         )),
         Err(Failure::Refused(TrashRefusal::ItemAlreadyTrashed))
     );
     run(&mut store, 0, |flow| {
         assert_eq!(
             Trashing.restore(&mut state.tx(flow).unwrap(), draft),
-            Ok(draft)
+            Ok(())
         );
         assert!(!Trashing.is_trashed(&state.read_tx(flow).unwrap(), draft));
         assert_eq!(
-            Trashing.trash(&mut state.tx(flow).unwrap(), draft, maya, Time(3)),
-            Ok(draft)
+            Trashing.trash(&mut state.tx(flow).unwrap(), draft, maya),
+            Ok(())
         );
-        assert_eq!(
-            Trashing.purge(&mut state.tx(flow).unwrap(), draft),
-            Ok(draft)
-        );
+        assert_eq!(Trashing.purge(&mut state.tx(flow).unwrap(), draft), Ok(()));
         assert!(
             Trashing
                 .get_trashed(&state.read_tx(flow).unwrap())
@@ -69,15 +65,15 @@ fn trash_records_who_and_when_then_restore_and_purge_remove_the_record() {
 }
 
 #[test]
-fn trash_order_follows_entry_not_identity_or_timestamp() {
+fn trash_order_follows_entry_even_at_the_same_time() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [user] = outside(&mut store).map(User::bind);
     let [one, two] = outside(&mut store).map(Item::bind);
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Trashing.trash(&mut tx, two, user, Time(20)).unwrap();
-        Trashing.trash(&mut tx, one, user, Time(10)).unwrap();
+        Trashing.trash(&mut tx, two, user).unwrap();
+        Trashing.trash(&mut tx, one, user).unwrap();
         let read = state.read_tx(flow).unwrap();
         assert_eq!(
             Trashing
@@ -89,7 +85,7 @@ fn trash_order_follows_entry_not_identity_or_timestamp() {
         );
         let mut tx = state.tx(flow).unwrap();
         Trashing.restore(&mut tx, two).unwrap();
-        Trashing.trash(&mut tx, two, user, Time(0)).unwrap();
+        Trashing.trash(&mut tx, two, user).unwrap();
         let read = state.read_tx(flow).unwrap();
         assert_eq!(
             Trashing

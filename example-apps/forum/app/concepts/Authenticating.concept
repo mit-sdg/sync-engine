@@ -1,60 +1,47 @@
 concept Authenticating
 
 purpose
-  Let a person create an account with a username and password, then use those
-  credentials to identify themselves later.
+  Let people register with a username and a password, and later prove who
+  they are.
 
 principle
-  Nadia registers with the username nadia, a password, and her email address.
-  Later she authenticates with that username and password and is recognized
-  as the same user. Omar cannot register the same username or authenticate
-  with a guessed password. A failed sign-in does not say what was wrong.
+  Nadia registers as "nadia" with a password. Later she authenticates with the
+  same username and password and is recognized as the same user. A wrong
+  password and a username nobody has are refused the same way, so the answer
+  doesn't reveal whether the account exists.
 
 state
   a set of Users with
     a unique Username
     a PasswordVerifier
-    an Email
 
-  Rule: Usernames have 3 to 32 UTF-16 code units, start with an ASCII letter, and contain only ASCII letters, digits, hyphens, and underscores.
-  Rule: Passwords have 8 to 128 UTF-16 code units and are never retained.
-  Rule: Verifiers use scrypt with N=16384, r=8, p=1, a secure 16-byte salt, and a 32-byte derived key compared in constant time. A missing account still costs one password check.
-  Rule: An email looks like an address when it contains an @.
+  Rule: a password is never stored; only a verifier derived from it is kept.
+  Rule: a username is 3 to 32 characters, starts with an ASCII letter, and contains only ASCII letters, digits, hyphens, and underscores.
+  Rule: a password is 8 to 128 characters.
 
 actions
-  register(Username, Password, Email) : (User)
-    Adds a user with the given username, email, and a derived password verifier.
-    refuses InvalidBody when the email does not look like an address
+  register(Username, Password) : (User)
+    Adds a user whose verifier is derived from the password.
     refuses UsernameInvalidLength when the username is outside the allowed length
-    refuses UsernameInvalidChars when the username is not well-formed
+    refuses UsernameInvalidChars when the username contains disallowed characters or does not start with a letter
     refuses PasswordInvalidLength when the password is outside the allowed length
-    refuses UsernameTaken when a user has that exact username
-    refuses VerifierUnavailable when a password verifier cannot be derived
+    refuses UsernameTaken when a user already has the username
 
   authenticate(Username, Password) : (User)
-    Returns the user whose exact username and password match.
-    refuses InvalidCredentials when the username or password is wrong
+    Answers the user whose verifier matches the password.
+    refuses InvalidCredentials when no user has the username or the password doesn't match
 
-  changePassword(User, oldPassword: Password, newPassword: Password) : (User)
-    Checks the old password and replaces its verifier with one for the new password.
-    refuses InvalidCredentials when the current password is wrong
-    refuses PasswordInvalidLength when the new password is outside the allowed length
-    refuses VerifierUnavailable when a password verifier cannot be derived
+  changePassword(User, current: Password, replacement: Password)
+    Replaces the user's verifier with one derived from the replacement password.
+    refuses InvalidCredentials when the current password doesn't match
+    refuses PasswordInvalidLength when the replacement password is outside the allowed length
 
 queries
-  getById(User) : optional (Username, Email)
-    Answers the user's username and email, or no row if unknown.
+  getUsername(User) : optional (Username)
+    Answers the user's username if the user exists.
 
   getByUsername(Username) : optional (User)
-    Answers the user with the exact username, or no row if unknown.
+    Answers the user with the username, or no row if there is none.
 
   getUserCount() : (count: Count)
-    Answers the number of users.
-
-  search(query: Username) : many (User, Username)
-    Answers up to ten usernames starting with the query, ignoring case.
-    Orders them by username, with case.
-
-  resolveIdentity(ref: Ref) : optional (User, Username)
-    Tries an existing identity, an exact username, then a sole case-blind match.
-    Answers no row if there is no match or the case-blind match is ambiguous.
+    Answers how many users are registered.

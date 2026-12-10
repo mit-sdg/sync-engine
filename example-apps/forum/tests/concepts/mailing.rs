@@ -12,7 +12,6 @@ fn enqueue(
     key: Key,
     to: &str,
     content: &str,
-    at: u64,
 ) -> Result<MessageId, EnqueueRefusal> {
     Mailing.enqueue(
         tx,
@@ -21,7 +20,6 @@ fn enqueue(
         Subject(format!("Subject: {content}")),
         content.into(),
         Html(format!("<p>{content}</p>")),
-        Time(at),
     )
 }
 
@@ -69,9 +67,9 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
     let [key] = outside(&mut store).map(Key::bind);
     let first = run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let first = enqueue(&mut tx, key, " Member@Example.edu ", "temporary", 1).unwrap();
+        let first = enqueue(&mut tx, key, " Member@Example.edu ", "temporary").unwrap();
         assert_eq!(
-            enqueue(&mut tx, key, " Member@Example.edu ", "temporary", 1),
+            enqueue(&mut tx, key, " Member@Example.edu ", "temporary"),
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
@@ -85,26 +83,20 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
         first
     });
     run(&mut store, 8, |flow| {
-        assert_eq!(
-            {
-                let mut tx = state.tx(flow).unwrap();
-                let attempt = Mailing.claim(&mut tx, first).unwrap();
-                Mailing.mark_sent(&mut tx, first, attempt.generation)
-            },
-            first
-        );
+        let mut tx = state.tx(flow).unwrap();
+        let attempt = Mailing.claim(&mut tx, first).unwrap();
+        Mailing.mark_sent(&mut tx, first, attempt.generation);
         let read = state.read_tx(flow).unwrap();
         assert!(Mailing.get_pending(&read, 100, None).is_empty());
         assert_eq!(Mailing.get_status(&read, first), Some(Some(Time(8))));
     });
-    run(&mut store, 0, |flow| {
+    run(&mut store, 9, |flow| {
         assert_eq!(
             enqueue(
                 &mut state.tx(flow).unwrap(),
                 key,
                 " New@Example.edu ",
-                "latest",
-                9
+                "latest"
             ),
             Ok(first)
         );
@@ -126,13 +118,29 @@ fn pending_is_sorted_by_the_latest_enqueue_time() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [first_key, second_key, third_key] = outside(&mut store).map(Key::bind);
-    run(&mut store, 0, |flow| {
+    let first = run(&mut store, 3, |flow| {
+        enqueue(
+            &mut state.tx(flow).unwrap(),
+            first_key,
+            "one@example",
+            "one",
+        )
+        .unwrap()
+    });
+    let third = run(&mut store, 5, |flow| {
+        enqueue(
+            &mut state.tx(flow).unwrap(),
+            third_key,
+            "three@example",
+            "three",
+        )
+        .unwrap()
+    });
+    run(&mut store, 10, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let first = enqueue(&mut tx, first_key, "one@example", "one", 5).unwrap();
-        let second = enqueue(&mut tx, second_key, "two@example", "two", 10).unwrap();
-        let third = enqueue(&mut tx, third_key, "three@example", "three", 3).unwrap();
+        let second = enqueue(&mut tx, second_key, "two@example", "two").unwrap();
         assert_eq!(
-            enqueue(&mut tx, first_key, "one@example", "replaced", 10),
+            enqueue(&mut tx, first_key, "one@example", "replaced"),
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
@@ -151,7 +159,7 @@ fn invalid_enqueue_does_not_replace_a_message() {
     let [key] = outside(&mut store).map(Key::bind);
     run(&mut store, 8, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let first = enqueue(&mut tx, key, "one@example", "original", 5).unwrap();
+        let first = enqueue(&mut tx, key, "one@example", "original").unwrap();
         {
             let attempt = Mailing.claim(&mut tx, first).unwrap();
             Mailing.mark_sent(&mut tx, first, attempt.generation)
@@ -162,8 +170,7 @@ fn invalid_enqueue_does_not_replace_a_message() {
             &mut state.tx(flow).unwrap(),
             key,
             "invalid",
-            "replacement",
-            9
+            "replacement"
         )),
         Err(Failure::Refused(EnqueueRefusal::MailRecipientInvalid))
     );
@@ -182,12 +189,12 @@ fn a_report_for_a_missing_message_succeeds() {
     let other = State::new(&mut store).unwrap();
     let [key] = outside(&mut store).map(Key::bind);
     let id = run(&mut store, 0, |flow| {
-        enqueue(&mut other.tx(flow).unwrap(), key, "one@example", "other", 5).unwrap()
+        enqueue(&mut other.tx(flow).unwrap(), key, "one@example", "other").unwrap()
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Mailing.get_status(&read, id), None);
-        assert_eq!(Mailing.mark_sent(&mut state.tx(flow).unwrap(), id, 1), id);
+        Mailing.mark_sent(&mut state.tx(flow).unwrap(), id, 1);
     });
 }
 
@@ -199,7 +206,7 @@ fn reenqueue_replaces_attempting_and_failed_generations() {
         let [key] = outside(&mut store).map(Key::bind);
         run(&mut store, 10, |flow| {
             let mut tx = state.tx(flow).unwrap();
-            let message = enqueue(&mut tx, key, "one@example", "old", 1).unwrap();
+            let message = enqueue(&mut tx, key, "one@example", "old").unwrap();
             let old = Mailing.claim(&mut tx, message).unwrap();
             if failed {
                 Mailing.mark_failed(
@@ -210,7 +217,7 @@ fn reenqueue_replaces_attempting_and_failed_generations() {
                     FailureReason("busy".into()),
                 );
             }
-            assert_eq!(enqueue(&mut tx, key, "two@example", "new", 2), Ok(message));
+            assert_eq!(enqueue(&mut tx, key, "two@example", "new"), Ok(message));
             let current = Mailing.claim(&mut tx, message).unwrap();
             assert_eq!(
                 (current.generation, current.attempts),
@@ -245,7 +252,7 @@ fn acceptance_from_an_earlier_attempt_finishes_the_current_attempt() {
     let [key] = outside(&mut store).map(Key::bind);
     let (message, earlier) = run(&mut store, 10, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let message = enqueue(&mut tx, key, "one@example", "accepted", 1).unwrap();
+        let message = enqueue(&mut tx, key, "one@example", "accepted").unwrap();
         (message, Mailing.claim(&mut tx, message).unwrap())
     });
     run(&mut store, 60_010, |flow| {

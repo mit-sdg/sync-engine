@@ -22,14 +22,13 @@ fn kind(name: &str) -> Kind {
 #[test]
 fn notify_lands_unread_in_the_recipients_inbox() {
     let (mut store, state, [mara, noah], [post, ..], [link, ..]) = setup();
-    let id = run(&mut store, 0, |flow| {
+    let id = run(&mut store, 10, |flow| {
         Notifying.notify(
             &mut state.tx(flow).unwrap(),
             mara,
             kind("reply"),
             post,
             Some(link),
-            Time(10),
         )
     });
     run(&mut store, 0, |flow| {
@@ -63,7 +62,6 @@ fn get_notification_answers_subject_and_link_only_to_the_recipient() {
             kind("reply"),
             post,
             Some(link),
-            Time(10),
         );
         let read = state.read_tx(flow).unwrap();
         let row = Notifying.get_notification(&read, id, mara).unwrap();
@@ -83,9 +81,9 @@ fn mark_read_keeps_the_notification_and_drops_the_unread_count() {
     let (mut store, state, [mara, _], [post, ..], _) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let id = Notifying.notify(&mut tx, mara, kind("reply"), post, None, Time(10));
-        assert_eq!(Notifying.mark_read(&mut tx, id, mara), Ok(id));
-        assert_eq!(Notifying.mark_read(&mut tx, id, mara), Ok(id));
+        let id = Notifying.notify(&mut tx, mara, kind("reply"), post, None);
+        assert_eq!(Notifying.mark_read(&mut tx, id, mara), Ok(()));
+        assert_eq!(Notifying.mark_read(&mut tx, id, mara), Ok(()));
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
@@ -107,7 +105,6 @@ fn another_recipients_notification_is_hidden_as_not_found() {
             kind("reply"),
             post,
             None,
-            Time(10),
         )
     });
     assert_eq!(
@@ -138,16 +135,13 @@ fn mark_all_read_only_affects_the_recipient_and_is_idempotent() {
     let (mut store, state, [mara, noah], [first, second, third], _) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Notifying.notify(&mut tx, mara, kind("reply"), first, None, Time(10));
-        Notifying.notify(&mut tx, mara, kind("mention"), second, None, Time(10));
-        Notifying.notify(&mut tx, noah, kind("reply"), third, None, Time(10));
+        Notifying.notify(&mut tx, mara, kind("reply"), first, None);
+        Notifying.notify(&mut tx, mara, kind("mention"), second, None);
+        Notifying.notify(&mut tx, noah, kind("reply"), third, None);
     });
     for _ in 0..2 {
         run(&mut store, 0, |flow| {
-            assert_eq!(
-                Notifying.mark_all_read(&mut state.tx(flow).unwrap(), mara),
-                mara
-            );
+            Notifying.mark_all_read(&mut state.tx(flow).unwrap(), mara);
             let read = state.read_tx(flow).unwrap();
             assert_eq!(Notifying.get_unread_count(&read, mara), 0);
             assert_eq!(Notifying.get_unread_count(&read, noah), 1);
@@ -161,7 +155,7 @@ fn dismiss_removes_the_notification_and_a_second_dismissal_finds_nothing() {
     let (mut store, state, [mara, _], [post, ..], _) = setup();
     let id = run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let id = Notifying.notify(&mut tx, mara, kind("reply"), post, None, Time(10));
+        let id = Notifying.notify(&mut tx, mara, kind("reply"), post, None);
         assert_eq!(Notifying.dismiss(&mut tx, id, mara), Ok(()));
         id
     });
@@ -184,12 +178,24 @@ fn dismiss_removes_the_notification_and_a_second_dismissal_finds_nothing() {
 #[test]
 fn inbox_is_newest_first_then_latest_arrival_first() {
     let (mut store, state, [mara, _], [first, second, third], [link, ..]) = setup();
-    run(&mut store, 0, |flow| {
-        let mut tx = state.tx(flow).unwrap();
-        let one = Notifying.notify(&mut tx, mara, kind("reply"), first, Some(link), Time(10));
-        let two = Notifying.notify(&mut tx, mara, kind("mention"), second, None, Time(20));
-        let three = Notifying.notify(&mut tx, mara, kind("reply"), third, None, Time(20));
-        let four = Notifying.notify(&mut tx, mara, kind("accepted"), third, None, Time(5));
+    let [four, one, two, three] = [
+        (5, "accepted", third, None),
+        (10, "reply", first, Some(link)),
+        (20, "mention", second, None),
+        (20, "reply", third, None),
+    ]
+    .map(|(now, kind_name, subject, link)| {
+        run(&mut store, now, |flow| {
+            Notifying.notify(
+                &mut state.tx(flow).unwrap(),
+                mara,
+                kind(kind_name),
+                subject,
+                link,
+            )
+        })
+    });
+    run(&mut store, 20, |flow| {
         let read = state.read_tx(flow).unwrap();
         let ids: Vec<_> = Notifying
             .get_inbox(&read, mara)
@@ -209,8 +215,8 @@ fn unread_count_always_answers_including_zero() {
             0
         );
         let mut tx = state.tx(flow).unwrap();
-        Notifying.notify(&mut tx, mara, kind("reply"), first, None, Time(10));
-        Notifying.notify(&mut tx, mara, kind("mention"), second, None, Time(10));
+        Notifying.notify(&mut tx, mara, kind("reply"), first, None);
+        Notifying.notify(&mut tx, mara, kind("mention"), second, None);
         assert_eq!(
             Notifying.get_unread_count(&state.read_tx(flow).unwrap(), mara),
             2
@@ -223,8 +229,8 @@ fn has_for_checks_both_recipient_and_subject() {
     let (mut store, state, [mara, noah], [first, second, third], _) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Notifying.notify(&mut tx, mara, kind("mention"), first, None, Time(10));
-        let id = Notifying.notify(&mut tx, noah, kind("mention"), third, None, Time(10));
+        Notifying.notify(&mut tx, mara, kind("mention"), first, None);
+        let id = Notifying.notify(&mut tx, noah, kind("mention"), third, None);
         Notifying.dismiss(&mut tx, id, noah).unwrap();
         let read = state.read_tx(flow).unwrap();
         assert!(Notifying.has_for(&read, mara, first));
@@ -239,14 +245,11 @@ fn clear_subject_reaches_all_recipients_and_is_idempotent() {
     let (mut store, state, [mara, noah], [first, second, ..], _) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Notifying.notify(&mut tx, mara, kind("reply"), first, None, Time(10));
-        Notifying.notify(&mut tx, noah, kind("mention"), first, None, Time(10));
-        Notifying.notify(&mut tx, mara, kind("reply"), second, None, Time(10));
+        Notifying.notify(&mut tx, mara, kind("reply"), first, None);
+        Notifying.notify(&mut tx, noah, kind("mention"), first, None);
+        Notifying.notify(&mut tx, mara, kind("reply"), second, None);
         for _ in 0..2 {
-            assert_eq!(
-                Notifying.clear_subject(&mut state.tx(flow).unwrap(), first),
-                first
-            );
+            Notifying.clear_subject(&mut state.tx(flow).unwrap(), first);
             let read = state.read_tx(flow).unwrap();
             assert!(!Notifying.has_for(&read, mara, first));
             assert!(!Notifying.has_for(&read, noah, first));

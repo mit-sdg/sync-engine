@@ -4,7 +4,7 @@ use scrypt::{
     password_hash::{PasswordHasher, PasswordVerifier as Verify, phc::PasswordHash},
 };
 
-text_values!(Username, Email, Ref);
+text_values!(Username);
 
 pub type Count = usize;
 
@@ -32,7 +32,7 @@ const DUMMY: &str =
 
 impl Password {
     pub(super) fn valid_length(&self) -> bool {
-        (8..=128).contains(&self.0.encode_utf16().count())
+        (8..=128).contains(&self.0.chars().count())
     }
 
     pub(super) fn derive_verifier(&self, salt: [u8; SALT_BYTES]) -> Option<PasswordVerifier> {

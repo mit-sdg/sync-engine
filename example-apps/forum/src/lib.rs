@@ -88,7 +88,7 @@ pub fn start_with_journal(
         .map(|_| migrations::history())
         .transpose()?;
     generated::App::start(
-        generated::Initial {},
+        initial(),
         concepts(computing),
         now,
         seed,
@@ -99,6 +99,16 @@ pub fn start_with_journal(
             ..Default::default()
         },
     )
+}
+
+fn initial() -> generated::Initial {
+    generated::Initial {
+        sessioning: sessioning::Initial {
+            limits: sessioning::Limits {
+                session_lifetime: sessioning::DEFAULT_LIFETIME,
+            },
+        },
+    }
 }
 
 fn concepts(computing: Computing) -> generated::Concepts {
@@ -136,7 +146,7 @@ pub fn rebuild_snapshot(
     loaded: engine::persistence::LoadedState,
 ) -> Result<engine::persistence::Snapshot, engine::persistence::LoadError> {
     let installed = generated::App::install_store(
-        generated::Initial {},
+        initial(),
         |_| Err(engine::EntropyUnavailable),
         &generated::Aliases::default(),
         true,
@@ -157,7 +167,7 @@ pub fn verify_migration(
     loaded: engine::persistence::LoadedState,
 ) -> Result<engine::persistence::migration::MigrationReport, engine::Fault> {
     let installed = generated::App::install_store(
-        generated::Initial {},
+        initial(),
         |_| Err(engine::EntropyUnavailable),
         &generated::Aliases::default(),
         true,
@@ -225,7 +235,8 @@ pub fn http() -> transport_http::Contract {
             "/locks/list",
             "/locks/isLocked",
             "/flags/raise",
-            "/flags/resolve",
+            "/flags/uphold",
+            "/flags/dismiss",
             "/flags/open",
             "/flags/forTarget",
             "/notifications/list",
@@ -301,9 +312,8 @@ pub fn http() -> transport_http::Contract {
         .status("PasswordInvalidLength", 400)
         .status("UsernameInvalidChars", 400)
         .status("UsernameInvalidLength", 400)
-        .status("ValidationFailed", 400)
         .status("InvalidCredentials", 401)
-        .status("VerifierUnavailable", 500)
+        .status("NoOpenFlags", 404)
 }
 
 #[cfg(test)]

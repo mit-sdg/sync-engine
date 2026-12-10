@@ -13,13 +13,13 @@ view theBookmarkedPostsOf(user) : many (item, savedAt, post)
   post = thePostSummaryOf(item)
 
 reaction PurgeClearsBookmarks
-  when Trashing.purge() : (item)
+  when Trashing.purge(item)
   then Bookmarking.clearItem(item)
 
 request saveBookmark(session, item) at "/bookmarks/save"
   user = activeUser(session) otherwise Unauthorized
   check readable(item) otherwise NotFound
-  bookmark = Bookmarking.save(user, item, at: now)
+  bookmark = Bookmarking.save(user, item)
   answer (bookmark)
 
 request unsaveBookmark(session, item) at "/bookmarks/unsave"

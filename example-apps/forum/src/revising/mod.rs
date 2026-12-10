@@ -2,13 +2,14 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/revising.rs"));
 
-use values::{Content, Number, Time};
+use values::{Content, Number};
 
 /// Numbered item revisions.
 pub struct Revising;
 
 impl Actions for Revising {
-    fn record(&self, tx: &mut Tx<'_>, item: Item, content: Content, at: Time) -> RecordOutput {
+    fn record(&self, tx: &mut Tx<'_>, item: Item, content: Content) -> RecordOutput {
+        let at = tx.now();
         let mut revisions = tx.revisions();
         let number = revisions
             .by_item(item)
@@ -25,13 +26,12 @@ impl Actions for Revising {
         RecordOutput { revision, number }
     }
 
-    fn clear_item(&self, tx: &mut Tx<'_>, item: Item) -> Item {
+    fn clear_item(&self, tx: &mut Tx<'_>, item: Item) {
         let mut revisions = tx.revisions();
         let ids: Vec<_> = revisions.by_item(item).collect();
         for id in ids {
             let _ = revisions.remove(id);
         }
-        item
     }
 }
 

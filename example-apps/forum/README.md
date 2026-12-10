@@ -196,7 +196,16 @@ scrypt `ln=14,r=8,p=1`, a 16-byte salt, and a 32-byte output.
 `POST /api/auth/login` sets the `__Host-forum` cookie using the issued
 session and expiry. Use that cookie on authenticated requests. Logout and
 password change clear it on success, a committed error, or `Unauthorized`.
-The cookie expires with the session.
+The cookie expires with the session. The forum starts with a one-day
+session lifetime.
+
+`POST /api/users/search` returns up to ten matches by case-insensitive
+display-name prefix. `POST /api/users/resolve` accepts an exact username or
+a user identity.
+
+Moderators use `POST /api/flags/uphold` or `POST /api/flags/dismiss` with a
+target to settle its open flags. `POST /api/flags/forTarget` returns each
+flag's `stage`.
 
 The forum uses the transport's status convention with these overrides.
 
@@ -206,9 +215,8 @@ The forum uses the transport's status convention with these overrides.
 | `PasswordInvalidLength` | 400 | The supplied password length is invalid |
 | `UsernameInvalidChars` | 400 | The supplied username contains invalid characters |
 | `UsernameInvalidLength` | 400 | The supplied username length is invalid |
-| `ValidationFailed` | 400 | The supplied flag resolution outcome is invalid |
 | `InvalidCredentials` | 401 | The credentials supplied for login or a password change failed verification |
-| `VerifierUnavailable` | 500 | The server failed to create a password verifier |
+| `NoOpenFlags` | 404 | The target has no open flags |
 
 ### Snapshots, backups, and restores
 
@@ -480,7 +488,7 @@ Migration authors must write pure steps. Use the supplied rows and
 external state or effects make retries unsafe.
 
 ```sh
-cargo run -p forum --bin serve -- schema example-apps/forum/schema/0005.json
+cargo run -p forum --bin serve -- schema example-apps/forum/schema/0006.json
 cargo test -p forum schema_history_is_current
 ```
 

@@ -15,17 +15,8 @@ fn setup() -> (Store, State, [Question; 2], [Answer; 2], [User; 2]) {
 #[test]
 fn acceptance_marks_the_answer_with_who_and_when() {
     let (mut store, state, [question, _], [answer, _], [lena, _]) = setup();
-    run(&mut store, 0, |flow| {
-        assert_eq!(
-            Resolving.accept(
-                &mut state.tx(flow).unwrap(),
-                question,
-                answer,
-                lena,
-                Time(10)
-            ),
-            question
-        );
+    run(&mut store, 10, |flow| {
+        Resolving.accept(&mut state.tx(flow).unwrap(), question, answer, lena);
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
@@ -44,14 +35,11 @@ fn acceptance_replaces_the_previous_answer_and_updates_reverse_lookups() {
     let (mut store, state, [first, second], [old, new], [lena, bo]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Resolving.accept(&mut tx, second, old, lena, Time(10));
-        Resolving.accept(&mut tx, first, new, lena, Time(10));
+        Resolving.accept(&mut tx, second, old, lena);
+        Resolving.accept(&mut tx, first, new, lena);
     });
-    run(&mut store, 0, |flow| {
-        assert_eq!(
-            Resolving.accept(&mut state.tx(flow).unwrap(), second, new, bo, Time(20)),
-            second
-        );
+    run(&mut store, 20, |flow| {
+        Resolving.accept(&mut state.tx(flow).unwrap(), second, new, bo);
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
@@ -72,18 +60,12 @@ fn acceptance_replaces_the_previous_answer_and_updates_reverse_lookups() {
 fn clear_removes_the_resolution_and_refuses_when_there_is_none() {
     let (mut store, state, [question, _], [answer, _], [lena, _]) = setup();
     run(&mut store, 0, |flow| {
-        Resolving.accept(
-            &mut state.tx(flow).unwrap(),
-            question,
-            answer,
-            lena,
-            Time(10),
-        );
+        Resolving.accept(&mut state.tx(flow).unwrap(), question, answer, lena);
     });
     assert_eq!(
         store.flow(0, 0, |flow| Resolving
             .clear(&mut state.tx(flow).unwrap(), question)),
-        Ok(question)
+        Ok(())
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();

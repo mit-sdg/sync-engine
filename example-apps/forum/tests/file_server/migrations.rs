@@ -84,6 +84,21 @@ fn migrates_the_pre_driver_forum_and_keeps_the_allocator_high_water_mark() {
     drop(app);
     let done = state(&scratch);
     check_migrated(&done);
+    let account_id = "Authenticating.Users~1";
+    let old = &before.state.blocks["Authenticating.Users"].rows[account_id];
+    let account = &done.state.blocks["Authenticating.Users"].rows[account_id];
+    let profile = &done.state.blocks["Profiling.Users"].rows[account_id];
+    assert_eq!(account.field("email"), Ok(None));
+    assert_eq!(
+        account.required_field("passwordVerifier"),
+        old.required_field("passwordVerifier")
+    );
+    assert_eq!(profile.required_field("email"), old.required_field("email"));
+    assert_eq!(
+        profile.required_field("displayName"),
+        old.required_field("username")
+    );
+
     assert_eq!(done.last_sequence, before.last_sequence + 1);
     assert_eq!(done.committed_now, before.committed_now);
     assert_eq!(fs::read(scratch.data().join("log-1")).unwrap(), OLD_LOG);
@@ -108,7 +123,6 @@ fn migrates_the_pre_driver_forum_and_keeps_the_allocator_high_water_mark() {
                 Subject("Next".into()),
                 "next".into(),
                 Html("<p>next</p>".into()),
-                engine::Time(4),
             )
         })
         .unwrap();

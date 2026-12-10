@@ -15,11 +15,11 @@ state
     a Rendered
 
 actions
-  setSource(Target, Source) : (Target, Rendered)
+  setSource(Target, Source) : (Rendered)
     Renders the source to safe HTML and replaces the target's saved text
     and rendering.
 
-  clear(Target) : (Target)
+  clear(Target)
     Removes the saved formatting for the target, if any.
 
 queries

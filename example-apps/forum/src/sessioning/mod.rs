@@ -4,40 +4,41 @@ include!(concat!(env!("OUT_DIR"), "/sessioning.rs"));
 
 use std::fmt::Write as _;
 
-use values::{Boolean, Time, Token};
+use values::{Duration, Time, Token};
 
-const DAY_MILLIS: u64 = 86_400_000;
+pub(crate) const DEFAULT_LIFETIME: Duration = Duration(86_400_000);
 
 /// Sessions identified by secret tokens.
 pub struct Sessioning;
 
 impl Actions for Sessioning {
     fn start(&self, tx: &mut Tx<'_>, user: User) -> StartOutput {
-        let expires_at = Time(tx.now().0.saturating_add(DAY_MILLIS));
+        let lifetime = tx.limits().get().session_lifetime().0;
+        let expires_at = Time(tx.now().0.saturating_add(lifetime));
         let mut text = String::with_capacity(64);
         for byte in tx.entropy::<32>() {
             let _ = write!(text, "{byte:02x}");
         }
-        let session = Token(text);
-        let entry = tx.sessions().add(Session {
+        let token = Token(text);
+        let session = tx.sessions().add(Session {
             user,
-            token: session.clone(),
+            token: token.clone(),
             expires_at,
         });
         StartOutput {
-            entry,
             session,
+            token,
             expires_at,
         }
     }
 
-    fn end(&self, tx: &mut Tx<'_>, session: Token) -> Result<Token, EndRefusal> {
+    fn end(&self, tx: &mut Tx<'_>, token: Token) -> Result<(), EndRefusal> {
         let mut sessions = tx.sessions();
         let id = sessions
-            .find_by_token(&session)
+            .find_by_token(&token)
             .ok_or(EndRefusal::SessionNotFound)?;
         let _ = sessions.remove(id);
-        Ok(session)
+        Ok(())
     }
 
     fn expire(&self, tx: &mut Tx<'_>, session: SessionId) -> Result<(), ExpireRefusal> {
@@ -53,28 +54,32 @@ impl Actions for Sessioning {
         Ok(())
     }
 
-    fn end_all_for_user(&self, tx: &mut Tx<'_>, user: User) -> User {
+    fn set_lifetime(&self, tx: &mut Tx<'_>, session_lifetime: Duration) {
+        tx.limits().set(Limits { session_lifetime });
+    }
+
+    fn end_all_for_user(&self, tx: &mut Tx<'_>, user: User) {
         let mut sessions = tx.sessions();
         let ids: Vec<_> = sessions.by_user(user).collect();
         for id in ids {
             let _ = sessions.remove(id);
         }
-        user
     }
 }
 
 impl Queries for Sessioning {
-    fn get_user(&self, tx: &ReadTx<'_>, session: Token) -> Option<User> {
+    fn get_user(&self, tx: &ReadTx<'_>, token: Token) -> Option<User> {
         let sessions = tx.sessions();
-        let row = sessions.get(sessions.find_by_token(&session)?)?;
+        let row = sessions.get(sessions.find_by_token(&token)?)?;
         (tx.now() < *row.expires_at()).then(|| *row.user())
     }
 
-    fn is_expired(&self, tx: &ReadTx<'_>, session: Token) -> Boolean {
+    fn get_expired(&self, tx: &ReadTx<'_>) -> Vec<SessionId> {
+        let now = tx.now();
         let sessions = tx.sessions();
         sessions
-            .find_by_token(&session)
-            .and_then(|id| sessions.get(id))
-            .is_some_and(|row| tx.now() >= *row.expires_at())
+            .iter()
+            .filter(|&id| sessions.get(id).is_some_and(|row| now >= *row.expires_at()))
+            .collect()
     }
 }

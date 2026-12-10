@@ -1,5 +1,4 @@
-//! Replays Commons fixtures through a live forum server.
-//! The JSON copies are from Commons 78d716747dfba439d5ad15270bed5709306c0f4d.
+//! Replays forum regression fixtures through direct calls, HTTP, and the journal.
 
 use std::{
     collections::BTreeMap,
@@ -181,7 +180,7 @@ fn replay_uses_actual_responses_and_keeps_running_after_a_mismatch() {
          "response": {"post": "uuid#1", "createdAt": "<date>"}},
         {"id": "reply", "kind": "send", "target": "/threads/reply",
          "body": {"content": "see [[$post.post]]"},
-         "response": {"users": ["uuid#1", "uuid#2"], "status": "open"}},
+         "response": {"users": ["uuid#1", "uuid#2"], "stage": "Open"}},
         {"id": "unknown", "kind": "send", "target": "/threads/get",
          "body": {"conversation": "$reply.missing"},
          "response": {"thread": []}},
@@ -204,9 +203,7 @@ fn replay_uses_actual_responses_and_keeps_running_after_a_mismatch() {
                 "post" => wire(&json!({"post": "Posting.Posts~1", "createdAt": now})),
                 "reply" => {
                     assert_eq!(*input, wire(&json!({"content": "see [[Posting.Posts~1]]"})));
-                    wire(
-                        &json!({"users": ["Posting.Posts~2", "Posting.Posts~1"], "status": "Open"}),
-                    )
+                    wire(&json!({"users": ["Posting.Posts~2", "Posting.Posts~1"], "stage": "Open"}))
                 }
                 "forbidden" => support::reply(engine::Reply::Failed("BadInput"))?,
                 other => panic!("unresolved reference unexpectedly reached {other}"),
@@ -378,7 +375,7 @@ fn creation_changes(snapshot: Snapshot) -> Vec<Change> {
         .collect()
 }
 
-fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
+fn check_persistence(steps: &[Step<'_>]) {
     let draw = Arc::default();
     let directory = JournalDirectory::new("journal");
     let copy = JournalDirectory::new("backup");
@@ -448,63 +445,52 @@ fn check_persistence(steps: &[Step<'_>], known: &[&str]) {
         answer
     });
     assert!(restarts > 0);
-    assert_eq!(differences, known, "\n{}", differences.join("\n"));
+    assert!(differences.is_empty(), "\n{}", differences.join("\n"));
 }
 
-fn check_replay(fixture: &str, count: usize, known: &[&str]) {
+fn check_replay(fixture: &str, count: usize) {
     let fixture = serde_json::from_str(fixture).unwrap();
     let steps = steps(&fixture).unwrap();
     check_fixture(&steps, count);
-    check_persistence(&steps, known);
-    background::check_fixture_snapshots(&steps, known);
+    check_persistence(&steps);
+    background::check_fixture_snapshots(&steps);
     let differences = http::replay(&steps).unwrap();
-    assert_eq!(differences, known, "\n{}", differences.join("\n"));
+    assert!(differences.is_empty(), "\n{}", differences.join("\n"));
 }
 
 #[test]
 fn threads() {
-    check_replay(include_str!("../fixtures/threads.json"), 21, &[]);
+    check_replay(include_str!("../fixtures/threads.json"), 21);
 }
 
 #[test]
 fn moderation() {
-    check_replay(include_str!("../fixtures/moderation.json"), 61, &[]);
+    check_replay(include_str!("../fixtures/moderation.json"), 61);
 }
 
 #[test]
 fn notifications_mentions() {
-    check_replay(
-        include_str!("../fixtures/notifications-mentions.json"),
-        60,
-        &[],
-    );
+    check_replay(include_str!("../fixtures/notifications-mentions.json"), 60);
 }
 
 #[test]
 fn profiles_userpages() {
-    check_replay(include_str!("../fixtures/profiles-userpages.json"), 37, &[]);
+    check_replay(include_str!("../fixtures/profiles-userpages.json"), 37);
 }
 
 #[test]
 fn reactions_bookmarks() {
-    check_replay(
-        include_str!("../fixtures/reactions-bookmarks.json"),
-        48,
-        // Commons passes `user` to a query that reads `reactor`, so its fixture records no rows.
-        &[
-            r#"reactionsByUserMara (Reacting._getReactionsByUser): : expected [], got List([Object([("reaction", String("Reacting.Reactions~2")), ("target", String("Posting.Posts~1")), ("kind", String("up"))]), Object([("reaction", String("Reacting.Reactions~3")), ("target", String("Posting.Posts~1")), ("kind", String("heart"))])])"#,
-        ],
-    );
+    check_replay(include_str!("../fixtures/reactions-bookmarks.json"), 48);
 }
 
 #[test]
 fn revisions_posts() {
-    check_replay(include_str!("../fixtures/revisions-posts.json"), 44, &[]);
+    check_replay(include_str!("../fixtures/revisions-posts.json"), 44);
 }
 
 #[test]
 fn feed_satellites() {
-    check_replay(include_str!("../fixtures/feed-satellites.json"), 76, &[]);
+    check_replay(include_str!("../fixtures/feed-satellites.json"), 76);
 }
 
 #[test]
@@ -512,7 +498,6 @@ fn forum_links_pins_unread_account() {
     check_replay(
         include_str!("../fixtures/forum-links-pins-unread-account.json"),
         64,
-        &[],
     );
 }
 

@@ -29,7 +29,6 @@ fn queue(
         Subject("Forum mail".into()),
         text.into(),
         Html(format!("<p>{text}</p>")),
-        Time(NOW),
     )
 }
 
@@ -415,10 +414,13 @@ fn an_http_mention_delivers_the_rendered_notification() {
         .run(|app, _, _| {
             seed(app);
             app.without_reactions(NOW, 0, |direct| {
-                direct.authenticating.register(
-                    Username("bob".into()),
-                    Password(PASSWORD.into()),
-                    Email("bob@example.test".into()),
+                let bob = direct
+                    .authenticating
+                    .register(Username("bob".into()), Password(PASSWORD.into()))?;
+                direct.profiling.create_profile(
+                    bob,
+                    forum::profiling::values::DisplayName("bob".into()),
+                    forum::profiling::values::Email("bob@example.test".into()),
                 )
             })
             .unwrap();
@@ -728,13 +730,9 @@ fn enqueue_many(app: &mut App, count: usize) {
     for index in 2..=count {
         let key = app
             .without_reactions(NOW, 0, |direct| {
-                direct.notifying.notify(
-                    user,
-                    Kind(format!("mention {index}")),
-                    post,
-                    None,
-                    Time(NOW),
-                )
+                direct
+                    .notifying
+                    .notify(user, Kind(format!("mention {index}")), post, None)
             })
             .unwrap();
         enqueue(app, key, "another message");

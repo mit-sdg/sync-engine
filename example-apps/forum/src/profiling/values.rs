@@ -1,6 +1,4 @@
-pub use crate::authenticating::values::Email;
-
-text_values!(DisplayName, Bio, Avatar);
+text_values!(DisplayName, Bio, Avatar, Email);
 
 engine::wire_fields! {
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]

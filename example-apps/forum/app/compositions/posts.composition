@@ -26,7 +26,7 @@ reaction CreatedPostRefreshesDerivedContent
     Linking.setLinks(source: post, targets)
 
 reaction EditedPostRefreshesDerivedContent
-  when Posting.edit(content) : (post)
+  when Posting.edit(post, content)
   then
     Formatting.setSource(target: post, source: formattingSource(content))
     targets = (each target in linkedPosts(content) where target in Posting.Posts)
@@ -61,7 +61,7 @@ request editPost(session, post, content) at "/posts/edit"
   check existing.author is user otherwise Forbidden
   conversation = conversationOf(post) otherwise NotFound
   check not Locking.isLocked(conversation) otherwise Forbidden
-  Posting.edit(post, content, at: now)
+  Posting.edit(post, content)
   answer (post)
 
 request deletePost(session, post) at "/posts/delete"

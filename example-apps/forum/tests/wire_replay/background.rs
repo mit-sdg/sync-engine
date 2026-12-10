@@ -4,7 +4,7 @@ use super::*;
 
 use file_oracle::Oracle;
 
-pub(super) fn check_fixture_snapshots(steps: &[Step<'_>], known: &[&str]) {
+pub(super) fn check_fixture_snapshots(steps: &[Step<'_>]) {
     let directory = JournalDirectory::new("background");
     let copy = JournalDirectory::new("oracle");
     let (journal, mut oracle) = Oracle::open(
@@ -22,7 +22,7 @@ pub(super) fn check_fixture_snapshots(steps: &[Step<'_>], known: &[&str]) {
         oracle.maintain(&app, || app.snapshot().unwrap(), now);
         answer
     });
-    assert_eq!(differences, known, "\n{}", differences.join("\n"));
+    assert!(differences.is_empty(), "\n{}", differences.join("\n"));
     assert!(oracle.rollovers > 1);
     app.finish_journal().unwrap();
     oracle.check_tail(&app, &app.snapshot().unwrap());
@@ -62,14 +62,14 @@ fn live_snapshot_keeps_a_deleted_identity_claim_timer_and_pruned_key() {
         .without_reactions(START + 1, SEED, |direct| {
             direct.mailing.claim(message)?;
             let session = direct.sessioning.start(user)?;
-            let deleted = direct.sessioning.start(user)?.session;
+            let deleted = direct.sessioning.start(user)?.token;
             direct.sessioning.end(deleted)?;
             direct.timing.schedule(
-                SessioningSessionId::from_ref(session.entry.into()),
+                SessioningSessionId::from_ref(session.session.into()),
                 Topic("snapshot".into()),
                 Time(START + 500),
             )?;
-            Ok(session.session)
+            Ok(session.token)
         })
         .unwrap();
     oracle.maintain(&app, || app.snapshot().unwrap(), START + 1);

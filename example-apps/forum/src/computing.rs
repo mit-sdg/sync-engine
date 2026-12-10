@@ -1,13 +1,13 @@
 use engine::wire::{Value, Wire, WireCx};
 
 use crate::{
-    authenticating::values::{Email, Password, PasswordVerifier, Username},
+    authenticating::values::{Password, PasswordVerifier, Username},
     formatting::values::Source,
     generated::{ConversingConversationId, PostingPostId},
     mailing::values::{Html, Recipient, Subject},
     notifying::values::Kind,
     posting::values::{Content, Handle},
-    profiling::values::DisplayName,
+    profiling::values::{DisplayName, Email},
 };
 
 /// Configuration and pure computations for the forum.
@@ -28,6 +28,10 @@ impl Computing {
 impl crate::generated::Computations for Computing {
     fn setup_secret_matches(&self, secret: String) -> bool {
         Password(secret).matches(self.setup_secret.as_ref())
+    }
+
+    fn valid_profile_email(&self, email: Email) -> bool {
+        email.0.contains('@')
     }
 
     fn mail_recipient(&self, email: Email) -> Recipient {
@@ -150,7 +154,7 @@ impl crate::generated::Computations for Computing {
     fn user_reference(
         &self,
         wire: &WireCx,
-        reference: crate::authenticating::values::Ref,
+        reference: Username,
     ) -> Vec<crate::generated::AuthenticatingUserId> {
         decode_identity(wire, &reference.0).into_iter().collect()
     }

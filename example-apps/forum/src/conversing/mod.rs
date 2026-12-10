@@ -5,13 +5,14 @@ include!(concat!(env!("OUT_DIR"), "/conversing.rs"));
 use std::cmp::Reverse;
 
 use engine::Ref;
-use values::{Boolean, Time};
+use values::Boolean;
 
 /// Conversations with rooted replies.
 pub struct Conversing;
 
 impl Actions for Conversing {
-    fn start(&self, tx: &mut Tx<'_>, item: Item, at: Time) -> Result<StartOutput, StartRefusal> {
+    fn start(&self, tx: &mut Tx<'_>, item: Item) -> Result<StartOutput, StartRefusal> {
+        let at = tx.now();
         if tx.nodes().find_by_item(&item).is_some() {
             return Err(StartRefusal::ItemAlreadyInConversation);
         }
@@ -33,13 +34,8 @@ impl Actions for Conversing {
         Ok(StartOutput { conversation, node })
     }
 
-    fn reply(
-        &self,
-        tx: &mut Tx<'_>,
-        item: Item,
-        parent: NodeId,
-        at: Time,
-    ) -> Result<NodeId, ReplyRefusal> {
+    fn reply(&self, tx: &mut Tx<'_>, item: Item, parent: NodeId) -> Result<NodeId, ReplyRefusal> {
+        let at = tx.now();
         let mut nodes = tx.nodes();
         let Some(row) = nodes.get(parent) else {
             // Record a missing-member fault when the raw trait is called directly.

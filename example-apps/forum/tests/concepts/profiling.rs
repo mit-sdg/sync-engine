@@ -19,7 +19,7 @@ fn setup() -> (Store, State, [User; 3]) {
     (store, state, users)
 }
 
-fn create(tx: &mut Tx<'_>, user: User, name: &str) -> User {
+fn create(tx: &mut Tx<'_>, user: User, name: &str) {
     Profiling
         .create_profile(tx, user, DisplayName(name.into()), Email(EMAIL.into()))
         .unwrap()
@@ -29,7 +29,7 @@ fn create(tx: &mut Tx<'_>, user: User, name: &str) -> User {
 fn create_records_display_name_and_email_with_empty_bio_and_avatar() {
     let (mut store, state, [priya, absent, _]) = setup();
     run(&mut store, 0, |flow| {
-        assert_eq!(create(&mut state.tx(flow).unwrap(), priya, "Priya"), priya)
+        create(&mut state.tx(flow).unwrap(), priya, "Priya");
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
@@ -81,15 +81,15 @@ fn setters_return_the_user_and_update_only_the_named_field() {
         create(&mut tx, priya, "Priya");
         assert_eq!(
             Profiling.set_display_name(&mut tx, priya, DisplayName("Priya V.".into())),
-            Ok(priya)
+            Ok(())
         );
         assert_eq!(
             Profiling.set_bio(&mut tx, priya, Bio("Ports engines by day.".into())),
-            Ok(priya)
+            Ok(())
         );
         assert_eq!(
             Profiling.set_avatar(&mut tx, priya, Avatar("https://example.com/p.png".into())),
-            Ok(priya)
+            Ok(())
         );
     });
     run(&mut store, 0, |flow| {
@@ -113,7 +113,7 @@ fn empty_display_name_is_accepted() {
         create(&mut tx, priya, "Priya");
         assert_eq!(
             Profiling.set_display_name(&mut tx, priya, DisplayName("".into())),
-            Ok(priya)
+            Ok(())
         );
     });
     run(&mut store, 0, |flow| {

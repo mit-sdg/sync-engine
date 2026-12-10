@@ -72,6 +72,11 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
         );
         method(&mut out, "now(&self) -> engine::Time", "self.flow.now()");
         if mode == Mode::Write {
+            method(
+                &mut out,
+                "record_fault(&self, fault: engine::Fault)",
+                "self.flow.record_fault(fault)",
+            );
             method(&mut out, "random(&mut self) -> u64", "self.flow.random()");
             method(
                 &mut out,

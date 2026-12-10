@@ -577,38 +577,35 @@
       "id": "resolveForbidden",
       "phase": "assert",
       "kind": "send",
-      "target": "/flags/resolve",
+      "target": "/flags/uphold",
       "body": {
         "session": "$loginMember.session",
-        "target": "$createT1.post",
-        "outcome": "upheld"
+        "target": "$createT1.post"
       },
       "response": {
         "error": "FORBIDDEN"
       }
     },
     {
-      "id": "resolveFrontendWord",
+      "id": "upholdInvalidTarget",
       "phase": "assert",
       "kind": "send",
-      "target": "/flags/resolve",
+      "target": "/flags/uphold",
       "body": {
         "session": "$loginAdmin.session",
-        "target": "$createT1.post",
-        "outcome": "accepted"
+        "target": 42
       },
       "response": {
-        "error": "VALIDATION_FAILED"
+        "error": "INVALID_INPUT"
       }
     },
     {
-      "id": "resolveNoOutcome",
+      "id": "upholdMissingTarget",
       "phase": "assert",
       "kind": "send",
-      "target": "/flags/resolve",
+      "target": "/flags/uphold",
       "body": {
-        "session": "$loginAdmin.session",
-        "target": "$createT1.post"
+        "session": "$loginAdmin.session"
       },
       "response": {
         "error": "INVALID_INPUT"
@@ -618,11 +615,10 @@
       "id": "resolveUpheld",
       "phase": "assert",
       "kind": "send",
-      "target": "/flags/resolve",
+      "target": "/flags/uphold",
       "body": {
         "session": "$loginAdmin.session",
-        "target": "$createT1.post",
-        "outcome": "upheld"
+        "target": "$createT1.post"
       },
       "response": {
         "target": "uuid#5"
@@ -656,14 +652,13 @@
       "id": "resolveGone",
       "phase": "assert",
       "kind": "send",
-      "target": "/flags/resolve",
+      "target": "/flags/dismiss",
       "body": {
         "session": "$loginAdmin.session",
-        "target": "$createT1.post",
-        "outcome": "dismissed"
+        "target": "$createT1.post"
       },
       "response": {
-        "error": "FLAG_NOT_FOUND"
+        "error": "NO_OPEN_FLAGS"
       }
     },
     {
@@ -972,11 +967,10 @@
       "id": "resolveRecovery",
       "phase": "assert",
       "kind": "send",
-      "target": "/flags/resolve",
+      "target": "/flags/uphold",
       "body": {
         "session": "$loginMember.session",
-        "target": "$createT2.post",
-        "outcome": "upheld"
+        "target": "$createT2.post"
       },
       "response": {
         "target": "uuid#10"

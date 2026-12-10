@@ -439,15 +439,23 @@ export type Requests = {
     };
     error: keyof (typeof routes)["/flags/raise"]["errors"] | "InternalError";
   };
-  "/flags/resolve": {
+  "/flags/uphold": {
     input: {
       "target": PostingPostsId;
-      "outcome": string;
     };
     answer: {
       "target": PostingPostsId;
     };
-    error: keyof (typeof routes)["/flags/resolve"]["errors"] | "InternalError";
+    error: keyof (typeof routes)["/flags/uphold"]["errors"] | "InternalError";
+  };
+  "/flags/dismiss": {
+    input: {
+      "target": PostingPostsId;
+    };
+    answer: {
+      "target": PostingPostsId;
+    };
+    error: keyof (typeof routes)["/flags/dismiss"]["errors"] | "InternalError";
   };
   "/flags/open": {
     input: Record<string, never>;
@@ -468,7 +476,7 @@ export type Requests = {
         "flag": FlaggingFlagsId;
         "reporter": AuthenticatingUsersId;
         "reason": string;
-        "status": "Open" | "Upheld" | "Dismissed";
+        "stage": "Open" | "Upheld" | "Dismissed";
         "createdAt": Millis;
       }>;
     };
@@ -689,7 +697,17 @@ export type Requests = {
     input: {
       "query": string;
     };
-    answer: null;
+    answer: {
+      "users": Array<{
+        "user": AuthenticatingUsersId;
+        "username": string;
+        "profile": {
+          "displayName": string;
+          "bio": string;
+          "avatar": string;
+        };
+      }>;
+    };
     error: keyof (typeof routes)["/users/search"]["errors"] | "InternalError";
   };
   "/users/resolve": {
@@ -698,7 +716,7 @@ export type Requests = {
     };
     answer: {
       "user": AuthenticatingUsersId | null;
-      "username": string | null;
+      "username": string;
     };
     error: keyof (typeof routes)["/users/resolve"]["errors"] | "InternalError";
   };
@@ -1129,7 +1147,7 @@ export type Requests = {
 const routes = {
   ["/setup/register-admin"]: {
     path: "/api/setup/register-admin",
-    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Conflict"]: 409, ["InvalidBody"]: 400, ["UsernameInvalidLength"]: 400, ["UsernameInvalidChars"]: 400, ["PasswordInvalidLength"]: 400, ["UsernameTaken"]: 409, ["VerifierUnavailable"]: 500, ["ProfileAlreadyExists"]: 409 },
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Conflict"]: 409, ["InvalidBody"]: 400, ["UsernameInvalidLength"]: 400, ["UsernameInvalidChars"]: 400, ["PasswordInvalidLength"]: 400, ["UsernameTaken"]: 409, ["ProfileAlreadyExists"]: 409 },
     writes: true,
     requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
@@ -1159,7 +1177,7 @@ const routes = {
   },
   ["/auth/changePassword"]: {
     path: "/api/auth/changePassword",
-    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["UserNotFound"]: 404, ["InvalidCredentials"]: 401, ["PasswordInvalidLength"]: 400, ["VerifierUnavailable"]: 500 },
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["UserNotFound"]: 404, ["InvalidCredentials"]: 401, ["PasswordInvalidLength"]: 400 },
     writes: true,
     requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
@@ -1328,9 +1346,16 @@ const routes = {
     requestKey: true,
     answer: ["row", [["flag", ["identity", ["Flagging.Flags"]]]]],
   },
-  ["/flags/resolve"]: {
-    path: "/api/flags/resolve",
-    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ValidationFailed"]: 400, ["FlagNotFound"]: 404 },
+  ["/flags/uphold"]: {
+    path: "/api/flags/uphold",
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["NoOpenFlags"]: 404 },
+    writes: true,
+    requestKey: true,
+    answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
+  },
+  ["/flags/dismiss"]: {
+    path: "/api/flags/dismiss",
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["NoOpenFlags"]: 404 },
     writes: true,
     requestKey: true,
     answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
@@ -1343,7 +1368,7 @@ const routes = {
   ["/flags/forTarget"]: {
     path: "/api/flags/forTarget",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
-    answer: ["row", [["flags", ["list", ["row", [["flag", ["identity", ["Flagging.Flags"]]], ["reporter", ["identity", ["Authenticating.Users"]]], ["reason", "text"], ["status", ["classification", ["Open", "Upheld", "Dismissed"]]], ["createdAt", "time"]]]]]]],
+    answer: ["row", [["flags", ["list", ["row", [["flag", ["identity", ["Flagging.Flags"]]], ["reporter", ["identity", ["Authenticating.Users"]]], ["reason", "text"], ["stage", ["classification", ["Open", "Upheld", "Dismissed"]]], ["createdAt", "time"]]]]]]],
   },
   ["/notifications/list"]: {
     path: "/api/notifications/list",
@@ -1464,13 +1489,13 @@ const routes = {
   },
   ["/users/search"]: {
     path: "/api/users/search",
-    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404 },
-    answer: "null",
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
+    answer: ["row", [["users", ["list", ["row", [["user", ["identity", ["Authenticating.Users"]]], ["username", "text"], ["profile", ["row", [["displayName", "text"], ["bio", "text"], ["avatar", "text"]]]]]]]]]],
   },
   ["/users/resolve"]: {
     path: "/api/users/resolve",
     errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
-    answer: ["row", [["user", ["nullable", ["identity", ["Authenticating.Users"]]]], ["username", ["nullable", "text"]]]],
+    answer: ["row", [["user", ["nullable", ["identity", ["Authenticating.Users"]]]], ["username", "text"]]],
   },
   ["/reactions/add"]: {
     path: "/api/reactions/add",

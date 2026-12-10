@@ -305,6 +305,7 @@ impl Requesting {
                 ));
                 return Err("InternalError");
             };
+            let made = flow.now().0;
             let mut rows = self.records.tx(flow);
             for &(_, id) in &expired {
                 rows.remove(id);
@@ -314,7 +315,7 @@ impl Requesting {
                 fingerprint,
                 outcome,
                 issued: key.issued,
-                made: now,
+                made,
             });
             if let Some(&(cutoff, _)) = expired.last()
                 && self

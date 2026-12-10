@@ -1,4 +1,4 @@
-computation mailRecipient(email: Authenticating.Email) : (recipient: Mailing.Recipient)
+computation mailRecipient(email: Profiling.Email) : (recipient: Mailing.Recipient)
 computation mentionHandle(username: Authenticating.Username) : (handle: Posting.Handle)
 computation mentionedUsername(handle: Posting.Handle) : (username: Authenticating.Username)
 
@@ -17,17 +17,17 @@ view notificationOpening(conversation) : optional (content)
 view notificationMailPost(post) : optional (content, username, optional displayName)
   entry = Posting.getPost(post)
   content = entry.content
-  username = Authenticating.getById(entry.author).username
+  username = Authenticating.getUsername(entry.author)
   displayName = Profiling.getProfileFields(entry.author).displayName otherwise none
 
 reaction PurgeClearsNotifications
-  when Trashing.purge() : (item)
+  when Trashing.purge(item)
   then Notifying.clearSubject(item)
 
 reaction NotificationQueuesEmail
-  when Notifying.notify(recipient, kind, subject, at) : (notification)
+  when Notifying.notify(recipient, kind, subject) : (notification)
   where
-    email = Authenticating.getById(recipient).email
+    email = Profiling.getProfileFields(recipient).email
     readable(subject)
     conversation = conversationOf(subject)
     post = notificationMailPost(subject)
@@ -38,11 +38,11 @@ reaction NotificationQueuesEmail
     authorName = notificationMailAuthor(post.username, post.displayName)
     Mailing.enqueue(key: notification, recipient: mailRecipient(email), subject: notificationMailSubject(kind, title),
         text: notificationMailText(kind, title, url, authorName, post.content),
-        html: notificationMailHtml(kind, title, url, authorName, post.content), at)
+        html: notificationMailHtml(kind, title, url, authorName, post.content))
       on MailRecipientInvalid: ignore
 
 view isNotMentionedIn(user, post)
-  username = Authenticating.getById(user).username
+  username = Authenticating.getUsername(user)
   not (mentionHandle(username) in Posting.getMentions(post))
 
 view otherUsersMentionedIn(post) : many (user)
@@ -52,16 +52,16 @@ view otherUsersMentionedIn(post) : many (user)
   user is not author
 
 reaction ReplyNotifiesParentAuthor
-  when Conversing.reply(item, parent, at)
+  when Conversing.reply(item, parent)
   where
     parentItem = Conversing.getItem(parent)
     parentAuthor = Posting.getPost(parentItem).author
     replyAuthor = Posting.getPost(item).author
     replyAuthor is not parentAuthor
-  then Notifying.notify(recipient: parentAuthor, kind: "reply", subject: item, link: item, at)
+  then Notifying.notify(recipient: parentAuthor, kind: "reply", subject: item, link: item)
 
 reaction ReplyNotifiesWatchers
-  when Conversing.reply(item, parent, at)
+  when Conversing.reply(item, parent)
   where
     conversation = Conversing.getConversation(parent)
     replyAuthor = Posting.getPost(item).author
@@ -70,35 +70,35 @@ reaction ReplyNotifiesWatchers
     each subscriber in Subscribing.getSubscribers(conversation)
     subscriber is not replyAuthor and subscriber is not parentAuthor
     isNotMentionedIn(user: subscriber, post: item)
-  then Notifying.notify(recipient: subscriber, kind: "followed_reply", subject: item, link: item, at)
+  then Notifying.notify(recipient: subscriber, kind: "followed_reply", subject: item, link: item)
 
 reaction RootMentionsNotify
-  when Conversing.start(item, at)
+  when Conversing.start(item)
   where each mentioned in otherUsersMentionedIn(item)
-  then Notifying.notify(recipient: mentioned, kind: "mention", subject: item, link: item, at)
+  then Notifying.notify(recipient: mentioned, kind: "mention", subject: item, link: item)
 
 reaction ReplyMentionsNotify
-  when Conversing.reply(item, parent, at)
+  when Conversing.reply(item, parent)
   where
     parentItem = Conversing.getItem(parent)
     parentAuthor = Posting.getPost(parentItem).author
     each mentioned in otherUsersMentionedIn(item)
     mentioned is not parentAuthor
-  then Notifying.notify(recipient: mentioned, kind: "mention", subject: item, link: item, at)
+  then Notifying.notify(recipient: mentioned, kind: "mention", subject: item, link: item)
 
 reaction EditMentionsNotify
-  when Posting.edit(at) : (post)
+  when Posting.edit(post)
   where
     each mentioned in otherUsersMentionedIn(post)
     not Notifying.hasFor(user: mentioned, subject: post)
-  then Notifying.notify(recipient: mentioned, kind: "mention", subject: post, link: post, at)
+  then Notifying.notify(recipient: mentioned, kind: "mention", subject: post, link: post)
 
 reaction AcceptNotifiesAnswerAuthor
-  when Resolving.accept(answer, by, at)
+  when Resolving.accept(answer, by)
   where
     author = Posting.getPost(answer).author
     author is not by
-  then Notifying.notify(recipient: author, kind: "accepted", subject: answer, link: answer, at)
+  then Notifying.notify(recipient: author, kind: "accepted", subject: answer, link: answer)
 
 view readableNotificationEntry(subject, optional link: Posting.Post)
   readable(subject)
@@ -115,7 +115,7 @@ view theNotificationsOf(user) : many (notification, kind, subject, optional link
 
 view theNotificationPresentationOf(item) : optional (post, actor)
   post = thePostSummaryOf(item)
-  username = Authenticating.getById(post.author).username
+  username = Authenticating.getUsername(post.author)
   actor : (user, username, optional displayName, optional avatar)
     user = post.author
     include displayName, avatar from Profiling.getProfileFields(user) otherwise none

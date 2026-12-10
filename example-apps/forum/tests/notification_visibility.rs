@@ -1,7 +1,7 @@
-use engine::{Reply, Time};
+use engine::Reply;
 use forum::{
     Computing,
-    authenticating::values::{Email, Password, Username},
+    authenticating::values::{Password, Username},
     generated::*,
     notifying::values::Kind,
     posting::values::Content,
@@ -26,19 +26,14 @@ fn notification_requests_check_both_the_subject_and_link() {
             let user = direct.authenticating.register(
                 Username("mara".into()),
                 Password("long-enough-secret".into()),
-                Email("mara@example.test".into()),
             )?;
-            let session = direct.sessioning.start(user)?.session;
-            let public = direct
-                .posting
-                .create(user, Content("Public".into()), Time(2))?;
-            let removed = direct
-                .posting
-                .create(user, Content("Trashed".into()), Time(2))?;
+            let session = direct.sessioning.start(user)?.token;
+            let public = direct.posting.create(user, Content("Public".into()))?;
+            let removed = direct.posting.create(user, Content("Trashed".into()))?;
             let notify = |subject, link| {
                 direct
                     .notifying
-                    .notify(user, Kind("mention".into()), subject, link, Time(2))
+                    .notify(user, Kind("mention".into()), subject, link)
             };
             let hidden = [
                 notify(removed, Some(removed))?,
@@ -47,7 +42,7 @@ fn notification_requests_check_both_the_subject_and_link() {
             ];
             let visible = notify(public, Some(public))?;
             let without_link = notify(public, None)?;
-            direct.trashing.trash(removed, user, Time(2))?;
+            direct.trashing.trash(removed, user)?;
             Ok((user, session, removed, hidden, visible, without_link))
         })
         .unwrap();

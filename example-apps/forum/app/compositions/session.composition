@@ -2,15 +2,15 @@ view activeUser(session) : optional (user)
   user = Sessioning.getUser(session)
 
 reaction ScheduleSessionExpiry
-  when Sessioning.start() : (entry, expiresAt)
-  then Timing.schedule(subject: entry, topic: "session expiry", at: expiresAt)
+  when Sessioning.start() : (session, expiresAt)
+  then Timing.schedule(subject: session, topic: "session expiry", at: expiresAt)
 
 reaction ExpireSession
   when Timing.due() : (subject, topic)
-  where topic is "session expiry"
-  then
-    Sessioning.expire(session: subject)
-      on SessionNotFound: ignore
+  where
+    topic is "session expiry"
+    subject in Sessioning.getExpired()
+  then Sessioning.expire(session: subject)
 
 request nextTimer() at "timing next"
   scheduledFor = Timing.nextDue() otherwise none

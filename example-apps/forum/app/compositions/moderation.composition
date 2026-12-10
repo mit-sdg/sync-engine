@@ -12,9 +12,9 @@ view theOpenFlags() : many (target, count)
   include target, count from entry
   readable(target)
 
-view theFlagsOn(target) : many (flag, reporter, reason, status, createdAt)
+view theFlagsOn(target) : many (flag, reporter, reason, stage, createdAt)
   each entry in Flagging.getFlags(target)
-  include flag, reporter, reason, status, createdAt from entry
+  include flag, reporter, reason, stage, createdAt from entry
 
 view theModerationQueue() : many (target, count, optional conversation, post, rendered, flags)
   each entry in Flagging.getOpenTargets()
@@ -24,7 +24,7 @@ view theModerationQueue() : many (target, count, optional conversation, post, re
   conversation = conversationOf(target) otherwise none
   flags : many (flag, reporter, reason, createdAt)
     each report in Flagging.getFlags(target)
-    report.status is Open
+    report.stage is Open
     include flag, reporter, reason, createdAt from report
 
 view mayReadTrashedPost(user, item)
@@ -36,7 +36,7 @@ request trashItem(session, item) at "/trash/trash"
   user = activeUser(session) otherwise Unauthorized
   check mayModerate(user) otherwise Forbidden
   check exists Posting.getPost(item) otherwise NotFound
-  Trashing.trash(item, by: user, at: now)
+  Trashing.trash(item, by: user)
   answer (item)
 
 request restoreItem(session, item) at "/trash/restore"
@@ -71,7 +71,7 @@ request lockTarget(session, target) at "/locks/lock"
   user = activeUser(session) otherwise Unauthorized
   check mayModerate(user) otherwise Forbidden
   check publicTarget(target) otherwise NotFound
-  Locking.lock(target, at: now)
+  Locking.lock(target)
   answer (target)
 
 request unlockTarget(session, target) at "/locks/unlock"
@@ -91,14 +91,21 @@ request isLocked(target) at "/locks/isLocked"
 request flagRaise(session, target, reason) at "/flags/raise"
   user = activeUser(session) otherwise Unauthorized
   check readable(target) otherwise NotFound
-  flag = Flagging.flag(reporter: user, target, reason, at: now)
+  flag = Flagging.flag(reporter: user, target, reason)
   answer (flag)
 
-request flagResolve(session, target, outcome) at "/flags/resolve"
+request flagUphold(session, target) at "/flags/uphold"
   user = activeUser(session) otherwise Unauthorized
   check mayModerate(user) otherwise Forbidden
   check readable(target) otherwise NotFound
-  Flagging.resolve(target, outcome)
+  Flagging.uphold(target)
+  answer (target)
+
+request flagDismiss(session, target) at "/flags/dismiss"
+  user = activeUser(session) otherwise Unauthorized
+  check mayModerate(user) otherwise Forbidden
+  check readable(target) otherwise NotFound
+  Flagging.dismiss(target)
   answer (target)
 
 request flagsOpen(session) at "/flags/open"

@@ -1,13 +1,12 @@
 concept Tagging [Target]
 
 purpose
-  Keep a shared set of named tags and apply or remove them from targets.
+  Keep a shared set of named tags, and apply them to targets or take them off.
 
 principle
-  Ken creates an urgent tag and adds it to a report. Applying it again is
-  refused. Ken removes the tag from the report. Deleting a tag removes it from
-  every target. Clearing a target removes all its tags and succeeds when none
-  are present.
+  Ken creates an urgent tag and applies it to a report; applying it again is
+  refused. He takes it off the report. Deleting a tag takes it off every
+  target, and clearing a target takes all its tags off.
 
 state
   a seq of Tags with
@@ -16,37 +15,36 @@ state
   a set of Targets with
     an applied seq of Tag
 
-  Rule: a target's tags stand in application order, without repetitions.
-  Rule: Tagging neither creates nor validates targets.
+  Rule: a target's tags stand in the order they were applied, without repetitions.
 
 actions
   createTag(Name) : (Tag)
-    Appends a new tag with the given name.
-    refuses TagAlreadyExists when a tag with the exact name already exists
+    Adds a tag with the name, after the existing ones.
+    refuses TagAlreadyExists when a tag already has the name
 
-  addTag(Target, Tag) : (Target)
-    Appends the tag to the target's applied tags.
+  addTag(Target, Tag)
+    Applies the tag to the target, after the tags it already has.
     refuses TagAlreadyApplied when the tag is already applied to the target
 
-  removeTag(Target, Tag) : (Target)
-    Removes the tag and drops the target's list if it is now empty.
-    refuses TagNotApplied when the tag is not applied to the target
+  removeTag(Target, Tag)
+    Takes the tag off the target.
+    refuses TagNotApplied when the tag isn't applied to the target
 
   deleteTag(Tag)
-    Removes the tag from every target, dropping any newly empty lists, then deletes it.
+    Takes the tag off every target and deletes it.
 
-  clearTarget(Target) : (Target)
-    Removes the target's tag list, if any.
+  clearTarget(Target)
+    Takes all of the target's tags off.
 
 queries
   getTags(Target) : many (Tag, Name)
-    Answers the target's tags in application order.
+    Answers the target's tags in the order they were applied.
 
   getTargets(Tag) : many (Target)
     Answers the targets the tag is applied to, in no particular order.
 
   getByName(Name) : optional (Tag)
-    Answers the tag with the exact name, or no row when none matches.
+    Answers the tag with the name, or no row if there is none.
 
   getAllTags() : many (Tag, Name)
     Answers every tag in creation order.

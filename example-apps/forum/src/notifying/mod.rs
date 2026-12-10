@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/notifying.rs"));
 
-use values::{Boolean, Count, Kind, Time};
+use values::{Boolean, Count, Kind};
 
 /// An inbox of notifications for each recipient.
 pub struct Notifying;
@@ -15,8 +15,8 @@ impl Actions for Notifying {
         kind: Kind,
         subject: Subject,
         link: Option<Link>,
-        at: Time,
     ) -> NotificationId {
+        let at = tx.now();
         let id = tx.notifications().add(Notification {
             recipient,
             kind,
@@ -33,21 +33,20 @@ impl Actions for Notifying {
         tx: &mut Tx<'_>,
         notification: NotificationId,
         recipient: Person,
-    ) -> Result<NotificationId, MarkReadRefusal> {
+    ) -> Result<(), MarkReadRefusal> {
         if !belongs_to(tx, notification, recipient) {
             return Err(MarkReadRefusal::NotificationNotFound);
         }
         let _ = tx.unread_notifications().remove(notification);
-        Ok(notification)
+        Ok(())
     }
 
-    fn mark_all_read(&self, tx: &mut Tx<'_>, recipient: Person) -> Person {
+    fn mark_all_read(&self, tx: &mut Tx<'_>, recipient: Person) {
         let ids: Vec<_> = tx.notifications().by_recipient(recipient).collect();
         let mut unread = tx.unread_notifications();
         for id in ids {
             let _ = unread.remove(id);
         }
-        recipient
     }
 
     fn dismiss(
@@ -63,13 +62,12 @@ impl Actions for Notifying {
         Ok(())
     }
 
-    fn clear_subject(&self, tx: &mut Tx<'_>, subject: Subject) -> Subject {
+    fn clear_subject(&self, tx: &mut Tx<'_>, subject: Subject) {
         let mut notifications = tx.notifications();
         let ids: Vec<_> = notifications.by_subject(subject).collect();
         for id in ids {
             let _ = notifications.remove(id);
         }
-        subject
     }
 }
 

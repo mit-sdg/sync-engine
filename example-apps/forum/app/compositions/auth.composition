@@ -3,6 +3,8 @@ constant initialAdminCapabilities = ["administer", "moderate", "pin", "roster:ma
     "late-days:manage", "calendar:view-staff", "student-notes:manage"]
 constant initialRosterBootstrapRole = "initial-roster-bootstrap"
 
+computation validProfileEmail(email: Profiling.Email) : (valid: Boolean)
+
 computation setupSecretMatches(secret: Text) : (matches: Boolean)
 
 reaction BootstrapAdminOnRegister
@@ -34,14 +36,15 @@ request registerInitialAdmin(setupSecret, username, password, displayName, email
     at "/setup/register-admin"
   check setupSecretMatches(secret: setupSecret) otherwise Unauthorized
   check Authenticating.getUserCount() is 0 otherwise Conflict
-  user = Authenticating.register(username, password, email)
+  check validProfileEmail(email) otherwise InvalidBody
+  user = Authenticating.register(username, password)
   Profiling.createProfile(user, displayName, email)
   answer (user)
 
 request login(username, password) at "/auth/login"
   user = Authenticating.authenticate(username, password)
   started = Sessioning.start(user)
-  answer (started.session, started.expiresAt, user)
+  answer (session: started.token, started.expiresAt, user)
 
 request logout(session) at "/auth/logout"
   check exists activeUser(session) otherwise Unauthorized
@@ -50,9 +53,10 @@ request logout(session) at "/auth/logout"
 
 request me(session) at "/auth/me"
   user = activeUser(session) otherwise Unauthorized
-  account = Authenticating.getById(user) otherwise UserNotFound
+  username = Authenticating.getUsername(user) otherwise UserNotFound
   profile = Profiling.getProfile(user) otherwise ProfileNotFound
-  answer (user, account.username, account.email, profile)
+  email = Profiling.getProfileFields(user).email otherwise ProfileNotFound
+  answer (user, username, email, profile)
 
 request resolve(username) at "/auth/resolve"
   user = theUserNamed(username) otherwise none
@@ -60,6 +64,6 @@ request resolve(username) at "/auth/resolve"
 
 request changePassword(session, oldPassword, newPassword) at "/auth/changePassword"
   user = activeUser(session) otherwise Unauthorized
-  Authenticating.changePassword(user, oldPassword, newPassword)
+  Authenticating.changePassword(user, current: oldPassword, replacement: newPassword)
   Sessioning.endAllForUser(user)
   answer (user)

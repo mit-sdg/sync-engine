@@ -19,6 +19,10 @@ const HISTORY: &[SchemaVersion<'_>] = &[
         version: "0004",
         json: include_bytes!("../schema/0004.json"),
     },
+    SchemaVersion {
+        version: "0005",
+        json: include_bytes!("../schema/0005.json"),
+    },
 ];
 
 const STEPS: &[Step] = &[
@@ -31,6 +35,11 @@ const STEPS: &[Step] = &[
         from: "0003",
         to: "0004",
         run: relationship_shapes,
+    },
+    Step {
+        from: "0004",
+        to: "0005",
+        run: account_profiles,
     },
 ];
 
@@ -68,6 +77,22 @@ fn relationship_shapes(m: &mut Migration<'_>) -> Result<()> {
     )
 }
 
+fn account_profiles(m: &mut Migration<'_>) -> Result<()> {
+    m.backfill_parameter("Authenticating.Users", "Profiling.Users", |old, new| {
+        let username = old.get("username").ok_or_else(|| {
+            engine::persistence::LoadError::Migration("Missing account username".into())
+        })?;
+        new.set("displayName", username)?;
+        new.set("bio", "")?;
+        new.set("avatar", "")?;
+        new.copy(old, ["email"])
+    })?;
+    m.rows("Authenticating.Users", |old, new| {
+        new.copy(old, ["username", "passwordVerifier"])?;
+        old.drop("email")
+    })
+}
+
 #[test]
 fn schema_history_is_current() {
     assert!(history().is_ok(), "{:?}", history().err());
@@ -80,7 +105,7 @@ fn registered_steps_produce_the_same_rows_on_retry() {
     for step in STEPS {
         let fixture = match step.from {
             "0001" => "pre-drivers-store",
-            "0003" => "pre-relationship-shapes-store",
+            "0003" | "0004" => "pre-relationship-shapes-store",
             other => panic!("Supply a fixture for step {other} to {}", step.to),
         };
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -99,6 +124,16 @@ fn registered_steps_produce_the_same_rows_on_retry() {
         .unwrap();
         let run = || {
             let mut loaded = persistence::read_state(&directory).unwrap();
+            if step.from == "0004" {
+                let former = SchemaDescription::from_json(HISTORY[index].json).unwrap();
+                let previous =
+                    Migrations::new(&HISTORY[index - 1..=index], &STEPS[1..2], &former).unwrap();
+                assert!(
+                    previous
+                        .migrate(&mut loaded.state, &former, &[], loaded.committed_now)
+                        .unwrap()
+                );
+            }
             assert_eq!(
                 loaded.state.schema,
                 SchemaDescription::from_json(HISTORY[index].json).unwrap(),

@@ -24,15 +24,14 @@ state
 
   Rule: a node with a parent is one level deeper than its parent.
   Rule: a node without a parent is the root of its conversation.
-  Rule: both conversations and nodes keep their creation order.
 
 actions
-  start(Item, at: Time) : (Conversation, Node)
-    Creates a conversation and its root node at depth zero.
+  start(Item) : (Conversation, Node)
+    Creates a conversation and its root node at depth zero, recording the current time.
     refuses ItemAlreadyInConversation when a node already places the item
 
-  reply(Item, parent: Node, at: Time) : (Node)
-    Places the item in the parent's conversation, one level beneath the parent.
+  reply(Item, parent: Node) : (Node)
+    Places the item in the parent's conversation, one level beneath the parent, recording the current time.
     refuses ItemAlreadyInConversation when a node already places the item
 
   remove(Node)

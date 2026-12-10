@@ -11,6 +11,85 @@ use crate::{
 use super::{Migration, Result, Row, check, convert_row};
 
 impl Migration<'_> {
+    /// Adds rows missing from an unchanged parameter's set using their owned rows.
+    pub fn backfill_parameter(
+        &mut self,
+        source: &str,
+        destination: &str,
+        map: impl FnMut(&Row<'_>, &mut Row<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let result = self.backfill_missing_rows(source, destination, map);
+        if let Err(error) = &result {
+            self.failed.get_or_insert_with(|| error.clone());
+        }
+        result
+    }
+
+    fn backfill_missing_rows(
+        &mut self,
+        source: &str,
+        destination: &str,
+        mut map: impl FnMut(&Row<'_>, &mut Row<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let stored = &self.state.schema;
+        let old = stored
+            .block(source)
+            .filter(|block| !source.starts_with('$') && matches!(block.kind, BlockKind::Owned(_)))
+            .ok_or_else(|| state_error(source, "Expected an old owned set or seq"))?;
+        let new = self
+            .target
+            .block(destination)
+            .filter(|block| {
+                !destination.starts_with('$')
+                    && stored.block(destination) == Some(*block)
+                    && matches!(
+                        block.kind,
+                        BlockKind::Parameter {
+                            collection: Collection::Set,
+                            ..
+                        }
+                    )
+            })
+            .ok_or_else(|| state_error(destination, "Expected an unchanged parameter's set"))?;
+        let origins = self.target.row_origins(new).unwrap_or_default();
+        if !origins.iter().any(|origin| origin == source) {
+            return Err(state_error(
+                destination,
+                "Expected the owned set as an identity origin",
+            ));
+        }
+        let existing = self.state.blocks.get(destination);
+        let mut rows = BTreeMap::new();
+        if let Some(block) = self.state.blocks.get(source) {
+            for (id, value) in &block.rows {
+                if existing.is_some_and(|block| block.rows.contains_key(id)) {
+                    continue;
+                }
+                let mut convert = || {
+                    check::check_row(stored, &old.row, value, "")?;
+                    let old = Row::read(&old.row, value.clone())?;
+                    let mut new_row = Row::new(&new.row);
+                    map(&old, &mut new_row)?;
+                    let row = new_row.finish();
+                    check::check_row(self.target, &new.row, &row, "")?;
+                    Ok::<_, crate::persistence::LoadError>(row)
+                };
+                let row = convert()
+                    .map_err(|error| state_error(destination, format!("{id}: {error}")))?;
+                rows.insert(id.clone(), row);
+            }
+        }
+        if !rows.is_empty() {
+            self.state
+                .blocks
+                .entry(destination.into())
+                .or_default()
+                .rows
+                .extend(rows);
+        }
+        Ok(())
+    }
+
     /// Moves an owned set or seq into a parameter's set, using an old field as the row identity.
     pub fn move_rows(
         &mut self,

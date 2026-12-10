@@ -11,7 +11,7 @@ view theCategoryOf(item) : many (category, name, description)
   include category, name, description from entry
 
 reaction PurgeUnassignsCategory
-  when Trashing.purge() : (item)
+  when Trashing.purge(item)
   where exists Categorizing.getCategory(item)
   then Categorizing.unassign(item)
 

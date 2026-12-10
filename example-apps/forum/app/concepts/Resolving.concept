@@ -16,13 +16,12 @@ state
     a resolvedBy User
     a resolvedAt Time
 
-  Rule: Resolving neither creates nor validates questions or answers.
 
 actions
-  accept(Question, Answer, by: User, at: Time) : (resolution: Question)
-    Records the answer, user, and time, replacing any previous resolution.
+  accept(Question, Answer, by: User)
+    Records the answer, user, and current time, replacing any previous resolution.
 
-  clear(Question) : (Question)
+  clear(Question)
     Removes the resolution.
     refuses ResolutionNotFound when the question has no accepted answer
 

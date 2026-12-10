@@ -448,7 +448,11 @@ impl App<'_> {
                 continue;
             }
             let (name, seed, trace) = if path == "write" {
-                ("name: &str, ", "seed: u64, ", "now, seed")
+                (
+                    "name: &str, ",
+                    "seed: u64, ",
+                    "self.store.read_now(now), seed",
+                )
             } else {
                 ("", "", "self.store.read_now(now), 0")
             };
@@ -473,7 +477,7 @@ impl App<'_> {
                 ) -> ::engine::RequestReply {{
                     use ::engine::RequestReply;
                     if let Some(fault) = self.stopped().cloned() {{
-                        return RequestReply::Fresh(Reply::Faulted(self.traces.record(fault, now, seed)));
+                        return RequestReply::Fresh(Reply::Faulted(self.traces.record(fault, self.store.read_now(now), seed)));
                     }}
                     let Ok(input) = I::decode(input, self.wire()) else {{
                         return RequestReply::Fresh(Reply::Failed(\"BadInput\"));
@@ -488,7 +492,7 @@ impl App<'_> {
                         runtime::request_end(flow, result)
                             .map(|end| end.map_answer(|answer| runtime::encode_answer(answer, cx.wire, flow)))
                     }}) {{
-                        runtime::KeyedEnd::Fresh(result) => RequestReply::Fresh(Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))),
+                        runtime::KeyedEnd::Fresh(result) => RequestReply::Fresh(Reply::from_flow(result, |fault| self.traces.record(fault, self.store.read_now(now), seed))),
                         runtime::KeyedEnd::Replayed(outcome) => RequestReply::Replayed(outcome),
                     }}
                 }}

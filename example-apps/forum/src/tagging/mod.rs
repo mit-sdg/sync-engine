@@ -17,12 +17,7 @@ impl Actions for Tagging {
         Ok(tags.append(Tag { name }))
     }
 
-    fn add_tag(
-        &self,
-        tx: &mut Tx<'_>,
-        target: Target,
-        tag: TagId,
-    ) -> Result<Target, AddTagRefusal> {
+    fn add_tag(&self, tx: &mut Tx<'_>, target: Target, tag: TagId) -> Result<(), AddTagRefusal> {
         let mut targets = tx.targets();
         if let Some(row) = targets.get(target) {
             let mut applied = row.applied().clone();
@@ -36,7 +31,7 @@ impl Actions for Tagging {
             applied.append(tag);
             targets.set(target, TargetFields { applied });
         }
-        Ok(target)
+        Ok(())
     }
 
     fn remove_tag(
@@ -44,11 +39,11 @@ impl Actions for Tagging {
         tx: &mut Tx<'_>,
         target: Target,
         tag: TagId,
-    ) -> Result<Target, RemoveTagRefusal> {
+    ) -> Result<(), RemoveTagRefusal> {
         if !remove_application(&mut tx.targets(), target, tag) {
             return Err(RemoveTagRefusal::TagNotApplied);
         }
-        Ok(target)
+        Ok(())
     }
 
     fn delete_tag(&self, tx: &mut Tx<'_>, tag: TagId) {
@@ -60,9 +55,8 @@ impl Actions for Tagging {
         let _ = tx.tags().remove(tag);
     }
 
-    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {
+    fn clear_target(&self, tx: &mut Tx<'_>, target: Target) {
         let _ = tx.targets().remove(target);
-        target
     }
 }
 

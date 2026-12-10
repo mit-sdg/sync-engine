@@ -272,6 +272,7 @@ fn a_failed_after_run_is_archived_and_the_next_run_commits() {
 #[test]
 fn generated_app_retains_only_the_latest_faults_with_stable_trace_ids() {
     let mut app = app();
+    let committed_now = engine::Served::committed_now(&app);
     let ids = (0..260)
         .map(|now| {
             let Reply::Faulted(id) = app.register(
@@ -292,7 +293,7 @@ fn generated_app_retains_only_the_latest_faults_with_stable_trace_ids() {
         let replay = app.trace(id).and_then(|fault| fault.replay());
         assert_eq!(
             replay.map(|replay| (replay.id, replay.now, replay.seed)),
-            (index >= 4).then_some((id, index as u64, 3))
+            (index >= 4).then_some((id, (index as u64).max(committed_now), 3))
         );
     }
 }

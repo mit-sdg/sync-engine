@@ -5,13 +5,14 @@ include!(concat!(env!("OUT_DIR"), "/posting.rs"));
 use std::{cmp::Reverse, collections::HashSet};
 
 use engine::Ref;
-use values::{Boolean, Content, Handle, Time};
+use values::{Boolean, Content, Handle};
 
 /// Posts and their mentions.
 pub struct Posting;
 
 impl Actions for Posting {
-    fn create(&self, tx: &mut Tx<'_>, author: Author, content: Content, at: Time) -> PostId {
+    fn create(&self, tx: &mut Tx<'_>, author: Author, content: Content) -> PostId {
+        let at = tx.now();
         tx.posts().add(Post {
             author,
             content,
@@ -20,11 +21,11 @@ impl Actions for Posting {
         })
     }
 
-    fn edit(&self, tx: &mut Tx<'_>, post: PostId, content: Content, at: Time) -> PostId {
+    fn edit(&self, tx: &mut Tx<'_>, post: PostId, content: Content) {
+        let at = tx.now();
         let mut posts = tx.posts();
         posts.set_content(post, content);
         posts.set_edited_at(post, Some(at));
-        post
     }
 
     fn delete(&self, tx: &mut Tx<'_>, post: PostId) {

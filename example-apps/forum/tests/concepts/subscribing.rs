@@ -18,12 +18,8 @@ fn subscribers_are_listed_in_subscription_order() {
     let (mut store, state, [noah, mara], [thread, ..]) = setup();
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        let first = Subscribing
-            .subscribe(&mut tx, mara, thread, Time(20))
-            .unwrap();
-        let second = Subscribing
-            .subscribe(&mut tx, noah, thread, Time(10))
-            .unwrap();
+        let first = Subscribing.subscribe(&mut tx, mara, thread).unwrap();
+        let second = Subscribing.subscribe(&mut tx, noah, thread).unwrap();
         assert_ne!(first, second);
         assert!(tx.subscriptions().contains(first));
         let read = state.read_tx(flow).unwrap();
@@ -36,15 +32,14 @@ fn duplicate_subscription_is_refused() {
     let (mut store, state, [mara, _], [thread, ..]) = setup();
     run(&mut store, 0, |flow| {
         Subscribing
-            .subscribe(&mut state.tx(flow).unwrap(), mara, thread, Time(10))
+            .subscribe(&mut state.tx(flow).unwrap(), mara, thread)
             .unwrap();
     });
     assert_eq!(
         store.flow(0, 0, |flow| Subscribing.subscribe(
             &mut state.tx(flow).unwrap(),
             mara,
-            thread,
-            Time(20)
+            thread
         )),
         Err(Failure::Refused(SubscribeRefusal::AlreadySubscribed))
     );
@@ -53,14 +48,14 @@ fn duplicate_subscription_is_refused() {
 #[test]
 fn unsubscribe_removes_only_that_subscription_and_a_second_drop_is_refused() {
     let (mut store, state, [mara, _], [first, second, ..]) = setup();
-    run(&mut store, 0, |flow| {
+    run(&mut store, 10, |flow| {
+        Subscribing
+            .subscribe(&mut state.tx(flow).unwrap(), mara, first)
+            .unwrap();
+    });
+    run(&mut store, 20, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Subscribing
-            .subscribe(&mut tx, mara, first, Time(10))
-            .unwrap();
-        Subscribing
-            .subscribe(&mut tx, mara, second, Time(20))
-            .unwrap();
+        Subscribing.subscribe(&mut tx, mara, second).unwrap();
         assert_eq!(Subscribing.unsubscribe(&mut tx, mara, first), Ok(()));
         let read = state.read_tx(flow).unwrap();
         let rows: Vec<_> = Subscribing
@@ -83,17 +78,15 @@ fn unsubscribe_removes_only_that_subscription_and_a_second_drop_is_refused() {
 #[test]
 fn subscriptions_are_newest_first_and_is_subscribed_always_answers() {
     let (mut store, state, [mara, noah], [first, second, third]) = setup();
-    run(&mut store, 0, |flow| {
+    run(&mut store, 10, |flow| {
+        Subscribing
+            .subscribe(&mut state.tx(flow).unwrap(), mara, first)
+            .unwrap();
+    });
+    run(&mut store, 20, |flow| {
         let mut tx = state.tx(flow).unwrap();
-        Subscribing
-            .subscribe(&mut tx, mara, first, Time(10))
-            .unwrap();
-        Subscribing
-            .subscribe(&mut tx, mara, second, Time(20))
-            .unwrap();
-        Subscribing
-            .subscribe(&mut tx, noah, first, Time(30))
-            .unwrap();
+        Subscribing.subscribe(&mut tx, mara, second).unwrap();
+        Subscribing.subscribe(&mut tx, noah, first).unwrap();
         let read = state.read_tx(flow).unwrap();
         let rows: Vec<_> = Subscribing
             .get_subscriptions(&read, mara)
@@ -105,7 +98,7 @@ fn subscriptions_are_newest_first_and_is_subscribed_always_answers() {
         assert!(!Subscribing.is_subscribed(&read, mara, third));
         assert!(!Subscribing.is_subscribed(&read, noah, second));
         Subscribing
-            .subscribe(&mut state.tx(flow).unwrap(), mara, third, Time(20))
+            .subscribe(&mut state.tx(flow).unwrap(), mara, third)
             .unwrap();
         let read = state.read_tx(flow).unwrap();
         let targets: Vec<_> = Subscribing
@@ -123,15 +116,10 @@ fn clear_target_reaches_all_subscribers_and_is_idempotent() {
     run(&mut store, 0, |flow| {
         let mut tx = state.tx(flow).unwrap();
         for (person, target) in [(mara, first), (noah, first), (mara, second)] {
-            Subscribing
-                .subscribe(&mut tx, person, target, Time(10))
-                .unwrap();
+            Subscribing.subscribe(&mut tx, person, target).unwrap();
         }
         for _ in 0..2 {
-            assert_eq!(
-                Subscribing.clear_target(&mut state.tx(flow).unwrap(), first),
-                first
-            );
+            Subscribing.clear_target(&mut state.tx(flow).unwrap(), first);
             let read = state.read_tx(flow).unwrap();
             assert!(Subscribing.get_subscribers(&read, first).is_empty());
             assert!(Subscribing.is_subscribed(&read, mara, second));

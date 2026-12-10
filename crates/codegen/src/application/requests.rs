@@ -120,7 +120,7 @@ impl App<'_> {
                 ("&self", "&Flow<'_>", "read", String::new())
             };
             let (seed_parameter, seed_argument, trace) = if request.writes {
-                ("seed", "seed, ", "now, seed")
+                ("seed", "seed, ", "app.store.read_now(now), seed")
             } else {
                 ("_seed", "", "app.store.read_now(now), 0")
             };

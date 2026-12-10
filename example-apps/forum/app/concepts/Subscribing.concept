@@ -17,18 +17,17 @@ state
     a subscribedAt Time
     unique user and target
 
-  Rule: targets are opaque identities; Subscribing neither creates nor validates them.
 
 actions
-  subscribe(user: Person, Target, at: Time) : (Subscription)
-    Adds the subscription with the supplied time.
+  subscribe(user: Person, Target) : (Subscription)
+    Adds the subscription with the current time.
     refuses AlreadySubscribed when the user already follows the target
 
   unsubscribe(user: Person, Target)
     Deletes the subscription.
     refuses NotSubscribed when the user does not follow the target
 
-  clearTarget(Target) : (Target)
+  clearTarget(Target)
     Deletes every subscription to the target, if any.
 
 queries

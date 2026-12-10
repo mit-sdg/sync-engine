@@ -8,16 +8,16 @@ use values::Count;
 pub struct Tracking;
 
 impl Actions for Tracking {
-    fn register(&self, tx: &mut Tx<'_>, item: Item, scope: Scope) -> Result<Item, RegisterRefusal> {
+    fn register(&self, tx: &mut Tx<'_>, item: Item, scope: Scope) -> Result<(), RegisterRefusal> {
         let mut registrations = tx.registrations();
         if registrations.find_by_item(&item).is_some() {
             return Err(RegisterRefusal::ItemAlreadyRegistered);
         }
         registrations.add(Registration { item, scope });
-        Ok(item)
+        Ok(())
     }
 
-    fn unregister(&self, tx: &mut Tx<'_>, item: Item) -> Item {
+    fn unregister(&self, tx: &mut Tx<'_>, item: Item) {
         if let Some(registration) = tx.registrations().find_by_item(&item) {
             let mut marks = tx.seen_marks();
             let ids: Vec<_> = marks.by_registration(registration).collect();
@@ -26,10 +26,9 @@ impl Actions for Tracking {
             }
             let _ = tx.registrations().remove(registration);
         }
-        item
     }
 
-    fn mark_seen(&self, tx: &mut Tx<'_>, user: User, item: Item) -> Result<Item, MarkSeenRefusal> {
+    fn mark_seen(&self, tx: &mut Tx<'_>, user: User, item: Item) -> Result<(), MarkSeenRefusal> {
         let registration = tx
             .registrations()
             .find_by_item(&item)
@@ -42,10 +41,10 @@ impl Actions for Tracking {
             return Err(MarkSeenRefusal::ItemAlreadySeen);
         }
         marks.add(SeenMark { user, registration });
-        Ok(item)
+        Ok(())
     }
 
-    fn mark_all_seen(&self, tx: &mut Tx<'_>, user: User, scope: Scope) -> User {
+    fn mark_all_seen(&self, tx: &mut Tx<'_>, user: User, scope: Scope) {
         let registrations: Vec<_> = tx.registrations().by_scope(scope).collect();
         let mut marks = tx.seen_marks();
         for registration in registrations {
@@ -56,7 +55,6 @@ impl Actions for Tracking {
                 marks.add(SeenMark { user, registration });
             }
         }
-        user
     }
 }
 
