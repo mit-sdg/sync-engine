@@ -217,7 +217,8 @@ subset that Tagging defines when the membership means something, such as `a set
 of Locked Targets with a lockedAt Time` for targets whose tags can no longer
 change.
 
-**A relationship that can grow without bound gets its own set.**
+**A relationship gets its own set, one row per pair, when a member can have any
+number of them.**
 
 ```text
 concept Bookmarking [User, Item]
@@ -230,11 +231,12 @@ state
     unique user and item
 ```
 
-Each bookmark is a row with its own identity, keyed by the user and item pair.
-A relationship gets its own set when it can grow without bound per owner, like a
-user's bookmarks. It also gets its own set when something refers to it, when it
-has its own stages or order, or when it can occur more than once for the same
-pair, like a flag filed again after a dismissal.
+A user can bookmark any number of items, so each bookmark is a row of its own,
+with its own identity, keyed by the user and the item. Kept as a list inside the
+user's row instead, every new bookmark would rewrite the whole list. A
+relationship also gets its own set when something refers to it, when it has
+stages or an order of its own, or when the same pair can occur twice, like a
+flag filed again after a dismissal.
 
 **A small collection reached only through its owner can be a set field with its
 own fields.**
