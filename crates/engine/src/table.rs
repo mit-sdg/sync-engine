@@ -175,6 +175,14 @@ impl<T: Send + Sync + 'static> Table<T> {
         );
     }
 
+    #[cfg(test)]
+    pub(crate) fn replace_unrecorded(self, flow: &mut Flow<'static>, id: Ref, row: T) {
+        assert!(self.get(flow, id).is_some());
+        flow.slot_mut(self.rows)
+            .unwrap()
+            .replace(id, Some(Entry::Filled(row)));
+    }
+
     fn erase(self, flow: &mut Flow<'static>, id: Ref) {
         if self.entry(flow, id).is_some() {
             self.put(flow, id, None, false);

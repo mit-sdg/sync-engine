@@ -98,7 +98,11 @@ fn order_edits_replay_across_creation_checkpoint_and_nested_savepoints() {
         edit(1, None, Some(1)),
         edit(2, None, Some(2)),
     ])));
+    let live = store.snapshot(&wire).unwrap();
+    let boundary = oracle::store_boundary(&store, schema(), TraceId(0));
+    oracle::compare_boundary(&dir.0, &boundary, &live, oracle::View::Prefix);
     store.checkpoint().unwrap();
+    oracle::compare_boundary(&dir.0, &boundary, &live, oracle::View::Snapshot);
     store
         .flow(2, 0, |flow| {
             let d = table.tx(flow).add(());
@@ -126,7 +130,7 @@ fn order_edits_replay_across_creation_checkpoint_and_nested_savepoints() {
         block: ITEMS.into(),
         members: [1, 3, 4, 6].into_iter().map(id).collect(),
     }));
-    drop(store);
+    oracle::finish_store(&dir, store, &wire, schema(), TraceId(1));
 
     let log = fs::read(dir.0.join("log-2")).unwrap();
     let header = frame::read(&log).unwrap();
@@ -419,7 +423,6 @@ fn a_bad_checkpoint_is_reported_before_a_later_edit() {
 #[test]
 fn a_background_snapshot_has_the_live_order_and_deleted_highest_identity() {
     let dir = Directory::new();
-    let oracle = Directory::new();
     let (store, table, wire) = install();
     let journal = open_with_snapshots(&dir.0, OpenMode::CreateIfMissing, 1, |loaded| {
         let (store, _, wire) = install();
@@ -433,11 +436,15 @@ fn a_background_snapshot_has_the_live_order_and_deleted_highest_identity() {
             Ok::<_, ()>((rows.add(()), rows.add(())))
         })
         .unwrap();
+    let live = store.snapshot(&wire).unwrap();
+    let boundary = oracle::store_boundary(&store, schema(), TraceId(0));
     store.maintain_journal(1).unwrap();
+    oracle::compare_boundary(&dir.0, &boundary, &live, oracle::View::Prefix);
     super::background::await_condition(|| {
         store.maintain_journal(1).unwrap();
         dir.0.join("snap-1").is_file()
     });
+    oracle::compare_boundary(&dir.0, &boundary, &live, oracle::View::Snapshot);
 
     store
         .flow(2, 0, |flow| {
@@ -449,21 +456,14 @@ fn a_background_snapshot_has_the_live_order_and_deleted_highest_identity() {
         })
         .unwrap();
     let live = store.snapshot(&wire).unwrap();
+    let boundary = oracle::store_boundary(&store, schema(), TraceId(1));
     store.maintain_journal(2).unwrap();
+    oracle::compare_boundary(&dir.0, &boundary, &live, oracle::View::Prefix);
     super::background::await_condition(|| {
         store.maintain_journal(2).unwrap();
         dir.0.join("snap-2").is_file()
     });
-    for name in ["snap-1", "log-2", "log-3"] {
-        fs::copy(dir.0.join(name), oracle.0.join(name)).unwrap();
-    }
-    let mut journal = oracle.journal();
-    journal.load_state().unwrap();
-    journal.checkpoint(&live).unwrap();
-    assert_eq!(
-        fs::read(dir.0.join("snap-2")).unwrap(),
-        fs::read(oracle.0.join("snap-2")).unwrap()
-    );
+    oracle::compare_boundary(&dir.0, &boundary, &live, oracle::View::Snapshot);
 
     store
         .flow(3, 0, |flow| {
@@ -472,7 +472,7 @@ fn a_background_snapshot_has_the_live_order_and_deleted_highest_identity() {
         })
         .unwrap();
     let final_state = store.snapshot(&wire).unwrap();
-    drop(store);
+    oracle::finish_store(&dir, store, &wire, schema(), TraceId(2));
     let (recovered, _, wire) = reopen(&dir);
     assert_eq!(recovered.snapshot(&wire).unwrap(), final_state);
 }

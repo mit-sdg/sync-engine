@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod oracle_tests;
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::wire::Value;
@@ -83,6 +86,7 @@ struct ReplayBlock {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 enum Record {
     Snapshot,
     Commit,
@@ -119,11 +123,18 @@ impl StateBuilder {
     pub fn apply_snapshot(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
         self.blocks.clear();
         self.apply(changes, Record::Snapshot)?;
+        #[cfg(test)]
+        oracle_tests::inject(self, Record::Snapshot);
         self.check_orders()
     }
 
     pub fn apply_commit(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
-        self.apply(changes, Record::Commit)
+        let result = self.apply(changes, Record::Commit);
+        #[cfg(test)]
+        if result.is_ok() {
+            oracle_tests::inject(self, Record::Commit);
+        }
+        result
     }
 
     fn apply(&mut self, changes: Vec<Change>, record: Record) -> Result<(), LoadError> {

@@ -1,4 +1,5 @@
 mod background;
+mod oracle;
 mod order;
 mod order_prefixes;
 
@@ -735,7 +736,7 @@ fn owned_rows_only_commit_with_an_allocated_identity_and_its_counter() {
 
     let (store, _, wire) = install();
     assert_eq!(store.snapshot(&wire).unwrap(), state);
-    drop(store);
+    oracle::finish_store(&dir, store, &wire, schema(), TraceId(1));
     assert_eq!(last(&dir), 2);
 }
 
@@ -799,7 +800,7 @@ fn optional_unit_and_raw_values_survive_reopening() {
             )]),
         },
     ];
-    let (mut store, table, _) = install();
+    let (mut store, table, wire) = install();
     store
         .startup(1, 0, |flow| {
             for row in &rows {
@@ -808,7 +809,7 @@ fn optional_unit_and_raw_values_survive_reopening() {
             Ok::<_, ()>(())
         })
         .unwrap();
-    drop(store);
+    oracle::finish_store(&dir, store, &wire, schema(), TraceId(0));
 
     let (store, table, _) = install();
     store
@@ -933,12 +934,13 @@ fn an_unregistered_raw_identity_kind_faults_before_append() {
             },
         });
         (
-            store.open_journal(dir.journal(), &wire, description, &[]),
+            store.open_journal(dir.journal(), &wire, description.clone(), &[]),
             items,
             pointer,
+            description,
         )
     };
-    let (store, items, pointer) = install();
+    let (store, items, pointer, description) = install();
     let mut store = store.unwrap();
     let Err(engine::Failure::Fault(fault)) = store.startup(1, 0, |f| {
         let id = items.tx(f).add(());
@@ -957,7 +959,13 @@ fn an_unregistered_raw_identity_kind_faults_before_append() {
             Ok::<_, ()>(())
         })
         .unwrap();
-    drop(store);
+    oracle::finish_store(
+        &dir,
+        store,
+        &engine::wire::WireCx::default(),
+        description,
+        TraceId(0),
+    );
     assert!(install().0.is_ok());
 }
 
@@ -1017,7 +1025,21 @@ fn an_unencodable_commit_rolls_back_and_leaves_the_journal_writable() {
                 Ok::<_, ()>(())
             })
             .unwrap();
-        drop(store);
+        let trace = TraceId(u64::from(existing));
+        oracle::finish_store(
+            &dir,
+            store,
+            &WireCx::default(),
+            SchemaDescription {
+                blocks: vec![Block {
+                    name: "Example.Row".into(),
+                    kind: BlockKind::Singleton { required: false },
+                    row: Default::default(),
+                }],
+                ..Default::default()
+            },
+            trace,
+        );
         let (store, row) = install();
         store
             .read(4, |flow| {

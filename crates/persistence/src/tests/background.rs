@@ -6,6 +6,7 @@ use std::{
 };
 
 use super::*;
+use oracle::View::{Prefix, Snapshot as Saved};
 
 const DEADLINE: Duration = Duration::from_secs(10);
 
@@ -49,6 +50,7 @@ fn a_blocked_checkpointer_never_waits_on_or_opens_the_active_segment() {
     });
     append(&mut journal, 1);
     journal.maintain(1).unwrap();
+    oracle::rollover(&journal, 1, &snapshot(1), Prefix);
     await_condition(|| {
         journal.maintain(1).unwrap();
         builds.try_recv().is_ok_and(|sequence| sequence == 1)
@@ -57,6 +59,7 @@ fn a_blocked_checkpointer_never_waits_on_or_opens_the_active_segment() {
         append(&mut journal, sequence);
         journal.maintain(sequence).unwrap();
         assert!(dir.0.join(format!("log-{}", sequence + 1)).is_file());
+        oracle::rollover(&journal, sequence, &snapshot(sequence), Prefix);
     }
     append(&mut journal, 5);
     // The active segment is unreadable to recovery after this replacement.
@@ -75,6 +78,8 @@ fn a_blocked_checkpointer_never_waits_on_or_opens_the_active_segment() {
         }
     });
     await_condition(|| dir.0.join("snap-4").exists());
+    oracle::rollover(&journal, 1, &snapshot(1), Saved);
+    oracle::rollover(&journal, 4, &snapshot(4), Saved);
     assert!(!dir.0.join("snap-2").exists());
     assert!(!dir.0.join("snap-3").exists());
 }
@@ -98,6 +103,7 @@ fn closed_segment_damage_requests_one_live_repair() {
     journal.checkpoint(&snapshot(2)).unwrap();
     assert!(!log.exists());
     assert!(dir.0.join("snap-2").exists());
+    oracle::rollover(&journal, 2, &snapshot(2), Saved);
     drop(journal);
     assert_eq!(last_sequence(&dir), 2);
 }
@@ -126,6 +132,7 @@ fn a_failed_snapshot_write_keeps_the_log_until_the_next_rollover() {
     let mut journal = start(&dir.0, TestDisk::new(StopAt::Fail(failed)), rebuild);
     append(&mut journal, 1);
     journal.maintain(1).unwrap();
+    oracle::rollover(&journal, 1, &snapshot(1), Prefix);
     await_condition(|| {
         journal.maintain(1).unwrap();
         failure.try_recv().is_ok()
@@ -134,10 +141,12 @@ fn a_failed_snapshot_write_keeps_the_log_until_the_next_rollover() {
     assert!(dir.0.join("log-1").exists());
     append(&mut journal, 2);
     journal.maintain(2).unwrap();
+    oracle::rollover(&journal, 2, &snapshot(2), Prefix);
     await_condition(|| {
         journal.maintain(2).unwrap();
         dir.0.join("snap-2").exists()
     });
+    oracle::rollover(&journal, 2, &snapshot(2), Saved);
     drop(journal);
     assert_eq!(last_sequence(&dir), 2);
 }
@@ -297,6 +306,7 @@ fn checkpoint_child() {
         },
     );
     journal.maintain(3).unwrap();
+    oracle::rollover(&journal, 3, &snapshot(3), Prefix);
     append(&mut journal, 4);
     fs::write(scratch.join("acknowledged"), []).unwrap();
     loop {
@@ -330,11 +340,13 @@ fn encoding_failure_waits_for_an_explicit_request() {
         builds.try_recv().is_ok_and(|sequence| sequence == 1)
     });
     await_condition(|| journal.snapshots.as_ref().unwrap().encoding_suspended());
+    oracle::rollover(&journal, 1, &snapshot(1), Prefix);
     for sequence in 2..=4 {
         append(&mut journal, sequence);
         journal.maintain(sequence).unwrap();
         assert!(journal.snapshots.as_ref().unwrap().encoding_suspended());
         assert!(dir.0.join(format!("log-{}", sequence + 1)).is_file());
+        oracle::rollover(&journal, sequence, &snapshot(sequence), Prefix);
     }
     assert!(builds.try_recv().is_err());
     assert!(dir.0.join("log-1").is_file());
@@ -343,6 +355,7 @@ fn encoding_failure_waits_for_an_explicit_request() {
     journal.finish().unwrap();
     assert_eq!(builds.try_recv().unwrap(), 4);
     assert!(dir.0.join("snap-4").is_file());
+    oracle::rollover(&journal, 4, &snapshot(4), Saved);
     drop(journal);
     assert_eq!(last_sequence(&dir), 4);
 }

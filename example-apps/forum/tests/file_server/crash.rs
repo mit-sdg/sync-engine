@@ -11,6 +11,10 @@ use engine::{
 
 use super::*;
 
+#[path = "crash_server.rs"]
+mod observed;
+use observed::spawn_observed;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Write {
     Thread,
@@ -538,13 +542,7 @@ fn verify_recovered_state(
 
 fn crash_rounds(rounds: usize, mut random: u64) {
     let scratch = Scratch::new("kills");
-    const SNAPSHOT_LOG_BYTES: u64 = 3_000;
-    let mut server = Server::spawn(
-        &scratch,
-        SNAPSHOT_LOG_BYTES,
-        Some(&setup_verifier()),
-        OpenMode::CreateIfMissing,
-    );
+    let mut server = spawn_observed(&scratch, Some(&setup_verifier()), OpenMode::CreateIfMissing);
     let mut client = server.ready(&scratch);
     let user = register(&client);
     let cookie = client.post("/api/auth/login", None, credentials()).cookie();
@@ -584,7 +582,7 @@ fn crash_rounds(rounds: usize, mut random: u64) {
                 >= 4
         );
         verify_recovered_state(&scratch, &mut counts, &attempts, &anchor, &user, &cookie);
-        server = Server::spawn(&scratch, SNAPSHOT_LOG_BYTES, None, OpenMode::Existing);
+        server = spawn_observed(&scratch, None, OpenMode::Existing);
         // Readiness follows startup's full promise check and the pending after runs.
         client = server.ready(&scratch);
         for attempt in &attempts {
@@ -604,7 +602,12 @@ fn crash_rounds(rounds: usize, mut random: u64) {
         .flat_map(|(_, attempts)| attempts)
         .filter(|attempt| attempt.response.is_some())
         .count();
-    let snapshots = scratch.log().matches("snapshot saved at sequence").count();
+    fs::write(scratch.0.join("stop-oracle-server"), []).unwrap();
+    assert!(server.wait().success(), "{}", scratch.log());
+    let log = scratch.log();
+    let verified = log.matches("replay oracle verified sequence").count();
+    assert!(verified >= 2, "kill test did not compare rollover states");
+    let snapshots = log.matches("snapshot saved at sequence").count();
     assert!(snapshots >= 2, "kill test did not exercise snapshots");
     assert!(
         !scratch.data().join("log-1").exists(),

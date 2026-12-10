@@ -16,6 +16,10 @@ use engine::{
 };
 use persistence::{OpenMode, open, read_state};
 
+#[path = "../../engine/tests/support/replay_oracle.rs"]
+mod replay_oracle;
+use replay_oracle::{Boundary, assert_matches, stored_snapshot};
+
 const ITEMS: &str = "Example.Items";
 const STEPS: &[Step] = &[
     Step {
@@ -208,9 +212,29 @@ fn run_chain(rows: u64) {
     seed(&scratch.0, &schemas[0], rows);
 
     let start = Instant::now();
-    drop(migrate(&scratch.0, &schemas[2], &migrations).unwrap());
+    let store = migrate(&scratch.0, &schemas[2], &migrations).unwrap();
     let elapsed = start.elapsed();
-    let loaded = read_state(&scratch.0).unwrap();
+    let live = store.snapshot(&WireCx::default()).unwrap();
+    let boundary = Boundary {
+        store: store.store_id().unwrap(),
+        sequence: store.sequences().durable,
+        trace: TraceId(1),
+        now: store.committed_now(),
+        schema: schemas[2].clone(),
+    };
+    drop(store);
+    let mut fresh = open(&scratch.0, OpenMode::Existing).unwrap();
+    let loaded = fresh.load_state().unwrap().unwrap();
+    assert_eq!(
+        boundary,
+        Boundary::loaded(fresh.store_id().unwrap(), &loaded)
+    );
+    assert_matches(
+        &boundary,
+        &live,
+        &stored_snapshot(&loaded),
+        "migration checkpoint",
+    );
     let block = &loaded.state.blocks[ITEMS];
     assert_eq!(loaded.last_sequence, 2);
     assert_eq!(loaded.last_trace, TraceId(1));

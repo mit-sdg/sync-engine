@@ -167,6 +167,14 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
     )
     .unwrap();
     let now = attempted_at + 1;
+    let copy = JournalDirectory::new("migration-oracle");
+    let (journal, oracle) = file_oracle::Oracle::open(
+        &directory.0,
+        &copy.0,
+        persistence::OpenMode::Existing,
+        u64::MAX,
+        crate::rebuild_snapshot,
+    );
     let mut app = App::start(
         Initial {},
         crate::concepts(crate::Computing::new("http://localhost:8080".into(), None)),
@@ -174,7 +182,7 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
         SEED,
         |_| Err(EntropyUnavailable),
         StartOptions {
-            journal: Some(directory.open()),
+            journal: Some(journal),
             migrations: Some(&migrations),
             ..Default::default()
         },
@@ -205,6 +213,7 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
     };
     assert!(!pending(retry_at - 1).contains(&id));
     assert!(pending(retry_at).contains(&id));
+    oracle.check_tail(&app, &app.snapshot().unwrap());
     drop(app);
     let after = persistence::read_state(&directory.0).unwrap();
     assert_eq!(after.last_sequence, prior.last_sequence + 1);
@@ -257,8 +266,15 @@ fn migration_moves_ordered_tags_and_links_under_their_parameters() {
     }
 
     {
-        let mut app =
-            start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
+        let copy = JournalDirectory::new("migration-oracle");
+        let (journal, oracle) = file_oracle::Oracle::open(
+            &directory.0,
+            &copy.0,
+            persistence::OpenMode::Existing,
+            u64::MAX,
+            crate::rebuild_snapshot,
+        );
+        let mut app = start_journal_app(START, SEED, Arc::default(), Some(journal)).unwrap();
         let [one, two, three] = [1, 2, 3].map(|n| {
             PostingPostId::decode(&Value::String(format!("Posting.Posts~{n}")), app.wire()).unwrap()
         });
@@ -275,6 +291,7 @@ fn migration_moves_ordered_tags_and_links_under_their_parameters() {
             Ok(())
         })
         .unwrap();
+        oracle.check_tail(&app, &app.snapshot().unwrap());
     }
 
     let after = persistence::read_state(&directory.0).unwrap();

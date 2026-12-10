@@ -23,6 +23,8 @@ use serde_json::Value as Json;
 mod background;
 #[path = "direct.rs"]
 mod direct;
+#[path = "../../../../crates/persistence/tests/support/file_oracle.rs"]
+mod file_oracle;
 #[path = "http.rs"]
 mod http;
 #[path = "migration.rs"]
@@ -552,8 +554,18 @@ fn file_startup_checkpoints_an_added_optional_field() {
     journal.sync().unwrap();
     drop(journal);
 
-    let app = start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
-    assert_eq!(app.snapshot().unwrap(), initial);
+    let copy = JournalDirectory::new("add-field-oracle");
+    let (journal, oracle) = file_oracle::Oracle::open(
+        &directory.0,
+        &copy.0,
+        persistence::OpenMode::Existing,
+        u64::MAX,
+        crate::rebuild_snapshot,
+    );
+    let app = start_journal_app(START, SEED, Arc::default(), Some(journal)).unwrap();
+    let live = app.snapshot().unwrap();
+    assert_eq!(live, initial);
+    oracle.check_tail(&app, &live);
     drop(app);
     let replay = directory.open().load_state().unwrap().unwrap();
     let mut builder = engine::persistence::StateBuilder::new(App::schema_description());

@@ -3,6 +3,9 @@
 mod error;
 mod memory;
 pub mod migration;
+#[cfg(test)]
+#[path = "../tests/support/replay_oracle.rs"]
+mod oracle;
 mod order;
 mod parameters;
 mod replay;

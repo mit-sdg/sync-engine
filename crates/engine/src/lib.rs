@@ -5,6 +5,9 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+#[cfg(test)]
+extern crate self as engine;
+
 pub mod application;
 mod collection;
 mod dispatch;
