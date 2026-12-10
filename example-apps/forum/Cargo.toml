@@ -12,6 +12,8 @@ engine = { path = "../../crates/engine" }
 getrandom = "0.4"
 # Persist forum flows in the server data directory.
 persistence = { path = "../../crates/persistence" }
+# Store SHA-256 hashes of session tokens.
+sha2 = { version = "0.11", default-features = false }
 # Share the HTTP contract between serving and client generation.
 transport-http = { path = "../../crates/transport-http" }
 # Keep Commons' scrypt work factor and use RustCrypto's verifier and constant-time check.

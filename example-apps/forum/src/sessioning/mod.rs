@@ -4,7 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/sessioning.rs"));
 
 use std::fmt::Write as _;
 
-use values::{Duration, Time, Token};
+use values::{Duration, Time, Token, TokenHash};
 
 pub(crate) const DEFAULT_LIFETIME: Duration = Duration(86_400_000);
 
@@ -22,7 +22,7 @@ impl Actions for Sessioning {
         let token = Token(text);
         let session = tx.sessions().add(Session {
             user,
-            token: token.clone(),
+            token_hash: TokenHash::of(&token.0),
             expires_at,
         });
         StartOutput {
@@ -35,7 +35,7 @@ impl Actions for Sessioning {
     fn end(&self, tx: &mut Tx<'_>, token: Token) -> Result<(), EndRefusal> {
         let mut sessions = tx.sessions();
         let id = sessions
-            .find_by_token(&token)
+            .find_by_token_hash(&TokenHash::of(&token.0))
             .ok_or(EndRefusal::SessionNotFound)?;
         let _ = sessions.remove(id);
         Ok(())
@@ -70,7 +70,7 @@ impl Actions for Sessioning {
 impl Queries for Sessioning {
     fn get_user(&self, tx: &ReadTx<'_>, token: Token) -> Option<User> {
         let sessions = tx.sessions();
-        let row = sessions.get(sessions.find_by_token(&token)?)?;
+        let row = sessions.get(sessions.find_by_token_hash(&TokenHash::of(&token.0))?)?;
         (tx.now() < *row.expires_at()).then(|| *row.user())
     }
 

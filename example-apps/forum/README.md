@@ -271,8 +271,9 @@ server used. The backup stores the spool as `mail`.
 )
 ```
 
-Keep the backup private. It contains user data, password verifiers,
-session tokens, and rendered mail.
+Keep the backup private. It contains user data, password verifiers, session
+token hashes, and rendered mail. Pre-upgrade generations may contain
+plaintext session tokens.
 
 Stop the old server and wait for it to exit before starting the replacement.
 Restore the journal and mail directory together from the same stopped
@@ -480,6 +481,12 @@ stop the upgraded forum and start the old binary against that copy.
 The copy contains the state through the last sequence before migration.
 The operator can remove it after the rollback window closes.
 
+Schema 0006 stores only SHA-256 hashes of session tokens. Existing tokens
+keep working until expiry or logout. Pre-upgrade journal generations,
+rollback copies, and backups can still contain those tokens in plaintext.
+Keep those files protected and retire the old copies when they are no
+longer needed.
+
 When the stored schema changes, write the next history file using the
 new build, add it to the forum's migration history, and run its history
 test. Declare a Rust step for a change that the additive rule refuses.
@@ -488,7 +495,7 @@ Migration authors must write pure steps. Use the supplied rows and
 external state or effects make retries unsafe.
 
 ```sh
-cargo run -p forum --bin serve -- schema example-apps/forum/schema/0006.json
+cargo run -p forum --bin serve -- schema example-apps/forum/schema/0007.json
 cargo test -p forum schema_history_is_current
 ```
 

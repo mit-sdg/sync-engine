@@ -61,7 +61,7 @@ concept Sessioning [User]
 state
   a set of Sessions with
     a User
-    a unique Token
+    a unique TokenHash
     an expiresAt Time
 
   a Limits with
@@ -76,7 +76,9 @@ A session has an identity and a token. The identity, chosen by the engine
 (`Sessioning.Sessions~5` on the wire), is how other concepts refer to the
 session. It's permanent and not secret: identities are numbered in order, so
 anyone could guess one. That's why Sessioning needs a separate secret token,
-which can also be replaced without changing the session's identity.
+which can also be replaced without changing the session's identity. It keeps
+only the token's hash, so someone who reads the state still can't sign in;
+`start` hands out the token itself once.
 
 Only an owned top-level set or seq creates identities. A subset's members keep
 the identities they already have, a parameter's come from another concept, and
@@ -453,8 +455,8 @@ Receipts`).
 **An identity used as a credential.** In commons, Sessioning has no token, so
 the browser sends the session's own identity. Since identities are permanent
 and numbered in order on the wire, a client can guess them. Making the
-credential a value (`a unique Token`) lets you replace it without changing the
-identity other concepts hold.
+credential a value (a token, kept as `a unique TokenHash`) lets you replace it
+without changing the identity other concepts hold.
 
 ## 10. SSF as relations
 

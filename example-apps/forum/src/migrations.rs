@@ -1,6 +1,12 @@
-use engine::persistence::migration::{Migration, Migrations, Result, SchemaVersion, Step};
+use engine::{
+    persistence::{
+        LoadError,
+        migration::{Migration, Migrations, Result, SchemaVersion, Step},
+    },
+    wire::{Value, Wire, WireCx},
+};
 
-use crate::generated::App;
+use crate::{generated::App, sessioning::values::TokenHash};
 
 const HISTORY: &[SchemaVersion<'_>] = &[
     SchemaVersion {
@@ -23,6 +29,10 @@ const HISTORY: &[SchemaVersion<'_>] = &[
         version: "0005",
         json: include_bytes!("../schema/0005.json"),
     },
+    SchemaVersion {
+        version: "0006",
+        json: include_bytes!("../schema/0006.json"),
+    },
 ];
 
 const STEPS: &[Step] = &[
@@ -40,6 +50,11 @@ const STEPS: &[Step] = &[
         from: "0004",
         to: "0005",
         run: account_profiles,
+    },
+    Step {
+        from: "0005",
+        to: "0006",
+        run: hash_session_tokens,
     },
 ];
 
@@ -93,6 +108,20 @@ fn account_profiles(m: &mut Migration<'_>) -> Result<()> {
     })
 }
 
+fn hash_session_tokens(m: &mut Migration<'_>) -> Result<()> {
+    m.rows("Sessioning.Sessions", |old, new| {
+        let token = old
+            .get("token")
+            .ok_or_else(|| LoadError::Migration("Missing token".into()))?;
+        let Value::String(token) = &*token else {
+            return Err(LoadError::Migration("Expected token text".into()));
+        };
+        new.copy(old, ["user", "expiresAt"])?;
+        new.set("tokenHash", TokenHash::of(token).encode(&WireCx::default()))?;
+        old.drop("token")
+    })
+}
+
 #[test]
 fn schema_history_is_current() {
     assert!(history().is_ok(), "{:?}", history().err());
@@ -106,6 +135,7 @@ fn registered_steps_produce_the_same_rows_on_retry() {
         let fixture = match step.from {
             "0001" => "pre-drivers-store",
             "0003" | "0004" => "pre-relationship-shapes-store",
+            "0005" => "pre-hashed-tokens-store",
             other => panic!("Supply a fixture for step {other} to {}", step.to),
         };
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

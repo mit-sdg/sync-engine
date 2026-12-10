@@ -34,6 +34,8 @@ mod paused_sync;
 mod request_keys;
 #[path = "file_server/scale.rs"]
 mod scale;
+#[path = "file_server/sessions.rs"]
+mod sessions;
 
 const SETUP_SECRET: &str = "forum-test-setup";
 const PASSWORD: &str = "password123";

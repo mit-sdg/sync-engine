@@ -71,7 +71,7 @@ principle
 state
   a set of Sessions with
     a User
-    a unique Token
+    a unique TokenHash
     an expiresAt Time
 
   a Limits with
@@ -79,7 +79,7 @@ state
 
 actions
   start(User) : (Session, Token, expiresAt: Time)
-    Adds a session with a new random token, expiring one session lifetime after the current time.
+    Adds a session for a new random token, storing only the token's hash, expiring one session lifetime after the current time.
 
   end(Token)
     Removes the session with the token.

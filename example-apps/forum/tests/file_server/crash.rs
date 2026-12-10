@@ -6,8 +6,9 @@ use std::sync::{
 
 use engine::{
     persistence::{Change, StoredState},
-    wire::Value as StoredValue,
+    wire::{Value as StoredValue, Wire, WireCx},
 };
+use sha2::{Digest, Sha256};
 
 use super::*;
 
@@ -295,6 +296,12 @@ fn text<'a>(value: &'a StoredValue, field: &str) -> &'a str {
     text
 }
 
+fn cookie_hash(cookie: &str) -> StoredValue {
+    let token = cookie.split_once('=').unwrap().1;
+    let hash: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+    hash.encode(&WireCx::default())
+}
+
 fn rows<'a>(
     state: &'a StoredState,
     block: &str,
@@ -512,10 +519,11 @@ fn verify_recovered_state(
     );
     assert_eq!(rows(&state, "Reacting.Reactions").count(), counts.reactions);
 
+    let initial_hash = cookie_hash(cookie);
     let mut sessions: Vec<_> = rows(&state, "Sessioning.Sessions")
         .map(|(id, row)| (id.rsplit_once('~').unwrap().1.parse::<u64>().unwrap(), row))
         .filter(|(number, row)| {
-            *number > counts.sessions && text(row, "token") != cookie.split_once('=').unwrap().1
+            *number > counts.sessions && row.required_field("tokenHash").unwrap() != &initial_hash
         })
         .collect();
     sessions.sort_unstable_by_key(|(number, _)| *number);
@@ -528,8 +536,8 @@ fn verify_recovered_state(
             assert_eq!(text(row, "user"), *user);
             if let Some(response) = &attempt.response {
                 assert_eq!(
-                    text(row, "token"),
-                    response.cookie().split_once('=').unwrap().1
+                    row.required_field("tokenHash").unwrap(),
+                    &cookie_hash(&response.cookie())
                 );
             }
         } else {

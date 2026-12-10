@@ -35,15 +35,21 @@ fn start_uses_flow_time_and_store_entropy() {
     assert_eq!(started.expires_at, Time(EXPIRY));
     let wire = WireCx::default();
     assert_eq!(started.token.encode(&wire), Value::String("01".repeat(32)));
+    assert_eq!(format!("{:?}", started.token), "Token([redacted])");
     assert_eq!(
         Token::decode(&started.token.encode(&wire), &wire).unwrap(),
         started.token
     );
     run(&mut store, EXPIRY - 1, |flow| {
-        assert_eq!(
-            Sessioning.get_user(&state.read_tx(flow).unwrap(), started.token),
-            Some(maya)
-        );
+        let read = state.read_tx(flow).unwrap();
+        let sessions = read.sessions();
+        let row = sessions.get(started.session).unwrap();
+        let digest: [u8; 32] = [
+            88, 186, 221, 155, 69, 81, 69, 180, 135, 173, 36, 199, 242, 89, 204, 67, 124, 196, 255,
+            208, 120, 71, 22, 132, 82, 73, 50, 31, 181, 150, 28, 252,
+        ];
+        assert_eq!(row.token_hash().encode(&wire), digest.encode(&wire));
+        assert_eq!(Sessioning.get_user(&read, started.token), Some(maya));
     });
 }
 
