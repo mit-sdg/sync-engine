@@ -52,9 +52,14 @@ state
 `User` is a parameter: an identity belonging to another concept. Sessioning
 can store it and compare it, but can't look inside it. Identities are immutable
 and never reused, so a stale reference can never point to a new member.
-Credentials are values, not identities. The browser holds a `Token`, and the
-session's identity never leaves the server. That lets you replace a token without changing
-an identity other concepts hold.
+A session has an identity and a token, and they do different jobs. The
+identity (`Sessioning.Sessions~5` on the wire) is how other concepts refer to
+the session. It is permanent, and because identities are numbered in order,
+anyone could guess one. The token is a random secret that the browser sends to
+prove it holds the session. So the token is a field of its own (`a unique
+Token`), never the identity: knowing a session's identity grants nothing, and
+the token can be replaced, for example on refresh, without changing the session
+that other concepts refer to.
 
 `a Limits with ...` declares a singleton, giving the concept one `Limits`
 record. Startup initializes it before the first request; if it's still missing,
