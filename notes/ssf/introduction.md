@@ -10,6 +10,12 @@ what SSF doesn't promise and some tempting modeling mistakes, with examples from
 commons; how SSF reads as relations and compares with SQL and MongoDB; and what
 the engine generates from a spec.
 
+The idea behind all of it: keep the language minimal, with a few simple
+primitives, while making it pleasant to use. I'd rather extend a form the
+language already has than add a keyword, and avoid arbitrary limits. The
+language also never changes your words: keywords are fixed, and your names are
+never inflected (that's why there's no pluralizer).
+
 ## 1. Sets and fields
 
 ```text
@@ -28,11 +34,24 @@ field is named after its type with a lowercase first letter (`username`), unless
 you name it yourself (`a reporter User`). `unique` means no two users can share
 a username (more on that in section 5).
 
-SSF has no built-in primitive types: `Username` and `PasswordVerifier` are both
-value types. The concept's implementation decides what they are (text, an
-scrypt hash) and when two are equal; what each one must support follows from
-how the actions and queries use it. A misspelled type isn't defined anywhere,
-so the build reports it.
+A set is named by its member type plus `s` (`Users` holds `User`); for any
+other plural you write the singular yourself (`a set of Categories
+(Category)`). Two fields of the same type need names of their own (`a sponsor
+User`, `a candidate User`).
+
+SSF has no primitive types of its own: any capitalized name in the state that
+isn't a set, a subset, a parameter, a classification, or a singleton is a value
+type, and it exists because it's used. `Username` and `PasswordVerifier` are
+both value types. The concept's implementation decides what they are (text, an
+scrypt hash, even a small struct) and when two are equal; what each one must
+support follows from how the actions and queries use it. A misspelled type
+isn't defined anywhere, so the build reports it.
+
+One name is one type within a concept, which is why the examples write `a
+dueAt Time` rather than `a DueAt`: two differently named types are unrelated
+and can't be compared. Four names are shared across the whole app by the
+composition language – `Boolean`, `Count`, `Text`, and `Time` – so a concept's
+`Time` is the engine's time.
 
 ## 2. Parameters, identities, and singletons
 
@@ -59,11 +78,20 @@ session. It's permanent and not secret: identities are numbered in order, so
 anyone could guess one. That's why Sessioning needs a separate secret token,
 which can also be replaced without changing the session's identity.
 
+Only an owned top-level set or seq creates identities. A subset's members keep
+the identities they already have, a parameter's come from another concept, and
+a singleton, or an entry inside a member's row (section 6), has none. Callers
+never choose an identity, and identities are distinct across sets, so a `User`
+can never be mistaken for a `Post`.
+
 `a Limits with ...` declares a singleton, giving the concept one `Limits`
 record. The app sets it when it starts, before the first request – if it's
 still missing, the app doesn't start. A singleton can also be truly optional
 (`an optional Limits`) for a concept that can run without it (here, if sessions
-could run without a configured lifetime).
+could run without a configured lifetime). Use `optional` only if the concept
+really runs without it for a while after startup; a placeholder starting value
+would be a fake default. A singleton whose fields are all optional or
+collections just starts empty.
 
 ## 3. Classifications
 
@@ -96,7 +124,21 @@ its stage by calling a Tasking query that returns it, like `getTasks`.
 
 `a set of Done Tasks with` adds fields that only done tasks have: `doneAt` is
 required while a task is Done and removed when it leaves Done (i.e., deleted
-from state).
+from state). That's on purpose: a stage's fields are part of being in that
+stage, and leaving the stage is what the action wrote, so no action has to
+clean them up. A value that must survive leaving a stage belongs on the member
+itself (for example `an optional lastDoneAt Time` on Tasks).
+
+A classification can also be optional: `an optional Outcome that is Upheld or
+Dismissed` puts a member in at most one stage, and in none until it has an
+outcome. Use it when "nothing yet" really is nothing; name a waiting stage
+instead when it has fields of its own or something refers to it.
+
+In signatures, a classification type can be an input: `move(Task, to: Stage)`
+accepts every value, and an action that rules some out says so with a
+refusal. A subset can't be a type there (`finish(task: Open Task)` is an
+error): membership changes over time while a type doesn't, so a subset type
+would hide a precondition. Take a `Task` and refuse instead.
 
 `finish(Task)` records the current time as `doneAt`. Actions read the current
 time from the engine: it's the time of the request, the same for every action
@@ -107,7 +149,8 @@ later request).
 
 `seq` makes order part of the state, controlled by actions (such as appending
 or moving one task before another). A `set` is unordered; the engine doesn't
-track any hidden order for it.
+track any hidden order for it. A subset can be a seq too (`a seq of Pinned
+Tasks`), with an order of its own.
 
 ## 4. Plain subsets
 
@@ -127,6 +170,9 @@ state
 ```
 
 `Disclosed Notes` is a plain subset: a membership mark independent of `Status`.
+A subset's name is one qualifier plus its set; stacking qualifiers
+(`Archived Disclosed Notes`) is an error, since English reads that as "both"
+while SSF would read it as a new set.
 A note can be Resolved and Disclosed, or Open and not Disclosed. As a rule of
 thumb, use a classification when every member is in exactly one of several
 states, and a plain subset for a mark that may or may not apply.
@@ -134,7 +180,10 @@ states, and a plain subset for a mark that may or may not apply.
 `an optional Pinned Note` is a singleton subset: at most one note is the pinned
 one. It names a member; it doesn't limit how many notes there are. Without
 `optional`, exactly one note would have to be pinned from the moment the app
-starts.
+starts (a `when started` reaction sets it, or the app doesn't start). A pinned
+note goes away when its note is deleted; if you'd rather the deletion fail until
+someone deals with it, hold a reference instead (`an optional Highlight with a
+Note`).
 
 ## 5. Uniqueness
 
@@ -171,6 +220,12 @@ reporter can flag the same target again, and the dismissed flags stay.
 
 To decide whether two keys are equal, the engine uses the value type's own
 equality. If `Username` ignores case, `Ada` and `ada` are the same key.
+
+A key counts only when every field in it is present, so two flags without a
+reporter never collide (the checker warns about optional fields in a key; if
+"none" should count as a value, make it a stage). Inside a set field's block,
+`unique` means unique within one owner. And since only the committed state is
+checked, swapping two values within one request is fine.
 
 ## 6. Relationships
 
@@ -257,6 +312,12 @@ changing a single score writes the whole grade again, scores and all. That's
 cheap for a handful of criteria, but the cost adds up as a collection grows,
 which is why bookmarks get a set of their own.
 
+Across all three shapes, the declaring side decides ownership: whatever a
+member's declaration contains goes away with it. A reference held anywhere else
+must still point to a member, so deleting a member that something still refers
+to fails at commit until the reference is dealt with. A collection field is
+never `optional` either: empty means unset, and it's `[]` on the wire.
+
 ## 7. Commit checks
 
 At every commit, the engine checks what the request changed:
@@ -268,6 +329,9 @@ At every commit, the engine checks what the request changed:
 
 If any check fails, the whole request rolls back with an error naming the
 declaration. The engine doesn't repair anything; the request just fails.
+Automatic cleanup would be behavior nobody wrote down, so an action removes
+what depends on a member, or refuses. The checks are always on, in production
+too, and they cost what the request writes, not how much data exists.
 `Rule:` lines are prose for human readers and aren't checked by the engine.
 Derived values (an average, a count) belong in queries rather than state.
 
@@ -297,6 +361,8 @@ rules stay with the actions, with a `Rule:` line for readers:
   trust still commits.
 - **Identities for computed things.** The occurrences of a recurring event have
   no identity until a concept stores them.
+- **Transitions.** "A canceled task never reopens" is about how state changes,
+  not what it is, so it stays with the actions.
 
 Two small extensions would cover the most common of these: a reference that
 must share an owner with another field, and uniqueness across several stages of
@@ -306,7 +372,7 @@ only if real concepts keep needing it.
 
 ## 9. Tempting mistakes
 
-These examples come from concepts in commons, written before the current rules
+Most of these come from concepts in commons, written before the current rules
 existed.
 
 **Separate subsets for states that exclude each other.** In commons, Flagging
@@ -359,6 +425,20 @@ prose. Putting the fields on the parameter's set expresses the same thing in the
 structure: `a set of Users with a DisplayName, a Bio`. Tagging's `Tagged`
 entries, one per target, are the same case.
 
+**Order that's only implied.** About 30 commons sets are listed in arrival
+order without saying so. A set has no order to rely on, so under SSF they'd be
+a `seq`.
+
+**Exactly one of two fields.** `an optional User` and `an optional Group` with
+"Rule: exactly one" is a classification in disguise: `a Kind that is Personal or
+Shared`, with `a set of Personal Grants with a User` and `a set of Shared Grants
+with a Group`.
+
+**A subset-typed field used as a precondition.** `a Review with a Done Task`
+promises the task stays Done for as long as the review exists, so reopening the
+task breaks the commit. If you meant "only review done tasks", write `a Task`
+and let the action refuse.
+
 **A stored value that can be computed.** Conversing stores `a depth Number`
 next to `an optional parent Node`, with a rule that a reply is one level deeper
 than its parent. Every action that adds or moves a node then has to keep the
@@ -396,6 +476,9 @@ relation and a constraint:
 | `unique reporter and target` in Open Flags | | `(reporter, target)` is injective on the Open flags where both are present |
 | `a Limits with ...` | `Limits` | exactly one member |
 
+`0..n−1` is the logical reading of a seq; the engine stores order as spaced
+tags, so moving a member writes only that member.
+
 In first-order terms, the Flagging rule is
 
 ```text
@@ -413,7 +496,7 @@ Tasking and Flagging as tables:
 ```sql
 CREATE TABLE tasks (
   id       BIGINT PRIMARY KEY,          -- the identity
-  position BIGINT NOT NULL UNIQUE,      -- seq: the order is data, kept 0..n-1
+  position BIGINT NOT NULL UNIQUE,      -- seq: the order is data
   title    TEXT NOT NULL,               -- a value type, here text
   assignee BIGINT,                      -- optional; another concept's id, no foreign key
   due_at   TIMESTAMP NOT NULL,
@@ -520,4 +603,6 @@ Since a done task's `doneAt` lives inside the `Done { done_at }` enum variant,
 finishing a task is a single `set_stage(task, TaskStage::Done { done_at: now })`
 call, where `now` is the current time from `tx.now()`. Queries receive
 read-only access, so a query that tries to write won't compile. An action can
-refuse only with the codes its spec lists.
+refuse only with the codes its spec lists, and actions and queries reach only
+their own concept's state: anything about another concept comes in through
+their inputs.

@@ -10,11 +10,16 @@ the design:
   a concept becomes.
 - [examples.md](examples.md): the complete concepts behind its examples,
   each accepted by the checker.
+- [reference.md](reference.md): the finer rules for people writing concepts
+  (names, value types, classifications, subsets, uniqueness, identities,
+  singletons, sequences, collections), with the checker's diagnostics.
+- [discussion.md](discussion.md): open questions, deferred ideas, and
+  arguments worth bringing back, gathered from the early notes.
 
 Commons is used only for realistic examples and as evidence of what
 applications need, never as a precedent to copy. The earlier topic notes
-(`01-concepts.md` to `13-rules-and-derived-values.md`) were folded into the
-introduction on 2026-12-10; git history keeps them.
+(`01-concepts.md` to `13-rules-and-derived-values.md`) were folded into these
+files on 2026-12-10; git history keeps them.
 
 ## Decisions since the group meeting
 
