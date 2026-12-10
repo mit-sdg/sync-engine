@@ -8,7 +8,7 @@ principle
   removed when delivered, and a cancelled job is never delivered.
 
 state
-  a set of Jobs with
+  a seq of Jobs with
     a Subject
     a Topic
     a scheduledFor Time
@@ -16,7 +16,7 @@ state
 
 actions
   schedule(Subject, Topic, at: Time) : (Job)
-    Creates a job or replaces the scheduled time of the existing job.
+    Appends a job or replaces the scheduled time of the existing job in place.
 
   cancel(Job)
     Removes the job.
@@ -32,5 +32,6 @@ queries
     Answers the earliest scheduled time.
 
   dueBy(limit: Count, after: optional Job) : many (Job)
-    Answers at most limit due jobs in scheduled time and identity order.
+    Answers at most limit due jobs earliest first by scheduled time.
+    Jobs with the same scheduled time follow their order in Jobs.
     With after, starts past that job in the order. A missing cursor job gives no rows.

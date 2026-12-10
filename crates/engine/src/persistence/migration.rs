@@ -7,10 +7,10 @@ mod row;
 
 use std::collections::BTreeSet;
 
-use crate::wire::Value;
+use crate::{identity::parse_identity, wire::Value};
 
 use super::{
-    Block, BlockKind, LoadError, SchemaDescription, StoredState,
+    Block, BlockKind, Collection, LoadError, SchemaDescription, StoredState,
     parameters::materialize_parameters,
     schema::{additive_block, check_after_payloads, remap_row},
     storage::state_error,
@@ -50,6 +50,45 @@ impl Migration<'_> {
         result
     }
 
+    /// Converts an owned set to a seq, ordering its existing members by identity.
+    pub fn order_by_identity(&mut self, block: &str) -> Result<()> {
+        let result = self.set_to_seq(block);
+        if let Err(error) = &result {
+            self.failed.get_or_insert_with(|| error.clone());
+        }
+        result
+    }
+
+    fn set_to_seq(&mut self, block: &str) -> Result<()> {
+        let old = self.state.schema.block(block);
+        let new = self.target.block(block);
+        let (Some(old), Some(new)) = (old, new) else {
+            return Err(state_error(block, "Expected an old set and a new seq"));
+        };
+        if block.starts_with('$') || !owned_set_to_seq(old, new) || old.row != new.row {
+            return Err(state_error(
+                block,
+                "Expected an owned set changing to a seq with the same row",
+            ));
+        }
+        if !self.mapped.insert(block.into()) {
+            return Err(state_error(block, "Declaration was mapped twice"));
+        }
+        let state = self.state.blocks.entry(block.into()).or_default();
+        let mut members = state
+            .rows
+            .keys()
+            .map(|id| {
+                let (_, number) = parse_identity(id)
+                    .ok_or_else(|| state_error(block, format!("Invalid row identity {id}")))?;
+                Ok((number, id))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        members.sort_unstable_by_key(|&(number, _)| number);
+        state.order = Some(members.into_iter().map(|(_, id)| id.clone()).collect());
+        Ok(())
+    }
+
     fn map_rows(
         &mut self,
         block: &str,
@@ -67,6 +106,12 @@ impl Migration<'_> {
             .target
             .block(block)
             .ok_or_else(|| state_error(block, "Unknown new declaration"))?;
+        if owned_set_to_seq(old, new) {
+            return Err(state_error(
+                block,
+                "Use order_by_identity to change an owned set to a seq",
+            ));
+        }
         if !self.mapped.insert(block.into()) {
             return Err(state_error(block, "Declaration was mapped twice"));
         }
@@ -102,6 +147,7 @@ fn apply(
             continue;
         };
         if old.kind != new.kind
+            && !owned_set_to_seq(old, new)
             && !matches!(
                 (&old.kind, &new.kind),
                 (BlockKind::Singleton { .. }, BlockKind::Singleton { .. })
@@ -177,6 +223,10 @@ fn apply(
         }
     }
     Ok(())
+}
+
+fn owned_set_to_seq(old: &Block, new: &Block) -> bool {
+    old.kind == BlockKind::Owned(Collection::Set) && new.kind == BlockKind::Owned(Collection::Seq)
 }
 
 fn convert_row(

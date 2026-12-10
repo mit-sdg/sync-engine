@@ -263,6 +263,12 @@ mod state_access {
         pub fn iter(&self) -> impl Iterator<Item = ReviewId> + '_ {
             self.0.iter().map(ReviewId)
         }
+        pub fn in_order(&self, ids: impl IntoIterator<Item = ReviewId>) -> Vec<ReviewId> {
+            self.0
+                .in_order(ids.into_iter().map(|id| id.0))
+                .map(ReviewId)
+                .collect()
+        }
         pub fn find_by_item_and_reviewer(
             &self,
             item: &Item,
@@ -317,6 +323,12 @@ mod state_access {
         }
         pub fn iter(&self) -> impl Iterator<Item = ReviewId> + '_ {
             self.0.iter().map(ReviewId)
+        }
+        pub fn in_order(&self, ids: impl IntoIterator<Item = ReviewId>) -> Vec<ReviewId> {
+            self.0
+                .in_order(ids.into_iter().map(|id| id.0))
+                .map(ReviewId)
+                .collect()
         }
     }
 

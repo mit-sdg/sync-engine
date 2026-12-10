@@ -40,7 +40,8 @@ actions
 
 queries
   getThread(Conversation) : many (Node, Item, parent: optional Node, Depth)
-    Answers nodes by ascending creation time, breaking ties by earlier record.
+    Answers nodes oldest first by creation time. Nodes created at the same time
+    follow their order in Nodes.
 
   getRoot(Conversation) : optional (Item)
     Answers the conversation's root item, or no row when the conversation does not exist.
@@ -61,8 +62,10 @@ queries
     Answers whether another node has this node as its parent.
 
   getConversations() : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)
-    Answers conversations newest by creation time, breaking ties by later record.
+    Answers conversations newest first by creation time. Among conversations created
+    at the same time, answers those later in Conversations first.
 
   getConversationsByLastActivity() : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)
-    Answers conversations newest by the greatest creation time still in the
-    conversation, breaking ties by the most recently recorded remaining node.
+    Answers conversations newest first by the greatest creation time of their
+    remaining nodes. For tied conversations, compares their last remaining nodes
+    in Nodes and answers the conversation with the later node first.

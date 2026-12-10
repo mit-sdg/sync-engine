@@ -11,7 +11,7 @@ principle
   target removes every reaction and succeeds when none exist.
 
 state
-  a set of Reactions with
+  a seq of Reactions with
     a reactor Person
     a Target
     a Kind
@@ -21,7 +21,7 @@ state
 
 actions
   react(reactor: Person, Target, Kind) : (Reaction)
-    Adds the reaction with the current time.
+    Appends the reaction with the current time.
     refuses ReactionAlreadyExists when the person already reacted with that kind on the target
 
   unreact(reactor: Person, Target, Kind)

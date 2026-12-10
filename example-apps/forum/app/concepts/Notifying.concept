@@ -12,7 +12,7 @@ principle
   read or dismiss them.
 
 state
-  a set of Notifications with
+  a seq of Notifications with
     a recipient Person
     a Kind
     a Subject
@@ -26,7 +26,7 @@ state
 
 actions
   notify(recipient: Person, Kind, Subject, link: optional Link) : (Notification)
-    Adds an unread notification with the supplied fields, recording the current time.
+    Appends an unread notification with the supplied fields, recording the current time.
 
   markRead(Notification, recipient: Person)
     Removes the notification from Unread; marking an already-read notification changes nothing.
@@ -44,7 +44,8 @@ actions
 
 queries
   getInbox(recipient: Person) : many (Notification, Kind, Subject, link: optional Link, createdAt: Time, read: Boolean)
-    Answers the recipient's notifications newest first, with later arrivals breaking equal-time ties.
+    Answers the recipient's notifications newest first by creation time. Among notifications
+    created at the same time, answers those later in Notifications first.
 
   getNotification(Notification, recipient: Person) : optional (Subject, link: optional Link)
     Answers the subject and link when the notification belongs to the recipient.

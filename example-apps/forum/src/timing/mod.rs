@@ -13,7 +13,7 @@ impl Actions for Timing {
             jobs.set_scheduled_for(job, at);
             job
         } else {
-            jobs.add(Job {
+            jobs.append(Job {
                 subject,
                 topic,
                 scheduled_for: at,
@@ -57,19 +57,14 @@ impl Queries for Timing {
                 let Some(row) = jobs.get(id) else {
                     return Vec::new();
                 };
-                Some((*row.scheduled_for(), engine::Ref::from(id)))
+                Some((id, *row.scheduled_for()))
             }
             None => None,
         };
         let now = tx.now();
-        let candidates = jobs.iter().filter_map(|job| {
-            let at = *jobs.get(job)?.scheduled_for();
-            let order = (at, engine::Ref::from(job));
-            (at <= now && cursor.is_none_or(|after| order > after)).then_some(order)
-        });
-        crate::earliest(limit.0, candidates)
-            .into_iter()
-            .map(|(_, identity)| JobId::from_ref(identity))
-            .collect()
+        crate::earliest(limit.0, jobs.iter(), cursor, |id| {
+            let at = *jobs.get(id)?.scheduled_for();
+            (at <= now).then_some(at)
+        })
     }
 }

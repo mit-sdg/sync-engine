@@ -4,7 +4,6 @@ include!(concat!(env!("OUT_DIR"), "/notifying.rs"));
 
 use std::cmp::Reverse;
 
-use engine::Ref;
 use values::{Boolean, Count, Kind};
 
 /// An inbox of notifications for each recipient.
@@ -20,7 +19,7 @@ impl Actions for Notifying {
         link: Option<Link>,
     ) -> NotificationId {
         let at = tx.now();
-        let id = tx.notifications().add(Notification {
+        let id = tx.notifications().append(Notification {
             recipient,
             kind,
             subject,
@@ -92,7 +91,8 @@ impl Queries for Notifying {
                 })
             })
             .collect();
-        rows.sort_unstable_by_key(|row| Reverse((row.created_at, Ref::from(row.notification))));
+        rows.reverse();
+        rows.sort_by_key(|row| Reverse(row.created_at));
         rows
     }
 
@@ -113,7 +113,7 @@ impl Queries for Notifying {
     fn get_unread(&self, tx: &ReadTx<'_>, recipient: Person) -> Vec<GetUnreadRow> {
         let notifications = tx.notifications();
         let unread = tx.unread_notifications();
-        let mut rows: Vec<_> = notifications
+        notifications
             .by_recipient(recipient)
             .filter(|id| unread.contains(*id))
             .filter_map(|notification| {
@@ -124,9 +124,7 @@ impl Queries for Notifying {
                     link: *row.link(),
                 })
             })
-            .collect();
-        rows.sort_unstable_by_key(|row| Ref::from(row.notification));
-        rows
+            .collect()
     }
 
     fn has_for(&self, tx: &ReadTx<'_>, user: Person, subject: Subject) -> Boolean {

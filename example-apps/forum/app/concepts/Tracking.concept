@@ -11,7 +11,7 @@ principle
   marks; unregistering it again succeeds. Registering it twice is refused.
 
 state
-  a set of Registrations with
+  a seq of Registrations with
     a unique Item
     a Scope
 
@@ -20,12 +20,11 @@ state
     a Registration
     unique user and registration
 
-  Rule: unread items follow registration order; Tracking records no timestamps.
   Rule: there is no action that makes a seen item unread.
 
 actions
   register(Item, Scope)
-    Registers the item in the scope.
+    Appends a registration for the item in the scope.
     refuses ItemAlreadyRegistered when the item is already tracked in any scope
 
   unregister(Item)

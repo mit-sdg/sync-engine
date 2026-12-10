@@ -132,6 +132,15 @@ set that has none, mapping fields from the owned row (a profile for each
 account that lacked one, its email copied, the username as display name). The
 existing parameter rows are kept; nothing is allocated.
 
+## A set that becomes a seq (added 2026-12-10)
+
+`m.order_by_identity("Posting.Posts")` turns an owned set into a seq with the
+same row, ordering the existing members by identity, once: identities carry no
+order, but old data has nothing else to go by, and from then on the order is
+state. Changing a set to a seq without this step is refused. The forum's
+schema 0007 uses it for the sets whose queries promised an order
+([task](tasks/forum-order.md)).
+
 ## Not now
 
 Splitting or merging sets, reassigning an identity origin, and renumbering

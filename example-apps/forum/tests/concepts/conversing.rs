@@ -189,7 +189,7 @@ fn conversation_lists_order_by_creation_or_last_activity() {
 }
 
 #[test]
-fn thread_order_uses_record_time_then_creation_and_activity_breaks_ties_by_latest_record() {
+fn thread_and_conversation_lists_break_time_ties_by_seq_order() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [one, two, tied, follow_up] = outside(&mut store).map(Item::bind);
@@ -212,5 +212,27 @@ fn thread_order_uses_record_time_then_creation_and_activity_breaks_ties_by_lates
         let active = Conversing.get_conversations_by_last_activity(&read);
         assert_eq!(active[0].conversation, first.conversation);
         assert_eq!(active[0].last_activity_at, Time(10));
+
+        let mut tx = state.tx(flow).unwrap();
+        assert!(tx.nodes().move_before(later, tied));
+        assert!(
+            tx.conversations()
+                .move_before(second.conversation, first.conversation)
+        );
+
+        let read = state.read_tx(flow).unwrap();
+        let thread = Conversing.get_thread(&read, first.conversation);
+        assert_eq!(
+            thread.iter().map(|row| row.node).collect::<Vec<_>>(),
+            [first.node, later, tied]
+        );
+        assert_eq!(
+            Conversing.get_conversations(&read)[0].conversation,
+            first.conversation
+        );
+        assert_eq!(
+            Conversing.get_conversations_by_last_activity(&read)[0].conversation,
+            second.conversation
+        );
     });
 }

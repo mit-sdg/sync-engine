@@ -11,7 +11,7 @@ principle
   yes or no.
 
 state
-  a set of Subscriptions with
+  a seq of Subscriptions with
     a user Person
     a Target
     a subscribedAt Time
@@ -20,7 +20,7 @@ state
 
 actions
   subscribe(user: Person, Target) : (Subscription)
-    Adds the subscription with the current time.
+    Appends the subscription with the current time.
     refuses AlreadySubscribed when the user already follows the target
 
   unsubscribe(user: Person, Target)
@@ -38,7 +38,8 @@ queries
     Answers the target's subscribers in subscription order.
 
   getSubscriptions(user: Person) : many (Target, subscribedAt: Time)
-    Answers the user's targets newest first, with later subscriptions breaking equal-time ties.
+    Answers the user's targets newest first by subscription time. Among subscriptions
+    made at the same time, answers those later in Subscriptions first.
 
   isSubscribed(user: Person, Target) : (subscribed: Boolean)
     Answers whether the user follows the target.

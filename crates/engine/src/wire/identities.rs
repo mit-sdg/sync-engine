@@ -4,7 +4,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use crate::{Origin, Ref};
+use crate::{Origin, Ref, identity::parse_identity};
 
 use super::{BadInput, Shape, Value, Wire};
 
@@ -202,13 +202,7 @@ impl WireCx {
         let Value::String(text) = value else {
             return Err(BadInput::InvalidIdentity);
         };
-        let (name, number) = text.rsplit_once('~').ok_or(BadInput::InvalidIdentity)?;
-        if number.starts_with('0') || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(BadInput::InvalidIdentity);
-        }
-        let number = number
-            .parse::<u64>()
-            .map_err(|_| BadInput::InvalidIdentity)?;
+        let (name, number) = parse_identity(text).ok_or(BadInput::InvalidIdentity)?;
         let origin = *self.names.get(name).ok_or(BadInput::InvalidIdentity)?;
         if !allowed(origin) {
             return Err(BadInput::WrongIdentityKind);

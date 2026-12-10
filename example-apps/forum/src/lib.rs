@@ -179,21 +179,40 @@ pub fn verify_migration(
     )?)
 }
 
-fn earliest<T: Ord>(limit: usize, candidates: impl Iterator<Item = T>) -> Vec<T> {
+fn earliest<T: Copy + Eq>(
+    limit: usize,
+    members: impl Iterator<Item = T>,
+    cursor: Option<(T, engine::Time)>,
+    mut eligible_time: impl FnMut(T) -> Option<engine::Time>,
+) -> Vec<T> {
     if limit == 0 {
         return Vec::new();
     }
-    let mut selected = std::collections::BinaryHeap::new();
-    for candidate in candidates {
+    let mut selected = std::collections::BTreeMap::new();
+    let mut past_cursor = false;
+    for (position, member) in members.enumerate() {
+        if cursor.is_some_and(|(id, _)| id == member) {
+            past_cursor = true;
+            continue;
+        }
+        let Some(at) = eligible_time(member) else {
+            continue;
+        };
+        if cursor.is_some_and(|(_, time)| at < time || (at == time && !past_cursor)) {
+            continue;
+        }
+        let key = (at, position);
         if selected.len() < limit {
-            selected.push(candidate);
-        } else if let Some(mut last) = selected.peek_mut()
-            && candidate < *last
+            selected.insert(key, member);
+        } else if selected
+            .last_key_value()
+            .is_some_and(|(last, _)| key < *last)
         {
-            *last = candidate;
+            selected.pop_last();
+            selected.insert(key, member);
         }
     }
-    selected.into_sorted_vec()
+    selected.into_values().collect()
 }
 
 /// The forum's HTTP contract.

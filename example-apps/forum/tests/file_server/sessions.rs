@@ -98,10 +98,10 @@ fn migration_keeps_the_old_token_working_until_logout() {
     let migration_log =
         fs::read(scratch.data().join(format!("log-{}", after.last_sequence))).unwrap();
     assert!(!contains(&migration_log, &token.0));
-    assert_eq!(
-        after.state.blocks["Timing.Jobs"],
-        before.state.blocks["Timing.Jobs"]
-    );
+    let old_jobs = &before.state.blocks["Timing.Jobs"];
+    let jobs = &after.state.blocks["Timing.Jobs"];
+    assert_eq!(jobs.rows, old_jobs.rows);
+    assert_eq!(jobs.counter, old_jobs.counter);
     let sessions = &after.state.blocks[SESSIONS];
     assert_eq!(sessions.counter, old_sessions.counter);
     let row = &sessions.rows[SESSION];

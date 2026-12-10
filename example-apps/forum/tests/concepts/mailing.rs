@@ -121,7 +121,7 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
 }
 
 #[test]
-fn pending_is_sorted_by_the_latest_enqueue_time() {
+fn pending_orders_by_enqueue_time_then_seq_order_across_pages() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [first_key, second_key, third_key] = outside(&mut store).map(Key::bind);
@@ -172,6 +172,28 @@ fn pending_is_sorted_by_the_latest_enqueue_time() {
             Mailing
                 .get_pending(&read, forum::mailing::values::Count(2), Some(second))
                 .is_empty()
+        );
+
+        let mut tx = state.tx(flow).unwrap();
+        assert!(tx.messages().move_before(second, first));
+        let read = state.read_tx(flow).unwrap();
+        assert_eq!(
+            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(third)),
+            [second, first]
+        );
+        assert_eq!(
+            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(second)),
+            [first]
+        );
+
+        let mut tx = state.tx(flow).unwrap();
+        let claim = Mailing.claim(&mut tx, second).unwrap();
+        Mailing.mark_sent(&mut tx, second, claim.generation);
+        let read = state.read_tx(flow).unwrap();
+        assert_eq!(Mailing.get_status(&read, second), Some(Some(Time(10))));
+        assert_eq!(
+            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(second)),
+            [first]
         );
     });
 }

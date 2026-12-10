@@ -61,7 +61,7 @@ fn create_edit_and_delete_keep_the_authored_fields() {
 }
 
 #[test]
-fn by_author_orders_by_time_then_later_record() {
+fn by_author_orders_by_time_then_later_post_in_the_seq() {
     let mut store = Store::new().unwrap();
     let state = State::new(&mut store).unwrap();
     let [amara, noah, empty] = outside(&mut store).map(Author::bind);
@@ -79,6 +79,13 @@ fn by_author_orders_by_time_then_later_record() {
         );
         assert_eq!(Posting.get_by_author(&read, noah), [two]);
         assert!(Posting.get_by_author(&read, empty).is_empty());
+
+        assert!(state.tx(flow).unwrap().posts().move_before(four, three));
+        let read = state.read_tx(flow).unwrap();
+        assert_eq!(
+            Posting.get_by_author(&read, amara),
+            [three, four, one, first]
+        );
     });
 }
 

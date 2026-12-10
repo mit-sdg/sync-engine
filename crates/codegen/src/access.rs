@@ -165,16 +165,20 @@ fn view(model: &Model<'_>, id: BlockId, view: &str, out: &mut String) {
     out.push_str("}\n\n");
 }
 
+fn ordered_table(kind: BlockKind<'_>) -> bool {
+    matches!(
+        kind,
+        BlockKind::OwnedSet(Collection::Seq)
+            | BlockKind::ParameterSet(Collection::Seq)
+            | BlockKind::Subset(Collection::Seq)
+    )
+}
+
 fn table(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
     let block = &model.blocks[id];
     let Some(base) = block.base else { return };
     let identity = &model.identities[base];
-    let ordered = matches!(
-        block.kind,
-        BlockKind::OwnedSet(Collection::Seq)
-            | BlockKind::ParameterSet(Collection::Seq)
-            | BlockKind::Subset(Collection::Seq)
-    );
+    let ordered = ordered_table(block.kind);
     if mode == Mode::Write {
         table_insert(
             out,
@@ -203,6 +207,17 @@ fn table(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
         &format!("self.0.iter().map({identity})"),
     );
     if mode == Mode::Read {
+        if ordered {
+            method(
+                out,
+                &format!(
+                    "in_order(&self, ids: impl IntoIterator<Item = {identity}>) -> Vec<{identity}>"
+                ),
+                &format!(
+                    "self.0.in_order(ids.into_iter().map(|id| id.0)).map({identity}).collect()"
+                ),
+            );
+        }
         return;
     }
     if ordered {
@@ -373,6 +388,9 @@ fn lookups(model: &Model<'_>, block: BlockId, mode: Mode, out: &mut String) {
         "iter",
     ] {
         names.claim(name);
+    }
+    if mode == Mode::Read && ordered_table(model.blocks[block].kind) {
+        names.claim("in_order");
     }
     for field in &model.blocks[block].fields {
         names.claim(&field_setter(field));

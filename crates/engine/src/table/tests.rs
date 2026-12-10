@@ -70,6 +70,8 @@ fn membership_follows_the_collection_named_by_the_key() {
             .read(now, |flow| {
                 let receiver = things.read(flow);
                 assert!(relations.members(flow, THINGS).eq([c, a, b]));
+                let missing = things.origin().unwrap().unissued();
+                assert!(receiver.in_order([a, missing, c].into_iter()).eq([c, a]));
                 assert!(receiver.members(OPEN).eq([c, a]));
                 assert!(receiver.members(PINNED).eq([b, c, a]));
                 assert!(picked.read(flow).members(THINGS).eq([c, a, b]));

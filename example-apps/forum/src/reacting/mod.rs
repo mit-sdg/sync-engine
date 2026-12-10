@@ -4,7 +4,6 @@ include!(concat!(env!("OUT_DIR"), "/reacting.rs"));
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use engine::Ref;
 use values::{Boolean, Kind};
 
 /// Named responses to targets.
@@ -26,7 +25,7 @@ impl Actions for Reacting {
         {
             return Err(ReactRefusal::ReactionAlreadyExists);
         }
-        Ok(reactions.add(Reaction {
+        Ok(reactions.append(Reaction {
             reactor,
             target,
             kind,
@@ -65,8 +64,8 @@ impl Queries for Reacting {
         target: Target,
     ) -> Vec<GetReactionsForTargetRow> {
         let reactions = tx.reactions();
-        in_creation_order(reactions.by_target(target))
-            .into_iter()
+        reactions
+            .by_target(target)
             .filter_map(|reaction| {
                 let row = reactions.get(reaction)?;
                 Some(GetReactionsForTargetRow {
@@ -84,8 +83,8 @@ impl Queries for Reacting {
         reactor: Person,
     ) -> Vec<GetReactionsByUserRow> {
         let reactions = tx.reactions();
-        in_creation_order(reactions.by_reactor(reactor))
-            .into_iter()
+        reactions
+            .by_reactor(reactor)
             .filter_map(|reaction| {
                 let row = reactions.get(reaction)?;
                 Some(GetReactionsByUserRow {
@@ -101,8 +100,8 @@ impl Queries for Reacting {
         let reactions = tx.reactions();
         let mut positions: HashMap<&Kind, usize> = HashMap::new();
         let mut rows: Vec<CountByKindRow> = Vec::new();
-        for row in in_creation_order(reactions.by_target(target))
-            .into_iter()
+        for row in reactions
+            .by_target(target)
             .filter_map(|id| reactions.get(id))
         {
             let kind = row.kind();
@@ -127,10 +126,4 @@ impl Queries for Reacting {
                 .is_some(),
         )
     }
-}
-
-fn in_creation_order(ids: impl Iterator<Item = ReactionId>) -> Vec<ReactionId> {
-    let mut ids: Vec<_> = ids.collect();
-    ids.sort_unstable_by_key(|&id| Ref::from(id));
-    ids
 }

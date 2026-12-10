@@ -4,7 +4,6 @@ include!(concat!(env!("OUT_DIR"), "/posting.rs"));
 
 use std::{cmp::Reverse, collections::HashSet};
 
-use engine::Ref;
 use values::{Boolean, Content, Handle};
 
 /// Posts and their mentions.
@@ -13,7 +12,7 @@ pub struct Posting;
 impl Actions for Posting {
     fn create(&self, tx: &mut Tx<'_>, author: Author, content: Content) -> PostId {
         let at = tx.now();
-        tx.posts().add(Post {
+        tx.posts().append(Post {
             author,
             content,
             created_at: at,
@@ -55,7 +54,8 @@ impl Queries for Posting {
             .by_author(author)
             .filter_map(|id| Some((id, *posts.get(id)?.created_at())))
             .collect();
-        rows.sort_unstable_by_key(|&(id, at)| Reverse((at, Ref::from(id))));
+        rows.reverse();
+        rows.sort_by_key(|&(_, at)| Reverse(at));
         rows.into_iter().map(|(id, _)| id).collect()
     }
 

@@ -10,7 +10,7 @@ principle
   providers may deliver a duplicate for each interrupted send retried.
 
 state
-  a set of Messages with
+  a seq of Messages with
     a unique Key
     a Recipient
     a Subject
@@ -42,7 +42,8 @@ actions
     refuses MailRecipientInvalid when the recipient does not look like an email address
 
   enqueue(Key, Recipient, Subject, Text, Html) : (Message)
-    Queues the rendered message and records the current time, preserving the identity of an existing key.
+    Queues the rendered message and records the current time. Appends a new
+    message or updates the existing message for the key in place.
     refuses MailRecipientInvalid when the recipient does not look like an email address
     refuses MailGenerationExhausted when the key cannot start another generation
 
@@ -59,7 +60,8 @@ actions
 
 queries
   getPending(limit: Count, after: optional Message) : many (Message)
-    Answers at most limit claimable message identities ordered by creation time, then identity.
+    Answers at most limit claimable messages oldest first by creation time.
+    Messages created at the same time follow their order in Messages.
     With after, starts past that message in the order. A missing cursor message gives no rows.
 
   nextAttempt() : optional (retryAt: Time)

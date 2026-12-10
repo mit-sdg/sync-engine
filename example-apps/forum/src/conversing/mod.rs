@@ -2,9 +2,8 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/conversing.rs"));
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::HashMap};
 
-use engine::Ref;
 use values::Boolean;
 
 /// Conversations with rooted replies.
@@ -92,7 +91,7 @@ impl Queries for Conversing {
                 ))
             })
             .collect();
-        rows.sort_unstable_by_key(|(at, row)| (*at, Ref::from(row.node)));
+        rows.sort_by_key(|(at, _)| *at);
         rows.into_iter().map(|(_, row)| row).collect()
     }
 
@@ -123,9 +122,8 @@ impl Queries for Conversing {
 
     fn get_conversations(&self, tx: &ReadTx<'_>) -> Vec<GetConversationsRow> {
         let mut rows = conversation_rows(tx);
-        rows.sort_unstable_by_key(|(row, _)| {
-            Reverse((row.created_at, Ref::from(row.conversation)))
-        });
+        rows.reverse();
+        rows.sort_by_key(|(row, _)| Reverse(row.created_at));
         rows.into_iter().map(|(row, _)| row).collect()
     }
 
@@ -134,7 +132,7 @@ impl Queries for Conversing {
         tx: &ReadTx<'_>,
     ) -> Vec<GetConversationsByLastActivityRow> {
         let mut rows = conversation_rows(tx);
-        rows.sort_unstable_by_key(|(row, last_node)| Reverse((row.last_activity_at, *last_node)));
+        rows.sort_by_key(|(row, last_position)| Reverse((row.last_activity_at, *last_position)));
         rows.into_iter()
             .map(|(row, _)| GetConversationsByLastActivityRow {
                 conversation: row.conversation,
@@ -147,9 +145,20 @@ impl Queries for Conversing {
     }
 }
 
-fn conversation_rows(tx: &ReadTx<'_>) -> Vec<(GetConversationsRow, Ref)> {
+fn conversation_rows(tx: &ReadTx<'_>) -> Vec<(GetConversationsRow, usize)> {
     let conversations = tx.conversations();
     let nodes = tx.nodes();
+    let mut activity = HashMap::new();
+    for (position, node) in nodes.iter().enumerate() {
+        if let Some(row) = nodes.get(node) {
+            let at = *row.created_at();
+            let (last_activity_at, last_position) = activity
+                .entry(*row.conversation())
+                .or_insert((at, position));
+            *last_activity_at = (*last_activity_at).max(at);
+            *last_position = position;
+        }
+    }
     conversations
         .iter()
         .filter_map(|conversation| {
@@ -157,14 +166,7 @@ fn conversation_rows(tx: &ReadTx<'_>) -> Vec<(GetConversationsRow, Ref)> {
             let root = *row.root();
             let item = *nodes.get(root)?.item();
             let created_at = *row.created_at();
-            let mut last_activity_at = created_at;
-            let mut last_node = Ref::from(root);
-            for node in nodes.by_conversation(conversation) {
-                if let Some(row) = nodes.get(node) {
-                    last_activity_at = last_activity_at.max(*row.created_at());
-                    last_node = last_node.max(Ref::from(node));
-                }
-            }
+            let &(last_activity_at, last_position) = activity.get(&conversation)?;
             Some((
                 GetConversationsRow {
                     conversation,
@@ -173,7 +175,7 @@ fn conversation_rows(tx: &ReadTx<'_>) -> Vec<(GetConversationsRow, Ref)> {
                     created_at,
                     last_activity_at,
                 },
-                last_node,
+                last_position,
             ))
         })
         .collect()

@@ -367,6 +367,15 @@ impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> TableAccess<T, F> {
             )
     }
 
+    /// Returns the supplied members in sequence order.
+    pub fn in_order(&self, ids: impl Iterator<Item = Ref>) -> impl Iterator<Item = Ref> {
+        self.table
+            .order
+            .map(|order| order.sorted(self.flow.flow(), ids))
+            .into_iter()
+            .flatten()
+    }
+
     pub fn members(&self, key: Key) -> impl Iterator<Item = Ref> + '_ {
         self.table.members.relations.members(self.flow.flow(), key)
     }

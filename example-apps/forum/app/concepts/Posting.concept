@@ -9,7 +9,7 @@ principle
   and the post records the edit time. On Friday she deletes it.
 
 state
-  a set of Posts with
+  a seq of Posts with
     an Author
     a Content
     a createdAt Time
@@ -17,7 +17,7 @@ state
 
 actions
   create(Author, Content) : (Post)
-    Adds a post with the supplied author and content, recording the current time.
+    Appends a post with the supplied author and content, recording the current time.
 
   edit(Post, Content)
     Replaces the post's content and records the current time as its edit time.
@@ -30,7 +30,8 @@ queries
     Answers the post's fields, or no row when the post does not exist.
 
   getByAuthor(Author) : many (Post)
-    Answers the author's posts newest by creation time, breaking ties by later record.
+    Answers the author's posts newest first by creation time. Among posts created
+    at the same time, answers those later in Posts first.
 
   getMentions(Post) : many (Handle)
     Answers distinct handles in first-appearance order, without the @.

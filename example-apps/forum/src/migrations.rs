@@ -33,6 +33,10 @@ const HISTORY: &[SchemaVersion<'_>] = &[
         version: "0006",
         json: include_bytes!("../schema/0006.json"),
     },
+    SchemaVersion {
+        version: "0007",
+        json: include_bytes!("../schema/0007.json"),
+    },
 ];
 
 const STEPS: &[Step] = &[
@@ -55,6 +59,11 @@ const STEPS: &[Step] = &[
         from: "0005",
         to: "0006",
         run: hash_session_tokens,
+    },
+    Step {
+        from: "0006",
+        to: "0007",
+        run: forum_order,
     },
 ];
 
@@ -122,6 +131,21 @@ fn hash_session_tokens(m: &mut Migration<'_>) -> Result<()> {
     })
 }
 
+fn forum_order(m: &mut Migration<'_>) -> Result<()> {
+    for block in [
+        "Posting.Posts",
+        "Reacting.Reactions",
+        "Subscribing.Subscriptions",
+        "Notifying.Notifications",
+        "Tracking.Registrations",
+        "Mailing.Messages",
+        "Timing.Jobs",
+    ] {
+        m.order_by_identity(block)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn schema_history_is_current() {
     assert!(history().is_ok(), "{:?}", history().err());
@@ -136,6 +160,7 @@ fn registered_steps_produce_the_same_rows_on_retry() {
             "0001" => "pre-drivers-store",
             "0003" | "0004" => "pre-relationship-shapes-store",
             "0005" => "pre-hashed-tokens-store",
+            "0006" => "pre-forum-order-store",
             other => panic!("Supply a fixture for step {other} to {}", step.to),
         };
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -1,5 +1,5 @@
 use engine::{
-    Fault, TraceId,
+    Fault, Served, TraceId,
     persistence::{
         Change, ChangeSet, Journal, JournalError, LoadError, LoadedState, MigrationJournal,
         SchemaDescription, Snapshot,
@@ -132,6 +132,64 @@ fn migrates_the_pre_driver_forum_and_keeps_the_allocator_high_water_mark() {
     );
     drop(app);
     assert_eq!(state(&scratch).last_sequence, done.last_sequence + 1);
+}
+
+#[test]
+fn forum_order_migration_preserves_rows_and_counters_and_orders_each_seq_once() {
+    use forum::{generated::AuthenticatingUserId, posting::values::Content};
+
+    let scratch = Scratch::new("forum-order");
+    fs::create_dir(scratch.data()).unwrap();
+    fs::write(
+        scratch.data().join("log-1"),
+        include_bytes!("../fixtures/pre-forum-order-store/log-1"),
+    )
+    .unwrap();
+    let before = state(&scratch);
+    drop(start(open(&scratch)).unwrap());
+    let after = state(&scratch);
+    assert_eq!(after.state.schema, App::schema_description());
+    assert_eq!(after.last_sequence, before.last_sequence + 1);
+    for block in [
+        "Posting.Posts",
+        "Reacting.Reactions",
+        "Subscribing.Subscriptions",
+        "Notifying.Notifications",
+        "Tracking.Registrations",
+        "Mailing.Messages",
+        "Timing.Jobs",
+    ] {
+        let old = &before.state.blocks[block];
+        let new = &after.state.blocks[block];
+        assert_eq!(new.rows, old.rows, "{block}");
+        assert_eq!(new.counter, old.counter, "{block}");
+        assert_eq!(old.order, None, "{block}");
+        let expected: Vec<_> = (1..=12).map(|id| format!("{block}~{id}")).collect();
+        assert_eq!(new.order.as_ref(), Some(&expected), "{block}");
+    }
+
+    let mut app = start(open(&scratch)).unwrap();
+    assert_eq!(app.sequences().durable, after.last_sequence);
+    let user = AuthenticatingUserId::decode(
+        &StoredValue::String("Authenticating.Users~1".into()),
+        app.wire(),
+    )
+    .unwrap();
+    let post = app
+        .without_reactions(4, 0, |direct| {
+            direct.posting.create(user, Content("Next".into()))
+        })
+        .unwrap();
+    assert_eq!(
+        post.encode(app.wire()),
+        StoredValue::String("Posting.Posts~16".into())
+    );
+    drop(app);
+
+    let done = state(&scratch);
+    let mut order = after.state.blocks["Posting.Posts"].order.clone().unwrap();
+    order.push("Posting.Posts~16".into());
+    assert_eq!(done.state.blocks["Posting.Posts"].order, Some(order));
 }
 
 #[test]

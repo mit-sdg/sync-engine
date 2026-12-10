@@ -37,6 +37,14 @@ impl fmt::Debug for Ref {
     }
 }
 
+pub(crate) fn parse_identity(text: &str) -> Option<(&str, u64)> {
+    let (name, number) = text.rsplit_once('~')?;
+    if number.starts_with('0') || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some((name, number.parse().ok()?))
+}
+
 pub(crate) fn namespace() -> Result<u32, Fault> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {

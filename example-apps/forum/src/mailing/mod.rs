@@ -53,7 +53,7 @@ impl Actions for Mailing {
             messages.set_created_at(id, at);
             Ok(id)
         } else {
-            Ok(messages.add(Message {
+            Ok(messages.append(Message {
                 key,
                 recipient,
                 subject,
@@ -140,27 +140,30 @@ impl Queries for Mailing {
                 let Some(row) = messages.get(id) else {
                     return Vec::new();
                 };
-                Some((*row.created_at(), engine::Ref::from(id)))
+                Some((id, *row.created_at()))
             }
             None => None,
         };
-        let now = tx.now();
+        if limit.0 == 0 {
+            return Vec::new();
+        }
         let candidates = messages
             .queued()
             .chain(messages.attempting())
             .chain(messages.failed())
-            .filter_map(|message| {
-                let row = messages.get(message)?;
-                let order = (*row.created_at(), engine::Ref::from(message));
-                (row.attempts().0 < usize::MAX
-                    && cursor.is_none_or(|after| order > after)
-                    && ready_at(row.stage()).is_some_and(|at| at <= now))
-                .then_some(order)
-            });
-        crate::earliest(limit.0, candidates)
-            .into_iter()
-            .map(|(_, identity)| MessageId::from_ref(identity))
-            .collect()
+            .filter(|&id| Some(id) != after)
+            .chain(after);
+        let now = tx.now();
+        crate::earliest(
+            limit.0,
+            messages.in_order(candidates).into_iter(),
+            cursor,
+            |id| {
+                let row = messages.get(id)?;
+                (row.attempts().0 < usize::MAX && ready_at(row.stage()).is_some_and(|at| at <= now))
+                    .then(|| *row.created_at())
+            },
+        )
     }
 
     fn next_attempt(&self, tx: &ReadTx<'_>) -> Option<Time> {
