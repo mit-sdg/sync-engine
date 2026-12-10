@@ -134,10 +134,12 @@ values. In expressions a one-column result is still the value.
 `Posting.Content` and `Linking.Content` are one type, so a post's content
 passes to Linking as it is; two different names need a computation
 (`formattingSource(content: Posting.Content) : (source: Formatting.Source)`).
-The built-in types are `Boolean`, `Count`, `Text`, and `Time`, and a concept
-value type of the same name is that built-in, so a query answering
-`(locked: Boolean)` is a condition: `check not Locking.isLocked(conversation)
-otherwise Forbidden` **(decided 2026-12-07)**.
+**Changed 2026-12-10 (being built, [task](../engine/tasks/no-builtin-value-types.md)):**
+there are no built-in value types. `Boolean`, `Count`, `Text`, and `Time` are
+value types each concept's implementation defines, like any other. A value is
+usable as a condition, a literal, or the current time only through what its
+implementation provides. (Before: these four names were built-ins, decided
+2026-12-07.)
 
 **Lookups.** A lookup is a call whose result may be missing (an `optional`
 query or view, or a field reached through one), or an optional column. What

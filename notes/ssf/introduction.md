@@ -49,9 +49,9 @@ isn't defined anywhere, so the build reports it.
 
 One name is one type within a concept, which is why the examples write `a
 dueAt Time` rather than `a DueAt`: two differently named types are unrelated
-and can't be compared. Four names are shared across the whole app by the
-composition language – `Boolean`, `Count`, `Text`, and `Time` – so a concept's
-`Time` is the engine's time.
+and can't be compared. That holds for every name, even `Time` or `Count`: a
+concept's implementation defines its `Time` too, and the engine only hands an
+action the current time to turn into one.
 
 ## 2. Parameters, identities, and singletons
 

@@ -38,9 +38,10 @@ with them. Names in parentheses are the checker's diagnostic kinds.
 - **One name is one type within a concept;** `a StartsAt` and `an EndsAt` are
   two unrelated types. Write `a startsAt Time` and `an endsAt Time` to compare
   them.
-- **Shared names.** `Boolean`, `Count`, `Text`, and `Time` are the composition
-  language's built-ins; a concept value type with one of those names is that
-  built-in.
+- **No built-in names.** `Boolean`, `Count`, `Text`, and `Time` are ordinary
+  value types too: each concept's implementation defines them (decided
+  2026-12-10; the composition language and code generation still treat them
+  as built-ins until [the task](../engine/tasks/no-builtin-value-types.md) lands).
 - **Equality.** `Eq` and `Hash` must agree. Changing a type's equality changes
   what is stored as unique, so it bumps `Wire::NORMALIZATION_VERSION`, which a
   start checks; values are re-normalized on load, and new collisions stop the
