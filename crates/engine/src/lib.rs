@@ -9,6 +9,7 @@
 extern crate self as engine;
 
 pub mod application;
+mod capabilities;
 mod collection;
 mod dispatch;
 mod errors;
@@ -30,6 +31,7 @@ mod single;
 mod table;
 pub mod wire;
 
+pub use capabilities::{Condition, FromClock, FromLiteral, FromNumber, Number, PageBound, Sum};
 pub use collection::{FieldRead, FieldTx, PairRow, RowSource};
 pub use dispatch::{Call, Code, DispatchTrace, Reply, RequestEnd, TraceId};
 pub use errors::{Fault, FaultKind, FaultReplay, Promise};

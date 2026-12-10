@@ -37,7 +37,7 @@ impl Actions for Resolving {
 
 impl Queries for Resolving {
     fn is_resolved(&self, tx: &ReadTx<'_>, question: Question) -> Boolean {
-        tx.resolutions().find_by_question(&question).is_some()
+        Boolean(tx.resolutions().find_by_question(&question).is_some())
     }
 
     fn get_resolution(&self, tx: &ReadTx<'_>, question: Question) -> Option<GetResolutionRow> {

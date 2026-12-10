@@ -271,18 +271,9 @@ fn shutdown_stops_accepting_and_drains_queued_requests_and_after_runs() {
         server.ready().await;
         let addr = server.addr;
         let author = register(addr, "ari").await;
-        let stalled = stalled_response(addr).await;
-        let mut created = tokio::spawn(post(
-            addr,
-            "createPost",
-            json!({"author":author,"body":"first"}),
-        ));
+        let mut stalled = stalled_response(addr).await;
+        let created = post_task(addr, "createPost", json!({"author":author,"body":"first"}));
         entered(&gate).await;
-        assert!(
-            tokio::time::timeout(Duration::from_millis(50), &mut created)
-                .await
-                .is_err()
-        );
         let mut clients = JoinSet::new();
         for body in ["next", "also next"] {
             clients.spawn(post(
@@ -294,17 +285,29 @@ fn shutdown_stops_accepting_and_drains_queued_requests_and_after_runs() {
         first(&mut clients).await.error(503, "Unavailable");
         server.stop_accepting();
         wait_closed(addr).await;
-        assert!(
-            tokio::time::timeout(Duration::from_millis(1200), clients.join_next())
-                .await
-                .is_err()
-        );
+        let parent_replied = created.is_finished();
+        let queued_replied = clients.try_join_next();
         gate.release();
+        assert!(
+            !parent_replied,
+            "parent answered while its after run was paused"
+        );
+        assert!(
+            queued_replied.is_none(),
+            "queued request answered before it drained"
+        );
         assert_eq!(created.await.unwrap().status, 200);
         assert_eq!(first(&mut clients).await.status, 200);
         // Keep the peer open until the server has enforced its shutdown grace.
-        server.finish().unwrap();
-        drop(stalled);
+        spawn_blocking(move || server.finish())
+            .await
+            .unwrap()
+            .unwrap();
+        let sent = spawn_blocking(move || std::io::copy(&mut stalled, &mut std::io::sink()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(sent < 16777218, "the stalled response should be truncated");
         assert_eq!(seeds.load(Ordering::Relaxed), 12); // Startup, register, and two posts with four after runs each.
     });
 }

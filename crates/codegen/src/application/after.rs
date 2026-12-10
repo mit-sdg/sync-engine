@@ -204,6 +204,12 @@ impl App<'_> {
         let list = |parts: &[String]| format!("Value::List(vec![{}])", parts.join(", "));
         let shape = match &self.program.types[value.ty.0] {
             c::Type::Unit => text("unit"),
+            c::Type::Scalar(scalar) => text(match scalar {
+                c::Scalar::Flag => "flag",
+                c::Scalar::Instant => "instant",
+                c::Scalar::Number => "number",
+                c::Scalar::Text => "text",
+            }),
             c::Type::Value(name) => list(&[
                 text("value"),
                 text(name),

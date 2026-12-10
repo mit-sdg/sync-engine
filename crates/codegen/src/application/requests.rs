@@ -190,7 +190,6 @@ impl App<'_> {
             .map(|(input, name)| {
                 let default = input.default.as_ref().map(|default| {
                     let mut body = Body::new(self);
-                    body.wire = "_wire";
                     let expr = body.as_value(default, input.local.value);
                     format!("|_wire| Ok::<_, NotFound>({expr})")
                 });

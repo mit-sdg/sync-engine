@@ -85,7 +85,7 @@ impl Queries for Notifying {
                     subject: *row.subject(),
                     link: *row.link(),
                     created_at: *row.created_at(),
-                    read: !unread.contains(notification),
+                    read: Boolean(!unread.contains(notification)),
                 })
             })
             .collect();
@@ -127,18 +127,22 @@ impl Queries for Notifying {
 
     fn has_for(&self, tx: &ReadTx<'_>, user: Person, subject: Subject) -> Boolean {
         let notifications = tx.notifications();
-        notifications
-            .by_recipient(user)
-            .filter_map(|id| notifications.get(id))
-            .any(|row| *row.subject() == subject)
+        Boolean(
+            notifications
+                .by_recipient(user)
+                .filter_map(|id| notifications.get(id))
+                .any(|row| *row.subject() == subject),
+        )
     }
 
     fn get_unread_count(&self, tx: &ReadTx<'_>, recipient: Person) -> Count {
         let unread = tx.unread_notifications();
-        tx.notifications()
-            .by_recipient(recipient)
-            .filter(|id| unread.contains(*id))
-            .count()
+        Count(
+            tx.notifications()
+                .by_recipient(recipient)
+                .filter(|id| unread.contains(*id))
+                .count(),
+        )
     }
 }
 

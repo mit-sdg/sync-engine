@@ -153,6 +153,7 @@ struct Senders<A: 'static> {
 struct Queue<A: 'static> {
     senders: Mutex<Option<Senders<A>>>,
     started: AtomicBool,
+    has_journal: AtomicBool,
     release: Release,
     sources: Mutex<Sources>,
 }
@@ -225,7 +226,9 @@ impl<A> Clone for WriterHandle<A> {
 
 impl<A> WriterHandle<A> {
     pub(crate) fn maintain(&self) {
-        let _ = self.0.submit(Work::Maintain, |senders| &senders.writes);
+        if self.0.has_journal.load(Ordering::Relaxed) {
+            let _ = self.0.submit(Work::Maintain, |senders| &senders.writes);
+        }
     }
 
     /// Runs in-process work with the writer's flow time and seed.
@@ -433,6 +436,7 @@ pub(crate) fn spawn<A: Served>(
     let handle = Arc::new(Queue {
         senders: Mutex::new(Some(Senders { writes, reads })),
         started: AtomicBool::new(false),
+        has_journal: AtomicBool::new(false),
         release: Release::new(watches),
         sources: Mutex::new(sources),
     });
@@ -456,7 +460,11 @@ pub(crate) fn spawn<A: Served>(
                 .map_err(|fault| ServeError::Startup(fault.to_string()))?;
                 app.set_commit_mode(CommitMode::Grouped);
                 app.watch_concepts(&admission.release.concepts());
-                let store_id = match app.store_id() {
+                let journal_id = app.store_id();
+                admission
+                    .has_journal
+                    .store(journal_id.is_some(), Ordering::Relaxed);
+                let store_id = match journal_id {
                     Some(id) => id,
                     None => {
                         let mut id = [0; 16];

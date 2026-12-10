@@ -493,7 +493,7 @@ fn earlier_list_elements_expire_proofs_via_reactions() {
 
 request stale(entry: Probing.Entry)
   check entry in Probing.Entries otherwise Missing
-  values = [Probing.add(email: none).entry is entry, Probing.isKnown(entry)]
+  values = [Probing.add(email: none).entry is entry, not not Probing.isKnown(entry)]
   answer (values)
 "#,
     );
@@ -561,7 +561,7 @@ fn writes_in_arguments_comparisons_and_short_circuit_paths_expire_membership() {
 
 request comparison(entry: Probing.Entry)
   check entry in Probing.Entries otherwise Missing
-  matched = (Probing.add(email: none).entry is entry) is Probing.isKnown(entry)
+  matched = (Probing.add(email: none).entry is entry) is (not not Probing.isKnown(entry))
   answer (matched)
 
 request conjunction(entry: Probing.Entry)

@@ -203,7 +203,7 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
         now,
         SEED,
         PendingMailInput {
-            limit: 10,
+            limit: crate::mailing::values::Count(10),
             after: None,
         },
     ) {

@@ -152,7 +152,7 @@ impl Checker<'_> {
 
     pub(super) fn row_value(&mut self, shape: &c::ResultShape, row: RowValue) -> c::Value {
         let c::ResultShape::Row { count, fields } = shape else {
-            return c::Value::present(self.types.builtin("Boolean"));
+            return c::Value::present(self.types.scalar(c::Scalar::Flag));
         };
         let source = if row == RowValue::Action {
             c::RowSource::Action

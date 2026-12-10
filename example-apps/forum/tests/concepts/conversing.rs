@@ -58,8 +58,8 @@ fn start_and_reply_place_items_with_their_parent_and_depth() {
             ]
         );
         assert_eq!(Conversing.parent_of(&read, reply), Some(root.node));
-        assert!(Conversing.has_children(&read, reply));
-        assert!(!Conversing.has_children(&read, nested));
+        assert!(Conversing.has_children(&read, reply).0);
+        assert!(!Conversing.has_children(&read, nested).0);
     });
 }
 

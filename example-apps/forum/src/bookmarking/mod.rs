@@ -60,6 +60,6 @@ impl Queries for Bookmarking {
     }
 
     fn is_saved(&self, tx: &ReadTx<'_>, user: User, item: Item) -> Boolean {
-        tx.bookmarks().find_by_user_and_item(&user, &item).is_some()
+        Boolean(tx.bookmarks().find_by_user_and_item(&user, &item).is_some())
     }
 }

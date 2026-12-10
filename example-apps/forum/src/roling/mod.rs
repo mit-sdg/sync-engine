@@ -101,7 +101,7 @@ impl Actions for Roling {
             .into_iter()
             .any(|id| contains_capability(roles.get(id), &capability))
         {
-            Ok(true)
+            Ok(Boolean(true))
         } else {
             Err(RequireCapabilityRefusal::Forbidden)
         }
@@ -129,11 +129,13 @@ impl Queries for Roling {
     ) -> Boolean {
         let grants = tx.grants();
         let roles = tx.roles();
-        grants
-            .by_user(user)
-            .filter_map(|id| grants.get(id))
-            .filter(|grant| *grant.context() == context)
-            .any(|grant| contains_capability(roles.get(*grant.role()), &capability))
+        Boolean(
+            grants
+                .by_user(user)
+                .filter_map(|id| grants.get(id))
+                .filter(|grant| *grant.context() == context)
+                .any(|grant| contains_capability(roles.get(*grant.role()), &capability)),
+        )
     }
 
     fn has_capability_holder(
@@ -144,10 +146,12 @@ impl Queries for Roling {
     ) -> Boolean {
         let grants = tx.grants();
         let roles = tx.roles();
-        grants
-            .by_context(context)
-            .filter_map(|id| grants.get(id))
-            .any(|grant| contains_capability(roles.get(*grant.role()), &capability))
+        Boolean(
+            grants
+                .by_context(context)
+                .filter_map(|id| grants.get(id))
+                .any(|grant| contains_capability(roles.get(*grant.role()), &capability)),
+        )
     }
 
     fn holds_role_named(
@@ -157,11 +161,11 @@ impl Queries for Roling {
         context: Context,
         name: Name,
     ) -> Boolean {
-        self.get_role_by_name(tx, name).is_some_and(|role| {
+        Boolean(self.get_role_by_name(tx, name).is_some_and(|role| {
             tx.grants()
                 .find_by_user_and_context_and_role(&user, &context, &role)
                 .is_some()
-        })
+        }))
     }
 
     fn get_roles(&self, tx: &ReadTx<'_>, user: User, context: Context) -> Vec<RoleId> {

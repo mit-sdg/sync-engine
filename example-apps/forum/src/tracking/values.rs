@@ -1,1 +1,1 @@
-pub type Count = usize;
+pub use crate::values::Count;

@@ -67,7 +67,7 @@ impl Queries for Timing {
             let order = (at, engine::Ref::from(job));
             (at <= now && cursor.is_none_or(|after| order > after)).then_some(order)
         });
-        crate::earliest(limit, candidates)
+        crate::earliest(limit.0, candidates)
             .into_iter()
             .map(|(_, identity)| JobId::from_ref(identity))
             .collect()

@@ -8,16 +8,8 @@ use crate::checked::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LiteralType {
-    Text,
-    Number(NumberRange),
+    Scalar(Scalar),
     Classification(String, Vec<(String, String)>),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum NumberRange {
-    Count,
-    Time,
-    Other,
 }
 
 #[derive(Clone)]
@@ -95,8 +87,8 @@ impl Types {
         id
     }
 
-    pub fn builtin(&mut self, name: &str) -> TypeId {
-        self.known(Type::Value(name.to_owned()))
+    pub fn scalar(&mut self, scalar: Scalar) -> TypeId {
+        self.known(Type::Scalar(scalar))
     }
 
     pub fn root(&self, mut id: TypeId) -> TypeId {
@@ -167,13 +159,6 @@ impl Types {
                     if !kept.contains(&literal) {
                         kept.push(literal);
                     }
-                }
-                if kept.contains(&LiteralType::Text)
-                    && kept
-                        .iter()
-                        .any(|literal| matches!(literal, LiteralType::Number(_)))
-                {
-                    return false;
                 }
                 if kept.len() > len {
                     self.update(keep, Node::Variable(kept));
@@ -283,25 +268,10 @@ impl Types {
 }
 
 impl LiteralType {
-    pub fn number(spelling: &str) -> Self {
-        Self::Number(match spelling.parse::<u64>() {
-            Ok(value) if usize::try_from(value).is_ok() => NumberRange::Count,
-            Ok(_) => NumberRange::Time,
-            Err(_) => NumberRange::Other,
-        })
-    }
-
     pub fn accepts(&self, ty: &Type) -> bool {
         match (self, ty) {
-            (LiteralType::Text, Type::Value(name)) => {
-                !matches!(name.as_str(), "Boolean" | "Count" | "Time")
-            }
-            (LiteralType::Number(range), Type::Value(name)) => match name.as_str() {
-                "Boolean" | "Text" => false,
-                "Count" => *range == NumberRange::Count,
-                "Time" => *range != NumberRange::Other,
-                _ => true,
-            },
+            (LiteralType::Scalar(_), Type::Value(_)) => true,
+            (LiteralType::Scalar(a), Type::Scalar(b)) => a == b,
             (LiteralType::Classification(_, choices), Type::Classification { concept, name }) => {
                 choices.iter().any(|(c, n)| c == concept && n == name)
             }
@@ -312,15 +282,12 @@ impl LiteralType {
 
 fn default_type(literals: &[LiteralType]) -> Option<Type> {
     match literals.first()? {
-        LiteralType::Text if literals.iter().all(|lit| *lit == LiteralType::Text) => {
-            Some(Type::Value("Text".into()))
-        }
-        LiteralType::Number(_)
+        LiteralType::Scalar(scalar)
             if literals
                 .iter()
-                .all(|lit| matches!(lit, LiteralType::Number(_))) =>
+                .all(|lit| matches!(lit, LiteralType::Scalar(_))) =>
         {
-            Some(Type::Value("Count".into()))
+            Some(Type::Scalar(*scalar))
         }
         LiteralType::Classification(_, choices) => {
             let mut candidates = choices

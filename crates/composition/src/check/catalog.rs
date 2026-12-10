@@ -111,9 +111,6 @@ impl<'a> Catalog<'a> {
                     .map(|word| word.value.as_str())
                     .collect::<Vec<_>>()
                     .join(" ");
-                if matches!(name.as_str(), "Boolean" | "Count" | "Text" | "Time") {
-                    return Some(c::Type::Value(name));
-                }
                 let mut found = None;
                 for instance in &self.app.instances {
                     if let Some(ty) = self
@@ -229,7 +226,7 @@ fn schema_type(
     types: &mut Types,
 ) -> c::TypeId {
     match ty {
-        schema::Type::Value(name) => types.builtin(name),
+        schema::Type::Value(name) => types.known(c::Type::Value(name.clone())),
         schema::Type::Classification(name) => types.known(c::Type::Classification {
             concept: schema.concept.clone(),
             name: name.clone(),

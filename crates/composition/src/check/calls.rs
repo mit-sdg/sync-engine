@@ -290,15 +290,13 @@ impl Checker<'_> {
         let element = self.element(list.value, list.site.at);
         use c::Aggregate::*;
         let value = match aggregate {
-            Count => c::Value::present(self.types.builtin("Count")).maybe(list.value.missing()),
+            Count => c::Value::present(self.scalar_literal(at, c::Scalar::Number))
+                .maybe(list.value.missing()),
             Sum => {
-                let can_sum = match self.types.get(element.ty) {
-                    Some(c::Type::Value(name)) => {
-                        !matches!(name.as_str(), "Boolean" | "Text" | "Time")
-                    }
-                    None => true,
-                    _ => false,
-                };
+                let can_sum = matches!(
+                    self.types.get(element.ty),
+                    Some(c::Type::Value(_) | c::Type::Scalar(c::Scalar::Number)) | None
+                );
                 if !can_sum || element.missing() {
                     self.error(Kind::TypeMismatch, at);
                 }

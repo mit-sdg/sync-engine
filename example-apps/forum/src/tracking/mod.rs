@@ -77,7 +77,7 @@ impl Queries for Tracking {
     }
 
     fn get_unread_count(&self, tx: &ReadTx<'_>, user: User, scope: Scope) -> Count {
-        unread_registrations(&tx.registrations(), &tx.seen_marks(), user, scope).count()
+        Count(unread_registrations(&tx.registrations(), &tx.seen_marks(), user, scope).count())
     }
 }
 

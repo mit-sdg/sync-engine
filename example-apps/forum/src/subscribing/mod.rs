@@ -87,8 +87,10 @@ impl Queries for Subscribing {
     }
 
     fn is_subscribed(&self, tx: &ReadTx<'_>, user: Person, target: Target) -> Boolean {
-        tx.subscriptions()
-            .find_by_user_and_target(&user, &target)
-            .is_some()
+        Boolean(
+            tx.subscriptions()
+                .find_by_user_and_target(&user, &target)
+                .is_some(),
+        )
     }
 }

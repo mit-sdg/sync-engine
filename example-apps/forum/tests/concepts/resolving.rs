@@ -20,7 +20,7 @@ fn acceptance_marks_the_answer_with_who_and_when() {
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Resolving.is_resolved(&read, question));
+        assert!(Resolving.is_resolved(&read, question).0);
         let row = Resolving.get_resolution(&read, question).unwrap();
         assert_eq!(
             (row.answer, row.resolved_by, row.resolved_at),
@@ -69,7 +69,7 @@ fn clear_removes_the_resolution_and_refuses_when_there_is_none() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(!Resolving.is_resolved(&read, question));
+        assert!(!Resolving.is_resolved(&read, question).0);
         assert!(Resolving.get_resolution(&read, question).is_none());
         assert!(Resolving.get_questions_answered(&read, answer).is_empty());
     });

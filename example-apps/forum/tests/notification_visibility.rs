@@ -137,7 +137,7 @@ fn notification_requests_check_both_the_subject_and_link() {
     assert!(
         notifications
             .iter()
-            .all(|row| row.read == !hidden.contains(&row.notification))
+            .all(|row| row.read.0 == !hidden.contains(&row.notification))
     );
 }
 

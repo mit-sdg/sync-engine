@@ -94,9 +94,9 @@ fn subscriptions_are_newest_first_and_is_subscribed_always_answers() {
             .map(|row| (row.target, row.subscribed_at))
             .collect();
         assert_eq!(rows, [(second, Time(20)), (first, Time(10))]);
-        assert!(Subscribing.is_subscribed(&read, mara, first));
-        assert!(!Subscribing.is_subscribed(&read, mara, third));
-        assert!(!Subscribing.is_subscribed(&read, noah, second));
+        assert!(Subscribing.is_subscribed(&read, mara, first).0);
+        assert!(!Subscribing.is_subscribed(&read, mara, third).0);
+        assert!(!Subscribing.is_subscribed(&read, noah, second).0);
         Subscribing
             .subscribe(&mut state.tx(flow).unwrap(), mara, third)
             .unwrap();
@@ -122,7 +122,7 @@ fn clear_target_reaches_all_subscribers_and_is_idempotent() {
             Subscribing.clear_target(&mut state.tx(flow).unwrap(), first);
             let read = state.read_tx(flow).unwrap();
             assert!(Subscribing.get_subscribers(&read, first).is_empty());
-            assert!(Subscribing.is_subscribed(&read, mara, second));
+            assert!(Subscribing.is_subscribed(&read, mara, second).0);
         }
     });
 }

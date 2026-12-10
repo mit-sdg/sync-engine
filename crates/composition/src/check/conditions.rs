@@ -18,18 +18,11 @@ impl Checker<'_> {
     }
 
     fn require_condition(&mut self, expr: &c::Expr) {
-        let boolean = self.types.builtin("Boolean");
-        self.compatible(
-            expr.value.ty,
-            boolean,
-            Match::Same,
-            Kind::ExpectedCondition,
-            expr.site.at,
-        );
+        self.require_scalar(expr, c::Scalar::Flag, Kind::ExpectedCondition);
     }
 
     fn boolean(&mut self, at: Position, missing: bool, form: c::Expression) -> c::Expr {
-        let ty = self.types.builtin("Boolean");
+        let ty = self.types.scalar(c::Scalar::Flag);
         self.expr(at, c::Value::present(ty).maybe(missing), form)
     }
 
@@ -223,7 +216,9 @@ impl Checker<'_> {
 
     pub(super) fn order(&mut self, value: c::Value, at: Position) {
         match self.types.get(value.ty) {
-            Some(c::Type::Value(_)) | None if !self.types.invalid(value.ty) => {
+            Some(c::Type::Value(_) | c::Type::Scalar(_)) | None
+                if !self.types.invalid(value.ty) =>
+            {
                 self.ordering.push(c::Ordering {
                     site: self.site(at),
                     ty: value.ty,

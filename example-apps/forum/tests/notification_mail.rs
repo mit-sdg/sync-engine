@@ -49,7 +49,7 @@ fn pending_mail(app: &mut App) -> Vec<(MailingMessageId, ClaimOutput)> {
         20,
         0,
         PendingMailInput {
-            limit: 100,
+            limit: forum::mailing::values::Count(100),
             after: None,
         },
     ));

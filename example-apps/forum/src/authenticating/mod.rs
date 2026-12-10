@@ -83,7 +83,7 @@ impl Queries for Authenticating {
     }
 
     fn get_user_count(&self, tx: &ReadTx<'_>) -> Count {
-        tx.users().iter().count()
+        Count(tx.users().iter().count())
     }
 }
 

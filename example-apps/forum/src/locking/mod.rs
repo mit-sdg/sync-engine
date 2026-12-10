@@ -33,7 +33,7 @@ impl Actions for Locking {
 
 impl Queries for Locking {
     fn is_locked(&self, tx: &ReadTx<'_>, target: Target) -> Boolean {
-        tx.locks().find_by_target(&target).is_some()
+        Boolean(tx.locks().find_by_target(&target).is_some())
     }
 
     fn get_locked(&self, tx: &ReadTx<'_>) -> Vec<GetLockedRow> {

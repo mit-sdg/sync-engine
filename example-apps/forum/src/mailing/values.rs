@@ -1,8 +1,8 @@
 text_values!(Recipient, Subject, Html, FailureReason);
 
-pub type Count = usize;
+pub use crate::values::Count;
 pub type Generation = u64;
 
-pub type Text = String;
+pub use crate::values::Text;
 
-pub use engine::Time;
+pub use crate::values::Time;

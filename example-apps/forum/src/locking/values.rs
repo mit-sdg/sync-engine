@@ -1,2 +1,2 @@
-pub type Boolean = bool;
-pub use engine::Time;
+pub use crate::values::Boolean;
+pub use crate::values::Time;

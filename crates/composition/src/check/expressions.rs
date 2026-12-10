@@ -13,7 +13,7 @@ impl Checker<'_> {
             }
             Literal(literal) => self.literal(literal, at),
             Now => {
-                let ty = self.types.builtin("Time");
+                let ty = self.scalar_literal(at, c::Scalar::Instant);
                 self.expr(at, c::Value::present(ty), c::Expression::Now)
             }
             Call(call) => self.call_expr(call, at, env, context, CallUse::Expression),
@@ -99,17 +99,21 @@ impl Checker<'_> {
         let (literal, ty) = match literal {
             w::Literal::Text(text) => (
                 c::Literal::Text(text.clone()),
-                self.literal_type(at, LiteralType::Text),
+                self.scalar_literal(at, c::Scalar::Text),
             ),
             w::Literal::Number(number) => {
-                let literal = LiteralType::number(number);
-                let ty = self.literal_type(at, literal.clone());
-                if self.types.get(ty).is_some_and(|ty| !literal.accepts(ty)) {
-                    self.error(Kind::TypeMismatch, at);
+                let ty = self.scalar_literal(at, c::Scalar::Number);
+                if self.types.get(ty) == Some(&c::Type::Scalar(c::Scalar::Number))
+                    && number.parse::<usize>().is_err()
+                {
+                    self.error(Kind::NumberOutOfRange, at);
                 }
                 (c::Literal::Number(number.clone()), ty)
             }
-            w::Literal::Flag(flag) => (c::Literal::Flag(*flag), self.types.builtin("Boolean")),
+            w::Literal::Flag(flag) => (
+                c::Literal::Flag(*flag),
+                self.scalar_literal(at, c::Scalar::Flag),
+            ),
             w::Literal::Classification(name) => {
                 let choices = self.catalog.classifications(&name.value);
                 if choices.is_empty() {
@@ -129,6 +133,20 @@ impl Checker<'_> {
             c::Value::present(ty).maybe(literal == c::Literal::None),
             c::Expression::Literal(literal),
         )
+    }
+
+    pub(super) fn scalar_literal(&mut self, at: Position, scalar: c::Scalar) -> c::TypeId {
+        let literal = LiteralType::Scalar(scalar);
+        let ty = self.literal_type(at, literal.clone());
+        if self.types.get(ty).is_some_and(|ty| !literal.accepts(ty)) {
+            self.error(Kind::TypeMismatch, at);
+        }
+        ty
+    }
+
+    pub(super) fn require_scalar(&mut self, expr: &c::Expr, scalar: c::Scalar, kind: Kind) {
+        let expected = self.types.literal(LiteralType::Scalar(scalar));
+        self.compatible(expr.value.ty, expected, Match::Same, kind, expr.site.at);
     }
 
     fn literal_type(&mut self, at: Position, literal: LiteralType) -> c::TypeId {

@@ -6,7 +6,7 @@ use scrypt::{
 
 text_values!(Username);
 
-pub type Count = usize;
+pub use crate::values::Count;
 
 #[derive(Clone, Eq, Hash, PartialEq)]
 pub struct Password(pub String);

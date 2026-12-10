@@ -452,21 +452,39 @@ request separate() at "/other"
 }
 
 #[test]
-fn invalid_builtin_defaults_and_sums_point_to_the_expression() {
-    for (source, line, column) in [
+fn named_types_are_resolved_from_concepts() {
+    for name in ["Boolean", "Text"] {
+        let result = checked(
+            &[&format!("request echo(value: {name})\n  answer (value)\n")],
+            false,
+        );
+        assert_eq!(result.diagnostics[0].diagnostic.kind, Kind::UnknownType);
+    }
+    let result = checked(
+        &["request page(size: Count = -1)\n  answer (size)\n"],
+        false,
+    );
+    assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+}
+
+#[test]
+fn invalid_intrinsic_numbers_and_sums_point_to_the_expression() {
+    for (source, kind, line, column) in [
         (
-            "request page(size: Count = \"many\")\n  answer (size)\n",
-            1,
-            28,
+            "request negative()\n  answer (value: -1)\n",
+            Kind::NumberOutOfRange,
+            2,
+            18,
         ),
-        ("request page(size: Count = -1)\n  answer (size)\n", 1, 28),
         (
             "request sumFlags()\n  answer (value: sum([true, false]))\n",
+            Kind::TypeMismatch,
             2,
             18,
         ),
         (
             "request invalidSum()\n  answer (total: sum([\"x\"]))\n",
+            Kind::TypeMismatch,
             2,
             18,
         ),
@@ -476,7 +494,7 @@ fn invalid_builtin_defaults_and_sums_point_to_the_expression() {
         let [diagnostic] = result.diagnostics.as_slice() else {
             panic!("{:#?}", result.diagnostics)
         };
-        assert_eq!(diagnostic.diagnostic.kind, Kind::TypeMismatch);
+        assert_eq!(diagnostic.diagnostic.kind, kind);
         assert_eq!(
             (
                 diagnostic.diagnostic.at.line,

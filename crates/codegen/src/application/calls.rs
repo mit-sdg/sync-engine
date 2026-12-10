@@ -88,11 +88,10 @@ impl Instance<'_> {
 }
 
 pub(super) fn copy_part(part: &schema::Part) -> bool {
-    (match &part.ty {
-        schema::Type::Value(name) => matches!(name.as_str(), "Boolean" | "Count" | "Time"),
-        schema::Type::Collection { .. } => false,
-        _ => true,
-    }) && matches!(part.count, Count::One | Count::Optional)
+    !matches!(
+        &part.ty,
+        schema::Type::Value(_) | schema::Type::Collection { .. }
+    ) && matches!(part.count, Count::One | Count::Optional)
 }
 
 pub(super) fn map_part(

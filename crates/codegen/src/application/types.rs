@@ -102,6 +102,13 @@ impl<'a> Types<'a> {
             let rust = match ty {
                 c::Type::Unit => "()".into(),
                 c::Type::Value(name) => app.value_type(name),
+                c::Type::Scalar(scalar) => match scalar {
+                    c::Scalar::Flag => "bool",
+                    c::Scalar::Instant => "::engine::Time",
+                    c::Scalar::Number => "usize",
+                    c::Scalar::Text => "String",
+                }
+                .into(),
                 c::Type::Classification { concept, name } => app.classification(concept, name).0,
                 c::Type::Identity(identities) => {
                     types.add_identity(identities.iter().map(origin), &identity_name(identities))
@@ -406,20 +413,13 @@ pub(super) fn computation_needs_wire(program: &c::Composition, signature: &c::Si
 
 impl App<'_> {
     pub(super) fn value_type(&self, name: &str) -> String {
-        match name {
-            "Boolean" => "bool".into(),
-            "Count" => "usize".into(),
-            "Text" => "String".into(),
-            "Time" => "::engine::Time".into(),
-            _ => self
-                .instances
-                .iter()
-                .find(|i| i.schema.value_types.iter().any(|ty| ty == name))
-                .map_or_else(
-                    || identifier(name),
-                    |i| format!("{}::values::{}", i.module, identifier(name)),
-                ),
-        }
+        self.instances
+            .iter()
+            .find(|i| i.schema.value_types.iter().any(|ty| ty == name))
+            .map_or_else(
+                || identifier(name),
+                |i| format!("{}::values::{}", i.module, identifier(name)),
+            )
     }
 
     pub(super) fn classification(

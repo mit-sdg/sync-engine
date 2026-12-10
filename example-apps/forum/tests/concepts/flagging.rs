@@ -75,7 +75,7 @@ fn flags_read_in_creation_order_and_queue_counts_busiest_first() {
         let queue = Flagging
             .get_open_targets(&read)
             .into_iter()
-            .map(|row| (row.target, row.count))
+            .map(|row| (row.target, row.count.0))
             .collect::<Vec<_>>();
         assert_eq!(queue, [(first, 2), (third, 1), (second, 1)]);
     });

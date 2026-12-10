@@ -73,7 +73,7 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
-        let pending = Mailing.get_pending(&read, 100, None);
+        let pending = Mailing.get_pending(&read, forum::mailing::values::Count(100), None);
         assert_eq!(pending.len(), 1);
         assert_eq!(
             read.messages().get(pending[0]).unwrap().recipient(),
@@ -87,7 +87,11 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
         let attempt = Mailing.claim(&mut tx, first).unwrap();
         Mailing.mark_sent(&mut tx, first, attempt.generation);
         let read = state.read_tx(flow).unwrap();
-        assert!(Mailing.get_pending(&read, 100, None).is_empty());
+        assert!(
+            Mailing
+                .get_pending(&read, forum::mailing::values::Count(100), None)
+                .is_empty()
+        );
         assert_eq!(Mailing.get_status(&read, first), Some(Some(Time(8))));
     });
     run(&mut store, 9, |flow| {
@@ -101,7 +105,10 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(Mailing.get_pending(&read, 100, None), [first]);
+        assert_eq!(
+            Mailing.get_pending(&read, forum::mailing::values::Count(100), None),
+            [first]
+        );
         let messages = read.messages();
         let row = messages.get(first).unwrap();
         assert_eq!((row.key(), row.created_at()), (&key, &Time(9)));
@@ -144,11 +151,28 @@ fn pending_is_sorted_by_the_latest_enqueue_time() {
             Ok(first)
         );
         let read = state.read_tx(flow).unwrap();
-        assert!(Mailing.get_pending(&read, 0, None).is_empty());
-        assert_eq!(Mailing.get_pending(&read, 2, None), [third, first]);
-        assert_eq!(Mailing.get_pending(&read, 2, Some(third)), [first, second]);
-        assert_eq!(Mailing.get_pending(&read, 2, Some(first)), [second]);
-        assert!(Mailing.get_pending(&read, 2, Some(second)).is_empty());
+        assert!(
+            Mailing
+                .get_pending(&read, forum::mailing::values::Count(0), None)
+                .is_empty()
+        );
+        assert_eq!(
+            Mailing.get_pending(&read, forum::mailing::values::Count(2), None),
+            [third, first]
+        );
+        assert_eq!(
+            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(third)),
+            [first, second]
+        );
+        assert_eq!(
+            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(first)),
+            [second]
+        );
+        assert!(
+            Mailing
+                .get_pending(&read, forum::mailing::values::Count(2), Some(second))
+                .is_empty()
+        );
     });
 }
 
@@ -176,7 +200,11 @@ fn invalid_enqueue_does_not_replace_a_message() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Mailing.get_pending(&read, 100, None).is_empty());
+        assert!(
+            Mailing
+                .get_pending(&read, forum::mailing::values::Count(100), None)
+                .is_empty()
+        );
         let first = read.messages().find_by_key(&key).unwrap();
         assert_eq!(Mailing.get_status(&read, first), Some(Some(Time(8))));
     });
@@ -220,7 +248,7 @@ fn reenqueue_replaces_attempting_and_failed_generations() {
             assert_eq!(enqueue(&mut tx, key, "two@example", "new"), Ok(message));
             let current = Mailing.claim(&mut tx, message).unwrap();
             assert_eq!(
-                (current.generation, current.attempts),
+                (current.generation, current.attempts.0),
                 (old.generation + 1, 1)
             );
             assert_eq!(current.text, "new");
@@ -259,7 +287,7 @@ fn acceptance_from_an_earlier_attempt_finishes_the_current_attempt() {
         let mut tx = state.tx(flow).unwrap();
         let newer = Mailing.claim(&mut tx, message).unwrap();
         assert_eq!(newer.generation, earlier.generation);
-        assert_eq!(newer.attempts, earlier.attempts + 1);
+        assert_eq!(newer.attempts.0, earlier.attempts.0 + 1);
         Mailing.mark_sent(&mut tx, message, earlier.generation);
         Mailing.mark_failed(
             &mut tx,

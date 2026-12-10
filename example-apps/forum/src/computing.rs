@@ -8,6 +8,7 @@ use crate::{
     notifying::values::Kind,
     posting::values::{Content, Handle},
     profiling::values::{DisplayName, Email},
+    values::Boolean,
 };
 
 /// Configuration and pure computations for the forum.
@@ -26,12 +27,12 @@ impl Computing {
 }
 
 impl crate::generated::Computations for Computing {
-    fn setup_secret_matches(&self, secret: String) -> bool {
-        Password(secret).matches(self.setup_secret.as_ref())
+    fn setup_secret_matches(&self, secret: String) -> Boolean {
+        Boolean(Password(secret).matches(self.setup_secret.as_ref()))
     }
 
-    fn valid_profile_email(&self, email: Email) -> bool {
-        email.0.contains('@')
+    fn valid_profile_email(&self, email: Email) -> Boolean {
+        Boolean(email.0.contains('@'))
     }
 
     fn mail_recipient(&self, email: Email) -> Recipient {

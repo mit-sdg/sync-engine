@@ -29,7 +29,6 @@ pub(super) struct Body<'a, 'app> {
     pub request: bool,
     pub answer: Option<c::Value>,
     next: usize,
-    pub wire: &'static str,
 }
 
 impl<'a, 'app> Body<'a, 'app> {
@@ -79,7 +78,6 @@ impl<'a, 'app> Body<'a, 'app> {
             request: false,
             answer: None,
             next: 0,
-            wire: "cx.wire",
         }
     }
 
@@ -122,7 +120,7 @@ impl<'a, 'app> Body<'a, 'app> {
     pub(super) fn use_value(&self, name: &str, value: c::Value, move_value: bool) -> String {
         if move_value || self.copy(value) {
             name.into()
-        } else if matches!(self.ty(value), c::Type::Value(name) if name != "Text") {
+        } else if matches!(self.ty(value), c::Type::Value(_)) {
             format!("runtime::owned(&{name})")
         } else {
             format!("({name}).clone()")
@@ -130,11 +128,13 @@ impl<'a, 'app> Body<'a, 'app> {
     }
 
     pub(super) fn copy(&self, value: c::Value) -> bool {
-        match self.ty(value) {
-            c::Type::Unit | c::Type::Identity(_) | c::Type::Classification { .. } => true,
-            c::Type::Value(name) => matches!(name.as_str(), "Boolean" | "Count" | "Time"),
-            _ => false,
-        }
+        matches!(
+            self.ty(value),
+            c::Type::Unit
+                | c::Type::Identity(_)
+                | c::Type::Classification { .. }
+                | c::Type::Scalar(c::Scalar::Flag | c::Scalar::Number | c::Scalar::Instant)
+        )
     }
 
     pub(super) fn ty(&self, value: c::Value) -> &c::Type {
@@ -147,7 +147,12 @@ impl<'a, 'app> Body<'a, 'app> {
             Literal(literal) => self.literal(literal, expr.value),
             Now => {
                 self.flow = true;
-                "flow.now()".into()
+                if matches!(self.ty(expr.value), c::Type::Value(_)) {
+                    let ty = self.app.types.value(present(expr.value));
+                    format!("<{ty} as ::engine::FromClock>::from_clock(flow.now())")
+                } else {
+                    "flow.now()".into()
+                }
             }
             Binding(id) => {
                 self.reads.insert(*id);
@@ -362,11 +367,28 @@ impl<'a, 'app> Body<'a, 'app> {
                 ..expr.clone()
             });
         }
+        if matches!(self.ty(expr.value), c::Type::Value(_)) {
+            let code = self.comparison_operand(expr);
+            return if missing(expr.value) {
+                format!("({code}).as_ref().is_some_and(::engine::Condition::holds)")
+            } else {
+                format!("::engine::Condition::holds(&({code}))")
+            };
+        }
         let code = self.expr(expr);
         if missing(expr.value) {
             format!("({code}).unwrap_or(false)")
         } else {
             code
+        }
+    }
+
+    pub(super) fn page_bound(&mut self, expr: &c::Expr) -> String {
+        if matches!(self.ty(expr.value), c::Type::Value(_)) {
+            let code = self.comparison_operand(expr);
+            format!("runtime::page_bound(&({code}))?")
+        } else {
+            self.expr(expr)
         }
     }
 
@@ -470,31 +492,25 @@ impl<'a, 'app> Body<'a, 'app> {
 
     fn literal(&self, literal: &c::Literal, value: c::Value) -> String {
         let ty = self.app.types.value(present(value));
-        let cx = self.wire;
+        let named = matches!(self.ty(value), c::Type::Value(_));
         let code = match literal {
             c::Literal::None => return format!("None::<{ty}>"),
+            c::Literal::Flag(flag) if named => format!("runtime::literal::<{ty}, bool>({flag})?"),
             c::Literal::Flag(flag) => flag.to_string(),
             c::Literal::Text(text) => {
                 let text = composition::decode_text(text);
-                if ty == "String" {
+                if named {
+                    format!("runtime::literal::<{ty}, &str>({text:?})?")
+                } else {
                     format!("String::from({text:?})")
-                } else {
-                    self.context.set(true);
-                    format!("runtime::literal::<{ty}>(Value::String({text:?}.into()), {cx})?")
                 }
             }
-            c::Literal::Number(number) => {
-                if ty == "usize" && number.parse::<usize>().is_ok() {
-                    format!("{number}usize")
-                } else {
-                    let wire = number.parse::<i128>().map_or_else(
-                        |_| format!("Value::Decimal({number:?}.into())"),
-                        |n| format!("Value::Integer({n})"),
-                    );
-                    self.context.set(true);
-                    format!("runtime::literal::<{ty}>({wire}, {cx})?")
-                }
+            c::Literal::Number(number) if named => {
+                format!(
+                    "{{ const {{ assert!(runtime::number_fits::<{ty}>({number:?}), \"composition number is outside the value type's range\"); }} runtime::number::<{ty}>(::engine::Number::Literal({number:?}))? }}"
+                )
             }
+            c::Literal::Number(number) => format!("{number}usize"),
             c::Literal::Classification(variant) => {
                 let rust = if let c::Type::Classification { concept, name } = self.ty(value) {
                     self.app

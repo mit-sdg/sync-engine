@@ -77,7 +77,7 @@ fn register_stores_username_and_a_salted_verifier_but_no_password() {
             Some(user)
         );
         assert_eq!(auth.get_by_username(read, Username("Nadia".into())), None);
-        assert_eq!(auth.get_user_count(read), 2);
+        assert_eq!(auth.get_user_count(read).0, 2);
     });
     let wire = accounts.wire.clone();
     accounts.ask(|_, read| {
@@ -119,7 +119,7 @@ fn register_checks_username_and_password() {
             Err(Failure::Refused(refusal))
         );
     }
-    assert_eq!(accounts.ask(|auth, read| auth.get_user_count(read)), 0);
+    assert_eq!(accounts.ask(|auth, read| auth.get_user_count(read)).0, 0);
     assert!(accounts.register("a-1_", "😀😀😀😀😀😀😀😀").is_ok());
 }
 
@@ -235,7 +235,8 @@ fn unavailable_salt_entropy_faults_registration_and_leaves_no_account() {
     );
     assert_eq!(
         run(&mut store, 0, |flow| auth
-            .get_user_count(&state.read_tx(flow).unwrap())),
+            .get_user_count(&state.read_tx(flow).unwrap())
+            .0),
         0
     );
 }

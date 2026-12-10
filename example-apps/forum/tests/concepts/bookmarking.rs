@@ -23,9 +23,9 @@ fn users_can_save_the_same_item_in_private_lists() {
         assert_ne!(one, two);
         assert!(tx.bookmarks().contains(one));
         let read = state.read_tx(flow).unwrap();
-        assert!(Bookmarking.is_saved(&read, ada, first));
-        assert!(Bookmarking.is_saved(&read, bob, first));
-        assert!(!Bookmarking.is_saved(&read, cal, first));
+        assert!(Bookmarking.is_saved(&read, ada, first).0);
+        assert!(Bookmarking.is_saved(&read, bob, first).0);
+        assert!(!Bookmarking.is_saved(&read, cal, first).0);
         let rows = Bookmarking.get_saved(&read, ada);
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].item, rows[0].saved_at), (first, Time(10)));
@@ -113,8 +113,8 @@ fn clear_item_reaches_all_users_and_is_idempotent() {
         for _ in 0..2 {
             Bookmarking.clear_item(&mut state.tx(flow).unwrap(), first);
             let read = state.read_tx(flow).unwrap();
-            assert!(!Bookmarking.is_saved(&read, ada, first));
-            assert!(!Bookmarking.is_saved(&read, bob, first));
+            assert!(!Bookmarking.is_saved(&read, ada, first).0);
+            assert!(!Bookmarking.is_saved(&read, bob, first).0);
             let rows: Vec<_> = Bookmarking
                 .get_saved(&read, ada)
                 .into_iter()

@@ -73,9 +73,9 @@ fn unread_lists_unseen_items_in_registration_order_and_only_in_scope() {
         }
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Tracking.get_unread(&read, bob, a), [p1, r1, r2]);
-        assert_eq!(Tracking.get_unread_count(&read, bob, a), 3);
+        assert_eq!(Tracking.get_unread_count(&read, bob, a).0, 3);
         assert!(Tracking.get_unread(&read, bob, empty).is_empty());
-        assert_eq!(Tracking.get_unread_count(&read, bob, empty), 0);
+        assert_eq!(Tracking.get_unread_count(&read, bob, empty).0, 0);
     });
 }
 
@@ -89,8 +89,8 @@ fn mark_seen_only_affects_the_reader_and_refuses_duplicates_and_unregistered_ite
         assert_eq!(Tracking.mark_seen(&mut tx, bob, p1), Ok(()));
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Tracking.get_unread(&read, bob, scope), [r1]);
-        assert_eq!(Tracking.get_unread_count(&read, bob, scope), 1);
-        assert_eq!(Tracking.get_unread_count(&read, ada, scope), 2);
+        assert_eq!(Tracking.get_unread_count(&read, bob, scope).0, 1);
+        assert_eq!(Tracking.get_unread_count(&read, ada, scope).0, 2);
     });
     for (item, refusal) in [
         (p1, MarkSeenRefusal::ItemAlreadySeen),
@@ -119,9 +119,9 @@ fn mark_all_seen_only_sweeps_the_scope_and_is_idempotent() {
         for _ in 0..2 {
             Tracking.mark_all_seen(&mut state.tx(flow).unwrap(), bob, a);
             let read = state.read_tx(flow).unwrap();
-            assert_eq!(Tracking.get_unread_count(&read, bob, a), 0);
-            assert_eq!(Tracking.get_unread_count(&read, bob, b), 1);
-            assert_eq!(Tracking.get_unread_count(&read, ada, a), 2);
+            assert_eq!(Tracking.get_unread_count(&read, bob, a).0, 0);
+            assert_eq!(Tracking.get_unread_count(&read, bob, b).0, 1);
+            assert_eq!(Tracking.get_unread_count(&read, ada, a).0, 2);
         }
     });
 }
@@ -141,7 +141,7 @@ fn unregister_clears_the_items_seen_marks_before_it_is_registered_again() {
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Tracking.in_scope(&read, scope), [second, first]);
         assert_eq!(Tracking.get_unread(&read, bob, scope), [second, first]);
-        assert_eq!(Tracking.get_unread_count(&read, ada, scope), 1);
+        assert_eq!(Tracking.get_unread_count(&read, ada, scope).0, 1);
         assert_eq!(Tracking.get_unread(&read, ada, scope), [first]);
     });
 }

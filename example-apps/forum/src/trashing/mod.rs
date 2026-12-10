@@ -41,7 +41,7 @@ impl Actions for Trashing {
 
 impl Queries for Trashing {
     fn is_trashed(&self, tx: &ReadTx<'_>, item: Item) -> Boolean {
-        tx.items().contains(item)
+        Boolean(tx.items().contains(item))
     }
 
     fn get_trashed(&self, tx: &ReadTx<'_>) -> Vec<GetTrashedRow> {

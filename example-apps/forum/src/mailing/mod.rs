@@ -43,7 +43,7 @@ impl Actions for Mailing {
                     .checked_add(1)
                     .ok_or(EnqueueRefusal::MailGenerationExhausted)?;
                 messages.set_generation(id, generation);
-                messages.set_attempts(id, 0);
+                messages.set_attempts(id, Count(0));
                 messages.set_stage(id, MessageStage::Queued);
             }
             messages.set_recipient(id, recipient);
@@ -61,7 +61,7 @@ impl Actions for Mailing {
                 html,
                 created_at: at,
                 generation: 1,
-                attempts: 0,
+                attempts: Count(0),
                 stage: MessageStage::Queued,
             }))
         }
@@ -76,7 +76,9 @@ impl Actions for Mailing {
         }
         let attempts = row
             .attempts()
+            .0
             .checked_add(1)
+            .map(Count)
             .ok_or(ClaimRefusal::NotClaimable)?;
         let answer = ClaimOutput {
             generation: *row.generation(),
@@ -150,12 +152,12 @@ impl Queries for Mailing {
             .filter_map(|message| {
                 let row = messages.get(message)?;
                 let order = (*row.created_at(), engine::Ref::from(message));
-                (*row.attempts() < Count::MAX
+                (row.attempts().0 < usize::MAX
                     && cursor.is_none_or(|after| order > after)
                     && ready_at(row.stage()).is_some_and(|at| at <= now))
                 .then_some(order)
             });
-        crate::earliest(limit, candidates)
+        crate::earliest(limit.0, candidates)
             .into_iter()
             .map(|(_, identity)| MessageId::from_ref(identity))
             .collect()
@@ -169,7 +171,7 @@ impl Queries for Mailing {
             .chain(messages.failed())
             .filter_map(|message| {
                 let row = messages.get(message)?;
-                (*row.attempts() < Count::MAX).then_some(())?;
+                (row.attempts().0 < usize::MAX).then_some(())?;
                 ready_at(row.stage())
             })
             .min()

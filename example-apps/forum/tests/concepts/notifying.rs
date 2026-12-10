@@ -43,11 +43,11 @@ fn notify_lands_unread_in_the_recipients_inbox() {
                 row.subject,
                 row.link,
                 row.created_at,
-                row.read
+                row.read.0
             ),
             (id, &kind("reply"), post, Some(link), Time(10), false)
         );
-        assert_eq!(Notifying.get_unread_count(&read, mara), 1);
+        assert_eq!(Notifying.get_unread_count(&read, mara).0, 1);
         assert!(Notifying.get_inbox(&read, noah).is_empty());
     });
 }
@@ -89,9 +89,9 @@ fn mark_read_keeps_the_notification_and_drops_the_unread_count() {
         let read = state.read_tx(flow).unwrap();
         let inbox = Notifying.get_inbox(&read, mara);
         assert_eq!(inbox.len(), 1);
-        assert!(inbox[0].read);
+        assert!(inbox[0].read.0);
         assert!(inbox[0].link.is_none());
-        assert_eq!(Notifying.get_unread_count(&read, mara), 0);
+        assert_eq!(Notifying.get_unread_count(&read, mara).0, 0);
     });
 }
 
@@ -125,7 +125,7 @@ fn another_recipients_notification_is_hidden_as_not_found() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(Notifying.get_unread_count(&read, mara), 1);
+        assert_eq!(Notifying.get_unread_count(&read, mara).0, 1);
         assert_eq!(Notifying.get_inbox(&read, mara)[0].notification, id);
     });
 }
@@ -143,8 +143,8 @@ fn mark_all_read_only_affects_the_recipient_and_is_idempotent() {
         run(&mut store, 0, |flow| {
             Notifying.mark_all_read(&mut state.tx(flow).unwrap(), mara);
             let read = state.read_tx(flow).unwrap();
-            assert_eq!(Notifying.get_unread_count(&read, mara), 0);
-            assert_eq!(Notifying.get_unread_count(&read, noah), 1);
+            assert_eq!(Notifying.get_unread_count(&read, mara).0, 0);
+            assert_eq!(Notifying.get_unread_count(&read, noah).0, 1);
             assert_eq!(Notifying.get_inbox(&read, mara).len(), 2);
         });
     }
@@ -211,14 +211,18 @@ fn unread_count_always_answers_including_zero() {
     let (mut store, state, [mara, _], [first, second, ..], _) = setup();
     run(&mut store, 0, |flow| {
         assert_eq!(
-            Notifying.get_unread_count(&state.read_tx(flow).unwrap(), mara),
+            Notifying
+                .get_unread_count(&state.read_tx(flow).unwrap(), mara)
+                .0,
             0
         );
         let mut tx = state.tx(flow).unwrap();
         Notifying.notify(&mut tx, mara, kind("reply"), first, None);
         Notifying.notify(&mut tx, mara, kind("mention"), second, None);
         assert_eq!(
-            Notifying.get_unread_count(&state.read_tx(flow).unwrap(), mara),
+            Notifying
+                .get_unread_count(&state.read_tx(flow).unwrap(), mara)
+                .0,
             2
         );
     });
@@ -233,10 +237,10 @@ fn has_for_checks_both_recipient_and_subject() {
         let id = Notifying.notify(&mut tx, noah, kind("mention"), third, None);
         Notifying.dismiss(&mut tx, id, noah).unwrap();
         let read = state.read_tx(flow).unwrap();
-        assert!(Notifying.has_for(&read, mara, first));
-        assert!(!Notifying.has_for(&read, mara, second));
-        assert!(!Notifying.has_for(&read, noah, first));
-        assert!(!Notifying.has_for(&read, noah, third));
+        assert!(Notifying.has_for(&read, mara, first).0);
+        assert!(!Notifying.has_for(&read, mara, second).0);
+        assert!(!Notifying.has_for(&read, noah, first).0);
+        assert!(!Notifying.has_for(&read, noah, third).0);
     });
 }
 
@@ -251,11 +255,11 @@ fn clear_subject_reaches_all_recipients_and_is_idempotent() {
         for _ in 0..2 {
             Notifying.clear_subject(&mut state.tx(flow).unwrap(), first);
             let read = state.read_tx(flow).unwrap();
-            assert!(!Notifying.has_for(&read, mara, first));
-            assert!(!Notifying.has_for(&read, noah, first));
-            assert!(Notifying.has_for(&read, mara, second));
-            assert_eq!(Notifying.get_unread_count(&read, mara), 1);
-            assert_eq!(Notifying.get_unread_count(&read, noah), 0);
+            assert!(!Notifying.has_for(&read, mara, first).0);
+            assert!(!Notifying.has_for(&read, noah, first).0);
+            assert!(Notifying.has_for(&read, mara, second).0);
+            assert_eq!(Notifying.get_unread_count(&read, mara).0, 1);
+            assert_eq!(Notifying.get_unread_count(&read, noah).0, 0);
         }
     });
 }

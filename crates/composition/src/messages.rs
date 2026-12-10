@@ -32,6 +32,7 @@ pub enum Kind {
     UnknownCall,
     UnknownType,
     CannotInfer,
+    NumberOutOfRange,
     TypeMismatch,
     ClassificationValue,
     ActionInRead,
@@ -186,6 +187,12 @@ pub(super) fn error(kind: Kind, at: Position) -> Diagnostic {
         Kind::CannotInfer => (
             "The type of this value cannot be inferred.",
             Some("Write a type in the header or use the value where a type is known."),
+        ),
+        Kind::NumberOutOfRange => (
+            "This number is outside the range of a composition number.",
+            Some(
+                "Use a nonnegative number that fits in a list size, or use it where a concept value type is expected.",
+            ),
         ),
         Kind::TypeMismatch => (
             "These types do not match.",

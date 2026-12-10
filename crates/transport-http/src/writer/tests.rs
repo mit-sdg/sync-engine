@@ -16,6 +16,7 @@ fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
         let handle = WriterHandle(Arc::new(Handles(Arc::new(Queue {
             senders: Mutex::new(Some(Senders { writes, reads })),
             started: AtomicBool::new(true),
+            has_journal: AtomicBool::new(false),
             release: Release::default(),
             sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
         }))));
@@ -172,6 +173,7 @@ fn a_drain_keeps_replay_inputs_for_the_latest_256_failures() {
     let admission = Queue {
         senders: Mutex::new(Some(Senders { writes, reads })),
         started: AtomicBool::new(false),
+        has_journal: AtomicBool::new(false),
         release: Release::default(),
         sources: Mutex::new(Sources::new(
             Box::new(move || times.next().unwrap()),
@@ -311,6 +313,7 @@ fn a_waiting_writer_closes_the_turnstile_to_overlapping_readers() {
     let admission = Queue {
         senders: Mutex::new(None),
         started: AtomicBool::new(false),
+        has_journal: AtomicBool::new(false),
         release: Release::default(),
         sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
     };

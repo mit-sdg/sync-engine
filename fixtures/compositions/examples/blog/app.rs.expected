@@ -95,7 +95,7 @@ mod generated_app {
         @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct PublishAnswerRow {
-            published_at: ::engine::Time => required("publishedAt"),
+            published_at: crate::publishing::values::Time => required("publishedAt"),
         }
     }
     ::engine::wire_fields! {
@@ -157,7 +157,7 @@ mod generated_app {
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ItemPublishedAtRow {
             item: PostingPostId => required("item"),
-            published_at: ::engine::Time => required("publishedAt"),
+            published_at: crate::publishing::values::Time => required("publishedAt"),
         }
     }
     ::engine::wire_fields! {
@@ -171,7 +171,7 @@ mod generated_app {
         @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct EchoItemsAnswerRow {
-            copied: Vec<usize> => required("copied"),
+            copied: Vec<crate::posting::values::Count> => required("copied"),
         }
     }
     ::engine::wire_fields! {
@@ -245,7 +245,7 @@ mod generated_app {
         @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct ChoicesSizeRow {
-            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            choices: Vec<crate::posting::values::Count> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
             size: usize => required("size"),
         }
     }
@@ -274,8 +274,8 @@ mod generated_app {
         @stored;
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct RecordChoicesAnswerRow {
-            size: usize => required("size"),
-            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            size: crate::posting::values::Count => required("size"),
+            choices: Vec<crate::posting::values::Count> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     ::engine::wire_fields! {
@@ -328,7 +328,7 @@ mod generated_app {
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct PostStatsRowType {
             count: usize => required("count"),
-            latest: Option<::engine::Time> => optional("latest"),
+            latest: Option<crate::publishing::values::Time> => optional("latest"),
             first_post: PostRow => required("firstPost"),
         }
     }
@@ -338,6 +338,13 @@ mod generated_app {
         pub struct RepeatedBodyRowType {
             category: TopicsCategoryId => required("category"),
             details: ReadBodyUsingCodeAnswerRow => required("details"),
+        }
+    }
+    ::engine::wire_fields! {
+        @stored;
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct AuthorBodyRowTypeType {
+            size: crate::posting::values::Count => required("size"),
         }
     }
     #[doc = "crate::accounting::values::Name must be the app's Name type (crate::accounting::values::Name)."]
@@ -352,14 +359,14 @@ mod generated_app {
         fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {}
         value::<crate::posting::values::Body>();
     };
-    #[doc = "crate::posting::values::Count must be the app's Count type (usize)."]
-    const _: fn(crate::posting::values::Count) -> usize = |value| value;
+    #[doc = "crate::posting::values::Count must be the app's Count type (crate::posting::values::Count)."]
+    const _: fn(crate::posting::values::Count) -> crate::posting::values::Count = |value| value;
     const _: fn() = || {
         fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {}
         value::<crate::posting::values::Count>();
     };
-    #[doc = "crate::publishing::values::Time must be the app's Time type (::engine::Time)."]
-    const _: fn(crate::publishing::values::Time) -> ::engine::Time = |value| value;
+    #[doc = "crate::publishing::values::Time must be the app's Time type (crate::publishing::values::Time)."]
+    const _: fn(crate::publishing::values::Time) -> crate::publishing::values::Time = |value| value;
     const _: fn() = || {
         fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {}
         value::<crate::publishing::values::Time>();
@@ -384,8 +391,8 @@ mod generated_app {
         fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {}
         value::<crate::sessioning::values::Token>();
     };
-    #[doc = "crate::sessioning::values::Time must be the app's Time type (::engine::Time)."]
-    const _: fn(crate::sessioning::values::Time) -> ::engine::Time = |value| value;
+    #[doc = "crate::sessioning::values::Time must be the app's Time type (crate::publishing::values::Time)."]
+    const _: fn(crate::sessioning::values::Time) -> crate::publishing::values::Time = |value| value;
     const _: fn() = || {
         fn value<T: Clone + Eq + ::std::hash::Hash + ::std::fmt::Debug + Wire>() {}
         value::<crate::sessioning::values::Time>();
@@ -406,7 +413,7 @@ mod generated_app {
     };
     const _: fn() = || {
         fn ordered<T: Ord>() {}
-        ordered::<::engine::Time>();
+        ordered::<crate::publishing::values::Time>();
     };
     const _: fn() = || {
         fn ordered<T: Ord>() {}
@@ -414,7 +421,7 @@ mod generated_app {
     };
     const _: fn() = || {
         fn ordered<T: Ord>() {}
-        ordered::<::engine::Time>();
+        ordered::<crate::publishing::values::Time>();
     };
     const _: fn() = || {
         fn ordered<T: Ord>() {}
@@ -1874,7 +1881,7 @@ mod generated_app {
             flow,
             AfterRun::LabelPublishedPosts {
                 post: PostingPostId(item.into()),
-                published_at: output,
+                published_at: runtime::owned(&output),
             },
         ) {
             return Call::Faulted;
@@ -2445,10 +2452,7 @@ mod generated_app {
             match runtime::call_result(topics_call_create(
                 cx,
                 flow,
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Featured".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("Featured")?,
             ))? {
                 Ok(_) => (),
                 Err("DuplicateName") => break 'step,
@@ -2529,7 +2533,7 @@ mod generated_app {
         cx: &Cx<'_>,
         flow: &Flow,
         post: PostingPostId,
-        published_at: ::engine::Time,
+        published_at: crate::publishing::values::Time,
     ) -> Result<(Vec<LabelPublishedPostsCase>, LabelPublishedPostsInputs), NotFound> {
         let mut cases = Vec::new();
         for topic in (topics_query_categories(cx, flow)?)
@@ -2554,7 +2558,7 @@ mod generated_app {
                 == (Computations::label_for(
                     &cx.concepts.computing,
                     runtime::owned(&details.body),
-                    published_at,
+                    runtime::owned(&published_at),
                 )))
             {
                 continue;
@@ -2585,18 +2589,13 @@ mod generated_app {
     }
     struct FirstLimitsCase {}
     fn select_first_limits(
-        cx: &Cx<'_>,
+        _cx: &Cx<'_>,
         _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<FirstLimitsCase>, NotFound> {
         let mut cases = None;
         'case_0: {
-            if !((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("limits".into()),
-                    cx.wire,
-                )?))
-            {
+            if !((body) == (runtime::literal::<crate::posting::values::Body, &str>("limits")?)) {
                 break 'case_0;
             }
             cases = Some(FirstLimitsCase {});
@@ -2616,18 +2615,13 @@ mod generated_app {
     }
     struct SecondLimitsCase {}
     fn select_second_limits(
-        cx: &Cx<'_>,
+        _cx: &Cx<'_>,
         _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<SecondLimitsCase>, NotFound> {
         let mut cases = None;
         'case_0: {
-            if !((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("limits".into()),
-                    cx.wire,
-                )?))
-            {
+            if !((body) == (runtime::literal::<crate::posting::values::Body, &str>("limits")?)) {
                 break 'case_0;
             }
             cases = Some(SecondLimitsCase {});
@@ -2665,10 +2659,7 @@ mod generated_app {
         let mut cases = Vec::new();
         'case_0: {
             if !((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("cached label".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::posting::values::Body, &str>("cached label")?))
             {
                 break 'case_0;
             }
@@ -2696,14 +2687,13 @@ mod generated_app {
     ) -> Result<(), Exit> {
         let post = *post;
         let label = runtime::owned(computation_cache.result_0.get_or_init(|| {
-            Computations::label_for(&cx.concepts.computing, runtime::owned(body), flow.now())
+            Computations::label_for(
+                &cx.concepts.computing,
+                runtime::owned(body),
+                <crate::publishing::values::Time as ::engine::FromClock>::from_clock(flow.now()),
+            )
         }));
-        if (label)
-            == (runtime::literal::<crate::accounting::values::Name>(
-                Value::String("Featured".into()),
-                cx.wire,
-            )?)
-        {
+        if (label) == (runtime::literal::<crate::accounting::values::Name, &str>("Featured")?) {
             {
                 let outcome_1 = topics_call_add(
                     cx,
@@ -2720,7 +2710,7 @@ mod generated_app {
         post: PostingPostId,
     }
     fn select_draft_assignment(
-        cx: &Cx<'_>,
+        _cx: &Cx<'_>,
         _flow: &Flow,
         post: PostingPostId,
         body: crate::posting::values::Body,
@@ -2728,10 +2718,7 @@ mod generated_app {
         let mut cases = None;
         'case_0: {
             if !((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("rewrite draft".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::posting::values::Body, &str>("rewrite draft")?))
             {
                 break 'case_0;
             }
@@ -2755,7 +2742,7 @@ mod generated_app {
         post: PostingPostId,
     }
     fn select_publish_after_draft_assignment(
-        cx: &Cx<'_>,
+        _cx: &Cx<'_>,
         _flow: &Flow,
         post: PostingPostId,
         body: crate::posting::values::Body,
@@ -2763,10 +2750,7 @@ mod generated_app {
         let mut cases = None;
         'case_0: {
             if !((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("rewrite draft".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::posting::values::Body, &str>("rewrite draft")?))
             {
                 break 'case_0;
             }
@@ -2790,7 +2774,7 @@ mod generated_app {
     fn select_record_choices_later(
         _cx: &Cx<'_>,
         _flow: &Flow,
-        choices: Vec<usize>,
+        choices: Vec<crate::posting::values::Count>,
     ) -> Result<Option<RecordChoicesLaterCase>, NotFound> {
         let mut cases = None;
         'case_0: {
@@ -2810,10 +2794,7 @@ mod generated_app {
             let outcome_1 = topics_call_create(
                 cx,
                 flow,
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Recorded".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("Recorded")?,
             );
             let _ = runtime::reaction_action(flow, "Topics.create", outcome_1)?;
         }
@@ -2835,10 +2816,7 @@ mod generated_app {
             match runtime::call_result(topics_call_create(
                 cx,
                 flow,
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Other".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("Other")?,
             ))? {
                 Ok(_) => (),
                 Err("DuplicateName") => break 'step,
@@ -2852,17 +2830,13 @@ mod generated_app {
     }
     struct RejectBlockedRegistrationCase {}
     fn select_reject_blocked_registration(
-        cx: &Cx<'_>,
+        _cx: &Cx<'_>,
         _flow: &Flow,
         name: crate::accounting::values::Name,
     ) -> Result<Option<RejectBlockedRegistrationCase>, NotFound> {
         let mut cases = None;
         'case_0: {
-            if !((name)
-                == (runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("blocked".into()),
-                    cx.wire,
-                )?))
+            if !((name) == (runtime::literal::<crate::accounting::values::Name, &str>("blocked")?))
             {
                 break 'case_0;
             }
@@ -2879,10 +2853,7 @@ mod generated_app {
             let outcome_1 = topics_call_create(
                 cx,
                 flow,
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Featured".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("Featured")?,
             );
             let _ = runtime::reaction_action(flow, "Topics.create", outcome_1)?;
         }
@@ -2908,10 +2879,7 @@ mod generated_app {
             })
         {
             if !((runtime::owned(&topic.name))
-                == (runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Featured".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::accounting::values::Name, &str>("Featured")?))
             {
                 continue;
             }
@@ -2959,10 +2927,7 @@ mod generated_app {
             })
         {
             if !((runtime::owned(&topic.name))
-                == (runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Featured".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::accounting::values::Name, &str>("Featured")?))
             {
                 continue;
             }
@@ -2992,17 +2957,13 @@ mod generated_app {
     }
     struct AfterZFailsCase {}
     fn select_after_z_fails(
-        cx: &Cx<'_>,
+        _cx: &Cx<'_>,
         _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<AfterZFailsCase>, NotFound> {
         let mut cases = None;
         'case_0: {
-            if !((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("fail after".into()),
-                    cx.wire,
-                )?))
+            if !((body) == (runtime::literal::<crate::posting::values::Body, &str>("fail after")?))
             {
                 break 'case_0;
             }
@@ -3019,10 +2980,7 @@ mod generated_app {
             let outcome_1 = topics_call_create(
                 cx,
                 flow,
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Transient".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("Transient")?,
             );
             let _ = runtime::reaction_action(flow, "Topics.create", outcome_1)?;
         }
@@ -3030,10 +2988,7 @@ mod generated_app {
             let outcome_2 = topics_call_create(
                 cx,
                 flow,
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Featured".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("Featured")?,
             );
             let _ = runtime::reaction_action(flow, "Topics.create", outcome_2)?;
         }
@@ -3041,17 +2996,13 @@ mod generated_app {
     }
     struct AfterZZContinuesCase {}
     fn select_after_zz_continues(
-        cx: &Cx<'_>,
+        _cx: &Cx<'_>,
         _flow: &Flow,
         body: crate::posting::values::Body,
     ) -> Result<Option<AfterZZContinuesCase>, NotFound> {
         let mut cases = None;
         'case_0: {
-            if !((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("fail after".into()),
-                    cx.wire,
-                )?))
+            if !((body) == (runtime::literal::<crate::posting::values::Body, &str>("fail after")?))
             {
                 break 'case_0;
             }
@@ -3068,10 +3019,7 @@ mod generated_app {
             let outcome_1 = topics_call_create(
                 cx,
                 flow,
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("After failure".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("After failure")?,
             );
             let _ = runtime::reaction_action(flow, "Topics.create", outcome_1)?;
         }
@@ -3091,14 +3039,10 @@ mod generated_app {
         let mut cases = Vec::new();
         'case_0: {
             if !(((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("sibling conflict".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::posting::values::Body, &str>("sibling conflict")?))
                 || ((body)
-                    == (runtime::literal::<crate::posting::values::Body>(
-                        Value::String("same value first".into()),
-                        cx.wire,
+                    == (runtime::literal::<crate::posting::values::Body, &str>(
+                        "same value first",
                     )?)))
             {
                 break 'case_0;
@@ -3112,10 +3056,7 @@ mod generated_app {
                     })
             {
                 if !((runtime::owned(&topic.name))
-                    == (runtime::literal::<crate::accounting::values::Name>(
-                        Value::String("Featured".into()),
-                        cx.wire,
-                    )?))
+                    == (runtime::literal::<crate::accounting::values::Name, &str>("Featured")?))
                 {
                     continue;
                 }
@@ -3132,21 +3073,14 @@ mod generated_app {
         EditRenamesLeftCase { topic }: EditRenamesLeftCase,
         EditRenamesLeftInputs { body }: &EditRenamesLeftInputs,
     ) -> Result<(), Exit> {
-        if (*body)
-            == (runtime::literal::<crate::posting::values::Body>(
-                Value::String("same value first".into()),
-                cx.wire,
-            )?)
+        if (*body) == (runtime::literal::<crate::posting::values::Body, &str>("same value first")?)
         {
             {
                 let outcome_1 = topics_call_rename(
                     cx,
                     flow,
                     crate::categorizing::CategoryId::from_ref(topic.category.into()),
-                    runtime::literal::<crate::accounting::values::Name>(
-                        Value::String("Featured".into()),
-                        cx.wire,
-                    )?,
+                    runtime::literal::<crate::accounting::values::Name, &str>("Featured")?,
                 );
                 runtime::reaction_action(flow, "Topics.rename", outcome_1)?;
             }
@@ -3156,10 +3090,7 @@ mod generated_app {
                     cx,
                     flow,
                     crate::categorizing::CategoryId::from_ref(topic.category.into()),
-                    runtime::literal::<crate::accounting::values::Name>(
-                        Value::String("Left".into()),
-                        cx.wire,
-                    )?,
+                    runtime::literal::<crate::accounting::values::Name, &str>("Left")?,
                 );
                 runtime::reaction_action(flow, "Topics.rename", outcome_2)?;
             }
@@ -3178,14 +3109,10 @@ mod generated_app {
         let mut cases = Vec::new();
         'case_0: {
             if !(((body)
-                == (runtime::literal::<crate::posting::values::Body>(
-                    Value::String("sibling conflict".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::posting::values::Body, &str>("sibling conflict")?))
                 || ((body)
-                    == (runtime::literal::<crate::posting::values::Body>(
-                        Value::String("same value first".into()),
-                        cx.wire,
+                    == (runtime::literal::<crate::posting::values::Body, &str>(
+                        "same value first",
                     )?)))
             {
                 break 'case_0;
@@ -3199,10 +3126,7 @@ mod generated_app {
                     })
             {
                 if !((runtime::owned(&topic.name))
-                    == (runtime::literal::<crate::accounting::values::Name>(
-                        Value::String("Featured".into()),
-                        cx.wire,
-                    )?))
+                    == (runtime::literal::<crate::accounting::values::Name, &str>("Featured")?))
                 {
                     continue;
                 }
@@ -3224,10 +3148,7 @@ mod generated_app {
                 cx,
                 flow,
                 crate::categorizing::CategoryId::from_ref(topic.category.into()),
-                runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Right".into()),
-                    cx.wire,
-                )?,
+                runtime::literal::<crate::accounting::values::Name, &str>("Right")?,
             );
             runtime::reaction_action(flow, "Topics.rename", outcome_1)?;
         }
@@ -3266,14 +3187,18 @@ mod generated_app {
     }
     pub type RecentPostsRow = FeedAnswerRow;
     impl App {
-        pub fn recent_posts(&self, now: u64, size: usize) -> Result<Vec<RecentPostsRow>, NotFound> {
+        pub fn recent_posts(
+            &self,
+            now: u64,
+            size: crate::posting::values::Count,
+        ) -> Result<Vec<RecentPostsRow>, NotFound> {
             self.read_view(now, |cx, flow| view_recent_posts(cx, flow, size))
         }
     }
     fn view_recent_posts(
         cx: &Cx<'_>,
         flow: &Flow,
-        size: usize,
+        size: crate::posting::values::Count,
     ) -> Result<Vec<RecentPostsRow>, NotFound> {
         let mut rows_0 = Vec::new();
         let mut bounds_1 = None;
@@ -3302,11 +3227,11 @@ mod generated_app {
                 publishing_query_status(cx, flow, crate::publishing::Item::bind(post.into()))?;
             let topics = view_categories_for(cx, flow, post)?;
             if bounds_1.is_none() {
-                bounds_1 = Some((0usize, size));
+                bounds_1 = Some((0usize, runtime::page_bound(&(size))?));
             }
             rows_0.push((
                 (
-                    ::std::cmp::Reverse(published.published_at),
+                    ::std::cmp::Reverse(runtime::owned(&published.published_at)),
                     runtime::owned(&body),
                 ),
                 FeedAnswerRow {
@@ -3387,7 +3312,7 @@ mod generated_app {
             let items = {
                 let mut items = Vec::new();
                 for row_field in (rows_field).clone() {
-                    items.push(row_field.published_at);
+                    items.push(runtime::owned(&row_field.published_at));
                 }
                 items
             };
@@ -3663,7 +3588,7 @@ mod generated_app {
         pub fn wrapped_choices(
             &self,
             now: u64,
-            choices: Vec<usize>,
+            choices: Vec<crate::posting::values::Count>,
         ) -> Result<WrappedChoicesRow, NotFound> {
             self.read_view(now, |cx, flow| {
                 view_wrapped_choices(cx, flow, runtime::normalize_set(choices))
@@ -3673,7 +3598,7 @@ mod generated_app {
     fn view_wrapped_choices(
         _cx: &Cx<'_>,
         _flow: &Flow,
-        choices: Vec<usize>,
+        choices: Vec<crate::posting::values::Count>,
     ) -> Result<WrappedChoicesRow, NotFound> {
         let size = (choices).len();
         Ok(ChoicesSizeRow { choices, size })
@@ -3784,8 +3709,8 @@ mod generated_app {
         pub fn topic_page(
             &self,
             now: u64,
-            start: usize,
-            size: usize,
+            start: crate::posting::values::Count,
+            size: crate::posting::values::Count,
         ) -> Result<Vec<TopicPageRow>, NotFound> {
             self.read_view(now, |cx, flow| view_topic_page(cx, flow, start, size))
         }
@@ -3793,8 +3718,8 @@ mod generated_app {
     fn view_topic_page(
         cx: &Cx<'_>,
         flow: &Flow,
-        start: usize,
-        size: usize,
+        start: crate::posting::values::Count,
+        size: crate::posting::values::Count,
     ) -> Result<Vec<TopicPageRow>, NotFound> {
         let mut rows_0 = Vec::new();
         let mut bounds_1 = None;
@@ -3807,7 +3732,10 @@ mod generated_app {
         {
             let name = topic.name;
             if bounds_1.is_none() {
-                bounds_1 = Some((start, size));
+                bounds_1 = Some((
+                    runtime::page_bound(&(start))?,
+                    runtime::page_bound(&(size))?,
+                ));
             }
             rows_0.push((
                 (runtime::owned(&name),),
@@ -3823,15 +3751,23 @@ mod generated_app {
             .take(limit)
             .collect())
     }
-    pub type AuthorBodyRow = ListAsChoicesAnswerRow;
+    pub type AuthorBodyRow = AuthorBodyRowTypeType;
     impl App {
-        pub fn author_body(&self, now: u64, n: usize) -> Result<AuthorBodyRow, NotFound> {
+        pub fn author_body(
+            &self,
+            now: u64,
+            n: crate::posting::values::Count,
+        ) -> Result<AuthorBodyRow, NotFound> {
             self.read_view(now, |cx, flow| view_author_body(cx, flow, n))
         }
     }
-    fn view_author_body(_cx: &Cx<'_>, _flow: &Flow, n: usize) -> Result<AuthorBodyRow, NotFound> {
-        let size = n;
-        Ok(ListAsChoicesAnswerRow { size })
+    fn view_author_body(
+        _cx: &Cx<'_>,
+        _flow: &Flow,
+        n: crate::posting::values::Count,
+    ) -> Result<AuthorBodyRow, NotFound> {
+        let size = runtime::owned(&n);
+        Ok(AuthorBodyRowTypeType { size })
     }
     pub type AllAnnouncementsRow = AnnouncementsAnswerRow;
     impl App {
@@ -4032,7 +3968,7 @@ mod generated_app {
         fn label_for(
             &self,
             body: crate::posting::values::Body,
-            at: ::engine::Time,
+            at: crate::publishing::values::Time,
         ) -> crate::accounting::values::Name;
     }
     pub trait CodeViews {
@@ -4312,7 +4248,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct FeedInput {
-            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            size: crate::posting::values::Count => defaulted("size", |_wire| Ok::<_, NotFound>({ const { assert!(runtime::number_fits::<crate::posting::values::Count>("20"), "composition number is outside the value type's range"); } runtime::number::<crate::posting::values::Count>(::engine::Number::Literal("20"))? })) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     impl App {
@@ -4325,7 +4261,11 @@ mod generated_app {
         flow: &Flow<'_>,
         FeedInput { size }: FeedInput,
     ) -> Result<RequestEnd<FeedAnswer, Code>, Exit> {
-        Ok(RequestEnd::Answer(view_recent_posts(cx, flow, size)?))
+        Ok(RequestEnd::Answer(view_recent_posts(
+            cx,
+            flow,
+            runtime::owned(&size),
+        )?))
     }
     pub type LabelAnswer = LabelAnswerRow;
     pub type LabelError = Code;
@@ -4374,7 +4314,7 @@ mod generated_app {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct ClearLabelsInput {
             post: PostingPostId => required("post"),
-            size: usize => defaulted("size", |_wire| Ok::<_, NotFound>(20usize)) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            size: crate::posting::values::Count => defaulted("size", |_wire| Ok::<_, NotFound>({ const { assert!(runtime::number_fits::<crate::posting::values::Count>("20"), "composition number is outside the value type's range"); } runtime::number::<crate::posting::values::Count>(::engine::Number::Literal("20"))? })) => ::engine::wire::Shape::Optional(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     impl App {
@@ -4408,10 +4348,7 @@ mod generated_app {
             })
         {
             if !((runtime::owned(&topic.name))
-                == (runtime::literal::<crate::accounting::values::Name>(
-                    Value::String("Featured".into()),
-                    cx.wire,
-                )?))
+                == (runtime::literal::<crate::accounting::values::Name, &str>("Featured")?))
             {
                 continue;
             }
@@ -4425,7 +4362,11 @@ mod generated_app {
                 crate::categorizing::Item::bind(post.into()),
             ))?;
         }
-        Ok(RequestEnd::Answer(view_recent_posts(cx, flow, size)?))
+        Ok(RequestEnd::Answer(view_recent_posts(
+            cx,
+            flow,
+            runtime::owned(&size),
+        )?))
     }
     pub type CurrentAnswer = CurrentAnswerRow;
     pub type CurrentError = Code;
@@ -4566,7 +4507,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct EchoItemsInput {
-            items: Vec<usize> => required("items"),
+            items: Vec<crate::posting::values::Count> => required("items"),
         }
     }
     impl App {
@@ -4587,7 +4528,7 @@ mod generated_app {
         let copied = {
             let mut items = Vec::new();
             for item_field in (items_field).clone() {
-                items.push(item_field);
+                items.push(runtime::owned(&item_field));
             }
             items
         };
@@ -4598,7 +4539,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct CountChoicesInput {
-            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            choices: Vec<crate::posting::values::Count> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     impl App {
@@ -4626,8 +4567,8 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct SameChoicesInput {
-            left: Vec<usize> => required_set("left") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
-            right: Vec<usize> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            left: Vec<crate::posting::values::Count> => required_set("left") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
+            right: Vec<crate::posting::values::Count> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     impl App {
@@ -4689,8 +4630,8 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct ContainsNumberInput {
-            a: Vec<usize> => required("a"),
-            number: usize => required("number"),
+            a: Vec<crate::posting::values::Count> => required("a"),
+            number: crate::posting::values::Count => required("number"),
         }
     }
     impl App {
@@ -4919,8 +4860,8 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct CompareWrappedInput {
-            left: Vec<usize> => required_set("left") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
-            right: Vec<usize> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            left: Vec<crate::posting::values::Count> => required_set("left") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
+            right: Vec<crate::posting::values::Count> => required_set("right") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     impl App {
@@ -5135,7 +5076,7 @@ mod generated_app {
     ::engine::wire_fields! {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct RecordChoicesInput {
-            choices: Vec<usize> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<usize as ::engine::wire::Wire>::shape())),
+            choices: Vec<crate::posting::values::Count> => required_set("choices") => ::engine::wire::Shape::Set(::std::boxed::Box::new(<crate::posting::values::Count as ::engine::wire::Wire>::shape())),
         }
     }
     impl App {
@@ -5171,7 +5112,7 @@ mod generated_app {
             }
         };
         Ok(RequestEnd::Answer(RecordChoicesAnswerRow {
-            size: result.size,
+            size: runtime::owned(&result.size),
             choices: (result.choices).clone(),
         }))
     }
@@ -5197,7 +5138,34 @@ mod generated_app {
         flow: &Flow<'_>,
         ListAsChoicesInput {}: ListAsChoicesInput,
     ) -> Result<RequestEnd<ListAsChoicesAnswer, Code>, Exit> {
-        let result = view_wrapped_choices(cx, flow, runtime::normalize_set(vec![3usize, 3usize]))?;
+        let result = view_wrapped_choices(
+            cx,
+            flow,
+            runtime::normalize_set(vec![
+                {
+                    const {
+                        assert!(
+                            runtime::number_fits::<crate::posting::values::Count>("3"),
+                            "composition number is outside the value type's range"
+                        );
+                    }
+                    runtime::number::<crate::posting::values::Count>(::engine::Number::Literal(
+                        "3",
+                    ))?
+                },
+                {
+                    const {
+                        assert!(
+                            runtime::number_fits::<crate::posting::values::Count>("3"),
+                            "composition number is outside the value type's range"
+                        );
+                    }
+                    runtime::number::<crate::posting::values::Count>(::engine::Number::Literal(
+                        "3",
+                    ))?
+                },
+            ]),
+        )?;
         Ok(RequestEnd::Answer(ListAsChoicesAnswerRow {
             size: result.size,
         }))
@@ -5329,10 +5297,7 @@ mod generated_app {
             cx,
             flow,
             crate::categorizing::CategoryId::from_ref(category.into()),
-            runtime::literal::<crate::accounting::values::Name>(
-                Value::String("Featured".into()),
-                cx.wire,
-            )?,
+            runtime::literal::<crate::accounting::values::Name, &str>("Featured")?,
         ))?;
         Ok(RequestEnd::CommitError("CategoryRenamed"))
     }
@@ -5642,10 +5607,7 @@ mod generated_app {
                         let user = (accounting_query_user(
                             cx,
                             flow,
-                            runtime::literal::<crate::accounting::values::Name>(
-                                Value::String("missing".into()),
-                                cx.wire,
-                            )?,
+                            runtime::literal::<crate::accounting::values::Name, &str>("missing")?,
                         )?)
                         .map(|row| AccountingUserId(row.into()));
                         break 'step (user,);
@@ -7110,10 +7072,10 @@ mod generated_app {
     pub enum AfterRun {
         LabelPublishedPosts {
             post: PostingPostId,
-            published_at: ::engine::Time,
+            published_at: crate::publishing::values::Time,
         },
         RecordChoicesLater {
-            choices: Vec<usize>,
+            choices: Vec<crate::posting::values::Count>,
         },
         ParentRecordsLabel {
             post: PostingPostId,
@@ -7142,97 +7104,32 @@ mod generated_app {
         }
         fn describe() -> Vec<::engine::persistence::AfterPayload> {
             vec![
-                ::engine::persistence::AfterPayload {
-                    reaction: "LabelPublishedPosts".into(),
-                    version: Self::PAYLOAD_VERSION,
-                    fields: vec![
-                        (
-                            "post".into(),
-                            Value::List(vec![
-                                Value::String("identity".into()),
-                                Value::List(vec![Value::String("Posting.Posts".into())]),
-                            ]),
-                        ),
-                        (
-                            "publishedAt".into(),
-                            Value::List(vec![
-                                Value::String("value".into()),
-                                Value::String("Time".into()),
-                                Value::Integer(
-                                    <::engine::Time as Wire>::NORMALIZATION_VERSION.into(),
-                                ),
-                            ]),
-                        ),
-                    ],
-                },
-                ::engine::persistence::AfterPayload {
-                    reaction: "RecordChoicesLater".into(),
-                    version: Self::PAYLOAD_VERSION,
-                    fields: vec![(
-                        "choices".into(),
-                        Value::List(vec![
-                            Value::String("set".into()),
-                            Value::List(vec![
-                                Value::String("value".into()),
-                                Value::String("Count".into()),
-                                Value::Integer(<usize as Wire>::NORMALIZATION_VERSION.into()),
-                            ]),
-                        ]),
-                    )],
-                },
-                ::engine::persistence::AfterPayload {
-                    reaction: "ParentRecordsLabel".into(),
-                    version: Self::PAYLOAD_VERSION,
-                    fields: vec![(
-                        "post".into(),
-                        Value::List(vec![
-                            Value::String("identity".into()),
-                            Value::List(vec![Value::String("Posting.Posts".into())]),
-                        ]),
-                    )],
-                },
-                ::engine::persistence::AfterPayload {
-                    reaction: "ChildRemovesLabel".into(),
-                    version: Self::PAYLOAD_VERSION,
-                    fields: vec![(
-                        "post".into(),
-                        Value::List(vec![
-                            Value::String("identity".into()),
-                            Value::List(vec![Value::String("Posting.Posts".into())]),
-                        ]),
-                    )],
-                },
-                ::engine::persistence::AfterPayload {
-                    reaction: "AfterZFails".into(),
-                    version: Self::PAYLOAD_VERSION,
-                    fields: vec![(
-                        "body".into(),
-                        Value::List(vec![
-                            Value::String("value".into()),
-                            Value::String("Body".into()),
-                            Value::Integer(
-                                <crate::posting::values::Body as Wire>::NORMALIZATION_VERSION
-                                    .into(),
-                            ),
-                        ]),
-                    )],
-                },
-                ::engine::persistence::AfterPayload {
-                    reaction: "AfterZZContinues".into(),
-                    version: Self::PAYLOAD_VERSION,
-                    fields: vec![(
-                        "body".into(),
-                        Value::List(vec![
-                            Value::String("value".into()),
-                            Value::String("Body".into()),
-                            Value::Integer(
-                                <crate::posting::values::Body as Wire>::NORMALIZATION_VERSION
-                                    .into(),
-                            ),
-                        ]),
-                    )],
-                },
-            ]
+::engine::persistence::AfterPayload {
+                reaction: "LabelPublishedPosts".into(), version: Self::PAYLOAD_VERSION, fields: vec![
+("post".into(), Value::List(vec![Value::String("identity".into()), Value::List(vec![Value::String("Posting.Posts".into())])])),
+("publishedAt".into(), Value::List(vec![Value::String("value".into()), Value::String("Time".into()), Value::Integer(<crate::publishing::values::Time as Wire>::NORMALIZATION_VERSION.into())])),
+], },
+::engine::persistence::AfterPayload {
+                reaction: "RecordChoicesLater".into(), version: Self::PAYLOAD_VERSION, fields: vec![
+("choices".into(), Value::List(vec![Value::String("set".into()), Value::List(vec![Value::String("value".into()), Value::String("Count".into()), Value::Integer(<crate::posting::values::Count as Wire>::NORMALIZATION_VERSION.into())])])),
+], },
+::engine::persistence::AfterPayload {
+                reaction: "ParentRecordsLabel".into(), version: Self::PAYLOAD_VERSION, fields: vec![
+("post".into(), Value::List(vec![Value::String("identity".into()), Value::List(vec![Value::String("Posting.Posts".into())])])),
+], },
+::engine::persistence::AfterPayload {
+                reaction: "ChildRemovesLabel".into(), version: Self::PAYLOAD_VERSION, fields: vec![
+("post".into(), Value::List(vec![Value::String("identity".into()), Value::List(vec![Value::String("Posting.Posts".into())])])),
+], },
+::engine::persistence::AfterPayload {
+                reaction: "AfterZFails".into(), version: Self::PAYLOAD_VERSION, fields: vec![
+("body".into(), Value::List(vec![Value::String("value".into()), Value::String("Body".into()), Value::Integer(<crate::posting::values::Body as Wire>::NORMALIZATION_VERSION.into())])),
+], },
+::engine::persistence::AfterPayload {
+                reaction: "AfterZZContinues".into(), version: Self::PAYLOAD_VERSION, fields: vec![
+("body".into(), Value::List(vec![Value::String("value".into()), Value::String("Body".into()), Value::Integer(<crate::posting::values::Body as Wire>::NORMALIZATION_VERSION.into())])),
+], },
+]
         }
     }
     impl Wire for AfterRun {
@@ -7250,7 +7147,7 @@ mod generated_app {
                             ("post", <PostingPostId as ::engine::wire::Wire>::shape()),
                             (
                                 "publishedAt",
-                                <::engine::Time as ::engine::wire::Wire>::shape(),
+                                <crate::publishing::values::Time as ::engine::wire::Wire>::shape(),
                             ),
                         ]),
                     ),
@@ -7266,7 +7163,7 @@ mod generated_app {
                         ::engine::wire::Shape::Row(vec![(
                             "choices",
                             ::engine::wire::Shape::Set(::std::boxed::Box::new(
-                                <usize as ::engine::wire::Wire>::shape(),
+                                <crate::posting::values::Count as ::engine::wire::Wire>::shape(),
                             )),
                         )]),
                     ),
@@ -7536,8 +7433,9 @@ mod generated_app {
         match run {
             AfterRun::LabelPublishedPosts { post, published_at } => {
                 flow.in_reaction("LabelPublishedPosts", |flow| {
-                    let cases = select_label_published_posts(cx, flow, *post, *published_at)
-                        .map_err(|error| runtime::selection_fault(flow, error))?;
+                    let cases =
+                        select_label_published_posts(cx, flow, *post, runtime::owned(published_at))
+                            .map_err(|error| runtime::selection_fault(flow, error))?;
 
                     for case in cases.0 {
                         let result = then_label_published_posts(cx, flow, case, &cases.1);

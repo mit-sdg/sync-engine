@@ -63,6 +63,7 @@ pub struct Identity {
 pub enum Type {
     Unit,
     Value(String),
+    Scalar(Scalar),
     Identity(Vec<Identity>),
     Classification {
         concept: String,
@@ -76,6 +77,14 @@ pub enum Type {
         fields: Vec<Field>,
         source: RowSource,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Scalar {
+    Flag,
+    Instant,
+    Number,
+    Text,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

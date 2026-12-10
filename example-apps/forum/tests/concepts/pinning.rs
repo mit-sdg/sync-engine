@@ -63,8 +63,8 @@ fn pins_are_listed_by_priority_and_scope() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Pinning.is_pinned(&read, post, forum));
-        assert!(!Pinning.is_pinned(&read, post, conversation));
+        assert!(Pinning.is_pinned(&read, post, forum).0);
+        assert!(!Pinning.is_pinned(&read, post, conversation).0);
         assert_eq!(*read.pins().get(id).unwrap().pinned_at(), Time(20));
     });
 }
@@ -146,8 +146,8 @@ fn clearing_an_item_removes_its_pins_in_all_scopes_and_is_idempotent() {
         run(&mut store, 0, |flow| {
             Pinning.clear_item(&mut state.tx(flow).unwrap(), post);
             let read = state.read_tx(flow).unwrap();
-            assert!(!Pinning.is_pinned(&read, post, forum));
-            assert!(!Pinning.is_pinned(&read, post, conversation));
+            assert!(!Pinning.is_pinned(&read, post, forum).0);
+            assert!(!Pinning.is_pinned(&read, post, conversation).0);
         });
         assert_eq!(pinned(&mut store, &state, forum), [(reply, priority("5"))]);
     }

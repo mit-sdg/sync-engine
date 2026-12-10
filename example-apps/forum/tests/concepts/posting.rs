@@ -98,8 +98,8 @@ fn mentions_are_distinct_case_sensitive_handles_in_first_appearance_order() {
             Posting.get_mentions(&read, post),
             ["Maya", "noah_2", "_"].map(|handle| Handle(handle.into()))
         );
-        assert!(Posting.is_mentioned(&read, post, Handle("Maya".into())));
-        assert!(!Posting.is_mentioned(&read, post, Handle("maya".into())));
-        assert!(!Posting.is_mentioned(&read, post, Handle("noah".into())));
+        assert!(Posting.is_mentioned(&read, post, Handle("Maya".into())).0);
+        assert!(!Posting.is_mentioned(&read, post, Handle("maya".into())).0);
+        assert!(!Posting.is_mentioned(&read, post, Handle("noah".into())).0);
     });
 }

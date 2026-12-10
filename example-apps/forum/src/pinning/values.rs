@@ -1,7 +1,8 @@
 use std::cmp::Ordering;
 
-pub use engine::{Time, wire::Decimal as Priority};
-pub type Boolean = bool;
+pub use crate::values::Boolean;
+pub use crate::values::Time;
+pub use engine::wire::Decimal as Priority;
 
 pub(super) fn compare_priorities(a: &Priority, b: &Priority) -> Ordering {
     let (a_sign, a_integer, a_fraction) = digits(a);

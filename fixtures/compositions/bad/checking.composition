@@ -208,4 +208,4 @@ view recursiveView()
 request invalidDefault(size: Count = number()) -- InvalidDefault
   answer (size)
 
-computation optionalResult() : (optional value: Text) -- MissingComputationOutput
+computation optionalResult() : (optional value: Probing.Email) -- MissingComputationOutput

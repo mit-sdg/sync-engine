@@ -59,10 +59,13 @@ impl Queries for Flagging {
         for flag in flags.open().filter_map(|id| flags.get(id)) {
             let target = *flag.target();
             let index = *positions.entry(target).or_insert_with(|| {
-                rows.push(GetOpenTargetsRow { target, count: 0 });
+                rows.push(GetOpenTargetsRow {
+                    target,
+                    count: values::Count(0),
+                });
                 rows.len() - 1
             });
-            rows[index].count += 1;
+            rows[index].count.0 += 1;
         }
         rows.sort_by_key(|row| Reverse(row.count));
         rows

@@ -132,9 +132,21 @@ fn grant_holds_the_role_in_its_context_and_rejects_duplicates() {
         let read = state.read_tx(flow).unwrap();
         assert!(read.grants().contains(grant));
         assert_eq!(Roling.get_roles(&read, maya, forum), [role]);
-        assert!(Roling.holds_role_named(&read, maya, forum, name("instructor")));
-        assert!(!Roling.holds_role_named(&read, maya, forum, name("student")));
-        assert!(!Roling.holds_role_named(&read, maya, other, name("instructor")));
+        assert!(
+            Roling
+                .holds_role_named(&read, maya, forum, name("instructor"))
+                .0
+        );
+        assert!(
+            !Roling
+                .holds_role_named(&read, maya, forum, name("student"))
+                .0
+        );
+        assert!(
+            !Roling
+                .holds_role_named(&read, maya, other, name("instructor"))
+                .0
+        );
     });
 }
 
@@ -188,18 +200,38 @@ fn capabilities_follow_grants_and_revoking_removes_the_grant() {
         let grant = Roling.grant(tx, maya, forum, role).unwrap();
         assert_eq!(
             Roling.require_capability(tx, maya, forum, capability("grade")),
-            Ok(true)
+            Ok(forum::roling::values::Boolean(true))
         );
         (role, grant)
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Roling.has_capability(&read, maya, forum, capability("grade")));
-        assert!(!Roling.has_capability(&read, maya, other, capability("grade")));
+        assert!(
+            Roling
+                .has_capability(&read, maya, forum, capability("grade"))
+                .0
+        );
+        assert!(
+            !Roling
+                .has_capability(&read, maya, other, capability("grade"))
+                .0
+        );
         assert_eq!(Roling.get_grant(&read, maya, forum, role), Some(grant));
-        assert!(Roling.has_capability_holder(&read, forum, capability("grade")));
-        assert!(!Roling.has_capability_holder(&read, forum, capability("publish")));
-        assert!(!Roling.has_capability_holder(&read, other, capability("grade")));
+        assert!(
+            Roling
+                .has_capability_holder(&read, forum, capability("grade"))
+                .0
+        );
+        assert!(
+            !Roling
+                .has_capability_holder(&read, forum, capability("publish"))
+                .0
+        );
+        assert!(
+            !Roling
+                .has_capability_holder(&read, other, capability("grade"))
+                .0
+        );
     });
     assert_eq!(
         store.flow(0, 0, |flow| Roling.revoke(
@@ -212,9 +244,17 @@ fn capabilities_follow_grants_and_revoking_removes_the_grant() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(!Roling.has_capability(&read, maya, forum, capability("grade")));
+        assert!(
+            !Roling
+                .has_capability(&read, maya, forum, capability("grade"))
+                .0
+        );
         assert!(Roling.get_grant(&read, maya, forum, role).is_none());
-        assert!(!Roling.has_capability_holder(&read, forum, capability("grade")));
+        assert!(
+            !Roling
+                .has_capability_holder(&read, forum, capability("grade"))
+                .0
+        );
     });
     assert_eq!(
         store.flow(0, 0, |flow| Roling.revoke(
@@ -289,7 +329,15 @@ fn two_instances_keep_roles_and_grants_separate_in_one_store() {
         let course = course.read_tx(flow).unwrap();
         let lists = lists.read_tx(flow).unwrap();
         assert!(Roling.get_role_by_name(&course, name("member")).is_none());
-        assert!(!Roling.has_capability(&course, mara, list, capability("tasks:manage")));
-        assert!(Roling.has_capability(&lists, mara, list, capability("tasks:manage")));
+        assert!(
+            !Roling
+                .has_capability(&course, mara, list, capability("tasks:manage"))
+                .0
+        );
+        assert!(
+            Roling
+                .has_capability(&lists, mara, list, capability("tasks:manage"))
+                .0
+        );
     });
 }

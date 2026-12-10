@@ -4,6 +4,7 @@ mod after;
 pub(crate) use after::PENDING_AFTER;
 mod request_key;
 mod traces;
+pub use crate::capabilities::{literal, number, number_fits, page_bound, sum};
 pub use after::{AfterOutcome, AfterQueue, FailedAfter};
 pub use request_key::{
     EXPIRED as REQUEST_KEY_EXPIRED, INVALID as REQUEST_KEY_INVALID, KeyedEnd,
@@ -63,9 +64,6 @@ pub fn reaction_end(flow: &mut Flow<'static>, result: Result<(), Exit>) -> Resul
 pub fn present<T>(value: Option<T>) -> Result<T, NotFound> {
     value.ok_or_else(|| Fault::execution("expected a present value").into())
 }
-pub fn literal<T: Wire>(value: Value, wire: &WireCx) -> Result<T, NotFound> {
-    T::decode(&value, wire).map_err(|_| Fault::execution("composition literal").into())
-}
 pub fn owned<T: Clone>(value: &T) -> T {
     value.clone()
 }
@@ -123,12 +121,6 @@ pub fn register_origin(
     }
     wire.register_origin(name, origin)
         .map_err(|_| Fault::execution("wire origin"))
-}
-pub fn sum_counts(items: Vec<usize>) -> Result<usize, NotFound> {
-    items
-        .into_iter()
-        .try_fold(0usize, usize::checked_add)
-        .ok_or_else(|| Fault::execution("sum of counts overflowed").into())
 }
 pub fn read_result<T>(flow: &Flow, value: T) -> Result<T, NotFound> {
     flow.first_fault()

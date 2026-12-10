@@ -72,9 +72,11 @@ impl Queries for Posting {
     }
 
     fn is_mentioned(&self, tx: &ReadTx<'_>, post: PostId, handle: Handle) -> Boolean {
-        tx.posts()
-            .get(post)
-            .is_some_and(|row| mentions(&row.content().0).any(|name| name == handle.0))
+        Boolean(
+            tx.posts()
+                .get(post)
+                .is_some_and(|row| mentions(&row.content().0).any(|name| name == handle.0)),
+        )
     }
 }
 

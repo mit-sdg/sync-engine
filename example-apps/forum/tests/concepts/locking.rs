@@ -22,7 +22,7 @@ fn locking_keeps_time_and_lock_order_and_refuses_a_duplicate() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Locking.is_locked(&read, second));
+        assert!(Locking.is_locked(&read, second).0);
         let locks = Locking
             .get_locked(&read)
             .into_iter()
@@ -49,7 +49,7 @@ fn unlock_releases_the_hold_and_refuses_when_there_is_no_lock() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(!Locking.is_locked(&read, target));
+        assert!(!Locking.is_locked(&read, target).0);
         assert!(Locking.get_locked(&read).is_empty());
     });
     assert_eq!(

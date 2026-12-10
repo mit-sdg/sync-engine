@@ -19,7 +19,7 @@ fn trash_records_who_and_when_then_restore_and_purge_remove_the_record() {
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Trashing.is_trashed(&read, draft));
+        assert!(Trashing.is_trashed(&read, draft).0);
         let rows = Trashing.get_trashed(&read);
         assert_eq!(rows.len(), 1);
         assert_eq!(
@@ -40,7 +40,7 @@ fn trash_records_who_and_when_then_restore_and_purge_remove_the_record() {
             Trashing.restore(&mut state.tx(flow).unwrap(), draft),
             Ok(())
         );
-        assert!(!Trashing.is_trashed(&state.read_tx(flow).unwrap(), draft));
+        assert!(!Trashing.is_trashed(&state.read_tx(flow).unwrap(), draft).0);
         assert_eq!(
             Trashing.trash(&mut state.tx(flow).unwrap(), draft, maya),
             Ok(())

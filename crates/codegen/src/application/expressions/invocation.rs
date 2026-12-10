@@ -408,26 +408,36 @@ impl Body<'_, '_> {
         operand: &c::Expr,
     ) -> String {
         use c::Aggregate::*;
-        let list = if aggregate == Count {
+        if aggregate == Count {
             let list = self.comparison_operand(operand);
-            return if missing(operand.value) {
+            let ty = self.app.types.value(present(expr.value));
+            let named = matches!(self.ty(expr.value), c::Type::Value(_));
+            let count = if missing(operand.value) {
+                if named {
+                    return format!(
+                        "({list}).as_ref().map(|items| runtime::number::<{ty}>(::engine::Number::Count(items.len()))).transpose()?"
+                    );
+                }
                 format!("({list}).as_ref().map(Vec::len)")
             } else {
                 format!("({list}).len()")
             };
-        } else {
-            self.expr(operand)
-        };
-        if aggregate == Sum && self.app.types.value(present(expr.value)) == "usize" {
-            return if missing(operand.value) {
-                format!("({list}).map(runtime::sum_counts).transpose()?")
+            return if named {
+                format!("runtime::number::<{ty}>(::engine::Number::Count({count}))?")
             } else {
-                format!("runtime::sum_counts({list})?")
+                count
+            };
+        }
+        let list = self.expr(operand);
+        if aggregate == Sum {
+            return if missing(operand.value) {
+                format!("({list}).map(runtime::sum).transpose()?")
+            } else {
+                format!("runtime::sum({list})?")
             };
         }
         let body = match aggregate {
-            Count => "items.len()",
-            Sum => "items.into_iter().sum()",
+            Count | Sum => "",
             Min => "items.into_iter().min()",
             Max => "items.into_iter().max()",
             First => "items.into_iter().next()",

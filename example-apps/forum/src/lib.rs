@@ -59,6 +59,7 @@ pub mod trashing;
 
 mod computing;
 mod migrations;
+mod values;
 pub use computing::Computing;
 
 pub mod generated {

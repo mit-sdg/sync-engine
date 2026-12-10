@@ -121,11 +121,11 @@ fn queries_answer_counts_in_first_occurrence_order_and_reactions_by_person() {
         let counts: Vec<_> = Reacting
             .count_by_kind(&read, post)
             .into_iter()
-            .map(|row| (row.kind, row.count))
+            .map(|row| (row.kind, row.count.0))
             .collect();
         assert_eq!(counts, [(kind("up"), 2), (kind("heart"), 1)]);
-        assert!(Reacting.has_reacted(&read, noah, post, kind("up")));
-        assert!(!Reacting.has_reacted(&read, noah, post, kind("heart")));
+        assert!(Reacting.has_reacted(&read, noah, post, kind("up")).0);
+        assert!(!Reacting.has_reacted(&read, noah, post, kind("heart")).0);
         let rows: Vec<_> = Reacting
             .get_reactions_by_user(&read, mara)
             .into_iter()

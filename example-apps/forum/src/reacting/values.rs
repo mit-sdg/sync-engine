@@ -1,5 +1,5 @@
 pub use crate::notifying::values::Kind;
 
-pub type Count = usize;
-pub type Boolean = bool;
-pub use engine::Time;
+pub use crate::values::Boolean;
+pub use crate::values::Count;
+pub use crate::values::Time;

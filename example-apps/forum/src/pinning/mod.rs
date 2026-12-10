@@ -85,6 +85,6 @@ impl Queries for Pinning {
     }
 
     fn is_pinned(&self, tx: &ReadTx<'_>, item: Item, scope: Scope) -> Boolean {
-        tx.pins().find_by_item_and_scope(&item, &scope).is_some()
+        Boolean(tx.pins().find_by_item_and_scope(&item, &scope).is_some())
     }
 }

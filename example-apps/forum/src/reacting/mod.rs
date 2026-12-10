@@ -106,12 +106,12 @@ impl Queries for Reacting {
         {
             let kind = row.kind();
             match positions.entry(kind) {
-                Entry::Occupied(entry) => rows[*entry.get()].count += 1,
+                Entry::Occupied(entry) => rows[*entry.get()].count.0 += 1,
                 Entry::Vacant(entry) => {
                     entry.insert(rows.len());
                     rows.push(CountByKindRow {
                         kind: kind.clone(),
-                        count: 1,
+                        count: values::Count(1),
                     });
                 }
             }
@@ -120,8 +120,10 @@ impl Queries for Reacting {
     }
 
     fn has_reacted(&self, tx: &ReadTx<'_>, reactor: Person, target: Target, kind: Kind) -> Boolean {
-        tx.reactions()
-            .find_by_reactor_and_target_and_kind(&reactor, &target, &kind)
-            .is_some()
+        Boolean(
+            tx.reactions()
+                .find_by_reactor_and_target_and_kind(&reactor, &target, &kind)
+                .is_some(),
+        )
     }
 }

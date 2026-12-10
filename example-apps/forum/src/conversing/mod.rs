@@ -118,7 +118,7 @@ impl Queries for Conversing {
     }
 
     fn has_children(&self, tx: &ReadTx<'_>, node: NodeId) -> Boolean {
-        tx.nodes().by_parent(node).next().is_some()
+        Boolean(tx.nodes().by_parent(node).next().is_some())
     }
 
     fn get_conversations(&self, tx: &ReadTx<'_>) -> Vec<GetConversationsRow> {

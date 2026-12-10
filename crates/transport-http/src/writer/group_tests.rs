@@ -192,6 +192,7 @@ impl Served for App {
                         let handle = WriterHandle::<App>(Arc::new(Handles(Arc::new(Queue {
                             senders: Mutex::new(None),
                             started: AtomicBool::new(false),
+                            has_journal: AtomicBool::new(false),
                             release: Release::default(),
                             sources: Mutex::new(Sources::new(Box::new(|| 0), Box::new(|| Ok(0)))),
                         }))));

@@ -124,6 +124,8 @@ fn a_computation_with_an_identity_input_receives_the_app_wire_context() {
         |_| {},
     )
     .unwrap();
-    assert!(rust.contains("fn post_link(&self, wire: &WireCx, post: PostingPostId) -> String;"));
+    assert!(rust.contains(
+        "fn post_link(&self, wire: &WireCx, post: PostingPostId) -> crate::posting::values::Body;"
+    ));
     assert!(rust.contains("Computations::post_link(&cx.concepts.computing, cx.wire,"));
 }

@@ -106,14 +106,7 @@ impl Checker<'_> {
                         self.error(Kind::TotalView, line.at);
                     }
                     let bound = self.expression(bound, env, Context::Fact);
-                    let count = self.types.builtin("Count");
-                    self.compatible(
-                        bound.value.ty,
-                        count,
-                        Match::Same,
-                        Kind::TypeMismatch,
-                        bound.site.at,
-                    );
+                    self.require_scalar(&bound, c::Scalar::Number, Kind::TypeMismatch);
                     if bound.value.missing() {
                         self.error(Kind::MissingArgument, bound.site.at);
                     }

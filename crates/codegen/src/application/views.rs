@@ -372,11 +372,11 @@ impl Body<'_, '_> {
             let limit = rows
                 .limit
                 .as_ref()
-                .map_or_else(|| "usize::MAX".into(), |expr| self.expr(expr));
+                .map_or_else(|| "usize::MAX".into(), |expr| self.page_bound(expr));
             let offset = rows
                 .offset
                 .as_ref()
-                .map_or_else(|| "0".into(), |expr| self.expr(expr));
+                .map_or_else(|| "0".into(), |expr| self.page_bound(expr));
             let _ = writeln!(
                 out,
                 "if {bounds}.is_none() {{ {bounds} = Some(({offset}, {limit})); }}"
