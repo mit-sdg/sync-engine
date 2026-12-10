@@ -86,6 +86,24 @@ decodes refuses the start (drain under the old release first, as today);
 request-key records are kept unchanged (they are answers already given);
 driver claims and leases are concept rows and are mapped like any other.
 
+## After the review (2026-12-10)
+
+- **Exact history matches first.** A store whose schema matches no history
+  file exactly, and could extend several, is refused when those starting
+  points would run different steps; a silent additive match must never skip
+  a step.
+- **Journals support migrations explicitly;** nothing has a default that
+  quietly skips the rollback copy. A rollback copy left by an earlier try is
+  reused only after checking its store id, source schema, and sequence.
+- **Steps are pure by the author's promise:** documented, and a test runs
+  every registered step twice and compares the results.
+- **One start path** takes the migration options; apps don't gain new
+  generated entry points, and the schema history is written with one line
+  per field.
+- Not taken: validating intermediate values in a chain that skips a
+  release. The intermediate state exists only in memory, and whatever
+  survives the chain is checked against the current types.
+
 ## Not now
 
 Splitting or merging sets, reassigning an identity origin, and renumbering
