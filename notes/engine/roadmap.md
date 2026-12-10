@@ -320,6 +320,10 @@ to be designed with the board before it is built:
 4. **Storage that stays small and never pauses:** rows with collection
    fields journaled as edits, retention for history, snapshots that do not
    stop writes; declared migrations for changes that are not additive.
+   *Decided 2026-12-10 with the board (round 32):* declared migrations first
+   ([design](12-migrations.md), [task](tasks/migrations.md)), since a
+   restructured concept otherwise loses its store; collection fields stay
+   whole rows until a workload shows them growing.
 5. **Parallel writes:** only once a workload needs them (one writer serves
    the forum benchmark at 501 req/s on one core); to discuss.
 
