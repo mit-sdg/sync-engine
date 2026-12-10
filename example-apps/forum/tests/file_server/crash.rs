@@ -346,10 +346,7 @@ fn verify_post(
             .rows
             .contains_key(post_id)
     );
-    one_row(state, "Linking.LinkLists", |_, row| {
-        text(row, "source") == post_id
-    })
-    .unwrap();
+    assert!(state.blocks["Linking.Sources"].rows.contains_key(post_id));
     one_row(state, "Revising.Revisions", |_, row| {
         text(row, "item") == post_id
     })
@@ -499,7 +496,7 @@ fn verify_recovered_state(
         "Posting.Posts",
         "Conversing.Nodes",
         "Formatting.Targets",
-        "Linking.LinkLists",
+        "Linking.Sources",
         "Revising.Revisions",
         "Tracking.Registrations",
     ] {

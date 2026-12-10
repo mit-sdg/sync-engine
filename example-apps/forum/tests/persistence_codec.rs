@@ -64,9 +64,8 @@ fn every_generated_row_type_round_trips_through_the_journal_codec() {
         let kinds = |wire: &mut engine::wire::WireCx, origin| {
             wire.set_kind::<Source>(&[origin]);
             wire.set_kind::<Target>(&[origin]);
-            wire.set_kind::<LinkListId>(&[origin]);
         };
-        round_trip::<LinkList>(kinds);
+        round_trip::<SourceFields>(kinds);
     }
     {
         use forum::locking::*;
@@ -178,10 +177,9 @@ fn every_generated_row_type_round_trips_through_the_journal_codec() {
         let kinds = |wire: &mut engine::wire::WireCx, origin| {
             wire.set_kind::<Target>(&[origin]);
             wire.set_kind::<TagId>(&[origin]);
-            wire.set_kind::<TagListId>(&[origin]);
         };
         round_trip::<Tag>(kinds);
-        round_trip::<TagList>(kinds);
+        round_trip::<TargetFields>(kinds);
     }
     {
         use forum::tracking::*;

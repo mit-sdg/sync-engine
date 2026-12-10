@@ -123,7 +123,7 @@ fn removing_a_tag_takes_it_off_and_refuses_when_not_applied() {
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         assert!(Tagging.get_tags(&read, report).is_empty());
-        assert!(read.tag_lists().find_by_target(&report).is_none());
+        assert!(read.targets().get(report).is_none());
     });
     assert_eq!(
         store.flow(0, 0, |flow| Tagging.remove_tag(
@@ -150,7 +150,7 @@ fn deleting_a_tag_withdraws_all_its_applications_but_preserves_other_tags() {
     run(&mut store, 0, |flow| {
         assert_eq!(
             Tagging.get_targets(&state.read_tx(flow).unwrap(), tag),
-            [memo, report]
+            [report, memo]
         );
     });
     run(&mut store, 0, |flow| {

@@ -507,3 +507,6 @@ fn a_retry_checks_the_rollback_copy_before_publishing() {
         assert!(!scratch.0.join(format!("log-{}", sequence + 1)).exists());
     }
 }
+
+#[path = "migrations/relationship_shapes.rs"]
+mod relationship_shapes;

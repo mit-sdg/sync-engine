@@ -2,6 +2,7 @@
 
 mod check;
 mod history;
+mod move_rows;
 mod row;
 
 use std::collections::BTreeSet;
@@ -25,6 +26,7 @@ pub struct Migration<'a> {
     state: &'a mut StoredState,
     target: &'a SchemaDescription,
     mapped: BTreeSet<String>,
+    materialized: BTreeSet<String>,
     failed: Option<LoadError>,
     now: u64,
 }
@@ -75,12 +77,7 @@ impl Migration<'_> {
             let mut convert = |value| {
                 check::check_row(&self.state.schema, &old.row, &value, "")?;
                 let old = Row::read(&old.row, value)?;
-                let mut new_row = Row::new(&new.row);
-                map(&old, &mut new_row)?;
-                old.check_used()?;
-                let value = new_row.finish();
-                check::check_row(self.target, &new.row, &value, "")?;
-                Ok::<_, LoadError>(value)
+                convert_row(&old, new, self.target, &mut map)
             };
             *value = convert(std::mem::replace(value, Value::Null))
                 .map_err(|error| state_error(block, format!("{id}: {error}")))?;
@@ -101,9 +98,9 @@ fn apply(
 ) -> Result<()> {
     check_after_payloads(state, target)?;
     for old in &state.schema.blocks {
-        let new = target.block(&old.name).ok_or_else(|| {
-            state_error(&old.name, "Migration cannot remove a stored declaration")
-        })?;
+        let Some(new) = target.block(&old.name) else {
+            continue;
+        };
         if old.kind != new.kind
             && !matches!(
                 (&old.kind, &new.kind),
@@ -130,11 +127,12 @@ fn apply(
             ));
         }
     }
-    materialize_parameters(state, target, &[])?;
+    let materialized = materialize_parameters(state, target, &[])?;
     let mut migration = Migration {
         state,
         target,
         mapped: BTreeSet::new(),
+        materialized,
         failed: None,
         now,
     };
@@ -145,12 +143,17 @@ fn apply(
         }
     }
     for old in &migration.state.schema.blocks {
+        let mapped = migration.mapped.contains(&old.name);
         let Some(new) = target.block(&old.name) else {
-            return Err(state_error(&old.name, "Missing migration target"));
+            if mapped {
+                continue;
+            }
+            return Err(state_error(
+                &old.name,
+                "Migration cannot remove a stored declaration",
+            ));
         };
-        if !migration.mapped.contains(&old.name)
-            && !additive_block(old, new, &migration.state.schema, target)
-        {
+        if !mapped && !additive_block(old, new, &migration.state.schema, target) {
             return Err(state_error(
                 &old.name,
                 "Changed declaration was not mapped by the migration step",
@@ -166,7 +169,7 @@ fn apply(
         {
             return Err(state_error(&old.name, "Expected a required singleton row"));
         }
-        if !migration.mapped.contains(&old.name) && old.row != new.row {
+        if !mapped && old.row != new.row {
             each_row(old, block, |_, value| {
                 remap_row(value, &old.row, &new.row, &old.name, &new.name, &[]);
                 Ok(())
@@ -174,6 +177,20 @@ fn apply(
         }
     }
     Ok(())
+}
+
+fn convert_row(
+    old: &Row<'_>,
+    new: &Block,
+    target: &SchemaDescription,
+    map: &mut impl FnMut(&Row<'_>, &mut Row<'_>) -> Result<()>,
+) -> Result<Value> {
+    let mut new_row = Row::new(&new.row);
+    map(old, &mut new_row)?;
+    old.check_used()?;
+    let value = new_row.finish();
+    check::check_row(target, &new.row, &value, "")?;
+    Ok(value)
 }
 
 fn each_row(

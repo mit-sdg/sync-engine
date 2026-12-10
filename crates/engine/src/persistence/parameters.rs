@@ -12,7 +12,8 @@ pub(super) fn materialize_parameters(
     state: &mut StoredState,
     current: &SchemaDescription,
     aliases: &[Alias<'_>],
-) -> Result<(), LoadError> {
+) -> Result<BTreeSet<String>, LoadError> {
+    let mut materialized = BTreeSet::new();
     for old in &state.schema.blocks {
         if !matches!(
             old.kind,
@@ -78,9 +79,10 @@ pub(super) fn materialize_parameters(
                 .map(|id| (id.to_owned(), Value::Null))
                 .collect();
             state.blocks.entry(old.name.clone()).or_default().rows = rows;
+            materialized.insert(old.name.clone());
         }
     }
-    Ok(())
+    Ok(materialized)
 }
 
 fn references<'a>(value: &'a Value, row: &Row, target: &str, found: &mut BTreeSet<&'a str>) {

@@ -480,7 +480,7 @@ Migration authors must write pure steps. Use the supplied rows and
 external state or effects make retries unsafe.
 
 ```sh
-cargo run -p forum --bin serve -- schema example-apps/forum/schema/0004.json
+cargo run -p forum --bin serve -- schema example-apps/forum/schema/0005.json
 cargo test -p forum schema_history_is_current
 ```
 

@@ -228,3 +228,78 @@ fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
         Ok(&Value::Integer(attempted_at.into()))
     );
 }
+
+fn pre_relationship_shapes_store() -> JournalDirectory {
+    let directory = JournalDirectory::new("relationship-shapes-migration");
+    fs::write(
+        directory.0.join("log-1"),
+        include_bytes!("../fixtures/pre-relationship-shapes-store/log-1"),
+    )
+    .unwrap();
+    directory
+}
+
+#[test]
+fn migration_moves_ordered_tags_and_links_under_their_parameters() {
+    use crate::generated::PostingPostId;
+    use engine::wire::Wire;
+
+    let directory = pre_relationship_shapes_store();
+    let before = persistence::read_state(&directory.0).unwrap();
+    for (block, deleted) in [
+        ("Tagging.TagLists", "Tagging.TagLists~3"),
+        ("Linking.LinkLists", "Linking.LinkLists~3"),
+    ] {
+        let lists = &before.state.blocks[block];
+        assert_eq!(lists.counter, Some(3));
+        assert_eq!(lists.rows.len(), 2);
+        assert!(!lists.rows.contains_key(deleted));
+    }
+
+    {
+        let mut app =
+            start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
+        let [one, two, three] = [1, 2, 3].map(|n| {
+            PostingPostId::decode(&Value::String(format!("Posting.Posts~{n}")), app.wire()).unwrap()
+        });
+        app.without_reactions(START, SEED, |direct| {
+            let names = |rows: Vec<crate::tagging::GetTagsRow>| {
+                rows.into_iter().map(|row| row.name.0).collect::<Vec<_>>()
+            };
+            assert_eq!(names(direct.tagging.get_tags(one)), ["second", "first"]);
+            assert_eq!(names(direct.tagging.get_tags(two)), ["first"]);
+            assert!(direct.tagging.get_tags(three).is_empty());
+            assert_eq!(direct.linking.get_links(one), [three, two, three]);
+            assert_eq!(direct.linking.get_links(two), [one, three]);
+            assert!(direct.linking.get_links(three).is_empty());
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    let after = persistence::read_state(&directory.0).unwrap();
+    assert_eq!(after.state.schema, App::schema_description());
+    for (old, new) in [
+        ("Tagging.TagLists", "Tagging.Targets"),
+        ("Linking.LinkLists", "Linking.Sources"),
+    ] {
+        assert!(!after.state.blocks.contains_key(old));
+        let moved = &after.state.blocks[new];
+        assert_eq!(moved.counter, None);
+        assert_eq!(moved.order, None);
+        assert!(
+            moved
+                .rows
+                .keys()
+                .map(String::as_str)
+                .eq(["Posting.Posts~1", "Posting.Posts~2"])
+        );
+    }
+    assert_eq!(
+        after.state.blocks["Posting.Posts"].counter,
+        before.state.blocks["Posting.Posts"].counter
+    );
+    let app = start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
+    drop(app);
+    assert_eq!(persistence::read_state(&directory.0).unwrap(), after);
+}

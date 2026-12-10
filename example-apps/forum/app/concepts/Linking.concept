@@ -12,8 +12,7 @@ principle
   still succeeds.
 
 state
-  a set of LinkLists with
-    a unique Source
+  a set of Sources with
     a links seq of Target
 
 actions
@@ -31,5 +30,4 @@ queries
     Answers the source's targets in the order stated.
 
   getBacklinks(Target) : many (Source)
-    Answers each source linking to the target once, in the order its list
-    was first recorded.
+    Answers each source linking to the target once, in no particular order.

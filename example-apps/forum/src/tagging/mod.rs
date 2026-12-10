@@ -2,7 +2,7 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/tagging.rs"));
 
-use engine::Sequence;
+use engine::{Ref, Sequence};
 use values::Name;
 
 /// A tag catalog and ordered applications to targets.
@@ -23,20 +23,18 @@ impl Actions for Tagging {
         target: Target,
         tag: TagId,
     ) -> Result<Target, AddTagRefusal> {
-        let mut lists = tx.tag_lists();
-        if let Some(id) = lists.find_by_target(&target) {
-            if let Some(list) = lists.get(id) {
-                let mut applied = list.applied().clone();
-                if applied.iter().any(|&id| id == tag) {
-                    return Err(AddTagRefusal::TagAlreadyApplied);
-                }
-                applied.append(tag);
-                lists.set_applied(id, applied);
+        let mut targets = tx.targets();
+        if let Some(row) = targets.get(target) {
+            let mut applied = row.applied().clone();
+            if applied.iter().any(|&id| id == tag) {
+                return Err(AddTagRefusal::TagAlreadyApplied);
             }
+            applied.append(tag);
+            targets.set_applied(target, applied);
         } else {
             let mut applied = Sequence::new();
             applied.append(tag);
-            lists.append(TagList { target, applied });
+            targets.set(target, TargetFields { applied });
         }
         Ok(target)
     }
@@ -47,42 +45,35 @@ impl Actions for Tagging {
         target: Target,
         tag: TagId,
     ) -> Result<Target, RemoveTagRefusal> {
-        let mut lists = tx.tag_lists();
-        let id = lists
-            .find_by_target(&target)
-            .ok_or(RemoveTagRefusal::TagNotApplied)?;
-        if !remove_application(&mut lists, id, tag) {
+        if !remove_application(&mut tx.targets(), target, tag) {
             return Err(RemoveTagRefusal::TagNotApplied);
         }
         Ok(target)
     }
 
     fn delete_tag(&self, tx: &mut Tx<'_>, tag: TagId) {
-        let mut lists = tx.tag_lists();
-        let ids: Vec<_> = lists.by_applied(tag).collect();
-        for id in ids {
-            remove_application(&mut lists, id, tag);
+        let mut targets = tx.targets();
+        let tagged: Vec<_> = targets.by_applied(tag).collect();
+        for target in tagged {
+            remove_application(&mut targets, target, tag);
         }
         let _ = tx.tags().remove(tag);
     }
 
     fn clear_target(&self, tx: &mut Tx<'_>, target: Target) -> Target {
-        let mut lists = tx.tag_lists();
-        if let Some(id) = lists.find_by_target(&target) {
-            let _ = lists.remove(id);
-        }
+        let _ = tx.targets().remove(target);
         target
     }
 }
 
 impl Queries for Tagging {
     fn get_tags(&self, tx: &ReadTx<'_>, target: Target) -> Vec<GetTagsRow> {
-        let lists = tx.tag_lists();
-        let Some(list) = lists.find_by_target(&target).and_then(|id| lists.get(id)) else {
+        let targets = tx.targets();
+        let Some(row) = targets.get(target) else {
             return Vec::new();
         };
         let tags = tx.tags();
-        list.applied()
+        row.applied()
             .iter()
             .filter_map(|&tag| {
                 Some(GetTagsRow {
@@ -94,11 +85,9 @@ impl Queries for Tagging {
     }
 
     fn get_targets(&self, tx: &ReadTx<'_>, tag: TagId) -> Vec<Target> {
-        let lists = tx.tag_lists();
-        lists
-            .by_applied(tag)
-            .filter_map(|id| lists.get(id).map(|row| *row.target()))
-            .collect()
+        let mut targets: Vec<_> = tx.targets().by_applied(tag).collect();
+        targets.sort_unstable_by_key(|&target| Ref::from(target));
+        targets
     }
 
     fn get_by_name(&self, tx: &ReadTx<'_>, name: Name) -> Option<TagId> {
@@ -118,19 +107,19 @@ impl Queries for Tagging {
     }
 }
 
-fn remove_application(lists: &mut TagListsTx<'_>, id: TagListId, tag: TagId) -> bool {
-    let Some(list) = lists.get(id) else {
+fn remove_application(targets: &mut TargetsTx<'_>, target: Target, tag: TagId) -> bool {
+    let Some(row) = targets.get(target) else {
         return false;
     };
-    let mut applied = list.applied().clone();
+    let mut applied = row.applied().clone();
     let Some(position) = applied.iter().position(|&id| id == tag) else {
         return false;
     };
     applied.remove(position);
     if applied.is_empty() {
-        let _ = lists.remove(id);
+        let _ = targets.remove(target);
     } else {
-        lists.set_applied(id, applied);
+        targets.set_applied(target, applied);
     }
     true
 }

@@ -39,7 +39,14 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) fn replay(steps: &[Step<'_>]) -> Result<Vec<String>, Box<dyn Error>> {
     let directory = JournalDirectory::new("http-replay");
-    with_forum(Some(directory.0.clone()), |forum| forum.replay(steps))
+    // The old store’s creation commit leaves the fixture’s users and posts to the replay.
+    std::fs::write(
+        directory.0.join("log-1"),
+        include_bytes!("../fixtures/pre-relationship-shapes-store/creation.log"),
+    )?;
+    let differences = with_forum(Some(directory.0.clone()), |forum| forum.replay(steps))?;
+    assert!(directory.0.join("before-migration-1").is_dir());
+    Ok(differences)
 }
 
 fn with_forum<T>(

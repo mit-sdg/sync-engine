@@ -13,8 +13,7 @@ state
   a seq of Tags with
     a unique Name
 
-  a seq of TagLists with
-    a unique Target
+  a set of Targets with
     an applied seq of Tag
 
   Rule: a target's tags stand in application order, without repetitions.
@@ -44,7 +43,7 @@ queries
     Answers the target's tags in application order.
 
   getTargets(Tag) : many (Target)
-    Answers the tag's targets in order of creation of their current tag lists.
+    Answers the targets the tag is applied to, in no particular order.
 
   getByName(Name) : optional (Tag)
     Answers the tag with the exact name, or no row when none matches.

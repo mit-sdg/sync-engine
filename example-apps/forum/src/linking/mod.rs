@@ -7,31 +7,26 @@ pub struct Linking;
 
 impl Actions for Linking {
     fn set_links(&self, tx: &mut Tx<'_>, source: Source, targets: Vec<Target>) -> Source {
-        let links = sequence(targets);
-        let mut lists = tx.link_lists();
-        if let Some(id) = lists.find_by_source(&source) {
-            lists.set_links(id, links);
-        } else {
-            lists.add(LinkList { source, links });
-        }
+        tx.sources().set(
+            source,
+            SourceFields {
+                links: sequence(targets),
+            },
+        );
         source
     }
 
     fn clear_links(&self, tx: &mut Tx<'_>, source: Source) -> Source {
-        let mut lists = tx.link_lists();
-        if let Some(id) = lists.find_by_source(&source) {
-            let _ = lists.remove(id);
-        }
+        let _ = tx.sources().remove(source);
         source
     }
 
     fn clear_backlinks(&self, tx: &mut Tx<'_>, target: Target) -> Target {
-        let mut lists = tx.link_lists();
-        let ids = matching_lists(lists.by_links(target));
-        for id in ids {
-            if let Some(row) = lists.get(id) {
+        let mut sources = tx.sources();
+        for source in matching_sources(sources.by_links(target)) {
+            if let Some(row) = sources.get(source) {
                 let links = sequence(row.links().iter().copied().filter(|&link| link != target));
-                lists.set_links(id, links);
+                sources.set_links(source, links);
             }
         }
         target
@@ -40,24 +35,18 @@ impl Actions for Linking {
 
 impl Queries for Linking {
     fn get_links(&self, tx: &ReadTx<'_>, source: Source) -> Vec<Target> {
-        let lists = tx.link_lists();
-        lists
-            .find_by_source(&source)
-            .and_then(|id| lists.get(id))
+        tx.sources()
+            .get(source)
             .map(|row| row.links().iter().copied().collect())
             .unwrap_or_default()
     }
 
     fn get_backlinks(&self, tx: &ReadTx<'_>, target: Target) -> Vec<Source> {
-        let lists = tx.link_lists();
-        matching_lists(lists.by_links(target))
-            .into_iter()
-            .filter_map(|id| Some(*lists.get(id)?.source()))
-            .collect()
+        matching_sources(tx.sources().by_links(target))
     }
 }
 
-fn matching_lists(ids: impl Iterator<Item = LinkListId>) -> Vec<LinkListId> {
+fn matching_sources(ids: impl Iterator<Item = Source>) -> Vec<Source> {
     let mut ids: Vec<_> = ids.collect();
     ids.sort_unstable_by_key(|&id| Ref::from(id));
     ids.dedup();

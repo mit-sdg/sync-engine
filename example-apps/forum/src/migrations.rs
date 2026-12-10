@@ -15,13 +15,24 @@ const HISTORY: &[SchemaVersion<'_>] = &[
         version: "0003",
         json: include_bytes!("../schema/0003.json"),
     },
+    SchemaVersion {
+        version: "0004",
+        json: include_bytes!("../schema/0004.json"),
+    },
 ];
 
-const STEPS: &[Step] = &[Step {
-    from: "0001",
-    to: "0002",
-    run: mail_delivery,
-}];
+const STEPS: &[Step] = &[
+    Step {
+        from: "0001",
+        to: "0002",
+        run: mail_delivery,
+    },
+    Step {
+        from: "0003",
+        to: "0004",
+        run: relationship_shapes,
+    },
+];
 
 pub(crate) fn history() -> Result<Migrations<'static>> {
     Migrations::new(HISTORY, STEPS, &App::schema_description())
@@ -42,6 +53,21 @@ fn mail_delivery(m: &mut Migration<'_>) -> Result<()> {
     })
 }
 
+fn relationship_shapes(m: &mut Migration<'_>) -> Result<()> {
+    m.move_rows(
+        "Tagging.TagLists",
+        "Tagging.Targets",
+        "target",
+        |old, new| new.copy(old, ["applied"]),
+    )?;
+    m.move_rows(
+        "Linking.LinkLists",
+        "Linking.Sources",
+        "source",
+        |old, new| new.copy(old, ["links"]),
+    )
+}
+
 #[test]
 fn schema_history_is_current() {
     assert!(history().is_ok(), "{:?}", history().err());
@@ -51,9 +77,15 @@ fn schema_history_is_current() {
 fn registered_steps_produce_the_same_rows_on_retry() {
     use engine::persistence::SchemaDescription;
 
-    let directory =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pre-drivers-store");
     for step in STEPS {
+        let fixture = match step.from {
+            "0001" => "pre-drivers-store",
+            "0003" => "pre-relationship-shapes-store",
+            other => panic!("Supply a fixture for step {other} to {}", step.to),
+        };
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
         let index = HISTORY
             .iter()
             .position(|entry| entry.version == step.from)
