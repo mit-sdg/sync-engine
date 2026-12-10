@@ -399,3 +399,8 @@ seq only until a member moves, and finding a position was a scan.
   naming that record. Replay checks each record's identities and order edits;
   row values and the other promises are checked over the final state, as
   before (the writer checked every commit before acknowledging it).
+- **Known gap (seq-order review 4):** a promise broken in the final state,
+  such as a required singleton cleared by the last record, is reported at the
+  replay base instead of at the record that broke it. To fix with the next
+  persistence change: remember the last record that touched each row and
+  singleton, and name it.
