@@ -30,9 +30,12 @@ again.
   a late retry into a second run. A malformed or too-short key, one issued
   more than five minutes in the future, or a key on a request that doesn't
   take one answers `RequestKeyInvalid`.
-- **Requests whose answer carries a credential** (the ones that issue a
-  session) don't take keys: a recorded answer would put the token in the
-  journal. They are safe to repeat anyway. Read-only requests ignore keys.
+- **Requests whose answer carries a credential** don't take keys: a
+  recorded answer would put the token in the journal. They are safe to
+  repeat anyway. Which requests these are is a fact of the types, not of a
+  transport's configuration: a value type declares itself a credential (as
+  `Token` does), and a request whose answer contains one refuses keys
+  however it is exposed (decided after the review, 2026-12-10). Read-only requests ignore keys.
   Drivers don't use keys; their claims, leases, and repeatable reports
   already make retries safe.
 
@@ -48,9 +51,12 @@ again.
   release rule until the record is durable, and it never runs reactions or
   queues `after` runs again.
 - **What is recorded:** an answer, and a `commit error` (its writes were
-  kept). A refusal or a fault keeps nothing, so a retry runs again. A replayed
-  answer carries `"replayed": true`. A recorded answer is at most 64 KB; a
-  larger one faults (such a request shouldn't take a key).
+  kept). A refusal or a fault keeps nothing, so a retry runs again. A replay
+  answers exactly what the first run answered, in the same shape, and is
+  marked out of band (HTTP: an `Idempotent-Replayed: true` header), so a
+  client never handles two shapes for one request. A recorded answer is at
+  most 64 KB, checked while it is encoded; a larger one faults (such a
+  request shouldn't take a key).
 - **Pruning** rides on keyed writes: each one also removes up to two expired
   records, oldest first, in the same change set. No timer is needed, and
   records stop growing when keyed writes stop.
@@ -61,7 +67,23 @@ again.
 The generated `client.ts` makes a key for every write call, retries a network
 failure with the same key a bounded number of times, and accepts a key from
 the caller (for queues kept across reloads). After `RequestKeyExpired` the
-client must check what happened before trying again with a new key.
+client must check what happened before trying again with a new key. When
+its retries end without an answer, the failure carries the key, so the
+caller can retry with it rather than start a new write.
+
+A client must not be served against a server older than itself, and a
+deployment must not roll back across request keys while such clients are
+active: a server that ignores keys would run a retried write again. The
+engine runs one process at a time, so there is no mixed-version window.
+
+## Measured (2026-12-10)
+
+Single core, forum benchmark: a keyed write journals about 400 more bytes
+(2,965 against 2,568 per sync) and costs no measurable CPU (5.4 against 5.5
+ms per write with syncs bypassed); request rates are within noise. One
+client's write p99 is dominated by disk sync: with mail delivery on, keyed
+writes saw more of its tail (median p99 77 against 39 ms, while mail's file
+syncs compete); with drivers off, 21 against 19 ms.
 
 ## Restoring a backup
 

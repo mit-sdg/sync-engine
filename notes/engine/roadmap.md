@@ -313,7 +313,8 @@ to be designed with the board before it is built:
    references (designed in `../ssf/08-identities.md`, "Deferred").
    *Decided 2026-12-09 with the board (round 31):* request keys now
    ([design](11-request-keys.md), [task](tasks/request-keys.md));
-   temporary references wait for a real offline client.
+   temporary references wait for a real offline client. Built and reviewed
+   2026-12-10.
 3. **App-wide rules and paged views in the language:** a check written
    once for an app (sign-in), and views that page through large
    collections.
@@ -323,7 +324,9 @@ to be designed with the board before it is built:
    *Decided 2026-12-10 with the board (round 32):* declared migrations first
    ([design](12-migrations.md), [task](tasks/migrations.md)), since a
    restructured concept otherwise loses its store; collection fields stay
-   whole rows until a workload shows them growing.
+   whole rows until a workload shows them growing. Tables give memory
+   back by page ([task](tasks/paged-tables.md)): the request-keys review
+   found every table with churn keeping a slot per identity ever used.
 5. **Parallel writes:** only once a workload needs them (one writer serves
    the forum benchmark at 501 req/s on one core); to discuss.
 
