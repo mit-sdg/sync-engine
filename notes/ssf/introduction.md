@@ -238,8 +238,8 @@ relationship also gets its own set when something refers to it, when it has
 stages or an order of its own, or when the same pair can occur twice, like a
 flag filed again after a dismissal.
 
-**A small collection reached only through its owner can be a set field with its
-own fields.**
+**When each owner has only a few entries and nothing refers to them on their
+own, keep them inside the owner's row, as a set field with its own fields.**
 
 ```text
 concept Grading [Learner, Item, Criterion]
@@ -257,19 +257,22 @@ state
     a releasedAt Time
 ```
 
-`a set of Criteria (Criterion) with a Points` gives each grade its own points
-for each criterion. The points belong to the grade and criterion pair, so the
-same criterion can have 8 points on one grade and 6 on another. Removing a grade
-removes its criterion points along with it.
+`a set of Criteria (Criterion) with a Points` gives each grade a short list of
+entries: the points for each criterion. The points belong to the grade and
+criterion pair, so the same criterion can have 8 points on one grade and 6 on
+another. The entries live inside the grade's row and have no identity of their
+own: nothing else can refer to one entry, you always reach it through its
+grade, and removing a grade removes its entries.
 
 `(Criterion)` names the member type explicitly. The default rule just strips a
 trailing `s` from the set's name (`Grades` holds `Grade`), which doesn't work
 for `Criteria`. `unique learner and item` allows at most one grade per learner
 and item.
 
-The points are stored inside the grade's row, so changing any of them writes the
-whole row to the journal. That suits a handful of criteria per grade, not a
-collection that keeps growing.
+Because the entries are part of the grade's row, changing one writes the whole
+row to the journal. That's fine for a handful of criteria per grade, and it's
+why a relationship a member can have any number of, like bookmarks, gets its
+own set instead.
 
 ## 7. Commit checks
 
