@@ -37,8 +37,23 @@ lead designer decided three changes ([task](../engine/tasks/ssf-simplify.md)):
 - **Classifications only in a top-level block,** so there are no stages inside
   stages. Nothing in commons needed one.
 
-Still open: whether uniqueness that is a policy (one open flag per reporter and
-target) stays in the state; when a relationship needs its own identity.
+Decided 2026-12-10, the two questions left open:
+
+- **Uniqueness stays in the state.** A `unique` line gives the engine an
+  indexed lookup (at most one row) and a check at every commit; the actions
+  keep the rule with their refusals. On a set it is a key (structure); on a
+  stage or subset it is a policy about members while they are in it (the
+  forum's only one: one open flag per reporter and target). No separate
+  section, and not left to the actions alone, which would lose the index and
+  the check.
+- **Three shapes for relationships, as guidance (no checker rule):** data
+  about one outside member goes on the parameter's set (`a set of Targets
+  with ...`), not a new identity keyed by `a unique Target`; a relationship
+  gets its own set with identities when it can grow without bound per owner,
+  is referred to, has its own stages or order, or can repeat for the same
+  pair; a set field with fields is for a small collection reached only
+  through its owner (it is journaled with the owner's row). The forum's
+  Tagging and Linking move to the first shape.
 
 ## Topics
 

@@ -139,17 +139,79 @@ actions
     refuses FlagAlreadyExists when the reporter already has an open flag on the target
 ```
 
-A reporter can have at most one open flag per target. Once a moderator
-dismisses it, the reporter can flag the same target again; the dismissed flags
-stay.
+A `unique` line is a promise, and the engine uses it in two ways:
 
-The `flag` action keeps the rule. It looks for an existing open flag and
-refuses if there is one. The engine doesn't de-duplicate anything. It
-keeps an index for that lookup and checks at each commit that the rule still
-holds. If an action ever breaks it, the whole request rolls back and the client
-gets an internal error with a trace id.
+- **A lookup.** The build generates `find_open_by_reporter_and_target`,
+  backed by an index, which returns at most one flag.
+- **A safety net.** At every commit the engine checks the promise for the
+  rows the request changed. If an action ever breaks it, the whole request
+  rolls back and the client gets an internal error with a trace id.
 
-## 6. Fields on a set field
+The engine never makes anything unique itself. The `flag` action keeps the
+rule: it uses the lookup and refuses with `FlagAlreadyExists` if there is
+already an open flag.
+
+Where the line sits says what kind of promise it is:
+
+- **On a set, it is a key:** `a unique Username` on Users, or `unique user
+  and item` on Bookmarks. This is structure: at most one row per key, and
+  the lookup is how code finds that row.
+- **On a stage or a subset, it is a policy** about members while they are
+  in it: at most one open flag per reporter and target. Once a moderator
+  dismisses a flag, the reporter can flag the same target again, and the
+  dismissed flags stay.
+
+In the forum, every `unique` line but one is a key on a set; Flagging's is
+the only policy. Leaving such a rule to the actions alone would lose the
+lookup's index and the check that catches a future action that forgets the
+rule, and a separate section for it would add syntax for one case, so
+uniqueness stays in the state.
+
+## 6. Relationships
+
+Data about a member of another concept, or about a pair of members, takes
+one of three shapes, and each costs something different in the engine.
+
+**Data about one outside member goes on the parameter's set.**
+
+```text
+concept Tagging [Target]
+
+state
+  a seq of Tags with
+    a unique Name
+
+  a set of Targets with
+    an applied seq of Tag
+```
+
+`Targets` is the parameter's own set: the targets that have tags here, each
+with its applied tags in order. Its rows are keyed by the target's identity,
+so nothing new gets an identity and a lookup needs no index. Writing `a seq
+of TagLists with a unique Target` instead would give each list an identity
+nothing uses, and an index to find it.
+
+**A relationship that can grow without bound gets its own set.**
+
+```text
+concept Bookmarking [User, Item]
+
+state
+  a set of Bookmarks with
+    a User
+    an Item
+    a savedAt Time
+    unique user and item
+```
+
+Each bookmark is a row with its own identity, keyed by the pair. A
+relationship gets its own set when it can grow without bound per owner (a
+user's bookmarks), when something refers to it, when it has its own stages
+or order, or when it can occur more than once for the same pair (a flag
+filed again after a dismissal).
+
+**A small collection reached only through its owner can be a set field with
+fields.**
 
 ```text
 concept Grading [Learner, Item, Criterion]
@@ -176,6 +238,10 @@ another. Removing a grade removes its criterion points with it.
 strips a trailing `s` from the set's name (`Grades` holds `Grade`), which
 doesn't work for `Criteria`. `unique learner and item` allows at most one grade
 per learner and item.
+
+The points are stored inside the grade's row, so changing one writes the
+whole row to the journal. That suits a handful of criteria per grade, not a
+collection that keeps growing.
 
 ## 7. Commit checks
 
@@ -209,6 +275,7 @@ relation and a constraint:
 | `a Stage that is Open, Done, or Canceled` | `Open, Done, Canceled ⊆ Tasks` | a partition: disjoint, covering |
 | `a set of Done Tasks with a doneAt Time` | `doneAt ⊆ Done × Time` | total on Done, empty elsewhere |
 | `a set of Disclosed Notes` | `Disclosed ⊆ Notes` | none |
+| `a set of Targets with an applied seq of Tag` (Target a parameter) | `Targets ⊆ Target`, `applied: Targets → seq of Tag` | keyed by another concept's identities; none new |
 | `a set of Criteria (Criterion) with a Points` | `points ⊆ Grades × Criterion × Points` | a function on (grade, criterion) pairs |
 | `unique reporter and target` in Open Flags | | `(reporter, target)` is injective on Open |
 | `a Limits with ...` | `Limits` | exactly one member |
@@ -242,14 +309,16 @@ CREATE TABLE tasks (
 CREATE UNIQUE INDEX one_open_flag ON flags (reporter, target) WHERE stage = 'Open';
 ```
 
-A plain subset maps to a boolean column or a separate table of ids. Fields on a
-set field become a table with primary key `(grade, criterion)` that cascades on
-delete when the grade is removed. A singleton is a one-row table; a value type
+A plain subset maps to a boolean column or a separate table of ids. A
+parameter's set is a table whose primary key is the other concept's id. Fields
+on a set field become a table with primary key `(grade, criterion)` that
+cascades on delete when the grade is removed. A singleton is a one-row table; a value type
 is closest to a SQL `DOMAIN`.
 
 ### MongoDB
 
-A set maps to a collection, with a plain subset stored as a boolean flag. A
+A set maps to a collection, with a plain subset stored as a boolean flag; a
+parameter's set is a collection whose `_id` is the other concept's id. A
 classification becomes an enum field whose stage-specific fields are omitted
 outside that stage. Fields on a set field become an embedded array of
 `{criterion, points}`; uniqueness inside a stage uses a unique index with a
@@ -335,10 +404,3 @@ variant, finishing a task is a single
 `set_stage(task, TaskStage::Done { done_at: at })` call. Queries receive
 read-only access, so a query that tries to write won't compile. An action can
 refuse only with the codes its spec lists.
-
-## Open questions
-
-- Should uniqueness that's a policy (one open flag per reporter and target)
-  stay in the state, move to its own section, or be left to the actions?
-- When does a relationship need its own identity (Bookmarks with an id), and
-  when is it just fields on a pair (Grading's points)?
