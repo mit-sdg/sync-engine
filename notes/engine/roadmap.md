@@ -335,7 +335,10 @@ to be designed with the board before it is built:
    ([design](13-background-snapshots.md),
    [task](tasks/background-snapshots.md); round 33). Built and reviewed
    2026-12-10: the longest writer pause during a snapshot went from 1.76 s
-   to 30 ms on the forum benchmark.
+   to 30 ms on the forum benchmark. No production fingerprint of the live state
+   (round 34); instead a test oracle compares live and replayed state in
+   every persistence test and catches nine injected replay faults (built
+   2026-12-10).
 5. **Parallel writes:** only once a workload needs them (one writer serves
    the forum benchmark at 501 req/s on one core); to discuss.
 
