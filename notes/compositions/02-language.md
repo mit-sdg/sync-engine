@@ -134,12 +134,19 @@ values. In expressions a one-column result is still the value.
 `Posting.Content` and `Linking.Content` are one type, so a post's content
 passes to Linking as it is; two different names need a computation
 (`formattingSource(content: Posting.Content) : (source: Formatting.Source)`).
-**Changed 2026-12-10 (being built, [task](../engine/tasks/no-builtin-value-types.md)):**
-there are no built-in value types. `Boolean`, `Count`, `Text`, and `Time` are
-value types each concept's implementation defines, like any other. A value is
-usable as a condition, a literal, or the current time only through what its
-implementation provides. (Before: these four names were built-ins, decided
-2026-12-07.)
+There are no built-in value types **(decided 2026-12-10,
+[task](../engine/tasks/no-builtin-value-types.md); before, `Boolean`, `Count`,
+`Text`, and `Time` were built-ins)**: every value type is defined by a
+concept's implementation. Literals and the results of predicates have no type
+of their own. Where a named type is expected, a literal or `count` converts
+into it through that type (`engine::FromLiteral`, `engine::FromNumber`), `sum`
+answers its elements' type, and `limit` and `offset` take any type that
+implements `engine::PageBound`. A value used as a condition implements
+`engine::Condition`, and `now` (for a composition that needs the request's
+time) converts through `engine::FromClock`. A type's declared range for
+unsigned literals is checked at build time; other conversions when they run. A
+missing capability is a compile error naming the type and what the composition
+asked of it ("`Status` cannot be used as a composition condition").
 
 **Lookups.** A lookup is a call whose result may be missing (an `optional`
 query or view, or a field reached through one), or an optional column. What

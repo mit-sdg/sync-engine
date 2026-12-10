@@ -39,9 +39,10 @@ with them. Names in parentheses are the checker's diagnostic kinds.
   two unrelated types. Write `a startsAt Time` and `an endsAt Time` to compare
   them.
 - **No built-in names.** `Boolean`, `Count`, `Text`, and `Time` are ordinary
-  value types too: each concept's implementation defines them (decided
-  2026-12-10; the composition language and code generation still treat them
-  as built-ins until [the task](../engine/tasks/no-builtin-value-types.md) lands).
+  value types too: each concept's implementation defines them. What a
+  composition needs from a value (a condition, a literal, the current time) it
+  gets through traits the implementation provides; see
+  `../compositions/02-language.md`, "Value types".
 - **Equality.** `Eq` and `Hash` must agree. Changing a type's equality changes
   what is stored as unique, so it bumps `Wire::NORMALIZATION_VERSION`, which a
   start checks; values are re-normalized on load, and new collisions stop the
