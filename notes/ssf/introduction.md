@@ -209,9 +209,13 @@ new identity is created and finding a target's row needs no index. Writing
 `a seq of TagLists with a unique Target` instead would give each list an unused
 identity and require an index to find it.
 
-Because every target the state mentions is in `Targets`, a required field on
-`Targets` applies to all of them. If only some targets have a value, put the
-field on a named subset (`a set of Rated Targets with a Rating`).
+Tagging knows nothing about a target itself: `Targets` holds the target's
+identity and what Tagging records about it. Because every target Tagging's
+state mentions is in `Targets`, a required field there applies to all of them.
+If only some targets have a value, make the field `optional`, or put it on a
+subset that Tagging defines when the membership means something, such as `a set
+of Locked Targets with a lockedAt Time` for targets whose tags can no longer
+change.
 
 **A relationship that can grow without bound gets its own set.**
 
