@@ -104,6 +104,25 @@ driver claims and leases are concept rows and are mapped like any other.
   release. The intermediate state exists only in memory, and whatever
   survives the chain is checked against the current types.
 
+## Moving rows into a parameter's set (decided 2026-12-10)
+
+The first case beyond row-by-row mapping: the forum's Tagging and Linking
+move from `a seq of TagLists with a unique Target, ...` to `a set of Targets
+with ...` (fields on the parameter's set, see the SSF introduction, section
+6). A step moves each row of an owned set into a parameter's set, keyed by
+one of the old row's fields:
+
+```rust
+m.move_rows("Tagging.TagLists", "Tagging.Targets", "target", |old, new| {
+    new.copy(old, ["applied"])
+})
+```
+
+The old rows' own identities are dropped with the old set, so the move is
+refused if any stored field anywhere can refer to them, and two old rows
+with the same key are an error. The new rows' identities are the other
+concept's, so nothing is allocated and no counter moves.
+
 ## Not now
 
 Splitting or merging sets, reassigning an identity origin, and renumbering
