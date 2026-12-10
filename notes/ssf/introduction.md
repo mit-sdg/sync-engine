@@ -6,8 +6,9 @@ or Canceled`, and SSF no longer has containment sentences or stages inside
 stages.
 
 Every example below is a complete concept the checker accepts, trimmed to the
-parts that matter. The last two sections cover SSF as relations (with SQL and
-MongoDB equivalents) and the Rust code the build generates.
+parts that matter. Sections 8 and 9 say what SSF doesn't promise and which
+modeling mistakes are tempting. The last two sections cover SSF as relations
+(with SQL and MongoDB equivalents) and the Rust code the build generates.
 
 ## 1. Sets and fields
 
@@ -58,6 +59,11 @@ an identity other concepts hold.
 `a Limits with ...` declares a singleton, giving the concept one `Limits`
 record. Startup initializes it before the first request; if it's still missing,
 the app doesn't start. `an optional Limits` allows zero or one.
+
+A singleton can also be a subset. The forum's Hosting declares `a set of
+Forums` and `a Hosted Forum`: exactly one forum is the hosted one from startup
+on. That names one member; it doesn't limit `Forums` to one member, which is
+up to the actions.
 
 ## 3. Classifications
 
@@ -160,6 +166,13 @@ such as at most one open flag per reporter and target. Once a moderator
 dismisses a flag, the reporter can flag the same target again, and the dismissed
 flags stay.
 
+A key counts only when all of its fields are present, so two flags without a
+reporter never collide. The promise holds for the state a request leaves when
+it commits; a lookup made while two rows briefly share a key (in the middle of
+swapping two values) faults. Values are compared with their value type's own
+equality, so if `Username` ignores case, `Ada` and `ada` are the same key while
+each account still shows its name as typed.
+
 In the forum, every `unique` line except one is a key on a set, and Flagging's
 is the only policy. Leaving a policy rule to the actions alone would lose the
 index behind the lookup and the commit check that catches a future action that
@@ -184,11 +197,16 @@ state
     an applied seq of Tag
 ```
 
-`Target` is a parameter, so `Targets` holds those outside identities: the
-targets that have tags here, each with its applied tags in order. Each row is
-keyed by the target's identity, so no new identity is created and looking up a
-target needs no index. Writing `a seq of TagLists with a unique Target` instead
-would give each list an unused identity and require an index to find it.
+`Target` is a parameter, so `Targets` holds outside identities: every target
+that Tagging's state mentions has a row there (commit check 1), here with its
+applied tags in order, possibly none. Each row is keyed by the target's
+identity, so no new identity is created and finding a target's row needs no
+index. Writing `a seq of TagLists with a unique Target` instead would give each
+list an unused identity and require an index to find it.
+
+Because every target the state mentions is in `Targets`, a required field on it
+applies to all of them. If only some targets have a value, put it on a named
+subset (`a set of Rated Targets with a Rating`).
 
 **A relationship that can grow without bound gets its own set.**
 
@@ -256,11 +274,107 @@ declaration. The engine doesn't repair anything; the request just fails.
 `Rule:` lines are prose for human readers and aren't checked by the engine.
 Derived values (an average, a count) belong in queries rather than state.
 
-Containment sentences are gone. Earlier drafts let you write `a Trusted User
-is Verified` to keep one subset inside another; nothing in commons used one, so
-a rule like that now belongs to the actions, or to a `Rule:` line.
+## 8. What SSF doesn't promise
 
-## 8. SSF as relations
+The four commit checks are everything the engine promises about state. Some
+rules come up often and stay with the actions (with a `Rule:` line for
+readers):
+
+- **A reference that must share an owner.** In `a set of ReadPositions with a
+  User, a Room, a lastRead Message`, the message can belong to another room.
+- **Ranges that must not overlap.** Reservations of one room for 10:00 to 12:00
+  and 11:00 to 13:00 satisfy every declaration.
+- **Counts and quorums.** "Approved after two of three approvers sign" is an
+  action deciding when to move a request to Approved. A stage's fields go away
+  when a member leaves the stage, so signatures that must outlive Pending
+  belong outside it.
+- **The shape of a graph.** Nothing stops a version from being its own
+  ancestor, or a reply's parent from sitting in another conversation. Actions
+  keep a tree a tree, for example by only ever attaching to existing nodes.
+- **Sums that must balance.** Each posting of a ledger transfer can be valid
+  while the transfer doesn't sum to zero.
+- **A list without repeats.** A ranked ballot's `a choices seq of Candidate`
+  can name a candidate twice.
+- **One subset inside another.** If every trusted user must be verified, the
+  actions keep it; revoking verification while trust stays commits.
+- **Identities for computed things.** The occurrences of a recurring event
+  have no identity until a concept stores them.
+
+Two small extensions would cover the most common of these: a reference that
+must share an owner with another field, and uniqueness across several stages
+of one classification (at most one Held or Confirmed reservation per room and
+slot). We're leaving both out to keep SSF minimal yet useful, and would add
+one only if real concepts keep needing it.
+
+## 9. Tempting mistakes
+
+These come from commons' concepts, written before the current rules.
+
+**Separate subsets for states that exclude each other.** Commons' Flagging has
+
+```text
+a set of Open Reports
+a set of Upheld Reports
+a set of Dismissed Reports
+```
+
+and nothing stops a report from being Upheld and Dismissed at once. Publishing
+says the same kind of thing in prose ("Rule: every edition is in exactly one of
+open or closed"). A classification makes "exactly one" part of the structure:
+`a Stage that is Open, Upheld, or Dismissed`.
+
+**A state hidden in a value.** Commissioning has `a status String` with "Rule:
+status is exactly one of prepared, declined, accepted, completed, failed", and
+"an empty preparation account prepares work; a nonempty account declines it".
+The states, and the data each one has, belong in a classification with stage
+fields:
+
+```text
+a Stage that is Prepared, Declined, Accepted, Completed, or Failed
+
+a set of Accepted Commissions with
+  an acceptedAt Time
+```
+
+**An optional field that stands for a stage.** Publishing's `an optional
+closedAt Date` means "closed", and Commissioning's `an optional acceptedAt
+Date` means "accepted". As a stage field (`a set of Closed Editions with a
+closedAt Time`), it is required in the stage and absent outside it, checked at
+every commit.
+
+**A new identity for data about an outside member.** Commons' Profiling has
+
+```text
+a set of Profiles with
+  a user User
+  a displayName String
+  a bio String
+
+Rule: each user has at most one profile.
+```
+
+which gives each profile an identity nothing needs and keeps "at most one" in
+prose. Fields on the parameter's set say it in the structure: `a set of Users
+with a DisplayName, a Bio`. Tagging's `Tagged` entries, one per target, are the
+same case.
+
+**A stored value that can be computed.** Conversing stores `a depth Number`
+next to `an optional parent Node`, with a rule that a reply is one level deeper
+than its parent. Every action that adds or moves a node must keep the depth
+right. A query can compute it instead.
+
+**Primitives.** `a reason String`, `a createdAt Date`, and `a successful Flag`
+say how a value is stored, not what it means. A value type (`Reason`, `Time`)
+lets the implementation choose the representation and the equality, and a
+yes-or-no fact is usually a plain subset (`a set of Successful Receipts`).
+
+**An identity used as a credential.** Commons' Sessioning has no token: the
+browser sends the session's own identity. Identities are permanent and
+sequential on the wire, so a client can guess them. A credential is a value
+(`a unique Token`), which can be replaced without changing the identity other
+concepts hold.
+
+## 10. SSF as relations
 
 A concept's state is a set of finite relations; each declaration introduces a
 relation and a constraint:
@@ -271,12 +385,12 @@ relation and a constraint:
 | `a Title` | `title ⊆ Tasks × Title` | a total function on Tasks |
 | `an optional Assignee` | `assignee ⊆ Tasks × Assignee` | a partial function |
 | `a seq of Tasks` | `position: Tasks → 0..n−1` | a bijection: one place per task |
-| `a Stage that is Open, Done, or Canceled` | `Open, Done, Canceled ⊆ Tasks` | a partition: disjoint, covering |
+| `a Stage that is Open, Done, or Canceled` | `stage: Tasks → {Open, Done, Canceled}`; `Open, Done, Canceled ⊆ Tasks` | each subset is the tasks with that value, so the subsets partition Tasks |
 | `a set of Done Tasks with a doneAt Time` | `doneAt ⊆ Done × Time` | total on Done, empty elsewhere |
 | `a set of Disclosed Notes` | `Disclosed ⊆ Notes` | none |
 | `a set of Targets with an applied seq of Tag` (where Target is a parameter) | `Targets ⊆ Target`, `applied: Targets → seq of Tag` | keyed by another concept's identities; none new |
-| `a set of Criteria (Criterion) with a Points` | `points ⊆ Grades × Criterion × Points` | a function on (grade, criterion) pairs |
-| `unique reporter and target` in Open Flags | | `(reporter, target)` is injective on Open |
+| `a set of Criteria (Criterion) with a Points` | `criteria ⊆ Grades × Criterion`; `points: criteria → Points` | points is total on the pairs in `criteria` (an optional field would be partial) |
+| `unique reporter and target` in Open Flags | | `(reporter, target)` is injective on the Open flags where both are present |
 | `a Limits with ...` | `Limits` | exactly one member |
 
 In first-order terms, the Flagging rule is
@@ -296,7 +410,7 @@ Tasking and Flagging as tables:
 ```sql
 CREATE TABLE tasks (
   id       BIGINT PRIMARY KEY,          -- the identity
-  position BIGINT NOT NULL UNIQUE,      -- seq: the order is data
+  position BIGINT NOT NULL UNIQUE,      -- seq: the order is data, kept 0..n-1
   title    TEXT NOT NULL,               -- a value type, here text
   assignee BIGINT,                      -- optional; another concept's id, no foreign key
   due_at   TIMESTAMP NOT NULL,
@@ -321,9 +435,9 @@ parameter's set is a collection whose `_id` is the other concept's id. A
 classification becomes an enum field, and a stage's own fields appear only on
 documents in that stage. Fields on a set field become an embedded array of
 `{criterion, points}`; uniqueness inside a stage uses a unique index with a
-`partialFilterExpression`. MongoDB doesn't enforce the remaining invariants
-(that `doneAt` is present when the stage is Done and absent otherwise, or that
-ids refer to existing members), so application code has to check them.
+`partialFilterExpression`. A document validator can require `doneAt` exactly
+when the stage is Done, but nothing checks that ids refer to existing members,
+so application code has to.
 
 ### Not a bijection
 
@@ -340,7 +454,8 @@ The mapping only goes one way:
 - Some SSF constructs require several SQL features, or no SQL feature can
   express them. A seq needs a position column that code keeps dense. Enforcing
   that stage fields exist in their stage and nowhere else takes a `CHECK` per
-  stage, while a field typed by a subset (`a Done Task`) needs a trigger.
+  stage, while a field typed by a subset (`a Done Task`) needs a trigger, or a
+foreign key to a separate table of done tasks.
   Because non-reuse of identities is a property of history rather than a single
   state, no table constraint can capture it.
 
@@ -349,7 +464,7 @@ than to a storage format. SQL and MongoDB are two ways you could store it,
 though the engine uses neither: it keeps the relations in memory, checks the
 constraints at commit, and writes each commit's changes to a journal.
 
-## 9. Generated Rust
+## 11. Generated Rust
 
 At build time, each `.concept` file generates a Rust module. Here are
 simplified excerpts for Tasking:

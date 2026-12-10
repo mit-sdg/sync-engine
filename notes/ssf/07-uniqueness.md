@@ -104,10 +104,13 @@ already live.
 
 ## What "equal" means
 
-SSF does not define equality; the value type does. The engine compares values
-in their **stored form**, so a type that should ignore spaces or case
-**normalizes when a value is created**. The engine never calls a custom
-equality, which could disagree with the index.
+SSF does not define equality; the value type does. The engine's index and
+commit check compare keys with the value type's own `Eq` and `Hash`, which must
+agree (updated 2026-12-10 to match the engine; an earlier version of this note
+said the stored form was compared). A type can get its equality by normalizing
+when a value is created, or by comparing in a way that ignores what doesn't
+matter. Changing a type's equality changes what is stored as unique, so it
+bumps the type's normalization version, which a start checks.
 
 ```text
 a set of Policies with
@@ -126,18 +129,17 @@ impl PolicyName {
 | 1 | create "Final Grades" | `final grades` | ✓ |
 | 2 | create "  final grades " | `final grades` | ✗ already used |
 
-"Unique ignoring case, but shown as typed" is two fields:
+"Unique ignoring case, but shown as typed" is one value type whose equality
+ignores case while it keeps the text as typed:
 
 ```text
 a set of Accounts with
-  a Username                         ← shown as typed: "AriN"
-  a unique UsernameKey               ← compared: "arin"
+  a unique Username                  ← shown as "AriN"; equal to "arin"
 ```
 
-Every action that changes the username must also derive and store its key in
-the same flow. Promise 5 checks the stored keys; the action is responsible for
-keeping them in step with the displayed names. (A derived field would remove
-this burden; derived fields are discussed separately.)
+A separate `UsernameKey` field kept in step by the actions would work too, but
+a rename that forgets the key leaves the index protecting a stale value, and
+nothing checks that the two agree.
 
 Give a value its own type (`PolicyName`) when normalization is part of its
 meaning, rather than putting the rule in a general-purpose `Name`.

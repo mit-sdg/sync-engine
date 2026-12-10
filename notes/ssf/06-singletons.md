@@ -50,7 +50,7 @@ a Terms with                      ← exactly one after startup
   a PerItemLimit
 
 a Window with                     ← exactly one; the implementation says it starts Closed
-  a Status is Open or Closed
+  a WindowState                     ← a value type: a singleton has no classification
 
 an optional Final with            ← absent until a policy is marked final; can be undone
   a Policy
@@ -64,8 +64,9 @@ terms that staff type in a week after deployment, is `optional`: the concept
 genuinely runs without it until then. A placeholder starting value would be a
 fake default.
 
-A singleton's fields follow the normal rules: required, `optional`,
-classifications, set fields. `unique` on a singleton's own field is an error:
+A singleton's fields follow the normal rules: required, `optional`, set
+fields. A classification can't be declared on a singleton (decided 2026-12-09);
+use a value type. `unique` on a singleton's own field is an error:
 there is nothing to compare.
 
 ### How a plain singleton gets its first value
@@ -309,7 +310,7 @@ deleteFolder removed f1, but f1 was the Root Folder and no folder is the root no
    the error names that field.
 5. **Names.** A top-level singleton subset introduces a new qualifier.
    - It cannot reuse a classification value: `an optional Resolved Note` is an
-     error next to `a Status is Open, Resolved, or Archived`.
+     error next to `a Status that is Open, Resolved, or Archived`.
    - One qualifier cannot be both a singleton subset and a plural subset of the
      same set.
 6. **Existence during requests.** A plain singleton cannot be cleared, so its

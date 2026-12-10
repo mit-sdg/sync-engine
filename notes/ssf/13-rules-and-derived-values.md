@@ -7,7 +7,7 @@ There is no additional keyword for a formal subset of rules. Commons has 270
 form. A separate formal keyword was considered and judged not to add enough
 value.
 
-Classifications and containment sentences (see [Classifications](05-classifications.md) and [containment](04-subsets.md)) are not formal rules.
+Classifications (see [Classifications](05-classifications.md)) are not formal rules.
 Like a subset declaration, they state how sets relate, so they belong to the
 structure of the state. Many either/or `Rule:` lines become classifications,
 as Noting's "every note has one working status" and the Grants "exactly one of

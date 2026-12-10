@@ -162,9 +162,13 @@ An entry type is still the right model when **something else must refer to
 one of the pairs**, such as a review of one specific line in a recipe. A pair
 has no identity of its own, so it cannot be referred to.
 
-Changing a field-with-`with` into an entry type later is cheap. Both store the
-same rows; the entry type adds an identity column. The engine can migrate the
-data mechanically.
+Changing a field-with-`with` into an entry type later is a real migration
+(updated 2026-12-10): the pairs live inside their owner's row, while an entry
+type is a set of its own whose rows each get a new identity, and the first
+version of declared migrations doesn't move rows into new identities
+(`../engine/12-migrations.md`). Because the pairs are written with the owner's
+whole row, a collection that keeps growing belongs in its own set from the
+start (`introduction.md`, section 6).
 
 ## Why not a `per` keyword
 

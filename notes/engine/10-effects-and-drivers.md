@@ -89,7 +89,9 @@ Time is a concept with a driver, `Timing [Subject]`, not an engine feature:
   refuses JobNotDue when the flow's `now` is before `scheduledFor` (so a stale
   wakeup after rescheduling or cancelling does nothing).
 - Queries `nextDue() : optional (scheduledFor)` and `dueBy(limit) : many
-  (Job)`, ordered by `scheduledFor`, then identity.
+  (Job)`, ordered by `scheduledFor`; jobs due at the same moment come in a
+  fixed order that means nothing (the engine's internal identity order),
+  so delivery stays deterministic without giving identities an order.
 
 A due flow gets the writer's clamped `now`. Jobs missed while the app was
 down fire once, late, in that order. A concept that must not act late still
