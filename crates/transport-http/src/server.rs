@@ -147,6 +147,8 @@ fn serve_with_log<A: Served>(
                 body_limit: settings.body_limit,
                 json_value_limit: settings.json_value_limit,
                 body_timeout: settings.body_timeout,
+                request_key_retention: u64::try_from(settings.request_key_retention.as_millis())
+                    .unwrap_or(u64::MAX),
                 queue_timeout: settings.queue_timeout,
                 writer: handle.clone(),
                 trace: AtomicU64::new(0),

@@ -15,7 +15,7 @@ createPost at createPost
   writes: true
 publish at /posts/publish
   errors: ["BadInput", "NotSignedIn", "PostMissing", "Forbidden", "AlreadyPublished"]
-  input: Row([("token", Text), ("post", Identity(["Posting.Posts"]))])
+  input: Row([("token", Credential(Text)), ("post", Identity(["Posting.Posts"]))])
   answer: Row([("publishedAt", Time)])
   writes: true
 recordChoices at recordChoices

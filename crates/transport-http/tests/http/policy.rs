@@ -204,7 +204,7 @@ fn cors_uses_exact_origins_and_the_post_preflight() {
         assert_eq!(preflight.headers["access-control-allow-methods"], "POST");
         assert_eq!(
             preflight.headers["access-control-allow-headers"],
-            "Content-Type"
+            "Content-Type, Idempotency-Key"
         );
         send(
             addr,

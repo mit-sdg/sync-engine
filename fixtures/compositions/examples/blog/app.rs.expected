@@ -458,6 +458,7 @@ mod generated_app {
         wire: WireCx,
         after: AfterQueue,
         traces: runtime::Traces,
+        requesting: runtime::Requesting,
     }
     #[doc = "Implement crate::accounting::Actions and crate::accounting::Queries for crate::accounting::Accounting."]
     const _: fn() = || {
@@ -624,6 +625,7 @@ mod generated_app {
                 )?;
             }
             after.persist(&mut store, &mut wire)?;
+            let mut requesting = runtime::Requesting::new(&mut store, &mut wire)?;
             wire.set_named_kind::<TopicsCategoryId>(&["Topics.Categories"])
                 .map_err(|_| Fault::execution("wire kind"))?;
             wire.set_named_kind::<PostingPostId>(&["Posting.Posts"])
@@ -699,6 +701,7 @@ mod generated_app {
                     &aliases.stored_names(),
                 )?;
             }
+            requesting.restore_index(&store)?;
             let cx = &Cx {
                 states: &states,
                 concepts: &concepts,
@@ -757,6 +760,7 @@ mod generated_app {
                 wire,
                 after,
                 traces: runtime::Traces::default(),
+                requesting,
             })
         }
         pub fn wire(&self) -> &WireCx {
@@ -810,6 +814,7 @@ mod generated_app {
                 vec!["Accounting.Users".into()],
             ));
             runtime::AfterQueue::<AfterRun>::describe(&mut schema, AfterRun::describe());
+            runtime::Requesting::describe(&mut schema);
             schema
         }
     }
@@ -5722,7 +5727,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("register", "register"),
+                        time,
+                        input,
+                        key,
+                        request_register,
+                    )
+                }),
                 ::engine::Request::write(
                     "publish",
                     "/posts/publish",
@@ -5752,7 +5766,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("publish", "/posts/publish"),
+                        time,
+                        input,
+                        key,
+                        request_publish,
+                    )
+                }),
                 ::engine::Request::read(
                     "readPost",
                     "readPost",
@@ -5818,7 +5841,10 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&["CategoryMissing"]),
+                .with_committed_errors(&["CategoryMissing"])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(("label", "label"), time, input, key, request_label)
+                }),
                 ::engine::Request::write(
                     "clearLabels",
                     "clearLabels",
@@ -5842,7 +5868,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("clearLabels", "clearLabels"),
+                        time,
+                        input,
+                        key,
+                        request_clear_labels,
+                    )
+                }),
                 ::engine::Request::read(
                     "current",
                     "current",
@@ -5929,7 +5964,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("createPost", "createPost"),
+                        time,
+                        input,
+                        key,
+                        request_create_post,
+                    )
+                }),
                 ::engine::Request::read(
                     "echoItems",
                     "echoItems",
@@ -6386,7 +6430,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("replaceBody", "replaceBody"),
+                        time,
+                        input,
+                        key,
+                        request_replace_body,
+                    )
+                }),
                 ::engine::Request::write(
                     "recordChoices",
                     "recordChoices",
@@ -6410,7 +6463,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("recordChoices", "recordChoices"),
+                        time,
+                        input,
+                        key,
+                        request_record_choices,
+                    )
+                }),
                 ::engine::Request::read(
                     "listAsChoices",
                     "listAsChoices",
@@ -6486,7 +6548,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("createAnnouncement", "createAnnouncement"),
+                        time,
+                        input,
+                        key,
+                        request_create_announcement,
+                    )
+                }),
                 ::engine::Request::read(
                     "announcements",
                     "announcements",
@@ -6536,7 +6607,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&["CategoryRenamed"]),
+                .with_committed_errors(&["CategoryRenamed"])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("renameAndReject", "renameAndReject"),
+                        time,
+                        input,
+                        key,
+                        request_rename_and_reject,
+                    )
+                }),
                 ::engine::Request::write(
                     "beginSession",
                     "beginSession",
@@ -6560,7 +6640,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("beginSession", "beginSession"),
+                        time,
+                        input,
+                        key,
+                        request_begin_session,
+                    )
+                }),
                 ::engine::Request::write(
                     "rejectAfterEnqueue",
                     "rejectAfterEnqueue",
@@ -6584,7 +6673,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&["DeliberateRejection"]),
+                .with_committed_errors(&["DeliberateRejection"])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("rejectAfterEnqueue", "rejectAfterEnqueue"),
+                        time,
+                        input,
+                        key,
+                        request_reject_after_enqueue,
+                    )
+                }),
                 ::engine::Request::write(
                     "discardAfterEnqueue",
                     "discardAfterEnqueue",
@@ -6608,7 +6706,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("discardAfterEnqueue", "discardAfterEnqueue"),
+                        time,
+                        input,
+                        key,
+                        request_discard_after_enqueue,
+                    )
+                }),
                 ::engine::Request::write(
                     "editPost",
                     "editPost",
@@ -6632,7 +6739,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("editPost", "editPost"),
+                        time,
+                        input,
+                        key,
+                        request_edit_post,
+                    )
+                }),
                 ::engine::Request::read(
                     "bodyOf",
                     "bodyOf",
@@ -6755,7 +6871,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("registerOrNone", "registerOrNone"),
+                        time,
+                        input,
+                        key,
+                        request_register_or_none,
+                    )
+                }),
                 ::engine::Request::write(
                     "registerAndIgnore",
                     "registerAndIgnore",
@@ -6779,7 +6904,16 @@ mod generated_app {
                         )
                     },
                 )
-                .with_committed_errors(&[]),
+                .with_committed_errors(&[])
+                .with_request_keys(|app, time, input, key| {
+                    app.run_keyed_request(
+                        ("registerAndIgnore", "registerAndIgnore"),
+                        time,
+                        input,
+                        key,
+                        request_register_and_ignore,
+                    )
+                }),
             ])
         });
     type WriteRequest<I, A> =
@@ -6802,12 +6936,8 @@ mod generated_app {
             };
             let result = self.store.named_flow(name, now, seed, |flow| {
                 let result = run(&cx, flow, input);
-                match runtime::request_end(flow, result)? {
-                    RequestEnd::Answer(value) => {
-                        Ok(RequestEnd::Answer(answer(value, cx.wire, flow)))
-                    }
-                    RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
-                }
+                runtime::request_end(flow, result)
+                    .map(|end| end.map_answer(|value| answer(value, cx.wire, flow)))
             });
             Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))
         }
@@ -6829,16 +6959,61 @@ mod generated_app {
             };
             let result = self.store.read(now, |flow| {
                 let result = run(&cx, flow, input);
-                match runtime::request_end(flow, result)? {
-                    RequestEnd::Answer(value) => {
-                        Ok(RequestEnd::Answer(answer(value, cx.wire, flow)))
-                    }
-                    RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
-                }
+                runtime::request_end(flow, result)
+                    .map(|end| end.map_answer(|value| answer(value, cx.wire, flow)))
             });
             Reply::from_flow(result, |fault| {
                 self.traces.record(fault, self.store.read_now(now), 0)
             })
+        }
+    }
+    impl App {
+        fn run_keyed_request<I: Wire, A: Wire>(
+            &mut self,
+            (name, address): (&str, &str),
+            (now, seed): (u64, u64),
+            input: &Value,
+            key: runtime::RequestKey,
+            run: WriteRequest<I, A>,
+        ) -> ::engine::RequestReply {
+            use ::engine::RequestReply;
+            if let Some(fault) = self.stopped().cloned() {
+                return RequestReply::Fresh(Reply::Faulted(self.traces.record(fault, now, seed)));
+            }
+            let Ok(input) = I::decode(input, self.wire()) else {
+                return RequestReply::Fresh(Reply::Failed("BadInput"));
+            };
+            let fingerprint = match key.fingerprint(address, input.encode(self.wire()), &I::shape())
+            {
+                Ok(fingerprint) => fingerprint,
+                Err(code) => return RequestReply::Fresh(Reply::Failed(code)),
+            };
+            let cx = Cx {
+                states: &self.states,
+                concepts: &self.concepts,
+                wire: &self.wire,
+                after: &self.after,
+            };
+            match self.requesting.run(
+                &mut self.store,
+                name,
+                (now, seed),
+                key,
+                fingerprint,
+                |flow| {
+                    let result = run(&cx, flow, input);
+                    runtime::request_end(flow, result).map(|end| {
+                        end.map_answer(|answer| runtime::encode_answer(answer, cx.wire, flow))
+                    })
+                },
+            ) {
+                runtime::KeyedEnd::Fresh(result) => {
+                    RequestReply::Fresh(Reply::from_flow(result, |fault| {
+                        self.traces.record(fault, now, seed)
+                    }))
+                }
+                runtime::KeyedEnd::Replayed(outcome) => RequestReply::Replayed(outcome),
+            }
         }
     }
     impl App {

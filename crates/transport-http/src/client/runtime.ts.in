@@ -8,16 +8,20 @@ const httpErrors = {
   PayloadTooLarge: 413,
   UnsupportedMediaType: 415,
   Unavailable: 503,
+  RequestKeyInvalid: 400,
+  RequestKeyExpired: 409,
+  RequestKeyReused: 409,
 } as const;
 
-/** After sending a write, NetworkError or InvalidResponse can leave its outcome
- * unknown. Check what happened before retrying. */
+/** NetworkError and InvalidResponse can leave a write's outcome unknown.
+ * Retry with the original key. After RequestKeyExpired, check what happened
+ * before sending the write with a new key. */
 export type ClientError = keyof typeof httpErrors
   | "InvalidInput" | "NetworkError" | "InvalidResponse";
 
 export type Result<Value, ErrorCode extends string> =
-  | { ok: true; value: Value }
-  | { ok: false; error: ErrorCode | ClientError; committed?: true; trace?: string; status?: number };
+  | { ok: true; value: Value; replayed?: true }
+  | { ok: false; error: ErrorCode | ClientError; committed?: true; replayed?: true; trace?: string; status?: number; requestKey?: string };
 
 export type ClientOptions = {
   /** Server origin or proxy prefix. The app's contract path is appended. */
@@ -26,12 +30,12 @@ export type ClientOptions = {
 };
 
 type CallArgs = {
-  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined];
+  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined, requestKey?: string];
 }[keyof Requests];
 
 type RequestMethods = {
   [Address in keyof Requests]: (
-    input: Requests[Address]["input"], signal?: AbortSignal,
+    input: Requests[Address]["input"], signal?: AbortSignal, requestKey?: string,
   ) => Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>>;
 };
 
@@ -39,6 +43,7 @@ type Route = {
   path: string;
   errors: Readonly<Partial<Record<string, number>>>;
   writes?: true;
+  requestKey?: true;
   committedErrors?: readonly string[];
   answer: Shape;
 };
@@ -171,9 +176,10 @@ function hasValidWireTokens(text: string): boolean {
 }
 
 function responseError<Code extends string>(
-  status: number, data: unknown, route: Route,
+  invalid: { ok: false; error: "InvalidResponse"; status: number; requestKey?: string },
+  data: unknown, route: Route, replayed: boolean,
 ): Extract<Result<never, Code>, { ok: false }> {
-  const invalid = { ok: false, error: "InvalidResponse", status } as const;
+  const { status } = invalid;
   if (!isObject(data) || !Object.hasOwn(data, "error") || typeof data.error !== "string"
     || Object.keys(data).some((key) => !["error", "committed", "trace", "at"].includes(key))) {
     return invalid;
@@ -181,8 +187,9 @@ function responseError<Code extends string>(
 
   const { error, committed, trace, at } = data;
   if (committed !== undefined && (committed !== true || !route.writes)) return invalid;
-  if (error === "InternalError") {
-    if (status !== 500 || at !== undefined || typeof trace !== "string") return invalid;
+  if (replayed && !committed) return invalid;
+  if (error === "InternalError" && (trace !== undefined || !committed)) {
+    if (status !== 500 || replayed || at !== undefined || typeof trace !== "string") return invalid;
     const id = /^(http-)?(0|[1-9][0-9]{0,19})$/.exec(trace);
     if (id === null || (id[2].length === 20 && id[2] > "18446744073709551615")
       || (committed && id[1] === undefined)) return invalid;
@@ -196,15 +203,21 @@ function responseError<Code extends string>(
     || (at !== undefined && (error !== "BadInput" || !transport || committed || typeof at !== "string"))) {
     return invalid;
   }
-  return { ok: false, error: error as Code | ClientError, ...(committed ? { committed } : {}) };
+  return { ok: false, error: error as Code | ClientError, ...(committed ? { committed } : {}), ...(replayed ? { replayed: true as const } : {}) };
+}
+
+/** Makes a key to store with an offline write before its first send. */
+export function createRequestKey(): string {
+  const random = crypto.getRandomValues(new Uint8Array(16));
+  return Date.now() + "." + Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function createClient({ baseUrl = "", credentials = "same-origin" }: ClientOptions = {}) {
   const base = baseUrl.replace(/\/+$/, "");
 
   async function call<Address extends keyof Requests>(
-    ...args: [address: Address, input: unknown, signal?: AbortSignal | undefined]
-      & Extract<CallArgs, [NoInfer<Address>, unknown, (AbortSignal | undefined)?]>
+    ...args: [address: Address, input: unknown, signal?: AbortSignal | undefined, requestKey?: string]
+      & Extract<CallArgs, [NoInfer<Address>, unknown, (AbortSignal | undefined)?, string?]>
   ): Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>> {
     const address = args[0];
     if (!Object.hasOwn(routes, address)) return { ok: false, error: "InvalidInput" };
@@ -223,35 +236,50 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     }
     if (body === undefined) return { ok: false, error: "InvalidInput" };
 
-    let response: Response;
-    let bytes: ArrayBuffer;
-    try {
-      response = await fetch(base + route.path, {
-        method: "POST",
-        credentials,
-        headers: { "Content-Type": "application/json" },
-        redirect: "error",
-        signal: args[2] ?? null,
-        body,
-      });
-      bytes = await response.arrayBuffer();
-    } catch {
-      return { ok: false, error: "NetworkError" };
+    if (args[3] !== undefined && route.writes && !route.requestKey) {
+      return { ok: false, error: "RequestKeyInvalid" };
     }
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const requestKey = route.requestKey ? args[3] ?? createRequestKey() : undefined;
+    if (requestKey !== undefined) headers["Idempotency-Key"] = requestKey;
+    const retry = requestKey === undefined ? {} : { requestKey };
 
-    const invalid = { ok: false, error: "InvalidResponse", status: response.status } as const;
+    let received: { response: Response; bytes: ArrayBuffer } | undefined;
+    for (let attempt = 0; attempt < (route.requestKey ? 3 : 1); attempt++) {
+      try {
+        const response = await fetch(base + route.path, {
+          method: "POST",
+          credentials,
+          headers,
+          redirect: "error",
+          signal: args[2] ?? null,
+          body,
+        });
+        received = { response, bytes: await response.arrayBuffer() };
+        break;
+      } catch {
+        if (args[2]?.aborted) break;
+      }
+    }
+    if (!received) return { ok: false, error: "NetworkError", ...retry };
+    const { response, bytes } = received;
+
+    const invalid = { ok: false, error: "InvalidResponse", status: response.status, ...retry } as const;
     const mediaType = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
     if (mediaType !== "application/json") return invalid;
+    const replay = response.headers.get("Idempotent-Replayed");
+    if (replay !== null && (replay !== "true" || !route.requestKey)) return invalid;
+    const replayed = replay === "true";
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       const data: unknown = JSON.parse(text);
       if (!hasValidWireTokens(text)) return invalid;
       if (response.status === 200) {
         return matchesShape(data, route.answer)
-          ? { ok: true, value: data as Requests[Address]["answer"] }
+          ? { ok: true, value: data as Requests[Address]["answer"], ...(replayed ? { replayed: true } : {}) }
           : invalid;
       }
-      return responseError<Requests[Address]["error"]>(response.status, data, route);
+      return responseError<Requests[Address]["error"]>(invalid, data, route, replayed);
     } catch {
       return invalid;
     }
@@ -260,7 +288,7 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
   const requests = Object.fromEntries(
     (Object.keys(routes) as (keyof Requests)[]).map((address) => [
       address,
-      (input: unknown, signal?: AbortSignal) => call(...([address, input, signal] as CallArgs)),
+      (input: unknown, signal?: AbortSignal, requestKey?: string) => call(...([address, input, signal, requestKey] as CallArgs)),
     ]),
   ) as RequestMethods;
   return { call, requests };

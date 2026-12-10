@@ -1,6 +1,6 @@
 use crate::{
     Code, Fault, Reply, Store, TraceId,
-    application::AfterOutcome,
+    application::{AfterOutcome, REQUEST_KEY_INVALID, RequestKey},
     wire::{Shape, Value},
 };
 
@@ -13,10 +13,20 @@ pub struct Request<A> {
     pub input: Shape,
     pub answer: Shape,
     invoke: Invoke<A>,
+    keyed: Option<KeyedRequest<A>>,
 }
 
 pub type ReadRequest<A> = fn(&A, u64, &Value) -> Reply<Value, Code>;
 type WriteRequest<A> = fn(&mut A, u64, u64, &Value) -> Reply<Value, Code>;
+
+type KeyedRequest<A> = fn(&mut A, (u64, u64), &Value, RequestKey) -> RequestReply;
+
+/// A wire request's fresh reply or recorded outcome.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RequestReply {
+    Fresh(Reply<Value, Code>),
+    Replayed(crate::RequestEnd<String, String>),
+}
 
 enum Invoke<A> {
     Read(ReadRequest<A>),
@@ -39,6 +49,7 @@ impl<A> Request<A> {
             committed_errors: &[],
             input,
             answer,
+            keyed: None,
             invoke: Invoke::Write(invoke),
         }
     }
@@ -58,6 +69,7 @@ impl<A> Request<A> {
             committed_errors: &[],
             input,
             answer,
+            keyed: None,
             invoke: Invoke::Read(invoke),
         }
     }
@@ -85,6 +97,28 @@ impl<A> Request<A> {
     pub fn with_committed_errors(mut self, codes: &'static [Code]) -> Self {
         self.committed_errors = codes;
         self
+    }
+
+    pub fn with_request_keys(mut self, invoke: KeyedRequest<A>) -> Self {
+        self.keyed = Some(invoke);
+        self
+    }
+
+    pub fn takes_request_key(&self) -> bool {
+        self.writes() && self.keyed.is_some() && !self.answer.contains_credential()
+    }
+
+    pub fn run_keyed(
+        &self,
+        app: &mut A,
+        time: (u64, u64),
+        input: &Value,
+        key: RequestKey,
+    ) -> RequestReply {
+        match self.keyed {
+            Some(invoke) if self.takes_request_key() => invoke(app, time, input, key),
+            _ => RequestReply::Fresh(Reply::Failed(REQUEST_KEY_INVALID)),
+        }
     }
 
     pub fn run(&self, app: &mut A, now: u64, seed: u64, input: &Value) -> Reply<Value, Code> {

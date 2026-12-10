@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io::{self, Write};
 
 use super::{MAX_SAFE_INTEGER, Value};
 
@@ -116,17 +117,22 @@ fn read_integer(input: &mut &str) -> Option<i128> {
 }
 
 pub fn encode(value: &Value) -> Option<Vec<u8>> {
-    encode_with(value, Encoding::Wire)
+    encode_limited(value, usize::MAX)
+}
+
+/// Encodes a wire value within a byte limit.
+pub fn encode_limited(value: &Value, limit: usize) -> Option<Vec<u8>> {
+    encode_with(value, Encoding::Wire, limit)
 }
 
 /// Encodes journal values without losing decimal or integer variants.
 pub fn encode_exact(value: &Value) -> Option<Vec<u8>> {
-    encode_with(value, Encoding::Journal)
+    encode_with(value, Encoding::Journal, usize::MAX)
 }
 
 /// Encodes inspected journal values with one extra level for the dump envelope.
 pub fn encode_dump(value: &Value) -> Option<Vec<u8>> {
-    encode_with(value, Encoding::Dump)
+    encode_with(value, Encoding::Dump, usize::MAX)
 }
 
 /// Decodes journal values, including escaped objects and tagged numbers.
@@ -143,10 +149,50 @@ enum Encoding {
     Dump,
 }
 
-fn encode_with(value: &Value, encoding: Encoding) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    encoding.write(&mut bytes, value, 0)?;
-    Some(bytes)
+fn encode_with(value: &Value, encoding: Encoding, limit: usize) -> Option<Vec<u8>> {
+    let mut output = Output {
+        bytes: Vec::new(),
+        limit,
+    };
+    encoding.write(&mut output, value, 0)?;
+    Some(output.bytes)
+}
+
+struct Output {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl Output {
+    fn remaining(&self) -> usize {
+        self.limit - self.bytes.len()
+    }
+
+    fn append(&mut self, bytes: &[u8]) -> Option<()> {
+        if bytes.len() > self.remaining() {
+            return None;
+        }
+        self.bytes.extend_from_slice(bytes);
+        Some(())
+    }
+
+    fn text(&mut self, text: &str) -> Option<()> {
+        if text.len().saturating_add(2) > self.remaining() {
+            return None;
+        }
+        serde_json::to_writer(self, text).ok()
+    }
+}
+
+impl Write for Output {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.append(bytes).ok_or(io::ErrorKind::WriteZero)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 fn tagged(fields: &[(String, Value)]) -> bool {
@@ -198,11 +244,11 @@ impl Encoding {
         MAX_DEPTH + usize::from(self == Self::Dump)
     }
 
-    fn write(self, bytes: &mut Vec<u8>, value: &Value, depth: usize) -> Option<()> {
+    fn write(self, bytes: &mut Output, value: &Value, depth: usize) -> Option<()> {
         match value {
-            Value::Null => bytes.extend(b"null"),
-            Value::Bool(true) => bytes.extend(b"true"),
-            Value::Bool(false) => bytes.extend(b"false"),
+            Value::Null => bytes.append(b"null")?,
+            Value::Bool(true) => bytes.append(b"true")?,
+            Value::Bool(false) => bytes.append(b"false")?,
             Value::Integer(number) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(number) => {
                 serde_json::to_writer(bytes, number).ok()?;
             }
@@ -213,29 +259,27 @@ impl Encoding {
             Value::Decimal(text) if self != Self::Wire => {
                 self.write_tag(bytes, "$decimal", text, depth)?;
             }
-            Value::Decimal(text) | Value::String(text) => {
-                serde_json::to_writer(bytes, text).ok()?
-            }
+            Value::Decimal(text) | Value::String(text) => bytes.text(text)?,
             Value::List(items) => {
                 if depth >= self.max_depth() {
                     return None;
                 }
-                bytes.push(b'[');
+                bytes.append(b"[")?;
                 for (index, item) in items.iter().enumerate() {
                     if index > 0 {
-                        bytes.push(b',');
+                        bytes.append(b",")?;
                     }
                     self.write(bytes, item, depth + 1)?;
                 }
-                bytes.push(b']');
+                bytes.append(b"]")?;
             }
             Value::Object(fields) if self != Self::Wire && tagged(fields) => {
                 if depth >= self.max_depth() {
                     return None;
                 }
-                bytes.extend(br#"{"$object":"#);
+                bytes.append(br#"{"$object":"#)?;
                 self.write_object(bytes, fields, depth + 1)?;
-                bytes.push(b'}');
+                bytes.append(b"}")?;
             }
             Value::Object(fields) => self.write_object(bytes, fields, depth)?,
         }
@@ -244,16 +288,16 @@ impl Encoding {
 
     fn write_object(
         self,
-        bytes: &mut Vec<u8>,
+        bytes: &mut Output,
         fields: &[(String, Value)],
         depth: usize,
     ) -> Option<()> {
-        if depth >= self.max_depth() {
+        if depth >= self.max_depth() || fields.len() > bytes.remaining() {
             return None;
         }
         let mut keys =
             (fields.len() > SMALL_OBJECT_FIELDS).then(|| HashSet::with_capacity(fields.len()));
-        bytes.push(b'{');
+        bytes.append(b"{")?;
         for (index, (key, value)) in fields.iter().enumerate() {
             let duplicate = match &mut keys {
                 Some(keys) => !keys.insert(key),
@@ -263,25 +307,25 @@ impl Encoding {
                 return None;
             }
             if index > 0 {
-                bytes.push(b',');
+                bytes.append(b",")?;
             }
-            serde_json::to_writer(&mut *bytes, key).ok()?;
-            bytes.push(b':');
+            bytes.text(key)?;
+            bytes.append(b":")?;
             self.write(bytes, value, depth + 1)?;
         }
-        bytes.push(b'}');
+        bytes.append(b"}")?;
         Some(())
     }
 
-    fn write_tag(self, bytes: &mut Vec<u8>, tag: &str, text: &str, depth: usize) -> Option<()> {
+    fn write_tag(self, bytes: &mut Output, tag: &str, text: &str, depth: usize) -> Option<()> {
         if depth >= self.max_depth() {
             return None;
         }
-        bytes.push(b'{');
-        serde_json::to_writer(&mut *bytes, tag).ok()?;
-        bytes.push(b':');
-        serde_json::to_writer(&mut *bytes, text).ok()?;
-        bytes.push(b'}');
+        bytes.append(b"{")?;
+        bytes.text(tag)?;
+        bytes.append(b":")?;
+        bytes.text(text)?;
+        bytes.append(b"}")?;
         Some(())
     }
 }
@@ -289,6 +333,25 @@ impl Encoding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_wire_encoding_counts_escaped_bytes_and_stops_at_the_limit() {
+        let answer = Value::List(vec![Value::String("\\n".into()), Value::Null]);
+        let encoded = encode(&answer).unwrap();
+        assert_eq!(
+            encode_limited(&answer, encoded.len()),
+            Some(encoded.clone())
+        );
+        assert_eq!(encode_limited(&answer, encoded.len() - 1), None);
+
+        let mut output = Output {
+            bytes: Vec::new(),
+            limit: 8,
+        };
+        let large = Value::List(vec![Value::Null; 10_000]);
+        assert!(Encoding::Wire.write(&mut output, &large, 0).is_none());
+        assert_eq!(output.bytes, b"[null,");
+    }
 
     #[test]
     fn writer_enforces_depth_and_rejects_duplicate_keys() {

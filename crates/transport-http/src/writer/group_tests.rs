@@ -401,6 +401,7 @@ impl Server {
             .unwrap();
         let (reply, receive) = oneshot::channel();
         let work = RequestWork {
+            key: None,
             request,
             input,
             reply,
@@ -430,7 +431,7 @@ fn writes_and_observing_reads_and_refusals_wait_for_sync_even_during_shutdown() 
         assert_eq!(server.observed.recv_timeout(WAIT), Ok(false));
         assert_eq!(
             durable_read.blocking_recv().unwrap().unwrap().reply,
-            Reply::Answered(Value::Bool(false))
+            RequestReply::Fresh(Reply::Answered(Value::Bool(false)))
         );
         let go = server.hold_writer();
         let mut pending = [
@@ -459,7 +460,10 @@ fn writes_and_observing_reads_and_refusals_wait_for_sync_even_during_shutdown() 
             .chain([(queued, Reply::Answered(Value::Bool(true)))])
         {
             if success {
-                assert_eq!(receive.blocking_recv().unwrap().unwrap().reply, reply);
+                assert_eq!(
+                    receive.blocking_recv().unwrap().unwrap().reply,
+                    RequestReply::Fresh(reply)
+                );
             } else {
                 assert!(receive.blocking_recv().is_err());
             }
@@ -496,7 +500,7 @@ fn a_read_that_observes_an_unsynced_deletion_waits_for_durability() {
             assert!(delete.blocking_recv().unwrap().is_some());
             assert_eq!(
                 read.blocking_recv().unwrap().unwrap().reply,
-                Reply::Answered(Value::Bool(false))
+                RequestReply::Fresh(Reply::Answered(Value::Bool(false)))
             );
             server.shutdown();
             server.done.recv_timeout(WAIT).unwrap().unwrap();
@@ -523,7 +527,7 @@ fn readers_release_durable_answers_while_a_checkpoint_waits_for_disk() {
         server.complete.send(true).unwrap();
         assert_eq!(
             received.unwrap().unwrap().unwrap().reply,
-            Reply::Answered(Value::Bool(false))
+            RequestReply::Fresh(Reply::Answered(Value::Bool(false)))
         );
         snapshot.join().unwrap().unwrap().unwrap();
     });
@@ -609,7 +613,7 @@ fn a_backlog_syncs_at_64_writes_then_flushes_the_remainder() {
     for answer in answers {
         assert_eq!(
             answer.blocking_recv().unwrap().unwrap().reply,
-            Reply::Answered(Value::Null)
+            RequestReply::Fresh(Reply::Answered(Value::Null))
         );
     }
     server.shutdown();
@@ -633,7 +637,7 @@ fn shutdown_syncs_after_runs_together_before_exiting() {
     server.complete.send(true).unwrap();
     assert_eq!(
         answer.blocking_recv().unwrap().unwrap().reply,
-        Reply::Answered(Value::Null)
+        RequestReply::Fresh(Reply::Answered(Value::Null))
     );
     server.done.recv_timeout(WAIT).unwrap().unwrap();
 }
@@ -688,7 +692,7 @@ fn callback_sync_advances_release_for_the_callback_and_reads() {
         assert_eq!(caller.join().unwrap(), Ok(2));
         assert_eq!(
             read.blocking_recv().unwrap().unwrap().reply,
-            Reply::Answered(Value::Bool(true))
+            RequestReply::Fresh(Reply::Answered(Value::Bool(true)))
         );
     });
 }
@@ -724,7 +728,7 @@ fn reads_use_the_clock_without_calling_the_seed_source() {
     let read = server.submit("get");
     assert_eq!(
         read.blocking_recv().unwrap().unwrap().reply,
-        Reply::Answered(Value::Bool(false))
+        RequestReply::Fresh(Reply::Answered(Value::Bool(false)))
     );
     server.shutdown();
     server.done.recv_timeout(WAIT).unwrap().unwrap();
@@ -756,7 +760,10 @@ fn reader_panic_fails_pending_answers_and_stops_the_server() {
 fn a_reader_cannot_wait_on_writer_handles() {
     let mut server = Server::start();
     let reply = server.submit("reenter").blocking_recv().unwrap().unwrap();
-    assert_eq!(reply.reply, Reply::Answered(Value::Null));
+    assert_eq!(
+        reply.reply,
+        RequestReply::Fresh(Reply::Answered(Value::Null))
+    );
     server.shutdown();
     server.done.recv_timeout(WAIT).unwrap().unwrap();
 }
@@ -772,6 +779,7 @@ fn a_reader_error_fails_pending_answers_and_stops_the_server() {
         .0
         .submit(
             RequestWork {
+                key: None,
                 request: &App::requests()[0],
                 input: Value::Null,
                 reply,
@@ -809,11 +817,11 @@ fn committed_error_waits_until_transitive_after_runs_are_durable() {
     server.complete.send(true).unwrap();
     assert_eq!(
         parent.blocking_recv().unwrap().unwrap().reply,
-        Reply::CommittedError("Deferred")
+        RequestReply::Fresh(Reply::CommittedError("Deferred"))
     );
     assert_eq!(
         server.submit("get").blocking_recv().unwrap().unwrap().reply,
-        Reply::Answered(Value::Bool(true))
+        RequestReply::Fresh(Reply::Answered(Value::Bool(true)))
     );
     server.shutdown();
     server.done.recv_timeout(WAIT).unwrap().unwrap();
@@ -844,7 +852,7 @@ fn writer_callback_waits_until_transitive_after_runs_are_durable() {
         );
         assert_eq!(
             server.submit("get").blocking_recv().unwrap().unwrap().reply,
-            Reply::Answered(Value::Bool(true))
+            RequestReply::Fresh(Reply::Answered(Value::Bool(true)))
         );
     });
     server.shutdown();

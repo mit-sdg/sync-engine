@@ -1,6 +1,6 @@
 editPost at /posts/edit
   errors: ["BadInput", "Unauthorized", "PostNotFound", "NotFound", "Forbidden"]
-  input: Row([("session", Text), ("post", Identity(["Posting.Posts"])), ("content", Text)])
+  input: Row([("session", Credential(Text)), ("post", Identity(["Posting.Posts"])), ("content", Text)])
   answer: Row([("post", Identity(["Posting.Posts"]))])
   writes: true
 forItem at /threads/forItem

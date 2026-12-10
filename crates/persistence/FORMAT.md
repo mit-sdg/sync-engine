@@ -163,6 +163,19 @@ stores historical values `{"reaction":name,"payload":{…},"error":text,
 reaction's code. The unsigned `now` and `seed` use the stored-value
 integer encoding. The failed rows use identities from `$after.pending`.
 
+The reserved owned set `$requesting.records` stores keyed write outcomes.
+Its rows are objects with `hash` and `fingerprint` (lowercase SHA-256 hex),
+`issued` and `made` (unsigned milliseconds), and `outcome`. The outcome
+is one of `{"answer":text}`, where the text is the encoded wire JSON
+answer, or `{"error":code}` for a commit error. The fingerprint binds the
+secret request key, address and canonical decoded input. The raw key is
+never stored.
+The optional singleton `$requesting.prunedThrough` stores the greatest
+pruned issue time as an unsigned integer. A lookup miss at or below this
+time stays expired across retention changes. Both blocks use the version 5
+change encoding. Existing version 5 stores acquire these blocks through
+the normal schema transition.
+
 ## Publication and recovery
 
 New files use mode 0600 and a newly created data directory uses 0700,

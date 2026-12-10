@@ -1131,6 +1131,7 @@ const routes = {
     path: "/api/setup/register-admin",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Conflict"]: 409, ["InvalidBody"]: 400, ["UsernameInvalidLength"]: 400, ["UsernameInvalidChars"]: 400, ["PasswordInvalidLength"]: 400, ["UsernameTaken"]: 409, ["VerifierUnavailable"]: 500, ["ProfileAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/auth/login"]: {
@@ -1143,6 +1144,7 @@ const routes = {
     path: "/api/auth/logout",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["SessionNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["ok", "boolean"]]],
   },
   ["/auth/me"]: {
@@ -1159,18 +1161,21 @@ const routes = {
     path: "/api/auth/changePassword",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["UserNotFound"]: 404, ["InvalidCredentials"]: 401, ["PasswordInvalidLength"]: 400, ["VerifierUnavailable"]: 500 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/bookmarks/save"]: {
     path: "/api/bookmarks/save",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["BookmarkAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["bookmark", ["identity", ["Bookmarking.Bookmarks"]]]]],
   },
   ["/bookmarks/unsave"]: {
     path: "/api/bookmarks/unsave",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["BookmarkNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["bookmark", ["identity", ["Bookmarking.Bookmarks"]]]]],
   },
   ["/bookmarks/list"]: {
@@ -1187,24 +1192,28 @@ const routes = {
     path: "/api/categories/create",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["CategoryAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["category", ["identity", ["Categorizing.Categories"]]]]],
   },
   ["/categories/delete"]: {
     path: "/api/categories/delete",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["CategoryNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["category", ["identity", ["Categorizing.Categories"]]]]],
   },
   ["/categories/assign"]: {
     path: "/api/categories/assign",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["CategoryNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/categories/unassign"]: {
     path: "/api/categories/unassign",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemNotCategorized"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/categories/list"]: {
@@ -1256,18 +1265,21 @@ const routes = {
     path: "/api/trash/trash",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemAlreadyTrashed"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/restore"]: {
     path: "/api/trash/restore",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["ItemNotTrashed"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/purge"]: {
     path: "/api/trash/purge",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["ItemNotTrashed"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/trash/list"]: {
@@ -1289,12 +1301,14 @@ const routes = {
     path: "/api/locks/lock",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["TargetAlreadyLocked"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]],
   },
   ["/locks/unlock"]: {
     path: "/api/locks/unlock",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["TargetNotLocked"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["target", ["identity", ["Conversing.Conversations", "Posting.Posts"]]]]],
   },
   ["/locks/list"]: {
@@ -1311,12 +1325,14 @@ const routes = {
     path: "/api/flags/raise",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["FlagAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["flag", ["identity", ["Flagging.Flags"]]]]],
   },
   ["/flags/resolve"]: {
     path: "/api/flags/resolve",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ValidationFailed"]: 400, ["FlagNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/flags/open"]: {
@@ -1348,36 +1364,42 @@ const routes = {
     path: "/api/notifications/markRead",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotificationNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["notification", ["identity", ["Notifying.Notifications"]]]]],
   },
   ["/notifications/markAllRead"]: {
     path: "/api/notifications/markAllRead",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["recipient", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/notifications/dismiss"]: {
     path: "/api/notifications/dismiss",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotificationNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["notification", ["identity", ["Notifying.Notifications"]]]]],
   },
   ["/pins/pin"]: {
     path: "/api/pins/pin",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemAlreadyPinned"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/unpin"]: {
     path: "/api/pins/unpin",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemNotPinned"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/setPriority"]: {
     path: "/api/pins/setPriority",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["NotFound"]: 404, ["ItemNotPinned"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["pin", ["identity", ["Pinning.Pins"]]]]],
   },
   ["/pins/forScope"]: {
@@ -1404,12 +1426,14 @@ const routes = {
     path: "/api/posts/edit",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["PostNotFound"]: 404, ["NotFound"]: 404, ["Forbidden"]: 403 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["/posts/delete"]: {
     path: "/api/posts/delete",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["PostNotFound"]: 404, ["NotFound"]: 404, ["Forbidden"]: 403, ["PostHasReplies"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]]]],
   },
   ["/profiles/get"]: {
@@ -1421,18 +1445,21 @@ const routes = {
     path: "/api/profiles/setDisplayName",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ProfileNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/profiles/setBio"]: {
     path: "/api/profiles/setBio",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ProfileNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/profiles/setAvatar"]: {
     path: "/api/profiles/setAvatar",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ProfileNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
   ["/users/search"]: {
@@ -1449,12 +1476,14 @@ const routes = {
     path: "/api/reactions/add",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["ReactionAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["reaction", ["identity", ["Reacting.Reactions"]]]]],
   },
   ["/reactions/remove"]: {
     path: "/api/reactions/remove",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["ReactionNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["ok", "boolean"]]],
   },
   ["/reactions/forTarget"]: {
@@ -1466,12 +1495,14 @@ const routes = {
     path: "/api/resolutions/accept",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["Forbidden"]: 403 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["resolution", ["identity", ["Posting.Posts"]]]]],
   },
   ["/resolutions/clear"]: {
     path: "/api/resolutions/clear",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["Forbidden"]: 403, ["ResolutionNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["question", ["identity", ["Posting.Posts"]]]]],
   },
   ["/resolutions/get"]: {
@@ -1518,18 +1549,21 @@ const routes = {
     path: "/api/roles/define",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["RoleAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["role", ["identity", ["Roling.Roles"]]]]],
   },
   ["/roles/grant"]: {
     path: "/api/roles/grant",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["RoleNotFound"]: 404, ["GrantAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["grant", ["identity", ["Roling.Grants"]]]]],
   },
   ["/roles/revoke"]: {
     path: "/api/roles/revoke",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Forbidden"]: 403, ["GrantNotFound"]: 404 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["grant", ["identity", ["Roling.Grants"]]]]],
   },
   ["/roles/forUser"]: {
@@ -1556,12 +1590,14 @@ const routes = {
     path: "/api/subscriptions/subscribe",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["AlreadySubscribed"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["subscription", ["identity", ["Subscribing.Subscriptions"]]]]],
   },
   ["/subscriptions/unsubscribe"]: {
     path: "/api/subscriptions/unsubscribe",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["NotSubscribed"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["subscription", ["identity", ["Subscribing.Subscriptions"]]]]],
   },
   ["/subscriptions/mine"]: {
@@ -1583,18 +1619,21 @@ const routes = {
     path: "/api/tags/create",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["TagAlreadyExists"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["tag", ["identity", ["Tagging.Tags"]]]]],
   },
   ["/tags/add"]: {
     path: "/api/tags/add",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["TagNotFound"]: 404, ["TagAlreadyApplied"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/tags/remove"]: {
     path: "/api/tags/remove",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["NotFound"]: 404, ["TagNotApplied"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["target", ["identity", ["Posting.Posts"]]]]],
   },
   ["/tags/targets"]: {
@@ -1621,12 +1660,14 @@ const routes = {
     path: "/api/threads/create",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ItemAlreadyInConversation"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]], ["conversation", ["identity", ["Conversing.Conversations"]]], ["node", ["identity", ["Conversing.Nodes"]]]]],
   },
   ["/threads/reply"]: {
     path: "/api/threads/reply",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ParentNodeNotFound"]: 404, ["Forbidden"]: 403, ["ItemAlreadyInConversation"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["post", ["identity", ["Posting.Posts"]]], ["node", ["identity", ["Conversing.Nodes"]]]]],
   },
   ["/threads/forItem"]: {
@@ -1648,12 +1689,14 @@ const routes = {
     path: "/api/unread/markSeen",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["ItemNotRegistered"]: 409, ["ItemAlreadySeen"]: 409 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["item", ["identity", ["Posting.Posts"]]]]],
   },
   ["/unread/markAllSeen"]: {
     path: "/api/unread/markAllSeen",
     errors: { ["BadInput"]: 400, ["Unauthorized"]: 401 },
     writes: true,
+    requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],
   },
 } as const;
@@ -1668,16 +1711,20 @@ const httpErrors = {
   PayloadTooLarge: 413,
   UnsupportedMediaType: 415,
   Unavailable: 503,
+  RequestKeyInvalid: 400,
+  RequestKeyExpired: 409,
+  RequestKeyReused: 409,
 } as const;
 
-/** After sending a write, NetworkError or InvalidResponse can leave its outcome
- * unknown. Check what happened before retrying. */
+/** NetworkError and InvalidResponse can leave a write's outcome unknown.
+ * Retry with the original key. After RequestKeyExpired, check what happened
+ * before sending the write with a new key. */
 export type ClientError = keyof typeof httpErrors
   | "InvalidInput" | "NetworkError" | "InvalidResponse";
 
 export type Result<Value, ErrorCode extends string> =
-  | { ok: true; value: Value }
-  | { ok: false; error: ErrorCode | ClientError; committed?: true; trace?: string; status?: number };
+  | { ok: true; value: Value; replayed?: true }
+  | { ok: false; error: ErrorCode | ClientError; committed?: true; replayed?: true; trace?: string; status?: number; requestKey?: string };
 
 export type ClientOptions = {
   /** Server origin or proxy prefix. The app's contract path is appended. */
@@ -1686,12 +1733,12 @@ export type ClientOptions = {
 };
 
 type CallArgs = {
-  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined];
+  [Address in keyof Requests]: [address: Address, input: Requests[Address]["input"], signal?: AbortSignal | undefined, requestKey?: string];
 }[keyof Requests];
 
 type RequestMethods = {
   [Address in keyof Requests]: (
-    input: Requests[Address]["input"], signal?: AbortSignal,
+    input: Requests[Address]["input"], signal?: AbortSignal, requestKey?: string,
   ) => Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>>;
 };
 
@@ -1699,6 +1746,7 @@ type Route = {
   path: string;
   errors: Readonly<Partial<Record<string, number>>>;
   writes?: true;
+  requestKey?: true;
   committedErrors?: readonly string[];
   answer: Shape;
 };
@@ -1831,9 +1879,10 @@ function hasValidWireTokens(text: string): boolean {
 }
 
 function responseError<Code extends string>(
-  status: number, data: unknown, route: Route,
+  invalid: { ok: false; error: "InvalidResponse"; status: number; requestKey?: string },
+  data: unknown, route: Route, replayed: boolean,
 ): Extract<Result<never, Code>, { ok: false }> {
-  const invalid = { ok: false, error: "InvalidResponse", status } as const;
+  const { status } = invalid;
   if (!isObject(data) || !Object.hasOwn(data, "error") || typeof data.error !== "string"
     || Object.keys(data).some((key) => !["error", "committed", "trace", "at"].includes(key))) {
     return invalid;
@@ -1841,8 +1890,9 @@ function responseError<Code extends string>(
 
   const { error, committed, trace, at } = data;
   if (committed !== undefined && (committed !== true || !route.writes)) return invalid;
-  if (error === "InternalError") {
-    if (status !== 500 || at !== undefined || typeof trace !== "string") return invalid;
+  if (replayed && !committed) return invalid;
+  if (error === "InternalError" && (trace !== undefined || !committed)) {
+    if (status !== 500 || replayed || at !== undefined || typeof trace !== "string") return invalid;
     const id = /^(http-)?(0|[1-9][0-9]{0,19})$/.exec(trace);
     if (id === null || (id[2].length === 20 && id[2] > "18446744073709551615")
       || (committed && id[1] === undefined)) return invalid;
@@ -1856,15 +1906,21 @@ function responseError<Code extends string>(
     || (at !== undefined && (error !== "BadInput" || !transport || committed || typeof at !== "string"))) {
     return invalid;
   }
-  return { ok: false, error: error as Code | ClientError, ...(committed ? { committed } : {}) };
+  return { ok: false, error: error as Code | ClientError, ...(committed ? { committed } : {}), ...(replayed ? { replayed: true as const } : {}) };
+}
+
+/** Makes a key to store with an offline write before its first send. */
+export function createRequestKey(): string {
+  const random = crypto.getRandomValues(new Uint8Array(16));
+  return Date.now() + "." + Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function createClient({ baseUrl = "", credentials = "same-origin" }: ClientOptions = {}) {
   const base = baseUrl.replace(/\/+$/, "");
 
   async function call<Address extends keyof Requests>(
-    ...args: [address: Address, input: unknown, signal?: AbortSignal | undefined]
-      & Extract<CallArgs, [NoInfer<Address>, unknown, (AbortSignal | undefined)?]>
+    ...args: [address: Address, input: unknown, signal?: AbortSignal | undefined, requestKey?: string]
+      & Extract<CallArgs, [NoInfer<Address>, unknown, (AbortSignal | undefined)?, string?]>
   ): Promise<Result<Requests[Address]["answer"], Requests[Address]["error"]>> {
     const address = args[0];
     if (!Object.hasOwn(routes, address)) return { ok: false, error: "InvalidInput" };
@@ -1883,35 +1939,50 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
     }
     if (body === undefined) return { ok: false, error: "InvalidInput" };
 
-    let response: Response;
-    let bytes: ArrayBuffer;
-    try {
-      response = await fetch(base + route.path, {
-        method: "POST",
-        credentials,
-        headers: { "Content-Type": "application/json" },
-        redirect: "error",
-        signal: args[2] ?? null,
-        body,
-      });
-      bytes = await response.arrayBuffer();
-    } catch {
-      return { ok: false, error: "NetworkError" };
+    if (args[3] !== undefined && route.writes && !route.requestKey) {
+      return { ok: false, error: "RequestKeyInvalid" };
     }
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const requestKey = route.requestKey ? args[3] ?? createRequestKey() : undefined;
+    if (requestKey !== undefined) headers["Idempotency-Key"] = requestKey;
+    const retry = requestKey === undefined ? {} : { requestKey };
 
-    const invalid = { ok: false, error: "InvalidResponse", status: response.status } as const;
+    let received: { response: Response; bytes: ArrayBuffer } | undefined;
+    for (let attempt = 0; attempt < (route.requestKey ? 3 : 1); attempt++) {
+      try {
+        const response = await fetch(base + route.path, {
+          method: "POST",
+          credentials,
+          headers,
+          redirect: "error",
+          signal: args[2] ?? null,
+          body,
+        });
+        received = { response, bytes: await response.arrayBuffer() };
+        break;
+      } catch {
+        if (args[2]?.aborted) break;
+      }
+    }
+    if (!received) return { ok: false, error: "NetworkError", ...retry };
+    const { response, bytes } = received;
+
+    const invalid = { ok: false, error: "InvalidResponse", status: response.status, ...retry } as const;
     const mediaType = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
     if (mediaType !== "application/json") return invalid;
+    const replay = response.headers.get("Idempotent-Replayed");
+    if (replay !== null && (replay !== "true" || !route.requestKey)) return invalid;
+    const replayed = replay === "true";
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       const data: unknown = JSON.parse(text);
       if (!hasValidWireTokens(text)) return invalid;
       if (response.status === 200) {
         return matchesShape(data, route.answer)
-          ? { ok: true, value: data as Requests[Address]["answer"] }
+          ? { ok: true, value: data as Requests[Address]["answer"], ...(replayed ? { replayed: true } : {}) }
           : invalid;
       }
-      return responseError<Requests[Address]["error"]>(response.status, data, route);
+      return responseError<Requests[Address]["error"]>(invalid, data, route, replayed);
     } catch {
       return invalid;
     }
@@ -1920,7 +1991,7 @@ export function createClient({ baseUrl = "", credentials = "same-origin" }: Clie
   const requests = Object.fromEntries(
     (Object.keys(routes) as (keyof Requests)[]).map((address) => [
       address,
-      (input: unknown, signal?: AbortSignal) => call(...([address, input, signal] as CallArgs)),
+      (input: unknown, signal?: AbortSignal, requestKey?: string) => call(...([address, input, signal, requestKey] as CallArgs)),
     ]),
   ) as RequestMethods;
   return { call, requests };

@@ -31,6 +31,15 @@ pub enum RequestEnd<T, E> {
     CommitError(E),
 }
 
+impl<T, E> RequestEnd<T, E> {
+    pub fn map_answer<U>(self, encode: impl FnOnce(T) -> U) -> RequestEnd<U, E> {
+        match self {
+            Self::Answer(value) => RequestEnd::Answer(encode(value)),
+            Self::CommitError(error) => RequestEnd::CommitError(error),
+        }
+    }
+}
+
 /// A request's reply after the flow has ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply<T, E> {

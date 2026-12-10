@@ -15,7 +15,8 @@ use std::{
 };
 
 use engine::{
-    Code, CommitMode, EntropyUnavailable, Fault, Reply, Request, Served, application::AfterOutcome,
+    Code, CommitMode, EntropyUnavailable, Fault, Reply, Request, RequestReply, Served,
+    application::{AfterOutcome, RequestKey},
     wire::Value,
 };
 use tokio::{
@@ -42,6 +43,7 @@ enum Work<A: 'static> {
 struct RequestWork<A: 'static> {
     pub request: &'static Request<A>,
     pub input: Value,
+    key: Option<KeyInput>,
     pub reply: oneshot::Sender<Option<Finished>>,
     pub delivery: Delivery,
     pub progress: Arc<Progress>,
@@ -72,8 +74,15 @@ pub(crate) enum DispatchError {
     UnknownCommit,
 }
 
+pub(crate) struct KeyInput {
+    pub text: String,
+    pub retention: u64,
+    pub session_field: Option<&'static str>,
+    pub missing_session: bool,
+}
+
 pub(crate) struct Finished {
-    pub reply: Reply<Value, Code>,
+    pub reply: RequestReply,
     pub now: u64,
 }
 
@@ -323,6 +332,7 @@ impl<A> WriterHandle<A> {
             request,
             input,
             reply,
+            key: None,
             delivery: Delivery::Driver(delivery),
             progress: Arc::new(Progress::default()),
         };
@@ -339,7 +349,10 @@ impl<A> WriterHandle<A> {
         receive
             .blocking_recv()
             .map_err(|_| RunError::Stopped)?
-            .map(|finished| finished.reply)
+            .and_then(|finished| match finished.reply {
+                RequestReply::Fresh(reply) => Some(reply),
+                RequestReply::Replayed(_) => None,
+            })
             .ok_or(RunError::Unavailable)
     }
 
@@ -347,6 +360,7 @@ impl<A> WriterHandle<A> {
         &self,
         request: &'static Request<A>,
         input: Value,
+        key: Option<KeyInput>,
         deadline: Instant,
     ) -> Result<Finished, DispatchError> {
         let (reply, receive) = oneshot::channel();
@@ -355,6 +369,7 @@ impl<A> WriterHandle<A> {
             request,
             input,
             reply,
+            key,
             delivery: Delivery::Http(deadline),
             progress: Arc::clone(&progress),
         };
@@ -567,7 +582,7 @@ impl<A: Served> Workers<'_, A> {
             if self.release.failed() {
                 return Err(ServeError::WriterStopped);
             }
-            let (answer, barrier) = match work {
+            let (answer, barrier, replayed) = match work {
                 Work::Request(work) => {
                     if !work.ready(self.release) {
                         let _ = work.reply.send(None);
@@ -581,11 +596,33 @@ impl<A: Served> Workers<'_, A> {
                     let (now, seed) = self.next(app.committed_now())?;
                     let before = app.sequences();
                     let reply = catch_unwind(AssertUnwindSafe(|| {
-                        work.request.run(&mut app, now, seed, &work.input)
+                        if let Some(key) = &work.key {
+                            match RequestKey::parse(
+                                &key.text,
+                                now,
+                                key.retention,
+                                key.session_field,
+                                key.missing_session,
+                            ) {
+                                Ok(key) => {
+                                    work.request
+                                        .run_keyed(&mut app, (now, seed), &work.input, key)
+                                }
+                                Err(code) => RequestReply::Fresh(Reply::Failed(code)),
+                            }
+                        } else {
+                            RequestReply::Fresh(work.request.run(&mut app, now, seed, &work.input))
+                        }
                     }));
                     let sequences = app.sequences();
                     if sequences.committed > before.committed
-                        || matches!(reply, Ok(Reply::Answered(_) | Reply::CommittedError(_)))
+                        || matches!(
+                            reply,
+                            Ok(
+                                RequestReply::Fresh(Reply::Answered(_) | Reply::CommittedError(_))
+                                    | RequestReply::Replayed(_)
+                            )
+                        )
                     {
                         let _ = work.progress.commit.set(sequences.committed);
                     }
@@ -596,7 +633,8 @@ impl<A: Served> Workers<'_, A> {
                     let reply = reply.unwrap_or_else(|panic| resume_unwind(panic));
                     check_stopped(&*app, |message| self.log.write(message))?;
                     drop(app);
-                    (work.answer(reply, now, seed, self.log), false)
+                    let replayed = matches!(reply, RequestReply::Replayed(_));
+                    (work.answer(reply, now, seed, self.log), false, replayed)
                 }
                 Work::Local(work) => {
                     self.sync(&mut batch, false)?;
@@ -604,7 +642,7 @@ impl<A: Served> Workers<'_, A> {
                     let (now, seed) = self.next(app.committed_now())?;
                     let answer = work(&mut app, now, seed);
                     check_stopped(&*app, |message| self.log.write(message))?;
-                    (answer, true)
+                    (answer, true, false)
                 }
                 Work::Shared(work) => {
                     self.sync(&mut batch, false)?;
@@ -612,10 +650,12 @@ impl<A: Served> Workers<'_, A> {
                     let (now, seed) = self.next(app.committed_now())?;
                     let answer = work(&app, now, seed);
                     check_stopped(&*app, |message| self.log.write(message))?;
-                    (answer, false)
+                    (answer, false, false)
                 }
             };
-            self.drain(&mut batch)?;
+            if !replayed {
+                self.drain(&mut batch)?;
+            }
             let watermark = self.read()?.sequences().committed;
             self.release.register(watermark, answer);
             self.sync(&mut batch, !barrier && !queue.is_empty())?;
@@ -690,8 +730,8 @@ impl<A> RequestWork<A> {
         self.ready(release) && !self.progress.claimed.swap(true, Ordering::AcqRel)
     }
 
-    fn answer(self, reply: Reply<Value, Code>, now: u64, seed: u64, log: &Log) -> Answer {
-        if let Reply::Faulted(trace) = reply {
+    fn answer(self, reply: RequestReply, now: u64, seed: u64, log: &Log) -> Answer {
+        if let RequestReply::Fresh(Reply::Faulted(trace)) = reply {
             if matches!(self.delivery, Delivery::Driver(_)) {
                 log.write(format_args!(
                     "driver request address={:?} trace={} now={now} seed={seed}",

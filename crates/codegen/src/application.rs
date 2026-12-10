@@ -281,13 +281,19 @@ impl App<'_> {
         for i in &self.instances {
             let _ = writeln!(out, "{}: {}::State,", i.name, i.module);
         }
+        let has_writes = self.has_write_requests();
+        let requesting = if has_writes {
+            ", requesting: runtime::Requesting"
+        } else {
+            ""
+        };
         let cx_after = if self.has_after {
             ", after: &'a AfterQueue"
         } else {
             ""
         };
         let _ = writeln!(out, "}}\nstruct Cx<'a> {{ states: &'a States, concepts: &'a Concepts, wire: &'a WireCx{cx_after} }}
-            pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx, after: AfterQueue, traces: runtime::Traces }}");
+            pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx, after: AfterQueue, traces: runtime::Traces{requesting} }}");
         for i in &self.instances {
             let _ = writeln!(
                 out,
@@ -336,11 +342,19 @@ impl App<'_> {
             );
         }
         out.push_str("after.persist(&mut store, &mut wire)?;\n");
+        if has_writes {
+            out.push_str(
+                "let mut requesting = runtime::Requesting::new(&mut store, &mut wire)?;\n",
+            );
+        }
         self.types.kinds(out);
         out.push_str("if let Some(journal) = journal {\n");
         self.stored_kinds(out);
         out.push_str("store = store.open_journal(journal, &wire, Self::schema_description(), &aliases.stored_names())?;
         }\n");
+        if has_writes {
+            out.push_str("requesting.restore_index(&store)?;\n");
+        }
         if !self.program.graph.started.is_empty() {
             let after = if self.has_after {
                 ", after: &after"
@@ -361,7 +375,8 @@ impl App<'_> {
         out.push_str("| {\n");
         self.dispatch_reactions("startup", &self.program.graph.started, None, out);
         out.push_str("Ok(())\n}).map_err(|error| match error { Failure::Fault(fault) => fault, Failure::Refused(code) => Fault::execution(code) })?;\n");
-        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire, after, traces: runtime::Traces::default() }})\n}}
+        let requesting = if has_writes { ", requesting" } else { "" };
+        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire, after, traces: runtime::Traces::default(){requesting} }})\n}}
             pub fn wire(&self) -> &WireCx {{ &self.wire }}
             pub fn trace(&self, id: TraceId) -> Option<Fault> {{ self.traces.get(id) }}
             pub fn snapshot(&self) -> Result<Snapshot, LoadError> {{ self.store.snapshot(&self.wire) }}
@@ -391,6 +406,9 @@ impl App<'_> {
         out.push_str(
             "runtime::AfterQueue::<AfterRun>::describe(&mut schema, AfterRun::describe());\n",
         );
+        if has_writes {
+            out.push_str("runtime::Requesting::describe(&mut schema);\n");
+        }
         out.push_str("schema\n}\n}");
     }
 }
@@ -432,14 +450,41 @@ impl App<'_> {
                     let cx = {context};
                     let result = {execution} |flow| {{
                         let result = run(&cx, flow, input);
-                        match runtime::request_end(flow, result)? {{
-                            RequestEnd::Answer(value) => Ok(RequestEnd::Answer(answer(value, cx.wire, flow))),
-                            RequestEnd::CommitError(code) => Ok(RequestEnd::CommitError(code)),
-                        }}
+                        runtime::request_end(flow, result)
+                            .map(|end| end.map_answer(|value| answer(value, cx.wire, flow)))
                     }});
                     Reply::from_flow(result, |fault| self.traces.record(fault, {trace}))
                 }}
             }}", ty = if path == "write" { "Write" } else { "Read" });
+        }
+        if self.has_write_requests() {
+            let _ = writeln!(out, "impl App {{
+                fn run_keyed_request<I: Wire, A: Wire>(
+                    &mut self, (name, address): (&str, &str), (now, seed): (u64, u64),
+                    input: &Value, key: runtime::RequestKey, run: WriteRequest<I, A>,
+                ) -> ::engine::RequestReply {{
+                    use ::engine::RequestReply;
+                    if let Some(fault) = self.stopped().cloned() {{
+                        return RequestReply::Fresh(Reply::Faulted(self.traces.record(fault, now, seed)));
+                    }}
+                    let Ok(input) = I::decode(input, self.wire()) else {{
+                        return RequestReply::Fresh(Reply::Failed(\"BadInput\"));
+                    }};
+                    let fingerprint = match key.fingerprint(address, input.encode(self.wire()), &I::shape()) {{
+                        Ok(fingerprint) => fingerprint,
+                        Err(code) => return RequestReply::Fresh(Reply::Failed(code)),
+                    }};
+                    let cx = {context};
+                    match self.requesting.run(&mut self.store, name, (now, seed), key, fingerprint, |flow| {{
+                        let result = run(&cx, flow, input);
+                        runtime::request_end(flow, result)
+                            .map(|end| end.map_answer(|answer| runtime::encode_answer(answer, cx.wire, flow)))
+                    }}) {{
+                        runtime::KeyedEnd::Fresh(result) => RequestReply::Fresh(Reply::from_flow(result, |fault| self.traces.record(fault, now, seed))),
+                        runtime::KeyedEnd::Replayed(outcome) => RequestReply::Replayed(outcome),
+                    }}
+                }}
+            }}");
         }
         if self
             .program

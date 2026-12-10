@@ -28,6 +28,8 @@ mod drivers;
 mod parallel;
 #[path = "file_server/paused_sync.rs"]
 mod paused_sync;
+#[path = "file_server/request_keys.rs"]
+mod request_keys;
 #[path = "file_server/scale.rs"]
 mod scale;
 
@@ -79,7 +81,16 @@ impl Server {
     }
 
     fn spawn(scratch: &Scratch, limit: u64, verifier: Option<&str>, mode: OpenMode) -> Self {
-        let mut command = Self::command(scratch);
+        Self::launch(Self::command(scratch), scratch, limit, verifier, mode)
+    }
+
+    fn launch(
+        mut command: Command,
+        scratch: &Scratch,
+        limit: u64,
+        verifier: Option<&str>,
+        mode: OpenMode,
+    ) -> Self {
         command
             .env("FORUM_BIND", "127.0.0.1:0")
             .stdout(fs::File::create(scratch.0.join("listening")).unwrap())
@@ -199,6 +210,16 @@ impl Client {
         cookie: Option<&str>,
         body: Option<&Value>,
     ) -> Result<Response, HttpError> {
+        self.send_with_key(path, cookie, body, None)
+    }
+
+    fn send_with_key(
+        &self,
+        path: &str,
+        cookie: Option<&str>,
+        body: Option<&Value>,
+        key: Option<&str>,
+    ) -> Result<Response, HttpError> {
         self.runtime.block_on(async {
             tokio::time::timeout(TEST_DEADLINE, async {
                 let socket = TcpStream::connect(self.addr).await?;
@@ -212,6 +233,9 @@ impl Client {
                     .header(header::CONNECTION, "close");
                 if let Some(cookie) = cookie {
                     request = request.header(header::COOKIE, cookie);
+                }
+                if let Some(key) = key {
+                    request = request.header("Idempotency-Key", key);
                 }
                 let body = body.map_or_else(String::new, Value::to_string);
                 let request = request.body(Full::new(Bytes::from(body)))?;

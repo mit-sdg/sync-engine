@@ -106,7 +106,10 @@ fn samples(shape: &Shape) -> usize {
     match shape {
         Shape::Classification(variants) => variants.len(),
         Shape::OneOf(variants) => variants.iter().map(samples).sum(),
-        Shape::List(shape) | Shape::Set(shape) | Shape::Optional(shape) => samples(shape),
+        Shape::List(shape)
+        | Shape::Set(shape)
+        | Shape::Optional(shape)
+        | Shape::Credential(shape) => samples(shape),
         Shape::Nullable(shape) => samples(shape) + 1,
         Shape::Row(fields) => fields
             .iter()
@@ -132,7 +135,7 @@ fn sample(shape: &Shape, index: usize, field: &str) -> Value {
         Shape::Identity(_) => Value::String("Fixture.Rows~1".into()),
         Shape::Classification(variants) => Value::String(variants[index].into()),
         Shape::List(shape) | Shape::Set(shape) => Value::List(vec![sample(shape, index, field)]),
-        Shape::Optional(shape) => sample(shape, index, field),
+        Shape::Optional(shape) | Shape::Credential(shape) => sample(shape, index, field),
         Shape::Nullable(_) if index == 0 => Value::Null,
         Shape::Nullable(shape) => sample(shape, index - 1, field),
         Shape::Row(fields) => Value::Object(fields.iter()

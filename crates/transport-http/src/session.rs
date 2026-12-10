@@ -20,16 +20,24 @@ pub(crate) enum InputCookie {
 impl InputCookie {
     pub fn from_shape(shape: &Shape) -> Option<Self> {
         let missing = match shape {
+            Shape::Credential(inner) => return Self::from_shape(inner),
             Shape::Optional(_) => Self::Omit,
             Shape::Nullable(_) => Self::Null,
             _ => Self::Reject,
         };
-        matches!(required_shape(shape), Shape::Text).then_some(missing)
+        is_text(required_shape(shape)).then_some(missing)
     }
 }
 
+pub(crate) fn is_text(mut shape: &Shape) -> bool {
+    while let Shape::Credential(inner) = shape {
+        shape = inner;
+    }
+    matches!(shape, Shape::Text)
+}
+
 fn required_shape(mut shape: &Shape) -> &Shape {
-    while let Shape::Optional(inner) | Shape::Nullable(inner) = shape {
+    while let Shape::Optional(inner) | Shape::Nullable(inner) | Shape::Credential(inner) = shape {
         shape = inner;
     }
     shape

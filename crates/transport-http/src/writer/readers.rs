@@ -70,8 +70,9 @@ fn run<A: Served>(
         let now = workers.now(app.committed_now())?;
         let reply = read(&app, now, &work.input);
         drop(app);
-        workers
-            .release
-            .register(watermark, work.answer(reply, now, 0, workers.log));
+        workers.release.register(
+            watermark,
+            work.answer(RequestReply::Fresh(reply), now, 0, workers.log),
+        );
     }
 }

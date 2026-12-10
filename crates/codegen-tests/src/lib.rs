@@ -6,10 +6,10 @@
 )]
 
 macro_rules! wire_value {
-    ($($name:ident: $shape:ty),+ $(,)?) => {$(
+    ($($name:ident: $wire:ty $(=> $shape:expr)?),+ $(,)?) => {$(
         impl ::engine::wire::Wire for $name {
             fn shape() -> ::engine::wire::Shape {
-                <$shape as ::engine::wire::Wire>::shape()
+                wire_value!(@shape $wire $(=> $shape)?)
             }
 
             fn encode(&self, cx: &::engine::wire::WireCx) -> ::engine::wire::Value {
@@ -24,6 +24,8 @@ macro_rules! wire_value {
             }
         }
     )+};
+    (@shape $wire:ty => $shape:expr) => { $shape };
+    (@shape $wire:ty) => { <$wire as ::engine::wire::Wire>::shape() };
 }
 
 pub mod accounting;

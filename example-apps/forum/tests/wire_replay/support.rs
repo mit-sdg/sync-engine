@@ -53,7 +53,9 @@ pub(super) fn wire_shaped(json: &Json, shape: &Shape) -> Result<Value, String> {
         | (Json::Null, Shape::Null | Shape::Nullable(_))
         | (Json::Bool(_), Shape::Boolean)
         | (Json::String(_), Shape::Text) => Ok(wire(json)),
-        (_, Shape::Nullable(inner) | Shape::Optional(inner)) => wire_shaped(json, inner),
+        (_, Shape::Nullable(inner) | Shape::Optional(inner) | Shape::Credential(inner)) => {
+            wire_shaped(json, inner)
+        }
         (_, Shape::Integer | Shape::Time) => safe_integer(json)
             .filter(|number| *number >= 0 || *shape == Shape::Integer)
             .map(Value::Integer)

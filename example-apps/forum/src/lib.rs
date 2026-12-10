@@ -6,13 +6,13 @@
 )]
 
 macro_rules! text_values {
-    ($($name:ident),+ $(,)?) => {$(
+    ($($name:ident $(=> $shape:expr)?),+ $(,)?) => {$(
         #[derive(Clone, Debug, PartialEq, Eq, Hash)]
         pub struct $name(pub String);
 
         impl ::engine::wire::Wire for $name {
             fn shape() -> ::engine::wire::Shape {
-                ::engine::wire::Shape::Text
+                text_values!(@shape $($shape)?)
             }
 
             fn encode(&self, cx: &::engine::wire::WireCx) -> ::engine::wire::Value {
@@ -27,6 +27,8 @@ macro_rules! text_values {
             }
         }
     )+};
+    (@shape $shape:expr) => { $shape };
+    (@shape) => { ::engine::wire::Shape::Text };
 }
 
 pub mod authenticating;

@@ -3,7 +3,11 @@ use std::{
     time::Duration,
 };
 
-use engine::{Code, Reply, Served, wire::json};
+use engine::{
+    Code, Reply, RequestEnd, RequestReply, Served,
+    application::{REQUEST_KEY_EXPIRED, REQUEST_KEY_INVALID, REQUEST_KEY_REUSED},
+    wire::{Value, json},
+};
 use http_body_util::BodyExt;
 use hyper::{
     HeaderMap, Method, Request as HttpRequest, Response, StatusCode, Version,
@@ -18,7 +22,7 @@ use crate::{
     log::Log,
     response::{Answer, Body, RequestLog, Trace},
     session,
-    writer::{DispatchError, Finished},
+    writer::{DispatchError, Finished, KeyInput},
 };
 
 #[derive(Debug)]
@@ -40,6 +44,7 @@ pub(crate) struct Http<A: 'static> {
     pub body_limit: usize,
     pub json_value_limit: usize,
     pub body_timeout: Duration,
+    pub request_key_retention: u64,
     pub queue_timeout: Duration,
     pub writer: WriterHandle<A>,
     pub trace: AtomicU64,
@@ -154,21 +159,49 @@ impl<A: Served> Http<A> {
             return Ok(bad_input());
         };
         drop(bytes);
+        let key_header = header::HeaderName::from_static("idempotency-key");
+        let mut key = if route.request.writes() && headers.contains_key(&key_header) {
+            let text = one_header(headers, key_header).and_then(|value| value.to_str().ok());
+            match text {
+                Some(text) if route.takes_request_key() => Some(KeyInput {
+                    text: text.into(),
+                    retention: self.request_key_retention,
+                    session_field: self
+                        .session
+                        .as_ref()
+                        .filter(|_| route.session.is_some())
+                        .map(|binding| binding.input),
+                    missing_session: false,
+                }),
+                _ => return Ok(self.application_error(REQUEST_KEY_INVALID)),
+            }
+        } else {
+            None
+        };
         if let Some(binding) = &self.session
             && let Some(policy) = &route.session
             && let Err(code) = session::inject(binding, policy, headers, &mut input)
         {
-            return Ok(if code == "Unauthorized" {
-                Answer::error(StatusCode::UNAUTHORIZED, code, false)
-                    .cookie(self.clear_cookie(route))
-            } else {
-                bad_input()
-            });
+            match (code, &mut key, &mut input) {
+                ("Unauthorized", Some(key), Value::Object(fields)) => {
+                    key.missing_session = true;
+                    fields.push((binding.input.into(), Value::String(String::new())));
+                }
+                ("Unauthorized", _, _) => {
+                    return Ok(Answer::error(StatusCode::UNAUTHORIZED, code, false)
+                        .cookie(self.clear_cookie(route)));
+                }
+                _ => return Ok(bad_input()),
+            }
         }
         let Some(deadline) = time::Instant::now().checked_add(self.queue_timeout) else {
             return Ok(self.transport_fault(false));
         };
-        let finished = match self.writer.dispatch(route.request, input, deadline).await {
+        let finished = match self
+            .writer
+            .dispatch(route.request, input, key, deadline)
+            .await
+        {
             Ok(finished) => finished,
             Err(DispatchError::Admission(error)) => return Ok(self.unavailable(error)),
             Err(DispatchError::DurableCommit) => {
@@ -192,15 +225,24 @@ impl<A: Served> Http<A> {
     }
 
     fn render(&self, route: &Route<A>, finished: Finished) -> Answer {
+        let reply = match finished.reply {
+            RequestReply::Fresh(reply) => reply,
+            RequestReply::Replayed(RequestEnd::Answer(answer)) => {
+                return Answer::json(StatusCode::OK, answer).replayed();
+            }
+            RequestReply::Replayed(RequestEnd::CommitError(code)) => {
+                return Answer::error(self.contract.error_status(&code), code, true).replayed();
+            }
+        };
         let binding = self.session.as_ref();
         let writes = route.request.writes();
-        let cleared = match finished.reply {
+        let cleared = match reply {
             Reply::Answered(_) | Reply::CommittedError(_) | Reply::Failed("Unauthorized") => {
                 self.clear_cookie(route)
             }
             _ => None,
         };
-        let (answer, issued) = match finished.reply {
+        let (answer, issued) = match reply {
             Reply::Answered(mut value) => {
                 let mut cookie = None;
                 if let Some(binding) = binding
@@ -216,8 +258,11 @@ impl<A: Served> Http<A> {
                 };
                 (Answer::json(StatusCode::OK, bytes), cookie)
             }
-            Reply::Failed(code) => (self.application_error(code, false), None),
-            Reply::CommittedError(code) => (self.application_error(code, writes), None),
+            Reply::Failed(code) => (self.application_error(code), None),
+            Reply::CommittedError(code) => (
+                Answer::error(self.contract.error_status(code), code, writes),
+                None,
+            ),
             Reply::Faulted(trace) => (Answer::fault(Trace::Engine(trace), false), None),
         };
         answer.cookie(cleared.or(issued))
@@ -230,12 +275,14 @@ impl<A: Served> Http<A> {
             .and_then(|binding| session::clear(binding, self.credentials))
     }
 
-    fn application_error(&self, code: Code, committed: bool) -> Answer {
-        if code == "InternalError" {
-            self.transport_fault(committed)
-        } else {
-            Answer::error(self.contract.error_status(code), code, committed)
-        }
+    fn application_error(&self, code: Code) -> Answer {
+        let status = match code {
+            "InternalError" => return self.transport_fault(false),
+            REQUEST_KEY_INVALID => StatusCode::BAD_REQUEST,
+            REQUEST_KEY_EXPIRED | REQUEST_KEY_REUSED => StatusCode::CONFLICT,
+            _ => self.contract.error_status(code),
+        };
+        Answer::error(status, code, false)
     }
 
     fn transport_fault(&self, committed: bool) -> Answer {

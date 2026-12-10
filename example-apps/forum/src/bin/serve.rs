@@ -51,6 +51,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     settings.body_timeout = timeout("FORUM_BODY_TIMEOUT_MS", settings.body_timeout)?;
     settings.queue_timeout = timeout("FORUM_QUEUE_TIMEOUT_MS", settings.queue_timeout)?;
     settings.response_timeout = timeout("FORUM_RESPONSE_TIMEOUT_MS", settings.response_timeout)?;
+    settings.request_key_retention = timeout(
+        "FORUM_REQUEST_KEY_RETENTION_MS",
+        settings.request_key_retention,
+    )?;
     settings.commit_batch_writes =
         setting("FORUM_COMMIT_BATCH_WRITES", settings.commit_batch_writes)?;
     settings.commit_batch_age = timeout("FORUM_COMMIT_BATCH_MS", settings.commit_batch_age)?;

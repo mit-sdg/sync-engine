@@ -2,8 +2,13 @@
 
 mod after;
 pub(crate) use after::PENDING_AFTER;
+mod request_key;
 mod traces;
 pub use after::{AfterOutcome, AfterQueue, FailedAfter};
+pub use request_key::{
+    EXPIRED as REQUEST_KEY_EXPIRED, INVALID as REQUEST_KEY_INVALID, KeyedEnd,
+    REUSED as REQUEST_KEY_REUSED, RequestKey, Requesting,
+};
 pub use traces::Traces;
 
 use crate::{

@@ -22,7 +22,7 @@ fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
         let expired = Instant::now() - Duration::from_secs(1);
         assert!(matches!(
             handle
-                .dispatch(&App::requests()[0], Value::Null, expired)
+                .dispatch(&App::requests()[0], Value::Null, None, expired)
                 .await,
             Err(DispatchError::Admission(RunError::Unavailable))
         ));
@@ -41,12 +41,15 @@ fn deadline_cancels_queued_work_and_waits_for_claimed_work() {
         assert!(
             reply
                 .send(Some(Finished {
-                    reply: Reply::Answered(Value::Null),
+                    reply: RequestReply::Fresh(Reply::Answered(Value::Null)),
                     now: 0
                 }))
                 .is_ok()
         );
-        assert_eq!(waiting.await.unwrap().reply, Reply::Answered(Value::Null));
+        assert_eq!(
+            waiting.await.unwrap().reply,
+            RequestReply::Fresh(Reply::Answered(Value::Null))
+        );
     });
 }
 
@@ -73,6 +76,7 @@ fn a_fault_has_replay_inputs_even_when_its_sent_reply_is_dropped_unread() {
     }
     let (reply, receive) = oneshot::channel();
     let work = RequestWork {
+        key: None,
         request: &App::requests()[0],
         input: Value::Null,
         reply,

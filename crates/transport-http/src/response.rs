@@ -1,6 +1,3 @@
-use std::time::Instant;
-
-use engine::Code;
 use http_body_util::Full;
 use hyper::{
     Method, Response, StatusCode,
@@ -8,8 +5,11 @@ use hyper::{
     header::{self, HeaderValue},
 };
 use serde_json::json;
+use std::{borrow::Cow, time::Instant};
 
 use crate::log::Log;
+
+const REPLAYED: &str = "Idempotent-Replayed";
 
 pub(crate) type Body = Full<Bytes>;
 
@@ -29,7 +29,7 @@ impl Trace {
 
 pub(crate) struct Answer {
     response: Response<Body>,
-    code: Option<Code>,
+    code: Option<Cow<'static, str>>,
     trace: Option<Trace>,
 }
 
@@ -56,14 +56,14 @@ impl Answer {
             .insert(name, HeaderValue::from_static(value));
     }
 
-    pub fn error(status: StatusCode, code: Code, committed: bool) -> Self {
-        Self::error_envelope(status, code, committed, None)
+    pub fn error(status: StatusCode, code: impl Into<Cow<'static, str>>, committed: bool) -> Self {
+        Self::error_envelope(status, code.into(), committed, None)
     }
 
     pub fn fault(trace: Trace, committed: bool) -> Self {
         Self::error_envelope(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "InternalError",
+            "InternalError".into(),
             committed,
             Some(trace),
         )
@@ -71,7 +71,7 @@ impl Answer {
 
     fn error_envelope(
         status: StatusCode,
-        code: Code,
+        code: Cow<'static, str>,
         committed: bool,
         trace: Option<Trace>,
     ) -> Self {
@@ -91,6 +91,14 @@ impl Answer {
         answer
     }
 
+    pub fn replayed(mut self) -> Self {
+        self.header(
+            header::HeaderName::from_static("idempotent-replayed"),
+            "true",
+        );
+        self
+    }
+
     pub fn close(mut self) -> Self {
         self.header(header::CONNECTION, "close");
         self
@@ -108,7 +116,10 @@ impl Answer {
     pub fn preflight() -> Self {
         let mut answer = Self::new(StatusCode::NO_CONTENT, Bytes::new());
         answer.header(header::ACCESS_CONTROL_ALLOW_METHODS, "POST");
-        answer.header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type");
+        answer.header(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            "Content-Type, Idempotency-Key",
+        );
         answer
     }
 
@@ -116,6 +127,7 @@ impl Answer {
         self.header(header::CACHE_CONTROL, "private, no-store");
         self.header(header::VARY, "Origin");
         if let Some(origin) = origin {
+            self.header(header::ACCESS_CONTROL_EXPOSE_HEADERS, REPLAYED);
             self.response
                 .headers_mut()
                 .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
@@ -132,7 +144,7 @@ pub(crate) struct RequestLog<'a> {
     path: &'a str,
     start: Instant,
     status: u16,
-    code: Option<Code>,
+    code: Option<Cow<'static, str>>,
     trace: Option<Trace>,
 }
 
@@ -144,7 +156,7 @@ impl<'a> RequestLog<'a> {
             path: &path[..path.floor_char_boundary(256)],
             start: Instant::now(),
             status: 499,
-            code: Some("ClientClosed"),
+            code: Some("ClientClosed".into()),
             trace: None,
         }
     }
@@ -164,7 +176,7 @@ impl Drop for RequestLog<'_> {
             self.method,
             self.path,
             self.status,
-            self.code.unwrap_or("-"),
+            self.code.as_deref().unwrap_or("-"),
             self.start.elapsed().as_millis(),
         ));
     }

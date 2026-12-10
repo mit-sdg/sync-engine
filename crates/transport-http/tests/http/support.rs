@@ -167,6 +167,9 @@ macro_rules! request {
             $invoke,
         )
         .with_committed_errors(source.committed_errors)
+        .with_request_keys(|app, time, input, key| {
+            request($name).run_keyed(&mut app.app, time, input, key)
+        })
     }};
 }
 
@@ -630,6 +633,7 @@ pub struct Answered {
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: Json,
+    pub bytes: Bytes,
 }
 
 impl Answered {
@@ -676,6 +680,7 @@ pub async fn send(
         } else {
             serde_json::from_slice(&bytes).unwrap()
         },
+        bytes,
     }
 }
 

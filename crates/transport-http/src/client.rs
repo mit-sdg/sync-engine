@@ -56,6 +56,9 @@ pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError
         if request.writes() {
             routes.push_str("    writes: true,\n");
         }
+        if route.takes_request_key() {
+            routes.push_str("    requestKey: true,\n");
+        }
         if !request.committed_errors.is_empty() {
             let codes = request.committed_errors.iter().copied().map(literal);
             let _ = writeln!(routes, "    committedErrors: [{}],", join(codes, ", "));
@@ -176,6 +179,7 @@ impl Types {
                 format!("Array<{}>", self.render(item, position, indent, &[]))
             }
             Shape::Optional(inner) => self.render(inner, position, indent, &[]),
+            Shape::Credential(inner) => self.render(inner, position, indent, hidden),
             Shape::Nullable(inner) => {
                 format!("{} | null", self.render(inner, position, indent, &[]))
             }
@@ -232,6 +236,7 @@ fn answer_shape(shape: &Shape, hidden: &[&str]) -> String {
         Shape::Time => literal("time"),
         Shape::Decimal => literal("decimal"),
         Shape::Text => literal("text"),
+        Shape::Credential(inner) => answer_shape(inner, hidden),
         Shape::Identity(origins) | Shape::Classification(origins) => {
             let tag = if matches!(shape, Shape::Identity(_)) {
                 "identity"

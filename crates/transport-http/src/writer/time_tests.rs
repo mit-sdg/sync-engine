@@ -138,6 +138,7 @@ fn submit(writer: &WriterHandle<App>, name: &str) -> oneshot::Receiver<Option<Fi
         .unwrap();
     let (reply, receive) = oneshot::channel();
     let work = RequestWork {
+        key: None,
         request,
         input: Value::Null,
         reply,
@@ -157,7 +158,7 @@ fn submit(writer: &WriterHandle<App>, name: &str) -> oneshot::Receiver<Option<Fi
 
 fn int(finished: &Finished) -> u64 {
     match &finished.reply {
-        Reply::Answered(Value::Integer(n)) => u64::try_from(*n).unwrap(),
+        RequestReply::Fresh(Reply::Answered(Value::Integer(n))) => u64::try_from(*n).unwrap(),
         other => panic!("{other:?}"),
     }
 }
@@ -214,7 +215,8 @@ fn check_serialization_order(journal: MemoryJournal) {
                     (0..ROUNDS)
                         .map(|_| {
                             let f = submit(&writer, "get").blocking_recv().unwrap().unwrap();
-                            let Reply::Answered(Value::List(parts)) = &f.reply else {
+                            let RequestReply::Fresh(Reply::Answered(Value::List(parts))) = &f.reply
+                            else {
                                 panic!("{:?}", f.reply)
                             };
                             let [Value::Integer(watermark), Value::Integer(now)] = parts.as_slice()

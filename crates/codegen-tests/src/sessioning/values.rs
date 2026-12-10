@@ -5,6 +5,8 @@ pub struct Duration(pub u64);
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Token(pub String);
 
-wire_value!(Duration: u64, Token: String);
+use engine::wire::Shape;
+
+wire_value!(Duration: u64, Token: String => Shape::Credential(Box::new(Shape::Text)));
 
 pub use engine::Time;

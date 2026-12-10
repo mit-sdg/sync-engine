@@ -5,6 +5,13 @@ use composition::checked as c;
 use super::{App, expressions::Body, stem, types::field_names};
 
 impl App<'_> {
+    pub(super) fn has_write_requests(&self) -> bool {
+        self.program
+            .declarations
+            .iter()
+            .any(|d| matches!(&d.body, c::Body::Request(request) if request.writes))
+    }
+
     pub(super) fn render_requests(&self, out: &mut String) {
         let after = if self.has_after {
             "self.run_after_with(next)"
@@ -156,10 +163,17 @@ impl App<'_> {
                         let Ok(input) = {input}::decode(input, app.wire()) else {{ return Reply::Failed(\"BadInput\") }};
                         app.run_{path}_request({label}now, {seed_argument}input, request_{function}, runtime::encode_answer)
                     }},
-                ).with_committed_errors(&{committed_errors:?}),",
+                ).with_committed_errors(&{committed_errors:?})",
                 d.name,
                 app = if request.writes { "&mut App" } else { "&App" }
             );
+            if request.writes {
+                let _ = writeln!(registry,
+                    ".with_request_keys(|app, time, input, key| {{
+                        app.run_keyed_request(({label}{address:?}), time, input, key, request_{function})
+                    }})");
+            }
+            registry.push_str(",\n");
         }
         registry.push_str("]));\n");
         out.push_str(&registry);

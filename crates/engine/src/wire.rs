@@ -107,6 +107,8 @@ pub enum Shape {
     Integer,
     Decimal,
     Text,
+    /// A credential with its underlying wire shape.
+    Credential(Box<Shape>),
     /// Integer milliseconds.
     Time,
     /// Stable origin names. An empty slice leaves the kind to the wire context.
@@ -120,6 +122,20 @@ pub enum Shape {
     Row(Vec<(&'static str, Shape)>),
     Tuple(Vec<Shape>),
     OneOf(Vec<Shape>),
+}
+
+impl Shape {
+    pub fn contains_credential(&self) -> bool {
+        match self {
+            Self::Credential(_) => true,
+            Self::List(item) | Self::Set(item) | Self::Optional(item) | Self::Nullable(item) => {
+                item.contains_credential()
+            }
+            Self::Row(fields) => fields.iter().any(|(_, shape)| shape.contains_credential()),
+            Self::Tuple(items) | Self::OneOf(items) => items.iter().any(Self::contains_credential),
+            _ => false,
+        }
+    }
 }
 
 pub trait Wire: Sized {

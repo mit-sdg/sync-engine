@@ -12,6 +12,7 @@ struct PausedJournal {
     file: Box<dyn Journal>,
     marker: PathBuf,
     pending: bool,
+    durable: bool,
 }
 
 impl Journal for PausedJournal {
@@ -32,6 +33,9 @@ impl Journal for PausedJournal {
     ) -> Result<(), JournalError> {
         if commit.request == "replyToThread" {
             self.pending = true;
+            if self.durable {
+                self.file.append(sequence, schema, commit, checkpoint)?;
+            }
             Ok(())
         } else {
             self.file.append(sequence, schema, commit, checkpoint)
@@ -40,6 +44,9 @@ impl Journal for PausedJournal {
 
     fn sync(&mut self) -> Result<u64, JournalError> {
         if self.pending {
+            if self.durable {
+                self.file.sync()?;
+            }
             fs::write(&self.marker, []).unwrap();
             loop {
                 thread::park();
@@ -59,6 +66,7 @@ fn serve_with_paused_sync() {
     let Some(directory) = std::env::var_os("FORUM_PAUSED_SYNC_TEST").map(PathBuf::from) else {
         return;
     };
+    let durable = std::env::var_os("FORUM_PAUSED_SYNC_DURABLE").is_some();
     let file = persistence::open(directory.join("store"), OpenMode::Existing).unwrap();
     serve(
         move |now, seed, entropy| {
@@ -71,6 +79,7 @@ fn serve_with_paused_sync() {
                     file,
                     marker: directory.join("syncing"),
                     pending: false,
+                    durable,
                 })),
             )
         },
@@ -108,19 +117,7 @@ fn reads_survive_a_kill_during_sync() {
         .json;
     seed.kill();
 
-    let child = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--ignored",
-            "--exact",
-            "paused_sync::serve_with_paused_sync",
-            "--nocapture",
-        ])
-        .env("FORUM_PAUSED_SYNC_TEST", &scratch.0)
-        .stdout(fs::File::create(scratch.0.join("listening")).unwrap())
-        .stderr(fs::File::create(scratch.0.join("server.log")).unwrap())
-        .spawn()
-        .unwrap();
-    let mut server = Server { child };
+    let mut server = paused_server(&scratch, false);
     let client = server.ready(&scratch);
     let input = json!({"conversation": anchor["conversation"]});
     let escaped = thread::scope(|scope| {
@@ -176,5 +173,25 @@ fn reads_survive_a_kill_during_sync() {
             released, recovered,
             "released read exposed a write lost after SIGKILL"
         );
+    }
+}
+
+pub(super) fn paused_server(scratch: &Scratch, durable: bool) -> Server {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--ignored",
+            "--exact",
+            "paused_sync::serve_with_paused_sync",
+            "--nocapture",
+        ])
+        .env("FORUM_PAUSED_SYNC_TEST", &scratch.0)
+        .stdout(fs::File::create(scratch.0.join("listening")).unwrap())
+        .stderr(fs::File::create(scratch.0.join("server.log")).unwrap());
+    if durable {
+        command.env("FORUM_PAUSED_SYNC_DURABLE", "1");
+    }
+    Server {
+        child: command.spawn().unwrap(),
     }
 }

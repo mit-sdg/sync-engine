@@ -79,7 +79,7 @@ receives the same fault with `"committed": true` if its commit is durable.
 This includes a durable parent whose after runs could not finish. If its
 commit is still unsynced, the server closes the connection without an HTTP
 reply. The client reports a network error and the outcome is unknown.
-Check the outcome before retrying.
+Check the outcome before retrying a write sent without a key.
 
 Deploy behind a TLS-terminating proxy. Set
 `public_origin` to the browser-facing origin and list any additional
@@ -89,9 +89,9 @@ Use `client_ts::<App>(&contract)` to generate `client.ts` from the same
 contract. In TypeScript, `createClient()` uses the page's origin and sends
 same-origin credentials by default. Pass `baseUrl` for a different server
 origin or proxy prefix, and `credentials: "include"` for cross-origin
-cookies. Call a request with `client.call(address, input, signal?)` or
-`client.requests[address](input, signal?)`. Both accept an optional
-`AbortSignal` and return a result with an `ok` tag. A successful payload
+cookies. Call a request with `client.call(address, input, signal?, requestKey?)` or
+`client.requests[address](input, signal?, requestKey?)`. Both return a result
+with an `ok` tag. A successful payload
 must match its declared answer fields, including unique set members and
 plain safe integers in the response text. Replies use `application/json`
 and valid UTF-8 with unique JSON field names. Successful replies use
@@ -101,9 +101,39 @@ can keep writes. A malformed payload or error envelope returns
 `InvalidResponse` with the HTTP `status`. Older clients also return
 `InvalidResponse` for error codes introduced in a later deploy. After
 sending a write, a `NetworkError` or `InvalidResponse` can leave its outcome
-unknown. Check the outcome before retrying.
+unknown. Keep the original key for another attempt.
 Integers use safe JSON numbers. Decimal answers use branded strings, and
 decimal inputs also accept safe integers.
+
+### Request keys
+
+The generated client makes an `Idempotency-Key` for each eligible write
+and makes at most three attempts on a network failure. A keyed call that
+ends with a `NetworkError` or `InvalidResponse` returns the key in
+`requestKey`. Pass that key with the original input to retry the same write.
+To store a queued write across reloads, save its key from `createRequestKey()` with the input
+before sending it and pass that key to every attempt. After
+`RequestKeyExpired`, check the outcome before creating a new key.
+
+The key is a bearer secret formatted as epoch milliseconds, a dot, and
+32 to 128 hexadecimal digits encoding 16 to 64 random bytes. The default
+retention window is 24 hours. Read requests ignore keys. Requests that
+return a credential type reject keys, including when the credential is
+returned in the JSON body. A wire type marks its shape with `Shape::Credential`.
+The engine compares the request address and decoded
+input, excluding the session cookie. A mismatched retry gets HTTP 409
+`RequestKeyReused`. Expired keys get HTTP 409 `RequestKeyExpired` and
+invalid keys get HTTP 400 `RequestKeyInvalid`.
+
+Replays send the original response body with the `Idempotent-Replayed: true`
+response header. A committed error still includes `"committed": true` in
+its body. The TypeScript client reads the header and adds `replayed: true`
+to its result. A replay leaves the client's session cookie alone.
+
+Serve generated clients against servers at least as new as the clients.
+Keep request-key support on every server while clients that use keys are
+active, including during rollbacks. A server that ignores request keys
+can execute a retried write again.
 
 Run the HTTP integration tests with `cargo test -p transport-http`. The
 client test requires Node with `npx` and Bun on `PATH`. It checks types with

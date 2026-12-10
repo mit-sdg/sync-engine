@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { createClient, type Decimal, type PostingPostsId } from "./client";
+import { createClient, createRequestKey, type Decimal, type PostingPostsId } from "./client";
 
 const jsonHeaders = { "Content-Type": "application/json" };
 const jsonText = (text: string) => new Response(text, { headers: jsonHeaders });
-const invalidResponse = (status: number) => ({ ok: false, error: "InvalidResponse", status });
+const invalidResponse = (status: number, requestKey?: string) => ({
+  ok: false, error: "InvalidResponse", status, ...(requestKey === undefined ? {} : { requestKey }),
+});
 
 async function checkWireResponses(post: PostingPostsId) {
   let response: Response;
@@ -13,7 +15,8 @@ async function checkWireResponses(post: PostingPostsId) {
     fetch: () => response,
   });
   const client = createClient({ baseUrl: responder.url.origin });
-  const publish = () => client.requests["/posts/publish"]({ post });
+  const publishKey = createRequestKey();
+  const publish = () => client.requests["/posts/publish"]({ post }, undefined, publishKey);
   const read = () => client.requests.readPost({ post });
   const decimals = () => client.requests.decimalSetAnswer({});
   const send = (body: string | Uint8Array, status = 200, contentType = "application/json") => {
@@ -22,9 +25,9 @@ async function checkWireResponses(post: PostingPostsId) {
   };
   try {
     send('{"publishedAt":1}', 202);
-    assert.deepEqual(await publish(), invalidResponse(202));
+    assert.deepEqual(await publish(), invalidResponse(202, publishKey));
     send('{"publishedAt":1}', 200, "text/plain");
-    assert.deepEqual(await publish(), invalidResponse(200));
+    assert.deepEqual(await publish(), invalidResponse(200, publishKey));
     send('{"error":"PostMissing"}', 404, "text/plain");
     assert.deepEqual(await read(), invalidResponse(404));
     send('{"publishedAt":1}', 200, "Application/JSON; charset=utf-8");
@@ -35,9 +38,9 @@ async function checkWireResponses(post: PostingPostsId) {
     ]));
     assert.deepEqual(await read(), invalidResponse(200));
     send('{"publishedAt":1,"publishedAt":2}');
-    assert.deepEqual(await publish(), invalidResponse(200));
+    assert.deepEqual(await publish(), invalidResponse(200, publishKey));
     send(String.raw`{"publishedAt":1,"extra":[{"field":0,"\u0066ield":1}]}`);
-    assert.deepEqual(await publish(), invalidResponse(200));
+    assert.deepEqual(await publish(), invalidResponse(200, publishKey));
     send('{"error":"BadInput","error":"PostMissing"}', 404);
     assert.deepEqual(await read(), invalidResponse(404));
     send('{"error":"AddedAfterDeploy"}', 409);
@@ -76,6 +79,8 @@ const deadline = setTimeout(() => {
 }, 10_000);
 
 let cookie: string | undefined;
+let loseAnswer = false;
+const seenKeys: (string | null)[] = [];
 
 // Bun fetch has no browser cookie jar. Carry the real response cookie to the next call.
 globalThis.fetch = async (url, init) => {
@@ -83,11 +88,17 @@ globalThis.fetch = async (url, init) => {
   assert.equal(init?.credentials, "include");
   const headers = new Headers(init?.headers);
   if (cookie) headers.set("Cookie", cookie);
+  seenKeys.push(headers.get("Idempotency-Key"));
   const response = await originalFetch(url, { ...init, headers });
   const issued = response.headers.get("Set-Cookie");
   if (issued) {
     assert.match(issued, /^__Host-blog=/);
     cookie = /; Max-Age=0;/.test(issued) ? undefined : issued.split(";")[0];
+  }
+  if (loseAnswer) {
+    loseAnswer = false;
+    await response.arrayBuffer();
+    throw new TypeError("lost response");
   }
   return response;
 };
@@ -98,15 +109,20 @@ try {
 
   const registered = await client.call("register", { name: "ari" });
   assert(registered.ok);
+  assert.match(seenKeys.at(-1)!, /^\d+\.[a-f0-9]{32}$/);
   const { user } = registered.value;
   assert.deepEqual(await client.requests.beginSession({ subject: user }), {
     ok: true, value: { active: true },
   });
+  assert.equal(seenKeys.at(-1), null);
   assert(cookie);
   assert.deepEqual(await client.requests.sessionUser({}), { ok: true, value: { user } });
 
-  const created = await client.requests.createPost({ author: user, body: "The first post" });
-  assert(created.ok);
+  const key = createRequestKey();
+  loseAnswer = true;
+  const created = await client.requests.createPost({ author: user, body: "The first post" }, undefined, key);
+  assert(created.ok && created.replayed);
+  assert.deepEqual(seenKeys.slice(-2), [key, key]);
   const { post } = created.value;
   assert.deepEqual(await client.call("readPost", { post }), {
     ok: true, value: { author: null, body: "The first post" },
@@ -117,8 +133,13 @@ try {
   assert.deepEqual(await client.requests["/posts/publish"]({ post }), {
     ok: false, error: "AlreadyPublished",
   });
-  assert.deepEqual(await client.requests.rejectAfterEnqueue({ author: user, body: "Kept" }), {
+  const errorKey = createRequestKey();
+  const kept = { author: user, body: "Kept" };
+  assert.deepEqual(await client.requests.rejectAfterEnqueue(kept, undefined, errorKey), {
     ok: false, error: "DeliberateRejection", committed: true,
+  });
+  assert.deepEqual(await client.requests.rejectAfterEnqueue(kept, undefined, errorKey), {
+    ok: false, error: "DeliberateRejection", committed: true, replayed: true,
   });
   assert.deepEqual(await client.requests.postCount({}), { ok: true, value: 2 });
 
@@ -162,14 +183,15 @@ try {
   globalThis.fetch = async () => Response.json({ error: "BadInput", at: "/post" }, { status: 400 });
   assert.deepEqual(await client.requests.readPost({ post }), { ok: false, error: "BadInput" });
 
-  const publish = () => client.requests["/posts/publish"]({ post });
+  const publishKey = createRequestKey();
+  const publish = () => client.requests["/posts/publish"]({ post }, undefined, publishKey);
   for (const [status, error] of [
     [503, { error: "Unavailable", committed: true }],
     [409, { error: "AlreadyPublished", committed: true }],
     [500, { error: "InternalError", committed: true, trace: "1" }],
   ] as const) {
     globalThis.fetch = async () => Response.json(error, { status });
-    assert.deepEqual(await publish(), invalidResponse(status));
+    assert.deepEqual(await publish(), invalidResponse(status, publishKey));
   }
   globalThis.fetch = async () => Response.json(
     { error: "InternalError", committed: true, trace: "http-1" }, { status: 500 },
@@ -192,7 +214,7 @@ try {
   for (const body of [null, [], {}, { user: post }, { user: "Accounting.Users~0" },
     { user: "Accounting.Users~18446744073709551616" }]) {
     globalThis.fetch = async () => Response.json(body);
-    assert.deepEqual(await client.requests.register({ name: "ari" }), invalid);
+    assert.deepEqual(await client.requests.register({ name: "ari" }, undefined, key), invalidResponse(200, key));
   }
 
   for (const body of [9007199254740992, 1.5, "1"]) {
@@ -203,7 +225,7 @@ try {
     globalThis.fetch = async () => jsonText(text);
     assert.deepEqual(await client.requests.postCount({}), invalid);
     globalThis.fetch = async () => jsonText(`{"publishedAt":${text}}`);
-    assert.deepEqual(await client.requests["/posts/publish"]({ post }), invalid);
+    assert.deepEqual(await publish(), invalidResponse(200, publishKey));
   }
   for (const text of ["1e2", "-120.00e-1", "0e-99999", "90071992547409910e-1", "1.0", "01", "-01"]) {
     globalThis.fetch = async () => jsonText(text);
@@ -288,6 +310,22 @@ try {
   assert.equal(attempts, 0);
   assert.deepEqual(await client.requests.readPost({ post }), { ok: false, error: "NetworkError" });
   assert.equal(attempts, 1);
+
+  const attemptedKeys: (string | null)[] = [];
+  globalThis.fetch = async (_url, init) => {
+    attemptedKeys.push(new Headers(init?.headers).get("Idempotency-Key"));
+    throw new TypeError("Failed to fetch");
+  };
+  const failure = await client.requests["/posts/publish"]({ post });
+  assert(!failure.ok && failure.error === "NetworkError" && failure.requestKey);
+  assert.match(failure.requestKey, /^\d+\.[a-f0-9]{32}$/);
+  assert.deepEqual(attemptedKeys, Array(3).fill(failure.requestKey));
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(new Headers(init?.headers).get("Idempotency-Key"), failure.requestKey);
+    return Response.json({ publishedAt: 1 });
+  };
+  assert.deepEqual(await client.requests["/posts/publish"]({ post }, undefined, failure.requestKey),
+    { ok: true, value: { publishedAt: 1 } });
 
   globalThis.fetch = originalFetch;
   await checkWireResponses(post);

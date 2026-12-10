@@ -182,6 +182,12 @@ impl Contract {
     }
 }
 
+impl<A> Route<A> {
+    pub fn takes_request_key(&self) -> bool {
+        self.request.takes_request_key() && !matches!(self.cookie, CookieAction::Issue)
+    }
+}
+
 impl<A> Checked<A> {
     pub fn route(&self, path: &str) -> Option<&Route<A>> {
         let index = self
@@ -191,7 +197,7 @@ impl<A> Checked<A> {
         self.routes.get(index)
     }
 
-    pub fn error_status(&self, code: Code) -> StatusCode {
+    pub fn error_status(&self, code: &str) -> StatusCode {
         self.statuses.get(code).copied().unwrap_or(match code {
             "BadInput" => StatusCode::BAD_REQUEST,
             "Unauthorized" => StatusCode::UNAUTHORIZED,
@@ -232,7 +238,7 @@ impl SessionCookie {
             .map(|route| route.request)
             .find(|request| request.name == self.issue);
         if let Some(issue) = issue {
-            if !matches!(field(&issue.answer, self.token), Some(Shape::Text)) {
+            if !field(&issue.answer, self.token).is_some_and(session::is_text) {
                 issues.push(ContractIssue::TokenField(self.token));
             }
             if !matches!(
@@ -278,6 +284,9 @@ impl SessionCookie {
 }
 
 fn field<'a>(shape: &'a Shape, name: &str) -> Option<&'a Shape> {
+    if let Shape::Credential(inner) = shape {
+        return field(inner, name);
+    }
     let Shape::Row(fields) = shape else {
         return None;
     };
