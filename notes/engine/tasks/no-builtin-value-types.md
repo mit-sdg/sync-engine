@@ -47,6 +47,13 @@ known by name across the app.
 - The stored schema may record value types by name; if their normalization or
   representation changes, follow `notes/engine/12-migrations.md`.
 
+## Also: a timing-sensitive test
+
+`transport-http`'s `lifecycle::shutdown_stops_accepting_and_drains_queued_requests_and_after_runs`
+has timed out twice when the workspace tests run in parallel, and passes
+alone. Make it independent of machine load (wait on the events it checks, not
+on wall-clock margins) without weakening what it checks.
+
 ## Rules and done means
 
 Follow `AGENTS.md` and `notes/engine/code-guidelines.md`. No new
