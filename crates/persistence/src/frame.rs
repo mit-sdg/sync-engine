@@ -8,7 +8,6 @@ use engine::persistence::JournalError;
 
 use crate::files::{Entry, io_error};
 
-const V3_PREFIX: usize = 20;
 pub(crate) const PREFIX: usize = 28;
 
 pub(crate) struct Frame<'a> {
@@ -107,42 +106,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Checks for the old header after a v4 header fails validation.
-    pub fn v3_header(&self) -> Result<bool, JournalError> {
-        if self.size < V3_PREFIX as u64 {
-            return Ok(false);
-        }
-        let file = self.input.get_ref().get_ref();
-        let read_error = |error| io_error(&self.entry.path, "read old header", error);
-        let mut prefix = [0; V3_PREFIX];
-        file.read_exact_at(&mut prefix, 0).map_err(read_error)?;
-        let Some((length, checksum, sequence)) = length_prefix(&prefix) else {
-            return Ok(false);
-        };
-        let size = u32::from_le_bytes(*length) as usize;
-        if u64::from_le_bytes(*sequence) != self.entry.sequence
-            || size as u64 > self.size - V3_PREFIX as u64
-        {
-            return Ok(false);
-        }
-        let mut payload = Vec::new();
-        let mut reader = file;
-        reader
-            .seek(SeekFrom::Start(V3_PREFIX as u64))
-            .map_err(read_error)?;
-        reader
-            .take(size as u64)
-            .read_to_end(&mut payload)
-            .map_err(read_error)?;
-        if payload.len() != size {
-            return Ok(false);
-        }
-        let crc = [length.as_slice(), sequence, payload.as_slice()];
-        Ok(u32::from_le_bytes(*checksum) == crc32c(crc)
-            && crate::codec::decode(&payload)
-                .is_some_and(|value| crate::codec::is_v3_header(&value)))
-    }
-
     pub fn torn_suffix_end(&mut self, expected: u64) -> Result<Option<u64>, JournalError> {
         let start = self.offset as u64 + 1;
         if self.size.saturating_sub(start) < PREFIX as u64 {
@@ -184,15 +147,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-type LengthPrefix<'a> = (&'a [u8; 4], &'a [u8; 4], &'a [u8; 8]);
-
-fn length_prefix(bytes: &[u8; V3_PREFIX]) -> Option<LengthPrefix<'_>> {
-    let (length, rest) = bytes.split_first_chunk::<4>()?;
-    let (checksum, rest) = rest.split_first_chunk::<4>()?;
-    let (sequence, check) = rest.split_first_chunk::<8>()?;
-    (length.map(|byte| !byte) == check).then_some((length, checksum, sequence))
-}
-
 struct Prefix<'a> {
     length: &'a [u8; 4],
     checksum: &'a [u8; 4],
@@ -202,13 +156,15 @@ struct Prefix<'a> {
 
 impl<'a> Prefix<'a> {
     fn read(bytes: &'a [u8; PREFIX]) -> Option<Self> {
-        let (start, end) = bytes.split_first_chunk::<V3_PREFIX>()?;
-        let (length, checksum, sequence) = length_prefix(start)?;
-        Some(Self {
+        let (length, rest) = bytes.split_first_chunk::<4>()?;
+        let (checksum, rest) = rest.split_first_chunk::<4>()?;
+        let (sequence, rest) = rest.split_first_chunk::<8>()?;
+        let (check, synced_through) = rest.split_first_chunk::<4>()?;
+        (length.map(|byte| !byte) == *check).then_some(Self {
             length,
             checksum,
             sequence,
-            synced_through: end.try_into().ok()?,
+            synced_through: synced_through.try_into().ok()?,
         })
     }
 
@@ -299,7 +255,7 @@ mod tests {
     fn checksum_covers_synced_through() {
         let mut bytes = encode(9, 4, b"commit").unwrap();
         assert_eq!(read(&bytes).unwrap().synced_through, 4);
-        bytes[V3_PREFIX] ^= 1;
+        bytes[20] ^= 1;
         assert!(read(&bytes).is_none());
     }
 

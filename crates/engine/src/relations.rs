@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::{
     Fault, FaultKind, Flow, Key, KeyPart, Promise, Ref, RowRef, Store, flow::Slot, row_ref::Root,
+    sequence::Order,
 };
 
 type Membership = (Key, Ref);
@@ -119,6 +120,7 @@ struct Graph {
     declarations: &'static [Key],
     rows: BTreeMap<Root, Facts>,
     members: BTreeMap<Key, BTreeSet<Ref>>,
+    orders: BTreeMap<Key, Order>,
     reverse: BTreeMap<(Target, Referrer), Edge>,
     unique: HashMap<UniqueKey, Vec<RowRef>>,
 }
@@ -248,33 +250,68 @@ impl Relations {
             .ok_or_else(|| Fault::at(FaultKind::WrongStore, concept))
     }
 
-    pub fn members<'a>(
+    pub(crate) fn register_order(self, store: &mut Store, scope: Key, order: Order) {
+        if let Some(graph) = store.get_mut(self.0) {
+            graph.orders.insert(scope, order);
+        }
+    }
+
+    /// Gives a stage its sequence's order.
+    pub fn order_stage(self, store: &mut Store, stage: Key, sequence: Key) {
+        if let Some(graph) = store.get_mut(self.0)
+            && let Some(&order) = graph.orders.get(&sequence)
+        {
+            graph.orders.insert(stage, order);
+        }
+    }
+
+    pub(crate) fn members<'a>(
         self,
         flow: &'a Flow<'_>,
         scope: Key,
     ) -> impl Iterator<Item = Ref> + use<'a> {
-        flow.set_iter(
-            flow.slot(self.0)
-                .and_then(|graph| graph.members.get(&scope))
-                .into_iter()
-                .flatten()
-                .copied(),
-        )
+        let matches = flow
+            .slot(self.0)
+            .and_then(|graph| graph.members.get(&scope))
+            .into_iter()
+            .flatten()
+            .copied();
+        self.lookup_order(flow, scope, matches)
     }
 
     pub(crate) fn by_field<'a>(
         self,
         flow: &'a Flow<'_>,
+        scope: Key,
         target_set: Option<Key>,
         declaration: &'static str,
         id: Ref,
     ) -> impl Iterator<Item = Ref> + use<'a> {
         let target = (target_set, id);
-        flow.slot(self.0)
+        let matches = flow
+            .slot(self.0)
             .into_iter()
             .flat_map(move |graph| graph.reverse.range((target, (declaration, None, None))..))
             .take_while(move |((found, (field, ..)), _)| *found == target && *field == declaration)
-            .filter_map(|(_, edge)| edge.source.id())
+            .filter_map(|(_, edge)| edge.source.id());
+        self.lookup_order(flow, scope, matches)
+    }
+
+    fn lookup_order<I: Iterator<Item = Ref>>(
+        self,
+        flow: &Flow,
+        scope: Key,
+        matches: I,
+    ) -> impl Iterator<Item = Ref> + use<I> {
+        let order = flow.slot(self.0).and_then(|graph| graph.orders.get(&scope));
+        let (ordered, unordered) = match order {
+            Some(order) => (Some(order.sorted(flow, matches)), None),
+            None => (None, Some(flow.set_iter(matches))),
+        };
+        ordered
+            .into_iter()
+            .flatten()
+            .chain(unordered.into_iter().flatten())
     }
 
     pub(crate) fn install(self, store: &mut Store, facts: Facts) {

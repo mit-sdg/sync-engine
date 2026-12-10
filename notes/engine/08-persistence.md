@@ -375,3 +375,27 @@ checkpoint (a 14 MB snapshot, about a 1 s pause for writes).
 - **Next of the same kind, to measure first:** rows whose fields are
   collections are rewritten whole on every touch; history kept without
   limit (failed `after` runs, expired sessions) grows every snapshot.
+
+## Order by identity (decided 2026-12-10)
+
+Replaces the positional edits above ([task](tasks/seq-order.md)). Lookups by
+a field or a stage on a `seq` came back in identity order, which matches the
+seq only until a member moves, and finding a position was a scan.
+
+- **In memory, a seq's order is `u64` tags.** Appends leave a gap of 2^32;
+  when a move finds no free tag, the smallest aligned block of tag space under
+  its density threshold is respaced (list labeling after Bender et al. 2002,
+  T = 5/4), so a move costs O(log n) amortized. Lookups on a seq, by a field
+  or a stage, sort their matches by tag.
+- **On disk, edits name members, not positions:** append, move before a
+  member or to the end, remove. Tags never reach disk; snapshots keep the
+  ordered members, and recovery assigns fresh tags. Format v6; earlier
+  formats are refused, with no special message for any of them.
+- **A schema transition commit carries only its checkpoint.** Its changes
+  were a diff across two schemas that recovery never applied and nothing
+  checked; `log`, `dump`, and `verify` show the checkpoint instead.
+- **Recovery keeps the first error it finds.** A later checkpoint doesn't
+  clear an error found while replaying an earlier record; the start stops
+  naming that record. Replay checks each record's identities and order edits;
+  row values and the other promises are checked over the final state, as
+  before (the writer checked every commit before acknowledging it).

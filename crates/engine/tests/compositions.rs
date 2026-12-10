@@ -18,15 +18,13 @@ fn queue(store: &mut Store) -> (Relations, Table<&'static str>, Table<()>) {
         |name, _, _, facts| facts.unique(UNIQUE, name),
     )
     .unwrap();
-    let pending = Table::new(
+    let pending = Table::subset(
         store,
-        relations,
+        runs.members(),
         PENDING,
         TableOrder::Seq,
-        TableSource::Subset(runs.members()),
         |_, _, _, _| {},
-    )
-    .unwrap();
+    );
     (relations, runs, pending)
 }
 

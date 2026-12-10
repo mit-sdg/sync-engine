@@ -37,7 +37,12 @@ pub(crate) struct LogRecord {
     pub request: String,
     pub now: u64,
     pub trace: TraceId,
-    pub edits: Vec<Change>,
+    pub detail: Option<LogDetail>,
+}
+
+pub(crate) enum LogDetail {
+    OrderEdits(Vec<Change>),
+    Checkpoint(Snapshot),
 }
 
 #[derive(Clone, Copy)]
@@ -61,7 +66,7 @@ impl Scan {
 pub(crate) struct History {
     pub id: Option<StoreId>,
     pub records: Vec<LogRecord>,
-    state: Option<Result<StateBuilder, LoadError>>,
+    state: Option<StateBuilder>,
     pub retained: Option<Boundary>,
     base: Option<(JournalLocation, SchemaDescription)>,
     pub active: Option<PathBuf>,
@@ -107,7 +112,7 @@ impl History {
         else {
             return Ok(None);
         };
-        let state = state?
+        let state = state
             .finish()
             .map_err(|error| error.at(Some(source.clone())))?;
         Ok(Some(LoadedState {
@@ -121,7 +126,7 @@ impl History {
 
     fn begin(&mut self, at: JournalLocation, schema: SchemaDescription, scan: Scan) {
         if !matches!(scan, Scan::Log) {
-            self.state = Some(Ok(StateBuilder::new(schema.clone())));
+            self.state = Some(StateBuilder::new(schema.clone()));
         }
         self.base = Some((at, schema));
     }
@@ -130,12 +135,11 @@ impl History {
         &mut self,
         apply: impl FnOnce(&mut StateBuilder) -> Result<(), LoadError>,
         at: impl FnOnce() -> JournalLocation,
-    ) {
-        if let Some(Ok(state)) = &mut self.state
-            && let Err(error) = apply(state)
-        {
-            self.state = Some(Err(error.at(Some(at()))));
+    ) -> Result<(), LoadError> {
+        if let Some(state) = &mut self.state {
+            apply(state).map_err(|error| error.at(Some(at())))?;
         }
+        Ok(())
     }
 
     fn identify(&mut self, id: StoreId, at: JournalLocation) -> Result<(), JournalError> {
@@ -146,7 +150,12 @@ impl History {
         Ok(())
     }
 
-    fn remember(&mut self, checkpoint: Checkpoint, log_start: u64, scan: Scan) {
+    fn remember(
+        &mut self,
+        checkpoint: Checkpoint,
+        log_start: u64,
+        scan: Scan,
+    ) -> Result<(), LoadError> {
         let sequence = checkpoint.at.sequence;
         if self
             .retained
@@ -167,18 +176,13 @@ impl History {
             self.last_trace = Some(trace);
             self.committed_now = self.committed_now.max(now);
             self.log_growth = None;
-            if !matches!(scan, Scan::Log) {
-                self.apply(|state| state.apply_snapshot(snapshot.state), || at);
-            }
+            self.apply(|state| state.apply_snapshot(snapshot.state), || at)?;
         }
+        Ok(())
     }
 }
 
-pub(crate) fn scan(
-    directory: &Path,
-    catalog: &Catalog,
-    scan: Scan,
-) -> Result<History, JournalError> {
+pub(crate) fn scan(directory: &Path, catalog: &Catalog, scan: Scan) -> Result<History, LoadError> {
     let mut history = History::default();
     let until = scan.until();
     let mut snapshots = BTreeMap::new();
@@ -199,11 +203,7 @@ pub(crate) fn scan(
                 .binary_search_by_key(&next, |log| log.sequence)
                 .is_err()
         {
-            return Err(missing_log(
-                directory,
-                next,
-                "missing log segment after snapshot",
-            ));
+            return Err(missing_log(directory, next, "missing log segment after snapshot").into());
         }
         let mut reader = Reader::open(file)?;
         let header = match reader.next(sequence)? {
@@ -213,12 +213,11 @@ pub(crate) fn scan(
                 decode_header(&mut history, file, Kind::Snapshot, frame.payload)?
             }
             ReadFrame::Complete(_) => {
-                return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
+                return Err(file
+                    .corrupt(0, sequence, "header sequence differs from file name")
+                    .into());
             }
             ReadFrame::Damaged(detail) => {
-                if reader.v3_header()? {
-                    return Err(file.corrupt(0, sequence, codec::RECREATE_V3));
-                }
                 history
                     .damaged_snapshots
                     .push(file.corrupt(0, sequence, detail));
@@ -241,7 +240,9 @@ pub(crate) fn scan(
                 frame.payload
             }
             ReadFrame::Complete(_) => {
-                return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
+                return Err(file
+                    .corrupt(offset, sequence, "unexpected record sequence")
+                    .into());
             }
             ReadFrame::Damaged(detail) => {
                 history
@@ -262,7 +263,9 @@ pub(crate) fn scan(
             .and_then(codec::snapshot)
             .ok_or_else(|| file.corrupt(offset, sequence, "invalid snapshot payload"))?;
         if reader.has_more() {
-            return Err(file.corrupt(offset, sequence, "trailing data after snapshot frame"));
+            return Err(file
+                .corrupt(offset, sequence, "trailing data after snapshot frame")
+                .into());
         }
         snapshots.insert(sequence, (header.clone(), trace));
         history.remember(
@@ -275,7 +278,7 @@ pub(crate) fn scan(
             },
             next,
             scan,
-        );
+        )?;
         if latest {
             break;
         }
@@ -296,10 +299,12 @@ pub(crate) fn scan(
     {
         if let Some((expected, _)) = &previous {
             if file.sequence < *expected {
-                return Err(file.corrupt(0, file.sequence, "overlapping log segment"));
+                return Err(file
+                    .corrupt(0, file.sequence, "overlapping log segment")
+                    .into());
             }
             if file.sequence > *expected {
-                return Err(missing_log(directory, *expected, "missing log segment"));
+                return Err(missing_log(directory, *expected, "missing log segment").into());
             }
         }
         let last = index + 1 == catalog.logs.len() && !matches!(scan, Scan::Closed { .. });
@@ -315,11 +320,13 @@ pub(crate) fn scan(
     if history.base.is_none()
         && let Some(first) = catalog.logs.first().filter(|file| file.sequence <= until)
     {
-        return Err(first.corrupt(
-            0,
-            first.sequence,
-            "missing usable snapshot or store creation",
-        ));
+        return Err(first
+            .corrupt(
+                0,
+                first.sequence,
+                "missing usable snapshot or store creation",
+            )
+            .into());
     }
     if let Some(boundary) = history.retained {
         history.last = history.last.max(boundary.sequence);
@@ -359,7 +366,7 @@ fn read_log(
     previous: Option<(u64, SchemaDescription)>,
     snapshots: &BTreeMap<u64, (SchemaDescription, TraceId)>,
     scan: Scan,
-) -> Result<(u64, SchemaDescription), JournalError> {
+) -> Result<(u64, SchemaDescription), LoadError> {
     let mut reader = Reader::open(file)?;
     let mut sequence = file.sequence;
     let schema = match reader.next(sequence)? {
@@ -369,17 +376,14 @@ fn read_log(
             decode_header(history, file, Kind::Log, frame.payload)?
         }
         ReadFrame::Complete(_) => {
-            return Err(file.corrupt(0, sequence, "header sequence differs from file name"));
+            return Err(file
+                .corrupt(0, sequence, "header sequence differs from file name")
+                .into());
         }
         ReadFrame::Damaged(detail) => {
-            let detail = if reader.v3_header()? {
-                codec::RECREATE_V3
-            } else {
-                detail
-            };
-            return Err(file.corrupt(0, sequence, detail));
+            return Err(file.corrupt(0, sequence, detail).into());
         }
-        ReadFrame::End => return Err(file.corrupt(0, sequence, "missing log header")),
+        ReadFrame::End => return Err(file.corrupt(0, sequence, "missing log header").into()),
     };
     let preceding_schema = previous
         .as_ref()
@@ -398,12 +402,14 @@ fn read_log(
             ReadFrame::End => break,
             ReadFrame::Complete(frame) if frame.sequence == sequence => frame,
             ReadFrame::Complete(_) => {
-                return Err(file.corrupt(offset, sequence, "unexpected record sequence"));
+                return Err(file
+                    .corrupt(offset, sequence, "unexpected record sequence")
+                    .into());
             }
             ReadFrame::Damaged(detail) => {
                 let error = || file.corrupt(offset, sequence, detail);
                 if !last || (first && (changed || sequence == 1)) {
-                    return Err(error());
+                    return Err(error().into());
                 }
                 let last = reader.torn_suffix_end(sequence)?.ok_or_else(error)?;
                 history.tail = Some(DamagedTail {
@@ -415,30 +421,58 @@ fn read_log(
             }
         };
         if frame.synced_through < synced_through || frame.synced_through >= sequence {
-            return Err(file.corrupt(offset, sequence, "invalid synced-through sequence"));
+            return Err(file
+                .corrupt(offset, sequence, "invalid synced-through sequence")
+                .into());
         }
         synced_through = frame.synced_through;
         let (commit, checkpoint) = codec::decode(frame.payload)
-            .and_then(codec::commit)
+            .and_then(|value| codec::commit(value, &schema))
             .ok_or_else(|| file.corrupt(offset, sequence, "invalid change set payload"))?;
         if (first && changed && checkpoint.is_none())
             || (checkpoint.is_some()
                 && (!first || sequence == 1 || preceding_schema == Some(&schema)))
         {
-            return Err(file.corrupt(
-                offset,
-                sequence,
-                "schema transition requires a checkpoint at the start of a new segment",
-            ));
+            return Err(file
+                .corrupt(
+                    offset,
+                    sequence,
+                    "schema transition requires a checkpoint at the start of a new segment",
+                )
+                .into());
         }
         if let Some((saved_schema, trace)) = snapshots.get(&sequence)
             && (*saved_schema != schema || *trace != commit.trace)
         {
-            return Err(file.corrupt(
-                offset,
-                sequence,
-                "record disagrees with snapshot schema or trace",
-            ));
+            return Err(file
+                .corrupt(
+                    offset,
+                    sequence,
+                    "record disagrees with snapshot schema or trace",
+                )
+                .into());
+        }
+        if matches!(scan, Scan::Log | Scan::Inspect { .. }) {
+            let detail = if let Some(snapshot) = &checkpoint {
+                Some(LogDetail::Checkpoint(snapshot.clone()))
+            } else {
+                let edits: Vec<_> = commit
+                    .changes
+                    .iter()
+                    .filter(|change| matches!(change, Change::OrderEdits { .. }))
+                    .cloned()
+                    .collect();
+                (!edits.is_empty()).then_some(LogDetail::OrderEdits(edits))
+            };
+            if matches!(scan, Scan::Log) || detail.is_some() {
+                history.records.push(LogRecord {
+                    sequence,
+                    request: commit.request,
+                    now: commit.now,
+                    trace: commit.trace,
+                    detail,
+                });
+            }
         }
         if let Some(snapshot) = checkpoint {
             history.remember(
@@ -451,37 +485,17 @@ fn read_log(
                 },
                 sequence,
                 scan,
-            );
+            )?;
         }
         history.committed_now = history.committed_now.max(commit.now);
-        let after_checkpoint = history.retained.is_none_or(|base| sequence > base.sequence);
-        if after_checkpoint {
+        if history.retained.is_none_or(|base| sequence > base.sequence) {
             history.last_trace = Some(commit.trace);
             record_growth(&mut history.log_growth, commit.now, frame.size);
             record_growth(&mut history.segment_growth, commit.now, frame.size);
-        }
-        if matches!(scan, Scan::Log | Scan::Inspect { .. }) {
-            let edits: Vec<_> = commit
-                .changes
-                .iter()
-                .filter(|change| matches!(change, Change::OrderEdits { .. }))
-                .cloned()
-                .collect();
-            if matches!(scan, Scan::Log) || !edits.is_empty() {
-                history.records.push(LogRecord {
-                    sequence,
-                    request: commit.request,
-                    now: commit.now,
-                    trace: commit.trace,
-                    edits,
-                });
-            }
-        }
-        if after_checkpoint && !matches!(scan, Scan::Log) {
             history.apply(
                 |state| state.apply_commit(commit.changes),
                 || file.at(offset, sequence),
-            );
+            )?;
         }
         first = false;
         sequence = sequence
@@ -489,18 +503,22 @@ fn read_log(
             .ok_or_else(|| file.corrupt(offset, sequence, "record sequence exhausted"))?;
     }
     if first && (changed || file.sequence == 1 || !last) {
-        return Err(file.corrupt(
-            reader.offset,
-            sequence,
-            "missing first record in log segment",
-        ));
+        return Err(file
+            .corrupt(
+                reader.offset,
+                sequence,
+                "missing first record in log segment",
+            )
+            .into());
     }
     if matches!(scan, Scan::Closed { .. }) && reader.has_more() {
-        return Err(file.corrupt(
-            reader.offset,
-            sequence,
-            "data after the closed segment boundary",
-        ));
+        return Err(file
+            .corrupt(
+                reader.offset,
+                sequence,
+                "data after the closed segment boundary",
+            )
+            .into());
     }
     history.active = Some(file.path.clone());
     history.active_start = file.sequence;

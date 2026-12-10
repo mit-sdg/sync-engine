@@ -131,7 +131,7 @@ pub trait Journal: Send {
 
     /// Appends a commit without making it durable.
     ///
-    /// A checkpoint already includes this commit and starts the current schema's replay.
+    /// A transition checkpoint includes the complete state for the current schema.
     /// Encoding failure writes nothing and faults only the flow. Other failures stop the application.
     fn append(
         &mut self,
@@ -261,6 +261,12 @@ impl fmt::Display for SchemaIssue {
                 write!(f, "Invalid stored name alias {original} to {current}")
             }
         }
+    }
+}
+
+impl From<JournalError> for LoadError {
+    fn from(error: JournalError) -> Self {
+        Self::Journal(error)
     }
 }
 

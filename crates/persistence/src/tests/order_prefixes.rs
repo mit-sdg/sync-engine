@@ -60,7 +60,13 @@ fn install() -> (Store, Tables, WireCx) {
         .unwrap()
     };
     let items = owned(&mut store, ITEMS_KEY, TableSource::Owned);
-    let picked = owned(&mut store, PICKED_KEY, TableSource::Subset(items.members()));
+    let picked = Table::subset(
+        &mut store,
+        items.members(),
+        PICKED_KEY,
+        TableOrder::Seq,
+        |_, _, _, _| {},
+    );
     let others = owned(&mut store, OTHERS_KEY, TableSource::Owned);
     let parameter = owned(&mut store, PARAMETER_KEY, TableSource::Parameter);
     let tables = [items, picked, others, parameter];

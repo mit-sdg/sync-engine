@@ -250,9 +250,39 @@ fn pre_relationship_shapes_store() -> JournalDirectory {
 #[test]
 fn migration_moves_ordered_tags_and_links_under_their_parameters() {
     use crate::generated::PostingPostId;
-    use engine::wire::Wire;
+    use engine::{
+        persistence::{ChangeSet, OrderEdit},
+        wire::Wire,
+    };
 
     let directory = pre_relationship_shapes_store();
+    let before = persistence::read_state(&directory.0).unwrap();
+    let tags = "Tagging.Tags";
+    let first = "Tagging.Tags~1";
+    let second = "Tagging.Tags~2";
+    let mut journal = directory.open();
+    journal.load_state().unwrap();
+    journal
+        .append(
+            before.last_sequence + 1,
+            &before.state.schema,
+            &ChangeSet {
+                request: "reorder tags".into(),
+                now: before.committed_now,
+                trace: engine::TraceId(before.last_trace.0 + 1),
+                changes: vec![Change::OrderEdits {
+                    block: tags.into(),
+                    edits: vec![OrderEdit::Move {
+                        id: second.into(),
+                        before: Some(first.into()),
+                    }],
+                }],
+            },
+            None,
+        )
+        .unwrap();
+    journal.sync().unwrap();
+    drop(journal);
     let before = persistence::read_state(&directory.0).unwrap();
     for (block, deleted) in [
         ("Tagging.TagLists", "Tagging.TagLists~3"),
@@ -315,6 +345,9 @@ fn migration_moves_ordered_tags_and_links_under_their_parameters() {
         after.state.blocks["Posting.Posts"].counter,
         before.state.blocks["Posting.Posts"].counter
     );
+    let tag_order = Some(vec![second.to_owned(), first.to_owned()]);
+    assert_eq!(before.state.blocks[tags].order, tag_order);
+    assert_eq!(after.state.blocks[tags].order, tag_order);
     let app = start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
     drop(app);
     assert_eq!(persistence::read_state(&directory.0).unwrap(), after);

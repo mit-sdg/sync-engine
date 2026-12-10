@@ -1,9 +1,9 @@
 #[cfg(test)]
 mod oracle_tests;
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 
-use crate::wire::Value;
+use crate::{sequence::TaggedOrder, wire::Value};
 
 use super::{
     BlockKind, Change, Collection, LoadError, OrderMembership, Replay, SchemaDescription,
@@ -82,7 +82,7 @@ struct ReplayBlock {
     counter: Option<u64>,
     rows: HashMap<String, Value>,
     singleton: Option<Option<Value>>,
-    order: Option<VecDeque<String>>,
+    order: Option<TaggedOrder<String>>,
 }
 
 #[derive(Clone, Copy)]
@@ -107,7 +107,7 @@ impl StateBuilder {
                 (
                     block.name.clone(),
                     ReplayBlock {
-                        order: Some(VecDeque::new()),
+                        order: Some(TaggedOrder::new()),
                         ..Default::default()
                     },
                 )
@@ -185,7 +185,12 @@ impl StateBuilder {
                 Change::Order { members, .. }
                     if matches!(record, Record::Snapshot) && sequence(kind) =>
                 {
-                    block.order = Some(members.into());
+                    if block.order.is_some() {
+                        return Err(state_error(name, "Repeated sequence order"));
+                    }
+                    block.order = Some(
+                        TaggedOrder::from_members(members).map_err(|id| bad_order(name, &id))?,
+                    );
                 }
                 Change::OrderEdits { edits, .. }
                     if matches!(record, Record::Commit) && sequence(kind) =>
@@ -196,11 +201,12 @@ impl StateBuilder {
                         .ok_or_else(|| state_error(name, "Missing sequence order"))?;
                     let membership = touched.entry(name).or_insert_with(OrderMembership::new);
                     for edit in edits {
+                        let id = edit.id();
                         membership
-                            .edit(&edit, || block.rows.contains_key(&edit.id))
-                            .and_then(|()| edit.apply(order))
-                            .map_err(|error| state_error(name, format!("{}: {error}", edit.id)))?;
-                        identities.push((name, kind, edit.id));
+                            .edit(&edit, || block.rows.contains_key(id))
+                            .and_then(|()| order.apply(&edit))
+                            .map_err(|error| state_error(name, format!("{id}: {error}")))?;
+                        identities.push((name, kind, id.clone()));
                     }
                 }
                 _ => {
@@ -282,7 +288,7 @@ impl StateBuilder {
                             counter: block.counter,
                             rows: block.rows.into_iter().collect(),
                             singleton: block.singleton,
-                            order: block.order.map(Vec::from),
+                            order: block.order.map(TaggedOrder::into_members),
                         },
                     )
                 })
@@ -300,18 +306,19 @@ impl StateBuilder {
                     .order
                     .as_ref()
                     .ok_or_else(|| state_error(name, "Missing sequence order"))?;
-                check_permutation(order, block.rows.keys()).map_err(|id| {
-                    state_error(
-                        name,
-                        format!(
-                            "{id}: Expected sequence order containing every member exactly once"
-                        ),
-                    )
-                })?;
+                check_permutation(order.iter(), block.rows.keys())
+                    .map_err(|id| bad_order(name, id))?;
             }
         }
         Ok(())
     }
+}
+
+fn bad_order(block: &str, id: &str) -> LoadError {
+    state_error(
+        block,
+        format!("{id}: Expected sequence order containing every member exactly once"),
+    )
 }
 
 impl StoredState {

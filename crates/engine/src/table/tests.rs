@@ -26,6 +26,109 @@ fn assert_fault<T>(result: Result<T, Failure<()>>, kind: FaultKind) {
 }
 
 #[test]
+fn membership_follows_the_collection_named_by_the_key() {
+    const OPEN: Key = Key::within("Open Things", "Things");
+    const PICKED: Key = Key::within("Picked Things", "Things");
+    const PINNED: Key = Key::within("Pinned Things", "Things");
+
+    let mut store = Store::new().unwrap();
+    let relations = Relations::new(&mut store, &[THINGS, OPEN, PICKED, PINNED]);
+    let things = Table::new(
+        &mut store,
+        relations,
+        THINGS,
+        TableOrder::Seq,
+        TableSource::Owned,
+        |number: &u64, _, _, facts| {
+            if *number != 2 {
+                facts.member_of(OPEN);
+            }
+        },
+    )
+    .unwrap();
+    relations.order_stage(&mut store, OPEN, THINGS);
+    let subset = |store: &mut Store, key, order| {
+        Table::subset(store, things.members(), key, order, |_: &(), _, _, _| {})
+    };
+    let picked = subset(&mut store, PICKED, TableOrder::Set);
+    let pinned = subset(&mut store, PINNED, TableOrder::Seq);
+    let [a, b, c] = store
+        .startup(0, 0, |flow| {
+            let mut rows = things.tx(flow);
+            let [a, b, c] = [1, 2, 3].map(|number| rows.add(number));
+            assert!(rows.move_before(c, a));
+            for member in [b, c, a] {
+                picked.tx(flow).set(member, ());
+                pinned.tx(flow).set(member, ());
+            }
+            Ok::<_, ()>([a, b, c])
+        })
+        .unwrap();
+
+    for now in 0..8 {
+        store
+            .read(now, |flow| {
+                let receiver = things.read(flow);
+                assert!(relations.members(flow, THINGS).eq([c, a, b]));
+                assert!(receiver.members(OPEN).eq([c, a]));
+                assert!(receiver.members(PINNED).eq([b, c, a]));
+                assert!(picked.read(flow).members(THINGS).eq([c, a, b]));
+                assert!(
+                    receiver
+                        .members(PICKED)
+                        .eq(flow.set_iter([a, b, c].into_iter()))
+                );
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_seq_subset_indexes_its_members_on_its_parents_relation_graph() {
+    const PICKED: Key = Key::within("Picked Things", "Things");
+    const TARGET: &str = "Picked Things.target";
+
+    let mut store = Store::new().unwrap();
+    let parent_graph = Relations::new(&mut store, &[THINGS, PICKED]);
+    let other_graph = Relations::new(&mut store, &[PICKED]);
+    let parent = Table::new(
+        &mut store,
+        parent_graph,
+        THINGS,
+        TableOrder::Set,
+        TableSource::Owned,
+        |_: &(), _, _, _| {},
+    )
+    .unwrap();
+    let picked = Table::subset(
+        &mut store,
+        parent.members(),
+        PICKED,
+        TableOrder::Seq,
+        |target: &Ref, _, _, facts| facts.outside_reference(*target, TARGET),
+    );
+    let [a, b] = store
+        .startup(0, 0, |flow| {
+            let mut rows = parent.tx(flow);
+            let [a, b] = [rows.add(()), rows.add(())];
+            let mut subset = picked.tx(flow);
+            subset.set(b, a);
+            subset.set(a, a);
+            Ok::<_, ()>([a, b])
+        })
+        .unwrap();
+    store
+        .read(1, |flow| {
+            assert!(parent_graph.members(flow, PICKED).eq([b, a]));
+            assert_eq!(other_graph.members(flow, PICKED).next(), None);
+            assert!(picked.read(flow).by_field(None, TARGET, a).eq([b, a]));
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn exhaustion_returns_an_unissued_identity_that_cannot_be_written() {
     let mut store = Store::new().unwrap();
     let things = table(&mut store, TableSource::Owned);
@@ -218,11 +321,15 @@ fn inconsistent_order_edits_fault_the_flow_before_appending() {
             panic!("inconsistent order committed");
         };
         assert_eq!(fault.kind, FaultKind::Journal);
-        assert!(matches!(
-            fault.persistence_error(),
-            Some(crate::persistence::LoadError::State { block, detail })
-            if block == BLOCK && detail.contains(if duplicate { "absent member" } else { "row membership" })
-        ));
+        if duplicate {
+            assert_eq!(fault.declaration, things.key.declaration());
+        } else {
+            assert!(matches!(
+                fault.persistence_error(),
+                Some(crate::persistence::LoadError::State { block, detail })
+                if block == BLOCK && detail.contains("row membership")
+            ));
+        }
         assert_eq!(journal.replay().unwrap(), durable);
         store
             .read(0, |flow| {

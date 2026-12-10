@@ -9,6 +9,7 @@ let schema;
 let sequence = 0;
 let state;
 const orderEdits = [];
+const transitions = [];
 
 function crc32c(parts) {
   let crc = 0xffffffff;
@@ -50,15 +51,25 @@ function apply(changes) {
     const block = state[change.block];
     assert(block);
     if ("counter" in change) block.counter = change.counter;
-    else if ("order" in change) block.order = change.order;
+    else if ("order" in change) block.order = [...change.order];
     else if ("edits" in change) {
       block.order ??= [];
-      for (const { id, from, to } of change.edits) {
-        if (from === undefined) assert(!block.order.includes(id));
-        else assert.equal(block.order.splice(from, 1)[0], id);
-        if (to !== undefined) {
-          assert(to >= 0 && to <= block.order.length);
-          block.order.splice(to, 0, id);
+      for (const { id, ...edit } of change.edits) {
+        assert.equal(Object.keys(edit).length, 1);
+        const from = block.order.indexOf(id);
+        if (edit.append === true) {
+          assert.equal(from, -1);
+          block.order.push(id);
+        } else {
+          assert(from >= 0);
+          block.order.splice(from, 1);
+          if ("before" in edit) {
+            const to = edit.before === null ? block.order.length : block.order.indexOf(edit.before);
+            assert(to >= 0);
+            block.order.splice(to, 0, id);
+          } else {
+            assert.equal(edit.remove, true);
+          }
         }
       }
     } else if ("id" in change) {
@@ -78,7 +89,7 @@ for (const file of ["log-1", "snap-1", "log-2"]) {
   const frames = read(file);
   const [number, header, headerSynced] = frames.next().value;
   assert.equal(number, BigInt(file.split("-")[1]));
-  assert.equal(header.version, 5);
+  assert.equal(header.version, 6);
   assert.equal(headerSynced, header.kind === "snapshot" ? number : number - 1n);
   store ??= header.store;
   assert.equal(header.store, store);
@@ -95,10 +106,17 @@ for (const file of ["log-1", "snap-1", "log-2"]) {
       assert.equal(number, BigInt(++sequence));
       assert(frameSynced >= synced && frameSynced < number);
       synced = frameSynced;
-      if (!previous || frame.checkpoint) reset();
-      apply(frame.checkpoint ?? frame.changes);
-      const edits = frame.changes.filter(change => "edits" in change);
-      if (edits.length) orderEdits.push({ sequence, orderEdits: edits });
+      if ("checkpoint" in frame) {
+        assert(!("changes" in frame));
+        reset();
+        apply(frame.checkpoint);
+        transitions.push({ sequence, checkpoint: frame.checkpoint });
+      } else {
+        if (!previous) reset();
+        apply(frame.changes);
+        const edits = frame.changes.filter(change => "edits" in change);
+        if (edits.length) orderEdits.push({ sequence, orderEdits: edits });
+      }
     }
   }
 }
@@ -106,6 +124,6 @@ for (const file of ["log-1", "snap-1", "log-2"]) {
 for (const block of Object.values(state)) {
   if (block.order) assert.deepEqual([...block.order].sort(), Object.keys(block.rows ?? {}).sort());
 }
-const output = { sequence, state, orderEdits };
+const output = { sequence, state, orderEdits, transitions };
 assert.deepEqual(output, JSON.parse(readFileSync(join(directory, "expected.json"), "utf8")));
 console.log(JSON.stringify(output));

@@ -115,7 +115,7 @@ actions
         "pub fn new(store: &mut engine::Store)",
         "store: store_field,",
         "members_0: members_0_field,",
-        "engine::TableSource::Subset(members_0)",
+        "::subset(store, members_0,",
         "move |row, flow, id, facts|",
         "let base = row_field.get(flow, id);",
         "engine::KeyPart::new(&row.value)",

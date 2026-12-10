@@ -1130,27 +1130,35 @@ fn a_checkpoint_keeps_the_committed_time_after_older_logs_are_pruned() {
 }
 
 #[test]
-fn refuses_old_journals_with_recreation_instructions() {
-    for (bytes, recreate) in [
+fn refuses_old_journals_without_changing_them() {
+    let header = codec::header_value([0; 16], codec::Kind::Log, &schema());
+    let mut header = codec::encode(&header).unwrap();
+    let version = b"{\"version\":6";
+    assert!(header.starts_with(version));
+    header[version.len() - 1] = b'5';
+    let v5 = frame::encode(1, 0, &header).unwrap();
+    for (bytes, expected) in [
         (
             include_bytes!("../tests/fixtures/v3/log-1").as_slice(),
-            codec::RECREATE_V3,
+            "frame checksum mismatch",
         ),
         (
             include_bytes!("../tests/fixtures/v4/log-1").as_slice(),
-            codec::RECREATE_V4,
+            "unsupported journal format version",
         ),
+        (v5.as_slice(), "unsupported journal format version"),
     ] {
         let dir = Directory::new();
         let path = dir.0.join("log-1");
         fs::write(&path, bytes).unwrap();
         let error = dir.journal().load_state().unwrap_err();
-        assert!(matches!(
-            error,
-            LoadError::Journal(JournalError::Corrupt {
-                detail, ..
-            }) if detail == recreate
-        ));
+        assert!(
+            matches!(
+                error,
+                LoadError::Journal(JournalError::Corrupt { detail, .. }) if detail == expected
+            ),
+            "{error}"
+        );
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
 }

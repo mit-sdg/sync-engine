@@ -339,6 +339,10 @@ to be designed with the board before it is built:
    (round 34); instead a test oracle compares live and replayed state in
    every persistence test and catches nine injected replay faults (built
    2026-12-10).
+   A seq keeps its order as spaced tags in memory and journals edits by
+   identity (journal format v6), so lookups by a field or a stage on a seq
+   answer in its order without a scan ([task](tasks/seq-order.md); built
+   2026-12-10).
 5. **Parallel writes:** only once a workload needs them (one writer serves
    the forum benchmark at 501 req/s on one core); to discuss.
 

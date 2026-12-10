@@ -88,8 +88,7 @@ fn read_store(directory: &Path) -> Result<(StoreId, LoadedState), LoadError> {
         Err(error) => return Err(LoadError::Journal(io_error(&lock_path, "open", error))),
     };
     let files = catalog(directory).map_err(LoadError::Journal)?;
-    let history = recovery::scan(directory, &files, Scan::State { until: u64::MAX })
-        .map_err(LoadError::Journal)?;
+    let history = recovery::scan(directory, &files, Scan::State { until: u64::MAX })?;
     let id = history.id;
     match (id, history.into_state()?) {
         (Some(id), Some(loaded)) => Ok((id, loaded)),
@@ -209,7 +208,7 @@ impl<L: FileLayer> FileJournal<L> {
         })
     }
 
-    fn recover(&mut self) -> Result<(State, History), JournalError> {
+    fn recover(&mut self) -> Result<(State, History), LoadError> {
         let catalog = catalog(&self.directory)?;
         let mut history =
             recovery::scan(&self.directory, &catalog, Scan::State { until: u64::MAX })?;
@@ -224,7 +223,8 @@ impl<L: FileLayer> FileJournal<L> {
                 }
                 OpenMode::Existing => Err(JournalError::MissingStore {
                     directory: self.directory.clone(),
-                }),
+                }
+                .into()),
             };
         };
         let file = append_file(&path)?;
@@ -660,7 +660,7 @@ impl<L: FileLayer + Send> MigrationJournal for FileJournal<L> {
             return Err(LoadError::Journal(JournalError::Unavailable));
         }
         self.state = State::Failed;
-        let (state, history) = self.recover().map_err(LoadError::Journal)?;
+        let (state, history) = self.recover()?;
         let loaded = history.into_state()?;
         if let State::Loaded(active) = &state {
             let _ = writeln!(

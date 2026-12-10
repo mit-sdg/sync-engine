@@ -6,15 +6,7 @@ use engine::{
 
 use Value::{Bool, Integer, List, String as Text};
 
-const VERSION: i128 = 5;
-pub(crate) const RECREATE_V3: &str =
-    "journal format v3 is incompatible; recreate the store in format v5";
-pub(crate) const RECREATE_V4: &str =
-    "journal format v4 is incompatible; recreate the store in format v5";
-
-pub(crate) fn is_v3_header(value: &Value) -> bool {
-    field(value, "version") == Some(&Integer(3))
-}
+const VERSION: i128 = 6;
 
 pub(crate) type StoreId = [u8; 16];
 
@@ -46,10 +38,8 @@ pub(crate) fn header_value(id: StoreId, kind: Kind, schema: &SchemaDescription) 
 }
 
 pub(crate) fn header(value: &Value, kind: Kind) -> Result<Header, &'static str> {
-    match field(value, "version") {
-        Some(Integer(VERSION)) => {}
-        Some(Integer(4)) => return Err(RECREATE_V4),
-        _ => return Err("unsupported journal format version"),
+    if field(value, "version") != Some(&Integer(VERSION)) {
+        return Err("unsupported journal format version");
     }
     let expected = match kind {
         Kind::Log => "log",
@@ -88,30 +78,40 @@ pub(crate) fn commit_value(commit: &ChangeSet, checkpoint: Option<&Snapshot>) ->
         ("request", Text(commit.request.clone())),
         ("time", number(commit.now)),
         ("trace", number(commit.trace.0)),
-        ("changes", changes_value(&commit.changes)),
     ];
-    if let Some(snapshot) = checkpoint {
-        fields.push(("checkpoint", changes_value(&snapshot.state)));
-    }
+    fields.push(match checkpoint {
+        Some(snapshot) => ("checkpoint", changes_value(&snapshot.state)),
+        None => ("changes", changes_value(&commit.changes)),
+    });
     object_from(fields)
 }
 
-pub(crate) fn commit(value: Value) -> Option<(ChangeSet, Option<Snapshot>)> {
+pub(crate) fn commit(
+    value: Value,
+    schema: &SchemaDescription,
+) -> Option<(ChangeSet, Option<Snapshot>)> {
     let Value::Object(mut fields) = value else {
         return None;
     };
-    let checkpoint = match take_field(&mut fields, "checkpoint") {
-        Some(data) => Some(Snapshot {
-            state: changes(data, Layout::Snapshot)?,
-        }),
-        None => None,
+    let (checkpoint, changes) = match (
+        take_field(&mut fields, "checkpoint"),
+        take_field(&mut fields, "changes"),
+    ) {
+        (Some(data), None) => (
+            Some(Snapshot {
+                state: changes(data, Layout::Snapshot)?,
+            }),
+            Vec::new(),
+        ),
+        (None, Some(data)) => (None, changes(data, Layout::Commit(schema))?),
+        _ => return None,
     };
     Some((
         ChangeSet {
             request: into_text(take_field(&mut fields, "request")?)?,
             now: unsigned(&take_field(&mut fields, "time")?)?,
             trace: TraceId(unsigned(&take_field(&mut fields, "trace")?)?),
-            changes: changes(take_field(&mut fields, "changes")?, Layout::Commit)?,
+            changes,
         },
         checkpoint,
     ))
@@ -168,38 +168,54 @@ fn entry(block: &str, target: (&str, Value), value: &Option<Value>) -> Value {
 }
 
 fn order_edit_value(edit: &OrderEdit) -> Value {
-    let mut fields = vec![("id", Text(edit.id.clone()))];
-    if let Some(from) = edit.from {
-        fields.push(("from", Integer(from as i128)));
-    }
-    if let Some(to) = edit.to {
-        fields.push(("to", Integer(to as i128)));
-    }
-    object_from(fields)
+    let operation = match edit {
+        OrderEdit::Append { .. } => ("append", Bool(true)),
+        OrderEdit::Move { before, .. } => (
+            "before",
+            before.as_ref().map_or(Value::Null, |id| Text(id.clone())),
+        ),
+        OrderEdit::Remove { .. } => ("remove", Bool(true)),
+    };
+    object_from([("id", Text(edit.id().clone())), operation])
 }
 
-fn order_edit(value: Value) -> Option<OrderEdit> {
+fn order_edit(value: Value, origins: &[String]) -> Option<OrderEdit> {
     let Value::Object(mut fields) = value else {
         return None;
     };
-    let id = into_text(take_field(&mut fields, "id")?)?;
-    let mut index = |key| match take_field(&mut fields, key) {
-        Some(Integer(value)) => Some(Some(usize::try_from(value).ok()?)),
-        Some(_) => None,
-        None => Some(None),
-    };
-    let from = index("from")?;
-    let to = index("to")?;
-    (fields.is_empty() && (from.is_some() || to.is_some())).then_some(OrderEdit { id, from, to })
+    let id = order_identity(into_text(take_field(&mut fields, "id")?)?, origins)?;
+    let [(operation, value)] = <[_; 1]>::try_from(fields).ok()?;
+    match (operation.as_str(), value) {
+        ("append", Bool(true)) => Some(OrderEdit::Append { id }),
+        ("before", Text(before)) if before != id => Some(OrderEdit::Move {
+            id,
+            before: Some(order_identity(before, origins)?),
+        }),
+        ("before", Value::Null) => Some(OrderEdit::Move { id, before: None }),
+        ("remove", Bool(true)) => Some(OrderEdit::Remove { id }),
+        _ => None,
+    }
+}
+
+fn order_identity(id: String, origins: &[String]) -> Option<String> {
+    let (origin, number) = id.rsplit_once('~')?;
+    if number.starts_with('0') || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    number.parse::<u64>().ok()?;
+    origins
+        .iter()
+        .any(|allowed| allowed == origin)
+        .then_some(id)
 }
 
 #[derive(Clone, Copy)]
-enum Layout {
+enum Layout<'a> {
     Snapshot,
-    Commit,
+    Commit(&'a SchemaDescription),
 }
 
-fn changes(value: Value, layout: Layout) -> Option<Vec<Change>> {
+fn changes(value: Value, layout: Layout<'_>) -> Option<Vec<Change>> {
     let List(values) = value else {
         return None;
     };
@@ -241,13 +257,16 @@ fn changes(value: Value, layout: Layout) -> Option<Vec<Change>> {
                         members: members.into_iter().map(into_text).collect::<Option<_>>()?,
                     })
                 }
-                [None, None, None, None, Some(List(edits))]
-                    if payload.is_none() && matches!(layout, Layout::Commit) =>
-                {
-                    Some(Change::OrderEdits {
-                        block,
-                        edits: edits.into_iter().map(order_edit).collect::<Option<_>>()?,
-                    })
+                [None, None, None, None, Some(List(edits))] if payload.is_none() => {
+                    let Layout::Commit(schema) = layout else {
+                        return None;
+                    };
+                    let origins = schema.sequence_origins(&block)?;
+                    let edits = edits
+                        .into_iter()
+                        .map(|edit| order_edit(edit, origins))
+                        .collect::<Option<_>>()?;
+                    Some(Change::OrderEdits { block, edits })
                 }
                 _ => None,
             }

@@ -65,6 +65,30 @@ fn item_lookups_follow_writes_and_rollback() {
         .unwrap();
 }
 
+#[test]
+fn a_seq_subset_keeps_its_own_order_when_its_parent_moves() {
+    let mut store = Store::new().unwrap();
+    let state = State::new(&mut store).unwrap();
+    let items = Origin::new(&mut store).unwrap();
+    let reviewers = Origin::new(&mut store).unwrap();
+    store
+        .startup(0, 0, |flow| {
+            let item = Item::bind(items.allocate(flow)?);
+            let a = Reviewer::bind(reviewers.allocate(flow)?);
+            let b = Reviewer::bind(reviewers.allocate(flow)?);
+            let mut tx = state.tx(flow)?;
+            let first = tx.reviews().append(review(item, a, 5));
+            let second = tx.reviews().append(review(item, b, 3));
+            tx.pinned_reviews().append(first);
+            tx.pinned_reviews().append(second);
+            assert!(tx.reviews().move_before(second, first));
+            assert!(tx.reviews().by_item(item).eq([second, first]));
+            assert!(tx.pinned_reviews().iter().eq([first, second]));
+            Ok::<_, Fault>(())
+        })
+        .unwrap();
+}
+
 fn review(item: Item, reviewer: Reviewer, rating: u8) -> Review {
     Review {
         item,

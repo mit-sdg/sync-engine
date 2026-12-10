@@ -162,7 +162,7 @@ fn sets_follow_the_flow_seed_and_sequences_follow_their_stored_order() {
         }
         assert_eq!(read.parts().iter().collect::<Vec<_>>(), expected_parts);
         assert_eq!(read.parts().ready().collect::<Vec<_>>(), expected_parts);
-        assert_eq!(read.tasks().done().collect::<Vec<_>>(), expected_tasks);
+        assert_eq!(read.tasks().done().collect::<Vec<_>>(), [second, first]);
         assert_eq!(
             read.flagged_tasks().iter().collect::<Vec<_>>(),
             expected_tasks

@@ -14,7 +14,7 @@ use engine::{
 use crate::{
     codec,
     files::{self, catalog},
-    recovery::{LogRecord, Scan, scan},
+    recovery::{LogDetail, LogRecord, Scan, scan},
 };
 
 const USAGE: &str = "Usage: persistence dump <directory> [--until <sequence>]
@@ -101,9 +101,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     ("time", codec::number(record.now)),
                     ("trace", codec::number(record.trace.0)),
                 ];
-                if !record.edits.is_empty() {
-                    fields.push(("orderEdits", codec::changes_value(&record.edits)));
-                }
+                fields.extend(record.detail.map(detail_value));
                 write_json(&mut output, &object_from(fields))?;
             }
         }
@@ -121,7 +119,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             writeln!(output, "Recoverable through sequence {last}")?;
             for record in records {
-                write_json(&mut output, &edit_record(record))?;
+                if let Some(detail) = record.detail {
+                    write_json(&mut output, &detail_record(record.sequence, detail))?;
+                }
             }
         }
     }
@@ -134,11 +134,15 @@ fn write_json(output: &mut impl Write, value: &Value) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-fn edit_record(record: LogRecord) -> Value {
-    object_from([
-        ("sequence", codec::number(record.sequence)),
-        ("orderEdits", codec::changes_value(&record.edits)),
-    ])
+fn detail_value(detail: LogDetail) -> (&'static str, Value) {
+    match detail {
+        LogDetail::OrderEdits(edits) => ("orderEdits", codec::changes_value(&edits)),
+        LogDetail::Checkpoint(snapshot) => ("checkpoint", codec::changes_value(&snapshot.state)),
+    }
+}
+
+fn detail_record(sequence: u64, detail: LogDetail) -> Value {
+    object_from([("sequence", codec::number(sequence)), detail_value(detail)])
 }
 
 fn state(
@@ -176,11 +180,22 @@ fn state(
         ("sequence", codec::number(sequence)),
         ("state", Value::Object(state)),
     ];
-    if !records.is_empty() {
-        fields.push((
-            "orderEdits",
-            Value::List(records.into_iter().map(edit_record).collect()),
-        ));
+    let mut edits = Vec::new();
+    let mut transitions = Vec::new();
+    for record in records {
+        if let Some(detail) = record.detail {
+            let entries = match detail {
+                LogDetail::OrderEdits(_) => &mut edits,
+                LogDetail::Checkpoint(_) => &mut transitions,
+            };
+            entries.push(detail_record(record.sequence, detail));
+        }
+    }
+    if !edits.is_empty() {
+        fields.push(("orderEdits", Value::List(edits)));
+    }
+    if !transitions.is_empty() {
+        fields.push(("transitions", Value::List(transitions)));
     }
     object_from(fields)
 }

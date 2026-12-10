@@ -376,11 +376,7 @@ fn pending_after_with_incompatible_payload_refuses_migration() {
                     },
                     Change::OrderEdits {
                         block: block.into(),
-                        edits: vec![OrderEdit {
-                            id: id.into(),
-                            from: None,
-                            to: Some(0),
-                        }],
+                        edits: vec![OrderEdit::Append { id: id.into() }],
                     },
                 ],
             },

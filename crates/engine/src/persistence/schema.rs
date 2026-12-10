@@ -101,6 +101,24 @@ pub(super) fn stage_row<'a>(field: &'a Field, variant: &str) -> Option<&'a Row> 
 }
 
 impl SchemaDescription {
+    /// The identity origins allowed in a stored sequence.
+    pub fn sequence_origins(&self, name: &str) -> Option<&[String]> {
+        let block = self.block(name)?;
+        let parent = match block.kind {
+            BlockKind::Owned(Collection::Seq)
+            | BlockKind::Parameter {
+                collection: Collection::Seq,
+                ..
+            } => block,
+            BlockKind::Subset(Collection::Seq) => self.block(name.rsplit_once('.')?.0)?,
+            _ => return None,
+        };
+        match parent.kind {
+            BlockKind::Owned(_) => Some(std::slice::from_ref(&parent.name)),
+            _ => self.row_origins(parent),
+        }
+    }
+
     pub(super) fn row_origins(&self, block: &Block) -> Option<&[String]> {
         let parent = match block.kind {
             BlockKind::Subset(_) | BlockKind::SingletonSubset { .. } => {

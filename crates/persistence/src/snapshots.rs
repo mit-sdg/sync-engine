@@ -295,16 +295,17 @@ fn build(
 ) -> Result<Published, Status> {
     let until = target.sequence;
     let history = match catalog(files.directory)
+        .map_err(LoadError::Journal)
         .and_then(|catalog| recovery::scan(files.directory, &catalog, Scan::Closed { until }))
     {
         Ok(history) => history,
-        Err(error @ (JournalError::Io { .. } | JournalError::Corrupt { .. })) => {
+        Err(error @ LoadError::Journal(JournalError::Io { .. } | JournalError::Corrupt { .. })) => {
             report(format_args!(
                 "Snapshot replay failed: {error}; repairing from live state"
             ));
             return Err(Status::Repair);
         }
-        Err(error) => return Err(Status::Fatal(LoadError::Journal(error))),
+        Err(error) => return Err(Status::Fatal(error)),
     };
     let previous = history.retained;
     let growth = history.log_growth;

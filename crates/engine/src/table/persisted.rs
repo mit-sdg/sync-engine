@@ -54,12 +54,9 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                         let edits = if matches!(selection, Selection::Create) {
                             order
                                 .iter(flow)
-                                .enumerate()
-                                .map(|(to, id)| {
-                                    Ok(OrderEdit {
+                                .map(|id| {
+                                    Ok(OrderEdit::Append {
                                         id: self.stored_id(flow, wire, id)?,
-                                        from: None,
-                                        to: Some(to),
                                     })
                                 })
                                 .collect::<Result<_, BadInput>>()?
@@ -98,7 +95,7 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
                             .iter()
                             .map(|id| wire.persisted_identity(id))
                             .collect::<Result<Vec<_>, _>>()?;
-                        order.restore(flow, members);
+                        order.restore(flow, members)?;
                     }
                     _ => return Err(BadInput::Expected("a table change")),
                 }
@@ -135,21 +132,27 @@ impl<T: Wire + PartialEq + Send + Sync + 'static> Table<T> {
             membership.track(id, || present);
         }
         for edit in edits {
-            membership.edit(edit, || self.get(flow, edit.id).is_some())?;
+            membership.edit(edit, || self.get(flow, *edit.id()).is_some())?;
         }
         membership
             .finish(|&id| self.get(flow, id).is_some())
             .map_err(|_| {
                 BadInput::Expected("sequence edits matching the changed row membership")
             })?;
-        let mut stored = Vec::with_capacity(edits.len());
-        for edit in edits {
-            stored.push(OrderEdit {
-                id: self.stored_id(flow, wire, edit.id)?,
-                from: edit.from,
-                to: edit.to,
-            });
-        }
-        Ok(stored)
+        let stored_id = |id| self.stored_id(flow, wire, id);
+        edits
+            .iter()
+            .map(|&edit| {
+                let id = stored_id(*edit.id())?;
+                Ok(match edit {
+                    OrderEdit::Append { .. } => OrderEdit::Append { id },
+                    OrderEdit::Move { before, .. } => OrderEdit::Move {
+                        id,
+                        before: before.map(stored_id).transpose()?,
+                    },
+                    OrderEdit::Remove { .. } => OrderEdit::Remove { id },
+                })
+            })
+            .collect()
     }
 }

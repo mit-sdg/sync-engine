@@ -74,14 +74,13 @@ mod state_access {
             )?;
             #[cfg(debug_assertions)]
             let reviews = reviews.observe_wire(&[]);
-            let pinned_reviews = engine::Table::<()>::new(
+            let pinned_reviews = engine::Table::<()>::subset(
                 store,
-                relations,
+                reviews.members(),
                 PINNED_REVIEWS,
                 engine::TableOrder::Seq,
-                engine::TableSource::Subset(reviews.members()),
                 |_, _, _, _| {},
-            )?;
+            );
             Ok(Self {
                 relations,
                 reviews,

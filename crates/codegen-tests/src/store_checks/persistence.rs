@@ -6,7 +6,7 @@ use engine::{
     wire::{Value, Wire, WireCx},
 };
 
-use super::{State, TaskStatus, tests::task, values};
+use super::{State, TaskId, TaskStatus, tests::task, values};
 
 fn installed() -> (Store, State, WireCx, SchemaDescription) {
     let mut store = Store::new().unwrap();
@@ -137,24 +137,24 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
         id: "Work.Tasks~2".into(),
         value: None
     }));
-    assert!(
-        update.changes.contains(&Change::OrderEdits {
-            block: "Work.Tasks".into(),
-            edits: [
-                (5, None, Some(2)),
-                (6, None, Some(3)),
-                (6, Some(3), None),
-                (5, Some(2), Some(0)),
-            ]
-            .into_iter()
-            .map(|(number, from, to)| OrderEdit {
-                id: format!("Work.Tasks~{number}"),
-                from,
-                to,
-            })
-            .collect(),
-        })
-    );
+    assert!(update.changes.contains(&Change::OrderEdits {
+        block: "Work.Tasks".into(),
+        edits: vec![
+            OrderEdit::Append {
+                id: "Work.Tasks~5".into()
+            },
+            OrderEdit::Append {
+                id: "Work.Tasks~6".into()
+            },
+            OrderEdit::Remove {
+                id: "Work.Tasks~6".into()
+            },
+            OrderEdit::Move {
+                id: "Work.Tasks~5".into(),
+                before: Some("Work.Tasks~1".into()),
+            },
+        ],
+    }));
     let updated = update
         .changes
         .iter()
@@ -206,6 +206,116 @@ fn surviving_rows_subsets_singletons_order_and_counters_replay() {
             Ok::<_, Fault>(())
         })
         .unwrap();
+}
+
+#[test]
+fn sequence_lookups_keep_their_order_through_retagging_rollback_and_recovery() {
+    let (store, state, wire, schema) = installed();
+    let journal = MemoryJournal::new().unwrap();
+    let mut store = store
+        .open_journal(Box::new(journal.clone()), &wire, schema, &[])
+        .unwrap();
+    let (first, last) = store
+        .startup(1, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let first = tx.tasks().append(task(1, None));
+            let last = tx.tasks().append(task(2, Some(first)));
+            tx.tasks().set_status(last, TaskStatus::Todo);
+            tx.root_task().set(first);
+            Ok::<_, Fault>((first, last))
+        })
+        .unwrap();
+
+    let moved = store
+        .flow(2, 0, |flow| {
+            let mut tx = state.tx(flow)?;
+            let mut tasks = tx.tasks();
+            let moved: Vec<_> = (3..=34)
+                .map(|priority| {
+                    let id = tasks.append(task(priority, Some(first)));
+                    assert!(tasks.move_before(id, last));
+                    id
+                })
+                .collect();
+            assert!(tasks.move_before(first, last));
+            assert!(tasks.by_next(first).eq(moved.iter().copied().chain([last])));
+            assert!(tasks.done().eq(moved.iter().copied().chain([first])));
+            Ok::<_, Fault>(moved)
+        })
+        .unwrap();
+    let log = journal.replay().unwrap();
+    assert!(log.snapshot.is_none());
+    assert!(
+        log.changes[1].changes.contains(&Change::OrderEdits {
+            block: "Work.Tasks".into(),
+            edits: (3..=34)
+                .flat_map(|number| {
+                    let id = format!("Work.Tasks~{number}");
+                    [
+                        OrderEdit::Append { id: id.clone() },
+                        OrderEdit::Move {
+                            id,
+                            before: Some("Work.Tasks~2".into()),
+                        },
+                    ]
+                })
+                .chain([OrderEdit::Move {
+                    id: "Work.Tasks~1".into(),
+                    before: Some("Work.Tasks~2".into())
+                }])
+                .collect(),
+        })
+    );
+
+    assert_eq!(
+        store.flow(3, 0, |flow| {
+            let mut tx = state.tx(flow).unwrap();
+            let mut tasks = tx.tasks();
+            let earliest = moved[0];
+            assert!(tasks.move_before(last, earliest));
+            let added = tasks.append(task(35, Some(first)));
+            assert!(tasks.remove(earliest));
+            assert_eq!(tasks.by_next(first).next(), Some(last));
+            assert_eq!(tasks.done().last(), Some(added));
+            for member in [moved[1], moved[2]].into_iter().cycle().take(128) {
+                assert!(tasks.move_before(member, first));
+            }
+            Err::<(), _>("refused")
+        }),
+        Err(Failure::Refused("refused"))
+    );
+    assert_eq!(journal.replay(), Some(log.clone()));
+
+    let check_order = |store: &Store, state: State| {
+        store
+            .read(10, |flow| {
+                let tx = state.read_tx(flow)?;
+                let tasks = tx.tasks();
+                let priorities = |ids: Vec<TaskId>| {
+                    ids.into_iter()
+                        .map(|id| tasks.get(id).unwrap().priority().0)
+                };
+                assert!(priorities(tasks.iter().collect()).eq((3..=34).chain([1, 2])));
+                assert!(
+                    priorities(tasks.by_next(tx.root_task().get()).collect())
+                        .eq((3..=34).chain([2]))
+                );
+                assert!(priorities(tasks.done().collect()).eq((3..=34).chain([1])));
+                Ok::<_, Fault>(())
+            })
+            .unwrap();
+    };
+    check_order(&store, state);
+    let restore = |replay| {
+        let (fresh, state, wire, schema) = installed();
+        let fresh = fresh.restore(&wire, &schema, replay, &[]).unwrap();
+        check_order(&fresh, state);
+    };
+    restore(log);
+    store.checkpoint().unwrap();
+    let snapshot = journal.replay().unwrap();
+    assert!(snapshot.snapshot.is_some() && snapshot.changes.is_empty());
+    restore(snapshot);
 }
 
 #[test]

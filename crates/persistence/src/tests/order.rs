@@ -46,12 +46,19 @@ fn id(number: u64) -> String {
     format!("{ITEMS}~{number}")
 }
 
-fn edit(number: u64, from: Option<usize>, to: Option<usize>) -> OrderEdit {
-    OrderEdit {
+fn append_order(number: u64) -> OrderEdit {
+    OrderEdit::Append { id: id(number) }
+}
+
+fn move_before(number: u64, before: u64) -> OrderEdit {
+    OrderEdit::Move {
         id: id(number),
-        from,
-        to,
+        before: Some(id(before)),
     }
+}
+
+fn remove(number: u64) -> OrderEdit {
+    OrderEdit::Remove { id: id(number) }
 }
 
 fn edits(edits: Vec<OrderEdit>) -> Change {
@@ -92,11 +99,11 @@ fn order_edits_replay_across_creation_checkpoint_and_nested_savepoints() {
     let creation = fs::read(dir.0.join("log-1")).unwrap();
     let header = frame::read(&creation).unwrap();
     let creation = frame::read(&creation[header.size..]).unwrap();
-    let (creation, _) = codec::commit(codec::decode(creation.payload).unwrap()).unwrap();
+    let (creation, _) = codec::commit(codec::decode(creation.payload).unwrap(), &schema()).unwrap();
     assert!(creation.changes.contains(&edits(vec![
-        edit(3, None, Some(0)),
-        edit(1, None, Some(1)),
-        edit(2, None, Some(2)),
+        append_order(3),
+        append_order(1),
+        append_order(2),
     ])));
     let live = store.snapshot(&wire).unwrap();
     let boundary = oracle::store_boundary(&store, schema(), TraceId(0));
@@ -135,28 +142,62 @@ fn order_edits_replay_across_creation_checkpoint_and_nested_savepoints() {
     let log = fs::read(dir.0.join("log-2")).unwrap();
     let header = frame::read(&log).unwrap();
     let record = frame::read(&log[header.size..]).unwrap();
-    let (commit, _) = codec::commit(codec::decode(record.payload).unwrap()).unwrap();
+    let (commit, _) = codec::commit(codec::decode(record.payload).unwrap(), &schema()).unwrap();
     assert!(commit.changes.contains(&edits(vec![
-        edit(4, None, Some(3)),
-        edit(3, Some(0), Some(2)),
-        edit(2, Some(1), None),
-        edit(6, None, Some(3)),
-        edit(7, None, Some(4)),
-        edit(7, Some(4), Some(2)),
-        edit(7, Some(2), None),
+        append_order(4),
+        move_before(3, 4),
+        remove(2),
+        append_order(6),
+        append_order(7),
+        move_before(7, 4),
+        remove(7),
     ])));
     let (restored, _, wire) = reopen(&dir);
     assert_eq!(restored.snapshot(&wire).unwrap(), snapshot);
 }
 
 #[test]
+fn replay_moves_a_member_to_the_end() {
+    let dir = Directory::new();
+    let (mut store, items, _) = reopen(&dir);
+    store
+        .startup(1, 0, |flow| {
+            items.tx(flow).add(());
+            items.tx(flow).add(());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    drop(store);
+
+    let mut journal = dir.journal();
+    journal.load_state().unwrap();
+    let mut update = commit(2);
+    update.changes.push(edits(vec![OrderEdit::Move {
+        id: id(1),
+        before: None,
+    }]));
+    journal.append(2, &schema(), &update, None).unwrap();
+    journal.sync().unwrap();
+    drop(journal);
+
+    let (restored, _, wire) = reopen(&dir);
+    assert!(
+        restored
+            .snapshot(&wire)
+            .unwrap()
+            .state
+            .contains(&Change::Order {
+                block: ITEMS.into(),
+                members: vec![id(2), id(1)],
+            })
+    );
+}
+
+#[test]
 fn replay_refuses_inconsistent_order_edits_at_their_record() {
     for (changes, identity, detail) in [
         (
-            vec![
-                row(3, Some(Value::Null)),
-                edits(vec![edit(1, None, Some(2))]),
-            ],
+            vec![row(3, Some(Value::Null)), edits(vec![append_order(1)])],
             id(1),
             "absent member",
         ),
@@ -166,14 +207,14 @@ fn replay_refuses_inconsistent_order_edits_at_their_record() {
             "row membership",
         ),
         (
-            vec![edits(vec![edit(1, Some(1), Some(0))])],
-            id(1),
-            "source position",
+            vec![edits(vec![move_before(3, 1)])],
+            id(3),
+            "move of a present member",
         ),
         (
-            vec![edits(vec![edit(1, Some(0), Some(2))])],
+            vec![edits(vec![move_before(1, 3)])],
             id(1),
-            "destination in bounds",
+            "present sequence member as destination",
         ),
     ] {
         let dir = Directory::new();
@@ -242,6 +283,164 @@ fn a_checkpoint_order_must_be_a_permutation_even_without_later_edits() {
 }
 
 #[test]
+fn a_checkpoint_cannot_contain_two_orders_for_the_same_sequence() {
+    let dir = Directory::new();
+    let (mut store, items, wire) = reopen(&dir);
+    store
+        .startup(1, 0, |flow| {
+            items.tx(flow).add(());
+            items.tx(flow).add(());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    let mut snapshot = store.snapshot(&wire).unwrap();
+    snapshot.state.push(Change::Order {
+        block: ITEMS.into(),
+        members: vec![id(2), id(1)],
+    });
+    drop(store);
+    let mut journal = dir.journal();
+    journal.load_state().unwrap();
+    journal.checkpoint(&snapshot).unwrap();
+    drop(journal);
+    let error = dir.journal().load_state().unwrap_err();
+    assert!(matches!(error, LoadError::At { location, error }
+        if location.file == dir.0.join("snap-1") && location.sequence == 1
+            && matches!(&*error, LoadError::State { block, detail }
+                if block == ITEMS && detail.contains("Repeated sequence order"))));
+}
+
+#[test]
+fn a_self_move_is_rejected_during_decode() {
+    let mut update = commit(2);
+    update.changes.push(edits(vec![move_before(2, 2)]));
+    assert!(codec::commit(codec::commit_value(&update, None), &schema()).is_none());
+}
+
+#[test]
+fn order_edits_require_valid_member_and_anchor_identities() {
+    for (member, anchor, valid) in [
+        (id(1), id(2), true),
+        (id(1), "junk".into(), false),
+        ("junk".into(), id(2), false),
+        (id(1), "Example.Other~2".into(), false),
+        ("Example.Other~1".into(), id(2), false),
+        (id(1), format!("{ITEMS}~02"), false),
+    ] {
+        let mut update = commit(2);
+        update.changes.push(edits(vec![OrderEdit::Move {
+            id: member,
+            before: Some(anchor),
+        }]));
+        assert_eq!(
+            codec::commit(codec::commit_value(&update, None), &schema()).is_some(),
+            valid
+        );
+    }
+}
+
+#[test]
+fn a_transition_checkpoint_rejects_a_changes_field() {
+    let mut update = commit(2);
+    update.changes = vec![edits(vec![move_before(1, 99)])];
+    let snapshot = Snapshot::default();
+    let payload = codec::commit_value(&update, Some(&snapshot));
+    assert_eq!(payload.field("changes").unwrap(), None);
+    let (decoded, saved) = codec::commit(payload.clone(), &schema()).unwrap();
+    assert!(decoded.changes.is_empty());
+    assert_eq!(saved, Some(snapshot));
+
+    for changes in [Vec::new(), update.changes] {
+        let Value::Object(mut fields) = payload.clone() else {
+            panic!()
+        };
+        fields.push(("changes".into(), codec::changes_value(&changes)));
+        assert!(codec::commit(Value::Object(fields), &schema()).is_none());
+    }
+}
+
+#[test]
+fn a_later_schema_transition_cannot_hide_an_earlier_order_error() {
+    let dir = Directory::new();
+    let (mut store, items, wire) = reopen(&dir);
+    store
+        .startup(1, 0, |flow| {
+            items.tx(flow).add(());
+            items.tx(flow).add(());
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    let snapshot = store.snapshot(&wire).unwrap();
+    drop(store);
+
+    let mut journal = dir.journal();
+    journal.load_state().unwrap();
+    let file = dir.0.join("log-1");
+    let offset = fs::metadata(&file).unwrap().len();
+    let mut bad = commit(2);
+    bad.changes.push(edits(vec![move_before(1, 99)]));
+    journal.append(2, &schema(), &bad, None).unwrap();
+    journal.sync().unwrap();
+
+    let mut next = schema();
+    next.concepts.push(("New".into(), "New".into()));
+    let mut transition = commit(3);
+    transition.changes.clear();
+    journal
+        .append(3, &next, &transition, Some(&snapshot))
+        .unwrap();
+    journal.sync().unwrap();
+    drop(journal);
+
+    let LoadError::At { location, error } = dir.journal().load_state().unwrap_err() else {
+        panic!("expected a located replay error");
+    };
+    assert_eq!(
+        location,
+        JournalLocation {
+            file,
+            offset,
+            sequence: 2
+        }
+    );
+    assert!(matches!(*error, LoadError::State { block, detail }
+        if block == ITEMS && detail.contains("present sequence member as destination")));
+}
+
+#[test]
+fn a_schema_transition_writes_a_checkpoint_and_updates_live_watches() {
+    let dir = Directory::new();
+    let (mut old, items, _) = reopen(&dir);
+    old.startup(1, 0, |flow| Ok::<_, ()>(items.tx(flow).add(())))
+        .unwrap();
+    drop(old);
+
+    let (store, items, wire) = install();
+    let mut next = schema();
+    next.concepts.push(("New".into(), "New".into()));
+    let mut store = store.open_journal(dir.journal(), &wire, next, &[]).unwrap();
+    store.watch_concepts(&["Example"]);
+    store
+        .startup(2, 0, |flow| Ok::<_, ()>(items.tx(flow).add(())))
+        .unwrap();
+    assert_eq!(store.concept_changes(), &[("Example", 2)]);
+    let live = store.snapshot(&wire).unwrap();
+    drop(store);
+
+    let bytes = fs::read(dir.0.join("log-2")).unwrap();
+    let header = frame::read(&bytes).unwrap();
+    let record = frame::read(&bytes[header.size..]).unwrap();
+    let payload = codec::decode(record.payload).unwrap();
+    assert_eq!(payload.field("changes").unwrap(), None);
+    assert_eq!(
+        payload.field("checkpoint").unwrap(),
+        Some(&codec::changes_value(&live.state))
+    );
+    let loaded = dir.journal().load_state().unwrap().unwrap();
+    assert_eq!(loaded.state.blocks[ITEMS].order, Some(vec![id(1), id(2)]));
+}
+
+#[test]
 fn journal_bytes_for_one_append_stay_flat_as_the_sequence_grows() {
     let mut sizes = Vec::new();
     for length in [100, 10_000] {
@@ -261,8 +460,8 @@ fn journal_bytes_for_one_append_stay_flat_as_the_sequence_grows() {
             .unwrap();
         sizes.push(store.log_growth().unwrap().bytes - before);
     }
-    // An id and a position can take a few more decimal digits.
-    assert!(sizes[1] - sizes[0] <= 8 && sizes[1] < 350, "{sizes:?}");
+    // The counter and the two copies of the member identity each gain two digits.
+    assert!(sizes[1] - sizes[0] <= 6 && sizes[1] < 350, "{sizes:?}");
 }
 
 #[test]
@@ -333,14 +532,8 @@ fn existing_history_refuses_prepopulated_tables() {
 #[test]
 fn replay_checks_touched_identities_before_later_counters() {
     for changes in [
-        vec![
-            row(99, Some(Value::Null)),
-            edits(vec![edit(99, None, Some(0))]),
-        ],
-        vec![edits(vec![
-            edit(99, None, Some(0)),
-            edit(99, Some(0), None),
-        ])],
+        vec![row(99, Some(Value::Null)), edits(vec![append_order(99)])],
+        vec![edits(vec![append_order(99), remove(99)])],
         vec![row(99, None)],
     ] {
         let dir = Directory::new();
@@ -386,7 +579,7 @@ fn a_bad_checkpoint_is_reported_before_a_later_edit() {
     first.changes.extend([
         row(1, Some(Value::Null)),
         row(2, Some(Value::Null)),
-        edits(vec![edit(1, None, Some(0)), edit(2, None, Some(1))]),
+        edits(vec![append_order(1), append_order(2)]),
     ]);
     journal.append(1, &schema(), &first, None).unwrap();
     journal.sync().unwrap();
@@ -401,7 +594,7 @@ fn a_bad_checkpoint_is_reported_before_a_later_edit() {
         })
         .unwrap();
     let mut second = commit(2);
-    second.changes.push(edits(vec![edit(2, Some(1), Some(0))]));
+    second.changes.push(edits(vec![move_before(2, 1)]));
     journal.append(2, &schema(), &second, None).unwrap();
     journal.sync().unwrap();
     drop(journal);

@@ -17,7 +17,6 @@ pub enum TableOrder {
 pub enum TableSource {
     Owned,
     Parameter,
-    Subset(Members),
 }
 
 mod persisted;
@@ -59,17 +58,34 @@ impl<T: Send + Sync + 'static> Table<T> {
         source: TableSource,
         collect: impl Fn(&T, &Flow, Ref, &mut Facts) + Send + Sync + 'static,
     ) -> Result<Self, Fault> {
-        let (kind, members) = match source {
-            TableSource::Subset(members) => (Kind::Subset, members),
-            base => {
-                let kind = if matches!(base, TableSource::Owned) {
-                    Kind::Owned(Origin::new(store)?)
-                } else {
-                    Kind::Parameter
-                };
-                (kind, Members::new(store, relations, key, Some(key)))
-            }
+        let kind = match source {
+            TableSource::Owned => Kind::Owned(Origin::new(store)?),
+            TableSource::Parameter => Kind::Parameter,
         };
+        let members = Members::new(store, relations, key, Some(key));
+        Ok(Self::install(store, key, order, kind, members, collect))
+    }
+
+    /// Installs a subset on its parent's relation graph.
+    pub fn subset(
+        store: &mut Store,
+        parent: Members,
+        key: Key,
+        order: TableOrder,
+        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + Send + Sync + 'static,
+    ) -> Self {
+        Self::install(store, key, order, Kind::Subset, parent, collect)
+    }
+
+    fn install(
+        store: &mut Store,
+        key: Key,
+        order: TableOrder,
+        kind: Kind,
+        members: Members,
+        collect: impl Fn(&T, &Flow, Ref, &mut Facts) + Send + Sync + 'static,
+    ) -> Self {
+        let relations = members.relations;
         let owned = match kind {
             Kind::Owned(origin) => Some(origin.unissued()),
             _ => None,
@@ -79,7 +95,11 @@ impl<T: Send + Sync + 'static> Table<T> {
             kind,
             order: match order {
                 TableOrder::Set => None,
-                TableOrder::Seq => Some(Order::new(store, relations, key)),
+                TableOrder::Seq => {
+                    let order = Order::new(store, relations, key);
+                    relations.register_order(store, key, order);
+                    Some(order)
+                }
             },
             members,
             key,
@@ -103,7 +123,7 @@ impl<T: Send + Sync + 'static> Table<T> {
             },
             matches!(kind, Kind::Subset).then(|| Arc::new(remove) as _),
         );
-        Ok(table)
+        table
     }
 
     #[cfg(debug_assertions)]
@@ -357,27 +377,13 @@ impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> TableAccess<T, F> {
         declaration: &'static str,
         id: Ref,
     ) -> impl Iterator<Item = Ref> + '_ {
-        let flow = self.flow.flow();
-        let matches = || {
-            self.table
-                .members
-                .relations
-                .by_field(flow, target_set, declaration, id)
-        };
-        self.table
-            .order
-            .is_some()
-            .then(matches)
-            .into_iter()
-            .flatten()
-            .chain(
-                self.table
-                    .order
-                    .is_none()
-                    .then(|| flow.set_iter(matches()))
-                    .into_iter()
-                    .flatten(),
-            )
+        self.table.members.relations.by_field(
+            self.flow.flow(),
+            self.table.key,
+            target_set,
+            declaration,
+            id,
+        )
     }
 }
 

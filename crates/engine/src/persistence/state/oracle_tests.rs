@@ -64,15 +64,13 @@ impl Fixture {
             |_, _, _, _| {},
         )
         .unwrap();
-        let selected = Table::new(
+        let selected = Table::subset(
             &mut store,
-            relations,
+            items.members(),
             SELECTED_KEY,
             TableOrder::Set,
-            TableSource::Subset(items.members()),
             |_, _, _, _| {},
-        )
-        .unwrap();
+        );
         items.persist(&mut store, ITEMS);
         selected.persist(&mut store, SELECTED);
         wire.register_origin(ITEMS, items.origin().unwrap())
@@ -236,14 +234,13 @@ fn swapped_members_after_a_sequence_edit() {
     fixture.catches(
         Record::Commit,
         |state| {
-            state
-                .blocks
-                .get_mut(ITEMS)
-                .unwrap()
-                .order
-                .as_mut()
-                .unwrap()
-                .swap(0, 1);
+            let order = state.blocks.get_mut(ITEMS).unwrap().order.as_mut().unwrap();
+            order
+                .apply(&crate::persistence::OrderEdit::Move {
+                    id: identity(1),
+                    before: Some(identity(2)),
+                })
+                .unwrap();
         },
         "Example.Items identity Example.Items~2 (sequence position 0)",
     );
@@ -352,7 +349,12 @@ fn finished_after_run_stays_pending() {
             let pending = state.blocks.get_mut("$after.pending").unwrap();
             let id = "$after.pending~1".to_owned();
             pending.rows.insert(id.clone(), run);
-            pending.order.as_mut().unwrap().push_back(id);
+            pending
+                .order
+                .as_mut()
+                .unwrap()
+                .apply(&crate::persistence::OrderEdit::Append { id })
+                .unwrap();
         },
         "$after.pending identity $after.pending~1 (row or membership)",
     );

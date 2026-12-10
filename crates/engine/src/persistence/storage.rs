@@ -228,15 +228,20 @@ impl Persistence {
             }
             Selection::Written(slots)
         };
-        let changes = collect(
-            storage,
-            flow,
-            &mut self.wire,
-            &selection,
-            Some(&self.schema),
-        )
-        .map_err(|error| Fault::persistence(FaultKind::Journal, error))?;
-        if changes.state.is_empty() && matches!(startup, Startup::Existing) {
+        let mut changes = if matches!(startup, Startup::Checkpoint) && watched.is_empty() {
+            Vec::new()
+        } else {
+            collect(
+                storage,
+                flow,
+                &mut self.wire,
+                &selection,
+                Some(&self.schema),
+            )
+            .map_err(|error| Fault::persistence(FaultKind::Journal, error))?
+            .state
+        };
+        if changes.is_empty() && matches!(startup, Startup::Existing) {
             return Ok(());
         }
         let checkpoint = if matches!(startup, Startup::Checkpoint) {
@@ -260,7 +265,11 @@ impl Persistence {
             request: request.into(),
             now: flow.now().0,
             trace: TraceId(trace),
-            changes: changes.state,
+            changes: if checkpoint.is_some() {
+                Vec::new()
+            } else {
+                std::mem::take(&mut changes)
+            },
         };
         let sequence = self.committed.checked_add(1).ok_or_else(|| {
             Fault::persistence(
@@ -274,7 +283,7 @@ impl Persistence {
             .append(sequence, &self.schema, &commit, checkpoint.as_ref())
             .map_err(|error| Fault::persistence(FaultKind::Journal, LoadError::Journal(error)))?;
         if !watched.is_empty() {
-            for change in &commit.changes {
+            for change in changes.iter().chain(&commit.changes) {
                 if let Some((concept, _)) = change.block().split_once('.')
                     && let Some((_, changed)) =
                         watched.iter_mut().find(|(name, _)| *name == concept)
@@ -425,7 +434,7 @@ pub(crate) fn collect(
                 let id = match change {
                     Change::OrderEdits { edits, .. } => {
                         for edit in edits {
-                            verify_parameter_origin(entry.name(), &edit.id, allowed)?;
+                            verify_parameter_origin(entry.name(), edit.id(), allowed)?;
                         }
                         continue;
                     }

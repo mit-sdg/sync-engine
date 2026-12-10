@@ -331,7 +331,7 @@ Back up and verify the store before deploying a schema change. Stop the old
 server and wait for it to exit before starting the new one. Check
 `GET /health/ready` after starting. Startup replays durable changes and
 checks the application's promises before readiness. Check the journal
-format before upgrading a binary. Recreate version 3 and 4 stores in version 5.
+format before upgrading a binary. Recreate stores in earlier formats before upgrading to format version 6.
 See the [journal format](../../crates/persistence/FORMAT.md).
 
 The server accepts additive stored schema changes such as a new set,

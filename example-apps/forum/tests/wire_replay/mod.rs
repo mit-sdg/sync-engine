@@ -363,12 +363,7 @@ fn creation_changes(snapshot: Snapshot) -> Vec<Change> {
                 block,
                 edits: members
                     .into_iter()
-                    .enumerate()
-                    .map(|(to, id)| OrderEdit {
-                        id,
-                        from: None,
-                        to: Some(to),
-                    })
+                    .map(|id| OrderEdit::Append { id })
                     .collect(),
             }),
             change => Some(change),

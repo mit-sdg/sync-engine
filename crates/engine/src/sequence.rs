@@ -1,8 +1,10 @@
-use std::collections::VecDeque;
+mod tags;
+
+pub(crate) use tags::TaggedOrder;
 
 use crate::{
     Fault, FaultKind, Flow, Key, Ref, Relations, Store, flow::Slot, persistence::OrderEdit,
-    savepoint::Write,
+    savepoint::Write, wire::BadInput,
 };
 
 /// A seq field with positional edits.
@@ -51,66 +53,100 @@ impl<T> Sequence<T> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Order(Slot<VecDeque<Ref>>, Relations, Key);
+pub(crate) struct Order(Slot<TaggedOrder<Ref>>, Relations, Key);
 
 impl Order {
     pub fn new(store: &mut Store, relations: Relations, key: Key) -> Self {
-        Self(store.slot(VecDeque::new()), relations, key)
+        Self(store.slot(TaggedOrder::new()), relations, key)
     }
 
     pub(crate) fn index(self) -> usize {
         self.0.index
     }
 
-    pub(crate) fn restore(self, flow: &mut Flow<'static>, members: Vec<Ref>) {
+    pub(crate) fn restore(
+        self,
+        flow: &mut Flow<'static>,
+        members: Vec<Ref>,
+    ) -> Result<(), BadInput> {
         if let Some(order) = flow.slot_mut(self.0) {
-            *order = members.into();
+            *order = TaggedOrder::from_members(members).map_err(|_| {
+                BadInput::Expected("sequence order containing every member exactly once")
+            })?;
         }
+        Ok(())
     }
 
     pub fn iter<'a>(self, flow: &'a Flow<'_>) -> impl Iterator<Item = Ref> + use<'a> {
-        flow.slot(self.0).into_iter().flatten().copied()
+        flow.slot(self.0)
+            .into_iter()
+            .flat_map(TaggedOrder::iter)
+            .copied()
+    }
+
+    pub fn sorted<I: Iterator<Item = Ref>>(
+        self,
+        flow: &Flow,
+        matches: I,
+    ) -> impl Iterator<Item = Ref> + use<I> {
+        let mut matches: Vec<_> = match flow.slot(self.0) {
+            Some(order) => matches
+                .filter_map(|id| Some((order.tag(&id)?, id)))
+                .collect(),
+            None => Vec::new(),
+        };
+        matches.sort_unstable_by_key(|&(tag, _)| tag);
+        matches.into_iter().map(|(_, id)| id)
     }
 
     pub fn append(self, flow: &mut Flow<'static>, id: Ref) {
-        if let Some(order) = flow.slot(self.0) {
-            self.put(flow, id, (None, Some(order.len())));
-        }
+        self.put(flow, OrderEdit::Append { id });
     }
 
     pub fn remove(self, flow: &mut Flow<'static>, id: Ref) {
-        if let Some(from) = self.position(flow, id) {
-            self.put(flow, id, (Some(from), None));
+        if flow.slot(self.0).and_then(|order| order.tag(&id)).is_some() {
+            self.put(flow, OrderEdit::Remove { id });
         }
     }
 
     pub fn move_before(self, flow: &mut Flow<'static>, id: Ref, before: Ref) -> bool {
-        let (Some(from), Some(to)) = (self.position(flow, id), self.position(flow, before)) else {
+        let Some(order) = flow.slot(self.0) else {
             return false;
         };
-        if from != to {
-            self.put(flow, id, (Some(from), Some(to - usize::from(from < to))));
+        if order.tag(&id).is_none() || order.tag(&before).is_none() {
+            return false;
+        }
+        if id != before {
+            self.put(
+                flow,
+                OrderEdit::Move {
+                    id,
+                    before: Some(before),
+                },
+            );
         }
         true
     }
 
-    fn position(self, flow: &Flow, id: Ref) -> Option<usize> {
-        flow.slot(self.0)?.iter().position(|&entry| entry == id)
-    }
-
-    fn put(self, flow: &mut Flow<'static>, id: Ref, (from, to): (Option<usize>, Option<usize>)) {
+    fn put(self, flow: &mut Flow<'static>, edit: OrderEdit<Ref>) {
         let Some(order) = flow.slot_mut(self.0) else {
             return;
         };
-        let edit = OrderEdit { id, from, to };
-        if edit.apply(order).is_err() {
+        let id = *edit.id();
+        let next = order.successor(&id).copied();
+        if order.apply(&edit).is_err() {
             flow.fault(Fault::at(FaultKind::Journal, self.2.declaration()));
             return;
         }
         flow.journal.push(
             Box::new(move |slots| {
                 if let Some(order) = slots.get_mut(self.0) {
-                    let _ = edit.reversed().apply(order);
+                    match edit {
+                        OrderEdit::Append { .. } => order.remove(&id),
+                        OrderEdit::Move { .. } | OrderEdit::Remove { .. } => {
+                            let _ = order.place(id, next.as_ref());
+                        }
+                    }
                 }
             }),
             self.1.index(),

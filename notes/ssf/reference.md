@@ -141,8 +141,10 @@ with them. Names in parentheses are the checker's diagnostic kinds.
 ## Sequences
 
 - A top-level seq holds each member once; a field seq may repeat.
-- Order is stored as spaced tags: a move writes only the moved member, appends
-  get their tag at commit, and arrival order is exactly commit order.
+- Lookups on a seq, by a field or by a stage, answer in the seq's order.
+- The engine keeps order as spaced tags in memory and journals each change by
+  identity (appended, moved before a member, removed), so a move writes only
+  the moved member and arrival order is exactly commit order.
 
 ## Collections and set-field blocks
 

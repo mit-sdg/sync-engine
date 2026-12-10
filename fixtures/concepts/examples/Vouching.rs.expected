@@ -94,24 +94,22 @@ mod state_access {
             )?;
             #[cfg(debug_assertions)]
             let vouches = vouches.observe_wire(&[]);
-            let verified_users = engine::Table::<VerifiedUser>::new(
+            let verified_users = engine::Table::<VerifiedUser>::subset(
                 store,
-                relations,
+                users.members(),
                 VERIFIED_USERS,
                 engine::TableOrder::Set,
-                engine::TableSource::Subset(users.members()),
                 |_, _, _, _| {},
-            )?;
+            );
             #[cfg(debug_assertions)]
             let verified_users = verified_users.observe_wire(&[]);
-            let trusted_users = engine::Table::<()>::new(
+            let trusted_users = engine::Table::<()>::subset(
                 store,
-                relations,
+                users.members(),
                 TRUSTED_USERS,
                 engine::TableOrder::Set,
-                engine::TableSource::Subset(users.members()),
                 |_, _, _, _| {},
-            )?;
+            );
             Ok(Self {
                 relations,
                 users,

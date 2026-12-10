@@ -119,6 +119,20 @@ pub(crate) fn render(
         if block.access.is_some() {
             let init = install(model, id, locals, collectors[id].as_deref());
             let _ = writeln!(out, "let {local} = {init};");
+            if matches!(
+                block.kind,
+                BlockKind::OwnedSet(Collection::Seq) | BlockKind::ParameterSet(Collection::Seq)
+            ) {
+                for stage in model.sub_blocks(id).map(|stage| &model.blocks[stage]) {
+                    if matches!(stage.kind, BlockKind::Stage { .. }) {
+                        let _ = writeln!(
+                            out,
+                            "relations.order_stage(store, {}, {});",
+                            stage.key, block.key
+                        );
+                    }
+                }
+            }
             if block.row.is_some() {
                 let sets: Vec<_> = model
                     .blocks
@@ -246,7 +260,7 @@ fn install(model: &Model<'_>, id: BlockId, locals: &[String], collect: Option<&s
                 BlockKind::Subset(collection) => {
                     let order = order(collection);
                     format!(
-                        "engine::Table::<{row}>::new(store, relations, {key}, {order}, engine::TableSource::Subset({members}), {collect})?"
+                        "engine::Table::<{row}>::subset(store, {members}, {key}, {order}, {collect})"
                     )
                 }
                 _ => format!(

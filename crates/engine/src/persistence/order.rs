@@ -1,47 +1,34 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
     hash::Hash,
 };
 
 use crate::wire::BadInput;
 
-/// A positional edit. The destination is measured after removal.
+/// A sequence edit addressed by member identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OrderEdit<I = String> {
-    pub id: I,
-    pub from: Option<usize>,
-    pub to: Option<usize>,
+pub enum OrderEdit<I = String> {
+    Append { id: I },
+    Move { id: I, before: Option<I> },
+    Remove { id: I },
 }
 
-impl<I: Clone + Eq> OrderEdit<I> {
-    pub(crate) fn apply(&self, order: &mut VecDeque<I>) -> Result<(), BadInput> {
-        if self.from.is_none() && self.to.is_none() {
-            return Err(BadInput::Expected(
-                "a sequence order edit with a source or destination",
-            ));
+impl<I> OrderEdit<I> {
+    pub fn id(&self) -> &I {
+        match self {
+            Self::Append { id } | Self::Move { id, .. } | Self::Remove { id } => id,
         }
-        if let Some(from) = self.from
-            && order.get(from) != Some(&self.id)
-        {
-            return Err(BadInput::Expected("sequence member at the source position"));
-        }
-        if let Some(to) = self.to
-            && to > order.len() - usize::from(self.from.is_some())
-        {
-            return Err(BadInput::Expected("sequence destination in bounds"));
-        }
-        let removed = self.from.and_then(|from| order.remove(from));
-        if let Some(to) = self.to {
-            order.insert(to, removed.unwrap_or_else(|| self.id.clone()));
-        }
-        Ok(())
     }
 
-    pub(crate) fn reversed(self) -> Self {
-        Self {
-            id: self.id,
-            from: self.to,
-            to: self.from,
+    pub(crate) fn check_membership(&self, present: bool) -> Result<(), BadInput> {
+        match (self, present) {
+            (Self::Append { .. }, true) => {
+                Err(BadInput::Expected("sequence insertion of an absent member"))
+            }
+            (Self::Move { .. } | Self::Remove { .. }, false) => Err(BadInput::Expected(
+                "sequence removal or move of a present member",
+            )),
+            _ => Ok(()),
         }
     }
 }
@@ -65,15 +52,9 @@ impl<I: Eq + Hash> OrderMembership<I> {
     where
         I: Clone,
     {
-        let present = self.0.entry(edit.id.clone()).or_insert_with(before);
-        if *present != edit.from.is_some() {
-            return Err(BadInput::Expected(if *present {
-                "sequence insertion of an absent member"
-            } else {
-                "sequence removal or move of a present member"
-            }));
-        }
-        *present = edit.to.is_some();
+        let present = self.0.entry(edit.id().clone()).or_insert_with(before);
+        edit.check_membership(*present)?;
+        *present = !matches!(edit, OrderEdit::Remove { .. });
         Ok(())
     }
 
