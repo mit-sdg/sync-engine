@@ -573,3 +573,141 @@ budgets. The raw archives include each measured commit's `frameBytes`.
 
 - Rust v5 · 1 core. [Run 1](order-edits-one-1-rust.json.gz) · [Run 2](order-edits-one-2-rust.json.gz)
 - Rust v5 · 4 cores. [Run 1](order-edits-four-1-rust.json.gz) · [Run 2](order-edits-four-2-rust.json.gz)
+
+## 2026-12-10 · Seq order and the forum (formats 5 and 6)
+
+Format 6 completed **6.9% fewer requests/s at 1 user** and **8.3% fewer
+at 100 users**. At 100 users, read p99 rose 22.2% and write p99 rose 24.8%.
+Journal growth ranged from 4.0% lower to 4.7% higher across the four levels.
+
+### Conditions
+
+The release builds were `9129200a` (format 5) and `707a908c` (format 6),
+built with rustc 1.100.1. The comparison includes both the engine's
+in-memory seq order and the forum's seven set-to-seq changes. Both ran on
+the same 16-vCPU Xeon E5-2699 v4 VM with ext4 on `/dev/vdb`. The server
+used CPU 0 and the Bun 1.4.0 client used CPUs 4–7. Each build seeded a
+fresh store with the same logical inventory. Each level copied that
+build's stopped baseline, used a 5 s warm-up and 15 s of request admission,
+and allowed one latest-feed request in flight. Three trials per build ran
+in alternating order. All sign-ins, warm-ups, and measured requests succeeded.
+
+The process check found no other builds or benchmarks before each trial.
+All six trials passed the external reserved-core preflight after one busy
+sample was retried. In the launcher's second idle sample, the first v5
+trial recorded 8% activity on CPU 3, outside the server and client affinity
+masks. During measurement, activity on CPUs 0–7 outside the sampled server
+and client ranged from 0.02 to 0.22 cores in 23 of 24 windows. The third v6
+10-user window recorded 0.55 cores. Its throughput was the highest of the
+three v6 trials at that level.
+
+### Throughput, latency, journal growth and CPU
+
+Cells show v5 → v6 and the relative change. Each value is the median of
+three trial statistics for that level. Latency percentiles use the full
+measurement window and group requests by read or write within each trial.
+Throughput includes in-flight drain. Journal growth sums the bytes of
+commits timestamped in the same window, including the 28-byte frame
+prefixes and background mail commits. MB is decimal. Server CPU is process
+CPU time divided by elapsed time. None of the measured stores had a checkpoint.
+
+| Users | Req/s | Read p50 (ms) | Read p99 (ms) | Write p50 (ms) | Write p99 (ms) | Journal (MB/s) | Server CPU (cores) |
+| ---: | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 164.98 → 153.65 (-6.9%) | 1.50 → 1.64 (+8.9%) | 18.21 → 19.43 (+6.7%) | 9.59 → 10.20 (+6.3%) | 26.07 → 25.59 (-1.8%) | 0.174 → 0.171 (-1.4%) | 0.416 → 0.421 (+1.3%) |
+| 10 | 402.50 → 401.07 (-0.4%) | 14.78 → 14.60 (-1.3%) | 37.82 → 36.37 (-3.8%) | 20.63 → 20.56 (-0.3%) | 56.52 → 57.02 (+0.9%) | 0.407 → 0.426 (+4.7%) | 0.848 → 0.853 (+0.6%) |
+| 50 | 411.98 → 392.61 (-4.7%) | 14.53 → 14.99 (+3.1%) | 40.01 → 39.21 (-2.0%) | 20.49 → 20.75 (+1.3%) | 53.34 → 58.54 (+9.7%) | 0.433 → 0.437 (+1.0%) | 0.847 → 0.862 (+1.9%) |
+| 100 | 433.69 → 397.80 (-8.3%) | 14.35 → 15.56 (+8.5%) | 43.07 → 52.65 (+22.2%) | 20.67 → 20.96 (+1.4%) | 69.84 → 87.18 (+24.8%) | 0.449 → 0.431 (-4.0%) | 0.855 → 0.877 (+2.6%) |
+
+### Per-operation throughput and latency
+
+Cells use the same median-of-three method. The one-user latest feed had
+the largest p50 increase in milliseconds, from 11.76 to 13.06 ms.
+It accounted for roughly half the increase in time per completed request
+at that level, using the change in median mean feed latency and its 15%
+share of the request mix. The rate fell across the mix because each user
+issued requests sequentially.
+
+At 50 users, reactions and bookmarks accounted for most of the additional
+writes above the old aggregate p99 threshold of 53.34 ms. At 100 users,
+inbox and profile had the largest route-level read p99 increases.
+Thread reads and unread counts also contributed to the additional reads
+above 43.07 ms. Replies and bookmarks accounted for most of the additional
+writes above 69.84 ms. The 100-user p99 increases held across all three
+trials. Server CPU per completed HTTP request rose from 1.97 to 2.23 ms
+at that level, including the CPU spent on background work.
+
+The latest feed now computes conversation activity in a full pass over
+the node seq, and field lookups on seqs order matching members by their
+tags. The feed, thread, unread and inbox paths all use these changes.
+The broad 100-user tail increases, including on profile and bookmark,
+are consistent with higher shared server cost on one core. These trials
+measure the two commits together and give route timing for the combined cost.
+
+| Users | Operation | Req/s | p50 (ms) | p99 (ms) |
+| ---: | --- | --- | --- | --- |
+| 1 | Latest threads | 24.65 → 23.00 (-6.7%) | 11.76 → 13.06 (+11.1%) | 23.11 → 23.58 (+2.0%) |
+| 1 | Open a thread | 33.05 → 30.66 (-7.2%) | 1.49 → 1.62 (+8.6%) | 17.86 → 17.51 (-2.0%) |
+| 1 | Thread unread count | 24.72 → 23.06 (-6.7%) | 0.87 → 0.95 (+8.5%) | 12.13 → 13.08 (+7.8%) |
+| 1 | Notification inbox | 24.79 → 23.00 (-7.2%) | 1.73 → 1.87 (+8.0%) | 16.88 → 18.08 (+7.1%) |
+| 1 | Own profile | 24.72 → 23.06 (-6.7%) | 0.93 → 1.00 (+7.2%) | 15.86 → 15.60 (-1.7%) |
+| 1 | Reply | 16.52 → 15.40 (-6.8%) | 9.39 → 9.84 (+4.8%) | 25.99 → 25.45 (-2.1%) |
+| 1 | Reaction | 8.26 → 7.73 (-6.4%) | 9.01 → 9.72 (+7.9%) | 20.39 → 22.33 (+9.5%) |
+| 1 | Bookmark | 8.26 → 7.73 (-6.4%) | 11.33 → 12.02 (+6.1%) | 30.02 → 27.87 (-7.2%) |
+| 10 | Latest threads | 60.12 → 59.94 (-0.3%) | 15.68 → 15.66 (-0.1%) | 33.88 → 32.44 (-4.3%) |
+| 10 | Open a thread | 80.50 → 80.45 (-0.1%) | 14.43 → 14.57 (+1.0%) | 36.30 → 34.59 (-4.7%) |
+| 10 | Thread unread count | 60.32 → 60.01 (-0.5%) | 14.20 → 13.85 (-2.4%) | 36.06 → 37.26 (+3.3%) |
+| 10 | Notification inbox | 60.39 → 60.07 (-0.5%) | 14.72 → 14.71 (0.0%) | 44.31 → 36.26 (-18.2%) |
+| 10 | Own profile | 60.52 → 60.21 (-0.5%) | 14.24 → 13.81 (-3.0%) | 37.48 → 34.11 (-9.0%) |
+| 10 | Reply | 40.35 → 40.23 (-0.3%) | 21.21 → 21.50 (+1.3%) | 58.32 → 58.89 (+1.0%) |
+| 10 | Reaction | 20.17 → 20.11 (-0.3%) | 20.01 → 18.95 (-5.3%) | 48.98 → 56.69 (+15.7%) |
+| 10 | Bookmark | 20.11 → 20.05 (-0.3%) | 19.32 → 19.22 (-0.5%) | 55.10 → 59.42 (+7.9%) |
+| 50 | Latest threads | 60.74 → 58.14 (-4.3%) | 15.37 → 15.91 (+3.5%) | 35.41 → 36.24 (+2.3%) |
+| 50 | Open a thread | 82.65 → 78.46 (-5.1%) | 14.04 → 14.95 (+6.5%) | 38.99 → 39.76 (+2.0%) |
+| 50 | Thread unread count | 62.14 → 58.74 (-5.5%) | 13.65 → 14.48 (+6.1%) | 37.84 → 42.29 (+11.8%) |
+| 50 | Notification inbox | 61.74 → 59.34 (-3.9%) | 14.58 → 14.72 (+1.0%) | 41.69 → 39.70 (-4.8%) |
+| 50 | Own profile | 62.47 → 59.21 (-5.2%) | 14.38 → 14.65 (+1.8%) | 38.96 → 38.71 (-0.6%) |
+| 50 | Reply | 41.02 → 39.36 (-4.1%) | 21.07 → 21.48 (+1.9%) | 64.79 → 60.53 (-6.6%) |
+| 50 | Reaction | 20.58 → 19.71 (-4.2%) | 18.69 → 20.08 (+7.4%) | 45.98 → 68.69 (+49.4%) |
+| 50 | Bookmark | 20.65 → 19.65 (-4.8%) | 20.23 → 19.55 (-3.3%) | 46.97 → 51.08 (+8.8%) |
+| 100 | Latest threads | 61.27 → 57.77 (-5.7%) | 14.82 → 16.19 (+9.2%) | 34.00 → 32.95 (-3.1%) |
+| 100 | Open a thread | 87.58 → 80.53 (-8.0%) | 14.46 → 15.46 (+6.9%) | 50.03 → 52.80 (+5.5%) |
+| 100 | Thread unread count | 66.13 → 60.17 (-9.0%) | 14.02 → 14.74 (+5.1%) | 48.62 → 51.14 (+5.2%) |
+| 100 | Notification inbox | 65.80 → 60.23 (-8.5%) | 14.47 → 15.91 (+10.0%) | 43.07 → 52.78 (+22.6%) |
+| 100 | Own profile | 65.00 → 59.70 (-8.2%) | 13.56 → 14.63 (+8.0%) | 39.64 → 52.70 (+32.9%) |
+| 100 | Reply | 44.02 → 39.73 (-9.7%) | 21.52 → 22.13 (+2.9%) | 72.03 → 87.72 (+21.8%) |
+| 100 | Reaction | 22.04 → 19.90 (-9.7%) | 19.70 → 20.18 (+2.4%) | 81.74 → 86.00 (+5.2%) |
+| 100 | Bookmark | 21.84 → 19.77 (-9.5%) | 20.49 → 19.77 (-3.5%) | 66.96 → 83.09 (+24.1%) |
+
+### Journal frames by request
+
+Mean frame sizes pool the measured windows across all four levels and
+three trials per build.
+
+| Request | v5 frames | v6 frames | Mean bytes v5 → v6 |
+| --- | ---: | ---: | ---: |
+| `replyToThread` | 6,385 | 6,121 | 4,663.58 → 5,168.22 |
+| `addReaction` | 3,119 | 2,993 | 326.09 → 414.08 |
+| `removeReaction` | 82 | 71 | 165.00 → 253.00 |
+| `saveBookmark` | 3,112 | 2,973 | 310.09 → 310.08 |
+| `unsaveBookmark` | 84 | 79 | 170.00 → 170.00 |
+| `claimMail` | 15,843 | 15,114 | 1,082.11 → 1,082.06 |
+| `mailSent` | 15,844 | 15,133 | 1,070.11 → 1,070.05 |
+
+The extra journal bytes per reply and reaction come from recording seq
+membership edits. Replies append posts, registrations, notifications and
+mail messages to the converted seqs, in addition to the existing node
+append. Reaction adds and removals now record their own order edits, adding
+88 bytes per frame. Bookmark and mail-delivery frame sizes were essentially
+flat. At 10 users, reply frames accounted for most of the increase in
+bytes/s. At 100 users, a lower reply rate and fewer background mail commits
+offset the larger reply and reaction frames.
+
+### Raw data
+
+The gzip summaries include the timestamp, sequence,
+request and size of each measured journal frame, and use the format versions
+read from the journal headers in place of the launcher's hard-coded format
+label.
+
+- Rust v5 · 1 core. [Run 1](seq-order-before-1-rust.json.gz) · [Run 2](seq-order-before-2-rust.json.gz) · [Run 3](seq-order-before-3-rust.json.gz)
+- Rust v6 · 1 core. [Run 1](seq-order-after-1-rust.json.gz) · [Run 2](seq-order-after-2-rust.json.gz) · [Run 3](seq-order-after-3-rust.json.gz)
