@@ -31,6 +31,36 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<_> = env::args_os().skip(1).collect();
+    match arguments.as_slice() {
+        [] => {}
+        [command, path] if command == "schema" => {
+            let json = forum::generated::App::schema_description()
+                .to_json()
+                .ok_or_else(|| io::Error::other("Cannot encode schema description"))?;
+            std::fs::write(path, json)?;
+            return Ok(());
+        }
+        [command, flag, directory] if command == "verify" && flag == "--migrate" => {
+            let report = forum::verify_migration(persistence::read_state(directory)?)?;
+            let mut output = io::stdout().lock();
+            for (label, blocks) in [("Before", report.before), ("After", report.after)] {
+                writeln!(output, "{label}")?;
+                for block in blocks {
+                    writeln!(output, "{}: {}", block.block, block.rows)?;
+                    for (stage, count) in block.stages {
+                        writeln!(output, "  {stage}: {count}")?;
+                    }
+                }
+            }
+            return Ok(());
+        }
+        _ => {
+            return Err(
+                "Usage: serve | serve schema <file> | serve verify --migrate <directory>".into(),
+            );
+        }
+    }
     let mut settings = Settings::default();
     settings.bind = setting("FORUM_BIND", settings.bind)?;
     settings.public_origin = setting("FORUM_PUBLIC_ORIGIN", settings.public_origin)?;

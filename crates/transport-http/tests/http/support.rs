@@ -54,7 +54,7 @@ pub fn blog(now: u64, seed: u64, entropy: Entropy) -> Result<blog::App, Fault> {
         now,
         seed,
         entropy,
-        None,
+        blog::StartOptions::default(),
     )
 }
 

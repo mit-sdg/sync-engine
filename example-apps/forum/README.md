@@ -453,6 +453,37 @@ The persistence crash-disk tests exercise syncing. Use this command for the
 cargo test --release -p forum --test file_server acknowledged_writes_survive_300_kills -- --ignored --nocapture
 ```
 
+### Stored schema upgrades
+
+Before upgrading a store, stop the running forum and check the migration
+with the new binary.
+
+```sh
+serve verify --migrate /path/to/store
+```
+
+Verification runs the declared steps and checks the resulting state. It
+prints row counts for each block and stage before and after the upgrade.
+Starting the new binary with `FORUM_DATA_DIR` set to that directory
+publishes the migration as a single durable checkpoint before startup and
+mail delivery. The file journal keeps an independent rollback copy at
+`before-migration-<sequence>` inside the data directory. To roll back,
+stop the upgraded forum and start the old binary against that copy.
+The copy contains the state through the last sequence before migration.
+The operator can remove it after the rollback window closes.
+
+When the stored schema changes, write the next history file using the
+new build, add it to the forum's migration history, and run its history
+test. Declare a Rust step for a change that the additive rule refuses.
+Migration authors must write pure steps. Use the supplied rows and
+`Migration::now()` for time. Clocks, randomness, files, and other
+external state or effects make retries unsafe.
+
+```sh
+cargo run -p forum --bin serve -- schema example-apps/forum/schema/0004.json
+cargo test -p forum schema_history_is_current
+```
+
 ### Persistence measurements
 
 Release build on an Intel Xeon E5-2699 v4 with an ext4 data directory.

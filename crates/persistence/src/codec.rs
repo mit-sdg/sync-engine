@@ -1,5 +1,3 @@
-mod schema;
-
 use engine::{
     TraceId,
     persistence::{Change, ChangeSet, JournalError, OrderEdit, SchemaDescription, Snapshot},
@@ -43,7 +41,7 @@ pub(crate) fn header_value(id: StoreId, kind: Kind, schema: &SchemaDescription) 
             "store",
             Text(id.iter().map(|byte| format!("{byte:02x}")).collect()),
         ),
-        ("schema", schema::encode(schema)),
+        ("schema", schema.to_wire()),
     ])
 }
 
@@ -71,7 +69,7 @@ pub(crate) fn header(value: &Value, kind: Kind) -> Result<Header, &'static str> 
         }
         Some(Header {
             id,
-            schema: schema::decode(field(value, "schema")?)?,
+            schema: SchemaDescription::from_wire(field(value, "schema")?)?,
         })
     };
     decode().ok_or("invalid journal header")
@@ -293,12 +291,4 @@ fn field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 
 fn list<T>(items: &[T], encode: impl Fn(&T) -> Value) -> Value {
     List(items.iter().map(encode).collect())
-}
-
-fn read_list<T>(value: &Value, decode: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
-    value.as_list().ok()?.iter().map(decode).collect()
-}
-
-fn strings(value: &Value) -> Option<Vec<String>> {
-    read_list(value, |item| Some(text(item)?.into()))
 }

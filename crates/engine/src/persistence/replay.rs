@@ -65,10 +65,32 @@ pub(crate) fn restore(
         };
         let name = entry.name();
         wire.stored_scope(name);
-        let mut apply = |change| {
+        let mut apply = |change: Change| {
+            let identity = match &change {
+                Change::Row { id, .. } => Some(id.clone()),
+                Change::Singleton {
+                    value: Some(Value::List(parts)),
+                    ..
+                } if matches!(
+                    old.map(|block| &block.kind),
+                    Some(BlockKind::SingletonSubset { .. })
+                ) =>
+                {
+                    if let [Value::String(id), _] = parts.as_slice() {
+                        Some(id.clone())
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
             let result = entry.apply(flow, &wire, change);
             flow.journal.clear();
-            result.map_err(|error| state_error(name, error.to_string()))
+            result.map_err(|error| {
+                let detail =
+                    identity.map_or_else(|| error.to_string(), |id| format!("{id}: {error}"));
+                state_error(name, detail)
+            })
         };
         if let Some(last) = state.counter {
             apply(Change::Counter {

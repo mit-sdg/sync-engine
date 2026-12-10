@@ -139,6 +139,42 @@ impl SchemaDescription {
     }
 }
 
+pub(in crate::persistence) fn additive_block(
+    old: &Block,
+    new: &Block,
+    stored: &SchemaDescription,
+    current: &SchemaDescription,
+) -> bool {
+    if old.kind != new.kind {
+        return false;
+    }
+    let owner = old.name.split_once('.').map(|(owner, _)| owner);
+    let concept = |schema: &SchemaDescription| {
+        schema
+            .concepts
+            .iter()
+            .find(|(name, _)| Some(name.as_str()) == owner)
+            .cloned()
+    };
+    if concept(stored) != concept(current) {
+        return false;
+    }
+    if old.row != new.row {
+        let mut issues = Vec::new();
+        compare_row(&old.row, &new.row, &old.name, &new.name, &[], &mut issues);
+        if !issues.is_empty() {
+            return false;
+        }
+    }
+    let mut used = BTreeSet::new();
+    collect_value_types(&old.row, &mut used);
+    stored
+        .normalizations
+        .iter()
+        .filter(|(name, _)| used.contains(name.as_str()))
+        .all(|version| current.normalizations.contains(version))
+}
+
 fn collect_value_types<'a>(row: &'a Row, names: &mut BTreeSet<&'a str>) {
     for field in &row.fields {
         if let Atom::Value(name) = &field.atom {

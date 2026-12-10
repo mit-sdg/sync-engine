@@ -2,6 +2,7 @@
 
 mod error;
 mod memory;
+pub mod migration;
 mod order;
 mod parameters;
 mod replay;
@@ -107,6 +108,11 @@ pub trait Journal: Send {
     /// Loads and checks an existing store, or returns `None` for a new store.
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError>;
 
+    /// The journal's explicit migration capability.
+    fn migration(&mut self) -> Result<&mut dyn MigrationJournal, JournalError> {
+        Err(JournalError::MigrationUnsupported)
+    }
+
     /// Appends a commit without making it durable.
     ///
     /// A checkpoint already includes this commit and starts the current schema's replay.
@@ -131,6 +137,24 @@ pub trait Journal: Send {
     fn checkpoint(&mut self, snapshot: &Snapshot) -> Result<(), JournalError>;
 }
 
+/// Journal operations that preserve the migration recovery boundary.
+pub trait MigrationJournal {
+    /// Loads without repairing the journal until validation succeeds.
+    fn load_for_migration(&mut self) -> Result<Option<LoadedState>, LoadError>;
+
+    /// Completes writable recovery after validation.
+    fn finish_load(&mut self) -> Result<(), JournalError>;
+
+    /// Appends a migration checkpoint and retains the source for rollback.
+    fn append_migration(
+        &mut self,
+        sequence: u64,
+        schema: &SchemaDescription,
+        commit: &ChangeSet,
+        checkpoint: &Snapshot,
+    ) -> Result<(), JournalError>;
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadError {
     Journal(JournalError),
@@ -139,6 +163,7 @@ pub enum LoadError {
         error: Box<LoadError>,
     },
     TraceExhausted,
+    Migration(String),
     CheckpointPendingCommit,
     CheckpointPendingSync,
     Schema(Vec<SchemaIssue>),
@@ -226,6 +251,7 @@ impl fmt::Display for LoadError {
             Self::At { location, error } => write!(f, "{location}: {error}"),
             Self::CheckpointPendingSync => f.write_str("Snapshot requires durable state"),
             Self::CheckpointPendingCommit => f.write_str("Checkpoint requires the first commit"),
+            Self::Migration(detail) => f.write_str(detail),
             Self::TraceExhausted => f.write_str("Commit trace numbers exhausted"),
             Self::Journal(error) => error.fmt(f),
             Self::State { block, detail } => write!(f, "Cannot load {block}: {detail}"),

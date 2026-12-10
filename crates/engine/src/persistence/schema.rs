@@ -1,8 +1,10 @@
 mod after;
+mod codec;
 mod compatibility;
 mod declarations;
 mod remap;
 pub(super) use after::check_after_payloads;
+pub(super) use compatibility::additive_block;
 pub(crate) use compatibility::renamed;
 pub(super) use remap::remap_row;
 

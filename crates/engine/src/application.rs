@@ -324,6 +324,14 @@ pub struct Aliases<'a> {
     pub stored: &'a [crate::persistence::Alias<'a>],
 }
 
+/// Persistence and naming options for application startup.
+#[derive(Default)]
+pub struct StartOptions<'a> {
+    pub journal: Option<Box<dyn crate::persistence::Journal>>,
+    pub aliases: Aliases<'a>,
+    pub migrations: Option<&'a crate::persistence::migration::Migrations<'a>>,
+}
+
 impl<'a> Aliases<'a> {
     pub fn stored_names(&self) -> Vec<crate::persistence::Alias<'a>> {
         let mut names = self.stored.to_vec();

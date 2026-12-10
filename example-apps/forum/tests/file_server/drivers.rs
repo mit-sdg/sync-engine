@@ -139,6 +139,12 @@ struct ObservedJournal {
 }
 
 impl Journal for ObservedJournal {
+    fn migration(
+        &mut self,
+    ) -> Result<&mut dyn engine::persistence::MigrationJournal, JournalError> {
+        self.file.migration()
+    }
+
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         self.file.load_state()
     }

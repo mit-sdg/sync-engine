@@ -26,7 +26,7 @@ fn start(
     journal: Option<Box<dyn engine::persistence::Journal>>,
 ) -> Result<App, engine::Fault> {
     let mut counter = 0_u8;
-    App::start_with_aliases(
+    App::start(
         Initial {
             sessioning: sessioning::Initial {
                 limits: sessioning::Limits {
@@ -51,8 +51,11 @@ fn start(
             bytes.fill(counter);
             Ok(())
         },
-        journal,
-        aliases,
+        StartOptions {
+            journal,
+            aliases,
+            ..Default::default()
+        },
     )
 }
 

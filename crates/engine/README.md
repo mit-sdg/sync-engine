@@ -100,8 +100,8 @@ fatal fault through `Served::stopped` and its typed cause through
 
 Use `App::snapshot` to export committed state, `App::checkpoint` to save
 a checkpoint to an installed journal, and `App::schema_description` to
-describe the stored shape. Supply former
-names through `App::start_with_aliases`. A value type that changes its
+describe the stored shape. Supply former names through the `aliases` field
+of `StartOptions` when calling `App::start`. A value type that changes its
 normalization must bump `Wire::NORMALIZATION_VERSION`.
 
 ## How it fits

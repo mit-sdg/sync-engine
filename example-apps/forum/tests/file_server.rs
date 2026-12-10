@@ -24,6 +24,8 @@ use tokio::{net::TcpStream, runtime::Runtime};
 mod crash;
 #[path = "file_server/drivers.rs"]
 mod drivers;
+#[path = "file_server/migrations.rs"]
+mod migrations;
 #[path = "file_server/parallel.rs"]
 mod parallel;
 #[path = "file_server/paused_sync.rs"]

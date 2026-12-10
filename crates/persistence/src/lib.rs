@@ -11,7 +11,7 @@ mod inspection;
 mod recovery;
 
 use std::{
-    fs::{DirBuilder, File, TryLockError},
+    fs::{self, DirBuilder, File, TryLockError},
     io::{self, Write},
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
@@ -20,14 +20,14 @@ use std::{
 use engine::{
     TraceId,
     persistence::{
-        ChangeSet, Journal, JournalError, LoadError, LoadedState, LogGrowth, SchemaDescription,
-        Snapshot,
+        ChangeSet, Journal, JournalError, LoadError, LoadedState, LogGrowth, MigrationJournal,
+        SchemaDescription, Snapshot,
     },
 };
 
 use codec::{Kind, StoreId};
 use files::{Disk, FileLayer, catalog, io_error, path, restricted, sync_directory};
-use recovery::{Boundary, History, Scan};
+use recovery::{Boundary, DamagedTail, History, Scan};
 
 #[doc(hidden)]
 pub use inspection::run as run_inspection;
@@ -47,12 +47,52 @@ pub fn open(
     Ok(Box::new(FileJournal::open(directory.as_ref(), mode, Disk)?))
 }
 
+/// Replays a journal for verification without creating or repairing files.
+pub fn read_state(directory: impl AsRef<Path>) -> Result<LoadedState, LoadError> {
+    read_store(directory.as_ref()).map(|(_, loaded)| loaded)
+}
+
+fn read_store(directory: &Path) -> Result<(StoreId, LoadedState), LoadError> {
+    let lock_path = directory.join("LOCK");
+    let _lock = match File::open(&lock_path) {
+        Ok(file) => {
+            file.try_lock_shared()
+                .map_err(|error| match error {
+                    TryLockError::WouldBlock => JournalError::Locked {
+                        file: lock_path.clone(),
+                    },
+                    TryLockError::Error(error) => io_error(&lock_path, "lock", error),
+                })
+                .map_err(LoadError::Journal)?;
+            Some(Lock(file))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(LoadError::Journal(io_error(&lock_path, "open", error))),
+    };
+    let files = catalog(directory).map_err(LoadError::Journal)?;
+    let history = recovery::scan(directory, &files, Scan::State { until: u64::MAX })
+        .map_err(LoadError::Journal)?;
+    let id = history.id;
+    match (id, history.into_state()?) {
+        (Some(id), Some(loaded)) => Ok((id, loaded)),
+        _ => Err(LoadError::Journal(JournalError::MissingStore {
+            directory: directory.into(),
+        })),
+    }
+}
+
 struct FileJournal<L> {
     directory: PathBuf,
     layer: L,
     mode: OpenMode,
     state: State,
     _lock: Lock,
+    repair: Option<Repair>,
+}
+
+struct Repair {
+    files: files::Catalog,
+    tail: Option<DamagedTail>,
 }
 
 struct Lock(File);
@@ -131,12 +171,14 @@ impl<L: FileLayer> FileJournal<L> {
             mode,
             state: State::Unloaded,
             _lock: lock,
+            repair: None,
         })
     }
 
-    fn recover(&self) -> Result<(State, History), JournalError> {
+    fn recover(&mut self) -> Result<(State, History), JournalError> {
         let catalog = catalog(&self.directory)?;
-        let history = recovery::scan(&self.directory, &catalog, Scan::State { until: u64::MAX })?;
+        let mut history =
+            recovery::scan(&self.directory, &catalog, Scan::State { until: u64::MAX })?;
         let Some(path) = history.active.clone() else {
             return match self.mode {
                 OpenMode::CreateIfMissing => {
@@ -152,28 +194,6 @@ impl<L: FileLayer> FileJournal<L> {
             };
         };
         let file = append_file(&path)?;
-        if let Some(tail) = &history.tail {
-            file.set_len(tail.at.offset)
-                .map_err(|error| io_error(&path, "truncate", error))?;
-            self.sync_file(&file, &path)?;
-            let _ = writeln!(
-                io::stderr().lock(),
-                "Warning: {tail}; truncated damaged log suffix"
-            );
-        } else {
-            self.sync_file(&file, &path)?;
-        }
-        // A restored copy may still have dirty data in files other than the active log.
-        for entry in catalog
-            .logs
-            .iter()
-            .chain(&catalog.snapshots)
-            .filter(|entry| entry.path != path)
-        {
-            let file = File::open(&entry.path)
-                .map_err(|error| io_error(&entry.path, "open to sync", error))?;
-            self.sync_file(&file, &entry.path)?;
-        }
         for warning in &history.damaged_snapshots {
             let _ = writeln!(
                 io::stderr().lock(),
@@ -198,6 +218,10 @@ impl<L: FileLayer> FileJournal<L> {
             checkpoint,
             log_growth,
         };
+        self.repair = Some(Repair {
+            files: catalog,
+            tail: history.tail.take(),
+        });
         Ok((State::Loaded(Box::new(active)), history))
     }
 
@@ -233,6 +257,66 @@ impl<L: FileLayer> FileJournal<L> {
         self.layer
             .rename(&pending, file)
             .map_err(|error| io_error(file, "publish", error))?;
+        sync_directory(&self.layer, &self.directory)
+    }
+
+    fn archive_migration_source(&self, source: &Active) -> Result<(), JournalError> {
+        let archive = self
+            .directory
+            .join(format!("before-migration-{}", source.sequence));
+        match fs::symlink_metadata(&archive) {
+            Ok(metadata) if metadata.is_dir() => {
+                let (id, loaded) = read_store(&archive)
+                    .map_err(|error| io_error(&archive, "verify migration backup", error))?;
+                if (id, loaded.last_sequence, &loaded.state.schema)
+                    != (source.id, source.sequence, &source.schema)
+                {
+                    return Err(io_error(
+                        &archive,
+                        "verify migration backup",
+                        "store identity, source sequence, or schema differs",
+                    ));
+                }
+                return Ok(());
+            }
+            Ok(_) => {
+                return Err(io_error(
+                    &archive,
+                    "verify migration backup",
+                    "expected a directory",
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_error(&archive, "inspect migration backup", error)),
+        }
+        let pending = self.directory.join(".migration-backup");
+        match fs::remove_dir_all(&pending) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_error(&pending, "remove migration backup", error)),
+        }
+        DirBuilder::new()
+            .mode(0o700)
+            .create(&pending)
+            .map_err(|error| io_error(&pending, "create migration backup", error))?;
+        let files = catalog(&self.directory)?;
+        for entry in files.logs.iter().chain(&files.snapshots) {
+            let name = entry.path.file_name().ok_or(JournalError::Unavailable)?;
+            let path = pending.join(name);
+            let mut input = entry.open()?;
+            let mut output = restricted()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|error| io_error(&path, "create migration backup", error))?;
+            io::copy(&mut input, &mut output)
+                .map_err(|error| io_error(&path, "copy migration backup", error))?;
+            self.sync_file(&output, &path)?;
+        }
+        sync_directory(&self.layer, &pending)?;
+        self.layer
+            .rename(&pending, &archive)
+            .map_err(|error| io_error(&archive, "publish migration backup", error))?;
         sync_directory(&self.layer, &self.directory)
     }
 
@@ -357,22 +441,13 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
     }
 
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
-        if !matches!(self.state, State::Unloaded) {
-            return Err(LoadError::Journal(JournalError::Unavailable));
-        }
-        self.state = State::Failed;
-        let (state, history) = self.recover().map_err(LoadError::Journal)?;
-        let loaded = history.into_state()?;
-        if let State::Loaded(active) = &state {
-            let _ = writeln!(
-                io::stderr().lock(),
-                "loaded the store at {} through sequence {}",
-                self.directory.display(),
-                active.sequence
-            );
-        }
-        self.state = state;
+        let loaded = self.load_for_migration()?;
+        self.finish_load().map_err(LoadError::Journal)?;
         Ok(loaded)
+    }
+
+    fn migration(&mut self) -> Result<&mut dyn MigrationJournal, JournalError> {
+        Ok(self)
     }
 
     fn append(
@@ -382,6 +457,9 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
         commit: &ChangeSet,
         checkpoint: Option<&Snapshot>,
     ) -> Result<(), JournalError> {
+        if self.repair.is_some() {
+            return Err(JournalError::Unavailable);
+        }
         let prepared = (|| {
             let (id, new_store) = match &self.state {
                 State::Empty(id) if sequence == 1 && checkpoint.is_none() => (*id, true),
@@ -508,6 +586,84 @@ impl<L: FileLayer + Send> Journal for FileJournal<L> {
         self.save(&mut active, snapshot)?;
         self.state = State::Loaded(active);
         Ok(())
+    }
+}
+
+impl<L: FileLayer + Send> MigrationJournal for FileJournal<L> {
+    fn load_for_migration(&mut self) -> Result<Option<LoadedState>, LoadError> {
+        if !matches!(self.state, State::Unloaded) {
+            return Err(LoadError::Journal(JournalError::Unavailable));
+        }
+        self.state = State::Failed;
+        let (state, history) = self.recover().map_err(LoadError::Journal)?;
+        let loaded = history.into_state()?;
+        if let State::Loaded(active) = &state {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "loaded the store at {} through sequence {}",
+                self.directory.display(),
+                active.sequence
+            );
+        }
+        self.state = state;
+        Ok(loaded)
+    }
+
+    fn finish_load(&mut self) -> Result<(), JournalError> {
+        let Some(repair) = self.repair.take() else {
+            return Ok(());
+        };
+        let State::Loaded(active) = std::mem::replace(&mut self.state, State::Failed) else {
+            return Err(JournalError::Unavailable);
+        };
+        let (file, path) = (&active.file, &active.path);
+        if let Some(tail) = repair.tail {
+            file.set_len(tail.at.offset)
+                .map_err(|error| io_error(path, "truncate", error))?;
+            self.sync_file(file, path)?;
+            let _ = writeln!(
+                io::stderr().lock(),
+                "Warning: {tail}; truncated damaged log suffix"
+            );
+        } else {
+            self.sync_file(file, path)?;
+        }
+        // A restored copy may still have dirty data in files other than the active log.
+        for entry in repair
+            .files
+            .logs
+            .iter()
+            .chain(&repair.files.snapshots)
+            .filter(|entry| entry.path != *path)
+        {
+            let file = File::open(&entry.path)
+                .map_err(|error| io_error(&entry.path, "open to sync", error))?;
+            self.sync_file(&file, &entry.path)?;
+        }
+        self.state = State::Loaded(active);
+        Ok(())
+    }
+
+    fn append_migration(
+        &mut self,
+        sequence: u64,
+        schema: &SchemaDescription,
+        commit: &ChangeSet,
+        checkpoint: &Snapshot,
+    ) -> Result<(), JournalError> {
+        let State::Loaded(source) = &self.state else {
+            return Err(JournalError::Unavailable);
+        };
+        if self.repair.is_some()
+            || source.durable != source.sequence
+            || successor(source.sequence)? != sequence
+            || source.schema == *schema
+            || source.publication.is_some()
+        {
+            return Err(JournalError::Unavailable);
+        }
+        self.archive_migration_source(source)?;
+        self.append(sequence, schema, commit, Some(checkpoint))
     }
 }
 

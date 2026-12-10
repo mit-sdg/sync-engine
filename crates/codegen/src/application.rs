@@ -117,8 +117,7 @@ fn render_app(
     let mut names = Names::default();
     for name in [
         "start",
-        "start_with_origin_aliases",
-        "start_with_aliases",
+        "install_store",
         "schema_description",
         "snapshot",
         "checkpoint",
@@ -211,8 +210,9 @@ fn render_app(
         use ::engine::{{application as runtime, Call, Code, EntropyUnavailable, Failure, Fault, Flow, Ref, Reply, RequestEnd, Store, TraceId, wire::{{BadInput, Value, Wire, WireCx}}}};
         #[allow(unused_imports)]
         use runtime::Exit;
-        pub use runtime::{{Aliases, NotFound, OriginAlias}};
-        use ::engine::persistence::{{Journal, LoadError, LogGrowth, SchemaDescription, Snapshot}};
+        #[allow(unused_imports)]
+        pub use runtime::{{Aliases, NotFound, OriginAlias, StartOptions}};
+        use ::engine::persistence::{{LoadError, LogGrowth, SchemaDescription, Snapshot}};
         {out}
     }}\npub use generated_app::*;\n")
 }
@@ -293,6 +293,7 @@ impl App<'_> {
             ""
         };
         let _ = writeln!(out, "}}\nstruct Cx<'a> {{ states: &'a States, concepts: &'a Concepts, wire: &'a WireCx{cx_after} }}
+            pub(crate) struct Installed {{ pub(crate) store: Store, states: States, pub(crate) wire: WireCx, after: AfterQueue{requesting} }}
             pub struct App {{ store: Store, states: States, concepts: Concepts, wire: WireCx, after: AfterQueue, traces: runtime::Traces{requesting} }}");
         for i in &self.instances {
             let _ = writeln!(
@@ -308,50 +309,19 @@ impl App<'_> {
         } else {
             "_initial"
         };
-        let _ = writeln!(out, "impl App {{
-            pub fn start(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, journal: Option<Box<dyn Journal>>) -> Result<Self, Fault> {{
-                Self::start_with_aliases(initial, concepts, now, seed, entropy, journal, Aliases::default())
-            }}
-            pub fn start_with_origin_aliases(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, origins: &[OriginAlias<'_>]) -> Result<Self, Fault> {{
-                Self::start_with_aliases(initial, concepts, now, seed, entropy, None, Aliases {{ origins, stored: &[] }})
-            }}
-            pub fn start_with_aliases({initial_arg}: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, journal: Option<Box<dyn Journal>>, aliases: Aliases<'_>) -> Result<Self, Fault> {{
-                let mut store = Store::with_entropy(entropy)?;
-                let states = States {{");
-        for i in &self.instances {
-            let initial = if i.needs_initial() {
-                format!(", initial.{}", i.name)
-            } else {
-                String::new()
-            };
-            let _ = writeln!(
-                out,
-                "{}: {}::State::new(&mut store{initial})?,",
-                i.name, i.module
-            );
-        }
-        out.push_str("};\n");
-        out.push_str("let after = runtime::AfterQueue::<AfterRun>::new(&mut store)?;\n");
-        out.push_str("let mut wire = WireCx::default();\n");
-        for i in &self.instances {
-            let _ = writeln!(
-                out,
-                "states.{0}.persist(&mut store, {1:?});
-                for (set, origin) in states.{0}.wire_origins() {{ runtime::register_origin(&mut wire, &format!(\"{{}}.{{set}}\", {1:?}), origin, &aliases)?; }}",
-                i.name, i.ssf.name.text
-            );
-        }
-        out.push_str("after.persist(&mut store, &mut wire)?;\n");
-        if has_writes {
-            out.push_str(
-                "let mut requesting = runtime::Requesting::new(&mut store, &mut wire)?;\n",
-            );
-        }
-        self.types.kinds(out);
-        out.push_str("if let Some(journal) = journal {\n");
-        self.stored_kinds(out);
-        out.push_str("store = store.open_journal(journal, &wire, Self::schema_description(), &aliases.stored_names())?;
-        }\n");
+        let requesting = if has_writes { ", requesting" } else { "" };
+        let installed_requesting = if has_writes { ", mut requesting" } else { "" };
+        let _ = writeln!(
+            out,
+            r#"impl App {{
+            pub fn start(initial: Initial, concepts: Concepts, now: u64, seed: u64, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, options: StartOptions<'_>) -> Result<Self, Fault> {{
+                let StartOptions {{ journal, aliases, migrations }} = options;
+                let Installed {{ mut store, states, wire, after{installed_requesting} }} = Self::install_store(initial, entropy, &aliases, journal.is_some())?;
+                if let Some(journal) = journal {{
+                    store = store.open_journal_with_migrations(journal, &wire, Self::schema_description(), &aliases.stored_names(), migrations)?;
+                }}
+"#
+        );
         if has_writes {
             out.push_str("requesting.restore_index(&store)?;\n");
         }
@@ -375,8 +345,46 @@ impl App<'_> {
         out.push_str("| {\n");
         self.dispatch_reactions("startup", &self.program.graph.started, None, out);
         out.push_str("Ok(())\n}).map_err(|error| match error { Failure::Fault(fault) => fault, Failure::Refused(code) => Fault::execution(code) })?;\n");
-        let requesting = if has_writes { ", requesting" } else { "" };
-        let _ = writeln!(out, "Ok(Self {{ store, states, concepts, wire, after, traces: runtime::Traces::default(){requesting} }})\n}}
+        let _ = writeln!(
+            out,
+            r#"Ok(Self {{ store, states, concepts, wire, after, traces: runtime::Traces::default(){requesting} }})
+            }}
+            pub(crate) fn install_store({initial_arg}: Initial, entropy: impl FnMut(&mut [u8]) -> Result<(), EntropyUnavailable> + Send + Sync + 'static, aliases: &Aliases<'_>, durable: bool) -> Result<Installed, Fault> {{
+                let mut store = Store::with_entropy(entropy)?;
+                let states = States {{"#
+        );
+        for i in &self.instances {
+            let initial = if i.needs_initial() {
+                format!(", initial.{}", i.name)
+            } else {
+                String::new()
+            };
+            let _ = writeln!(
+                out,
+                "{}: {}::State::new(&mut store{initial})?,",
+                i.name, i.module
+            );
+        }
+        out.push_str("};\n");
+        out.push_str("let after = runtime::AfterQueue::<AfterRun>::new(&mut store)?;\n");
+        out.push_str("let mut wire = WireCx::default();\n");
+        for i in &self.instances {
+            let _ = writeln!(
+                out,
+                "states.{0}.persist(&mut store, {1:?});
+                for (set, origin) in states.{0}.wire_origins() {{ runtime::register_origin(&mut wire, &format!(\"{{}}.{{set}}\", {1:?}), origin, aliases)?; }}",
+                i.name, i.ssf.name.text
+            );
+        }
+        out.push_str("after.persist(&mut store, &mut wire)?;\n");
+        if has_writes {
+            out.push_str("let requesting = runtime::Requesting::new(&mut store, &mut wire)?;\n");
+        }
+        self.types.kinds(out);
+        out.push_str("if durable {\n");
+        self.stored_kinds(out);
+        out.push_str("}\n");
+        let _ = writeln!(out, "Ok(Installed {{ store, states, wire, after{requesting} }})\n}}
             pub fn wire(&self) -> &WireCx {{ &self.wire }}
             pub fn trace(&self, id: TraceId) -> Option<Fault> {{ self.traces.get(id) }}
             pub fn snapshot(&self) -> Result<Snapshot, LoadError> {{ self.store.snapshot(&self.wire) }}

@@ -23,6 +23,8 @@ use serde_json::Value as Json;
 mod direct;
 #[path = "http.rs"]
 mod http;
+#[path = "migration.rs"]
+mod migration;
 #[path = "support.rs"]
 mod support;
 use support::{Comparison, adapt_input, resolve, wire};

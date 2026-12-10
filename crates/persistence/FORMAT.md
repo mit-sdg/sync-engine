@@ -195,7 +195,10 @@ honor sync requests.
 Recovery selects the latest valid checkpoint and applies later commits in
 sequence order. The writer retains the two newest checkpoint generations
 and the log needed to replay from the older one. Until there is a second
-checkpoint, it retains the creation log. Damaged snapshot frames permit
+checkpoint, it retains the creation log. Before publishing a declared
+migration, the writer also saves the old generation in the
+`before-migration-<sequence>` directory. This directory is a separate
+journal and remains available after normal checkpoint rotation. Damaged snapshot frames permit
 fallback to the preceding generation when its history is available.
 Visible sequence gaps, missing snapshot successors, mixed store IDs, and
 checksummed records with invalid payloads cause recovery to fail.

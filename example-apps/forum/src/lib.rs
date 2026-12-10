@@ -58,6 +58,7 @@ pub mod tracking;
 pub mod trashing;
 
 mod computing;
+mod migrations;
 pub use computing::Computing;
 
 pub mod generated {
@@ -82,7 +83,26 @@ pub fn start_with_journal(
     entropy: impl FnMut(&mut [u8]) -> Result<(), engine::EntropyUnavailable> + Send + Sync + 'static,
     journal: Option<Box<dyn engine::persistence::Journal>>,
 ) -> Result<generated::App, engine::Fault> {
-    let concepts = generated::Concepts {
+    let history = journal
+        .as_ref()
+        .map(|_| migrations::history())
+        .transpose()?;
+    generated::App::start(
+        generated::Initial {},
+        concepts(computing),
+        now,
+        seed,
+        entropy,
+        generated::StartOptions {
+            journal,
+            migrations: history.as_ref(),
+            ..Default::default()
+        },
+    )
+}
+
+fn concepts(computing: Computing) -> generated::Concepts {
+    generated::Concepts {
         computing,
         authenticating: authenticating::Authenticating,
         bookmarking: bookmarking::Bookmarking,
@@ -108,8 +128,25 @@ pub fn start_with_journal(
         timing: timing::Timing,
         tracking: tracking::Tracking,
         trashing: trashing::Trashing,
-    };
-    generated::App::start(generated::Initial {}, concepts, now, seed, entropy, journal)
+    }
+}
+
+/// Checks the stored data with the same migrations used at startup.
+pub fn verify_migration(
+    loaded: engine::persistence::LoadedState,
+) -> Result<engine::persistence::migration::MigrationReport, engine::Fault> {
+    let installed = generated::App::install_store(
+        generated::Initial {},
+        |_| Err(engine::EntropyUnavailable),
+        &generated::Aliases::default(),
+        true,
+    )?;
+    Ok(installed.store.verify_migration(
+        &installed.wire,
+        &generated::App::schema_description(),
+        loaded,
+        &migrations::history()?,
+    )?)
 }
 
 fn earliest<T: Ord>(limit: usize, candidates: impl Iterator<Item = T>) -> Vec<T> {

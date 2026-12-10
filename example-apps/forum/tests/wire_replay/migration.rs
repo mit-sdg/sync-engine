@@ -1,0 +1,230 @@
+use super::*;
+
+#[test]
+fn later_migration_keeps_request_answers_and_an_in_flight_mail_attempt() {
+    use crate::generated::{
+        AuthenticatingUserId, Initial, MailingMessageId, NotifyingNotificationId, PendingMailInput,
+        StartOptions,
+    };
+    use crate::mailing::values::{Html, Recipient, Subject};
+    use engine::{
+        Reply, RequestEnd, RequestReply, Time, TraceId,
+        application::RequestKey,
+        persistence::{
+            Atom, ChangeSet, Field,
+            migration::{Migration, Migrations, Result as MigrationResult, SchemaVersion, Step},
+        },
+        wire::{Wire, json, object},
+    };
+
+    fn retire_mail_note(m: &mut Migration<'_>) -> MigrationResult<()> {
+        m.rows("Mailing.Messages", |old, new| {
+            new.copy(
+                old,
+                [
+                    "key",
+                    "recipient",
+                    "subject",
+                    "text",
+                    "html",
+                    "createdAt",
+                    "generation",
+                    "attempts",
+                    "stage",
+                ],
+            )?;
+            old.drop("obsoleteNote")
+        })
+    }
+
+    let directory = JournalDirectory::new("later-migration");
+    fs::write(
+        directory.0.join("log-1"),
+        include_bytes!("../fixtures/pre-drivers-store/log-1"),
+    )
+    .unwrap();
+    let mut app = start_journal_app(START, SEED, Arc::default(), Some(directory.open())).unwrap();
+    let user =
+        AuthenticatingUserId::decode(&Value::String("Authenticating.Users~1".into()), app.wire())
+            .unwrap();
+    let key = NotifyingNotificationId::decode(
+        &Value::String("Notifying.Notifications~1".into()),
+        app.wire(),
+    )
+    .unwrap();
+    let id =
+        MailingMessageId::decode(&Value::String("Mailing.Messages~1".into()), app.wire()).unwrap();
+    let session = app
+        .without_reactions(START + 1, SEED, |direct| {
+            direct.mailing.claim(id)?;
+            Ok(direct.sessioning.start(user)?.session)
+        })
+        .unwrap();
+    let request = REQUESTS
+        .iter()
+        .find(|request| request.address == "/threads/create")
+        .unwrap();
+    let input = object(vec![
+        ("session", session.encode(app.wire())),
+        ("content", Value::String("Keep this answer".into())),
+    ]);
+    let bearer = format!("{START}.{:032x}", 1);
+    let request_key =
+        |now| RequestKey::parse(&bearer, now, 3_600_000, Some("session"), false).unwrap();
+    let RequestReply::Fresh(Reply::Answered(answer)) =
+        request.run_keyed(&mut app, (START + 2, SEED), &input, request_key(START + 2))
+    else {
+        panic!("expected a fresh keyed answer");
+    };
+
+    let attempted_at = START + 3;
+    let generation = app
+        .without_reactions(attempted_at, SEED, |direct| {
+            let same = direct.mailing.enqueue(
+                key,
+                Recipient("mara@example.test".into()),
+                Subject("Retry".into()),
+                "retry".into(),
+                Html("<p>retry</p>".into()),
+                Time(attempted_at),
+            )?;
+            assert_eq!(same, id);
+            Ok(direct.mailing.claim(same)?.generation)
+        })
+        .unwrap();
+    assert_eq!(generation.encode(app.wire()), Value::Integer(2));
+    let mut snapshot = app.snapshot().unwrap();
+    drop(app);
+    let target = App::schema_description();
+    let mut earlier = target.clone();
+    earlier
+        .blocks
+        .iter_mut()
+        .find(|block| block.name == "Mailing.Messages")
+        .unwrap()
+        .row
+        .fields
+        .push(Field {
+            name: "obsoleteNote".into(),
+            optional: true,
+            atom: Atom::Value("Mailing.Text".into()),
+            collection: None,
+            pair: None,
+            stages: vec![],
+        });
+    for change in &mut snapshot.state {
+        if let Change::Row {
+            block,
+            value: Some(Value::Object(fields)),
+            ..
+        } = change
+            && block == "Mailing.Messages"
+        {
+            fields.push(("obsoleteNote".into(), Value::String("Retired".into())));
+        }
+    }
+    let mut journal = directory.open();
+    let loaded = journal.load_state().unwrap().unwrap();
+    journal
+        .append(
+            loaded.last_sequence + 1,
+            &earlier,
+            &ChangeSet {
+                request: "earlier-release".into(),
+                now: attempted_at,
+                trace: TraceId(loaded.last_trace.0 + 1),
+                changes: vec![],
+            },
+            Some(&snapshot),
+        )
+        .unwrap();
+    journal.sync().unwrap();
+    drop(journal);
+    let prior = persistence::read_state(&directory.0).unwrap();
+    let records = &prior.state.blocks["$requesting.records"];
+    assert_eq!(records.rows.len(), 1);
+    let messages = &prior.state.blocks["Mailing.Messages"];
+    let earlier_json = earlier.to_json().unwrap();
+    let target_json = target.to_json().unwrap();
+    let steps = [Step {
+        from: "0004",
+        to: "0005",
+        run: retire_mail_note,
+    }];
+    let migrations = Migrations::new(
+        &[
+            SchemaVersion {
+                version: "0004",
+                json: &earlier_json,
+            },
+            SchemaVersion {
+                version: "0005",
+                json: &target_json,
+            },
+        ],
+        &steps,
+        &target,
+    )
+    .unwrap();
+    let now = attempted_at + 1;
+    let mut app = App::start(
+        Initial {},
+        crate::concepts(crate::Computing::new("http://localhost:8080".into(), None)),
+        now,
+        SEED,
+        |_| Err(EntropyUnavailable),
+        StartOptions {
+            journal: Some(directory.open()),
+            migrations: Some(&migrations),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let RequestReply::Replayed(RequestEnd::Answer(replayed)) =
+        request.run_keyed(&mut app, (now, SEED), &input, request_key(now))
+    else {
+        panic!("expected a replayed keyed answer");
+    };
+    assert_eq!(
+        json::decode(replayed.as_bytes(), replayed.len()),
+        Some(answer)
+    );
+    let id =
+        MailingMessageId::decode(&Value::String("Mailing.Messages~1".into()), app.wire()).unwrap();
+    let retry_at = attempted_at + 60_000;
+    let pending = |now| match app.pending_mail(
+        now,
+        SEED,
+        PendingMailInput {
+            limit: 10,
+            after: None,
+        },
+    ) {
+        Reply::Answered(answer) => answer.messages,
+        other => panic!("expected pending mail, got {other:?}"),
+    };
+    assert!(!pending(retry_at - 1).contains(&id));
+    assert!(pending(retry_at).contains(&id));
+    drop(app);
+    let after = persistence::read_state(&directory.0).unwrap();
+    assert_eq!(after.last_sequence, prior.last_sequence + 1);
+    assert_eq!(after.state.schema, target);
+    assert_eq!(&after.state.blocks["$requesting.records"], records);
+    let old = &messages.rows["Mailing.Messages~1"];
+    let new = &after.state.blocks["Mailing.Messages"].rows["Mailing.Messages~1"];
+    for field in ["generation", "attempts", "stage"] {
+        assert_eq!(old.required_field(field), new.required_field(field));
+    }
+    let stage = new.required_field("stage").unwrap();
+    assert_eq!(
+        stage.required_field("kind"),
+        Ok(&Value::String("Attempting".into()))
+    );
+    assert_eq!(
+        stage
+            .required_field("fields")
+            .unwrap()
+            .required_field("attemptedAt"),
+        Ok(&Value::Integer(attempted_at.into()))
+    );
+}

@@ -10,7 +10,8 @@ use crate::{
     identity::{exhausted, namespace},
     persistence::{
         self, Alias, Journal, LoadError, LoadedState, LogGrowth, Persistence, SchemaDescription,
-        Selection, Snapshot, Storage,
+        Selection, Snapshot, StateBuilder, Storage,
+        migration::{self, MigrationReport, Migrations},
     },
     relations::{Relations, Touched},
     savepoint::{UndoLog, Write},
@@ -221,27 +222,69 @@ impl Store {
 
     /// Loads the journal into newly installed state and enables durable commits.
     pub fn open_journal(
+        self,
+        journal: Box<dyn Journal>,
+        wire: &WireCx,
+        schema: SchemaDescription,
+        aliases: &[Alias<'_>],
+    ) -> Result<Self, LoadError> {
+        self.open_journal_with_migrations(journal, wire, schema, aliases, None)
+    }
+
+    /// Opens a journal and publishes any declared migration before startup.
+    pub fn open_journal_with_migrations(
         mut self,
         mut journal: Box<dyn Journal>,
         wire: &WireCx,
         schema: SchemaDescription,
         aliases: &[Alias<'_>],
+        migrations: Option<&Migrations<'_>>,
     ) -> Result<Self, LoadError> {
-        let mut previous = None;
-        if let Some(loaded) = journal.load_state()? {
+        let loaded = if migrations.is_some() {
+            journal
+                .migration()
+                .map_err(LoadError::Journal)?
+                .load_for_migration()?
+        } else {
+            journal.load_state()?
+        };
+        let previous = if let Some(loaded) = loaded {
             let changed = loaded.state.schema != schema;
-            previous = Some((loaded.last_sequence, loaded.last_trace, changed));
-            let mut deferred = BTreeSet::new();
-            for entry in &self.storage {
-                if changed
-                    && let Some((relations, key)) = entry.new_requirement
-                    && !loaded.state.schema.contains_renamed(entry.name(), aliases)
-                {
-                    deferred.insert((relations.index(), key));
+            let (sequence, trace) = (loaded.last_sequence, loaded.last_trace);
+            let migrated = self.restore_for_open(wire, &schema, loaded, aliases, migrations)?;
+            if migrated {
+                let snapshot = self.migration_snapshot(wire, &schema)?;
+                let commit = persistence::ChangeSet {
+                    request: "migration".into(),
+                    now: self.committed_now,
+                    trace: crate::TraceId(trace.0.checked_add(1).ok_or(LoadError::TraceExhausted)?),
+                    changes: Vec::new(),
+                };
+                let sequence = sequence
+                    .checked_add(1)
+                    .ok_or(LoadError::Journal(persistence::JournalError::Encoding))?;
+                let writer = journal.migration().map_err(LoadError::Journal)?;
+                writer.finish_load().map_err(LoadError::Journal)?;
+                writer
+                    .append_migration(sequence, &schema, &commit, &snapshot)
+                    .map_err(LoadError::Journal)?;
+                if journal.sync().map_err(LoadError::Journal)? != sequence {
+                    return Err(LoadError::Journal(persistence::JournalError::Unavailable));
                 }
+                Some((sequence, commit.trace, false))
+            } else {
+                if migrations.is_some() {
+                    journal
+                        .migration()
+                        .map_err(LoadError::Journal)?
+                        .finish_load()
+                        .map_err(LoadError::Journal)?;
+                }
+                Some((sequence, trace, changed))
             }
-            self.restore_state(wire, &schema, loaded, aliases, &deferred)?;
-        }
+        } else {
+            None
+        };
         self.transaction.durable = true;
         self.persistence = Some(Persistence::open(
             journal,
@@ -252,6 +295,65 @@ impl Store {
             &self.transaction,
         )?);
         Ok(self)
+    }
+
+    /// Checks a migration on installed state without a journal or startup flow.
+    pub fn verify_migration(
+        mut self,
+        wire: &WireCx,
+        schema: &SchemaDescription,
+        loaded: LoadedState,
+        migrations: &Migrations<'_>,
+    ) -> Result<MigrationReport, LoadError> {
+        let before = migration::counts(&loaded.state);
+        self.restore_for_open(wire, schema, loaded, &[], Some(migrations))?;
+        let snapshot = self.migration_snapshot(wire, schema)?;
+        let mut builder = StateBuilder::new(schema.clone());
+        builder.apply_snapshot(snapshot.state)?;
+        let after = migration::counts(&builder.finish()?);
+        Ok(MigrationReport { before, after })
+    }
+
+    fn migration_snapshot(
+        &self,
+        wire: &WireCx,
+        schema: &SchemaDescription,
+    ) -> Result<Snapshot, LoadError> {
+        persistence::collect(
+            &self.storage,
+            &self.transaction,
+            &mut self.stored_wire(wire),
+            &Selection::All,
+            Some(schema),
+        )
+    }
+
+    fn restore_for_open(
+        &mut self,
+        wire: &WireCx,
+        schema: &SchemaDescription,
+        mut loaded: LoadedState,
+        aliases: &[Alias<'_>],
+        migrations: Option<&Migrations<'_>>,
+    ) -> Result<bool, LoadError> {
+        let migrated = match migrations {
+            Some(migrations) => migrations
+                .migrate(&mut loaded.state, schema, aliases, loaded.committed_now)
+                .map_err(|error| error.at(loaded.source.clone()))?,
+            None => false,
+        };
+        let mut deferred = BTreeSet::new();
+        if !migrated && loaded.state.schema != *schema {
+            for entry in &self.storage {
+                if let Some((relations, key)) = entry.new_requirement
+                    && !loaded.state.schema.contains_renamed(entry.name(), aliases)
+                {
+                    deferred.insert((relations.index(), key));
+                }
+            }
+        }
+        self.restore_state(wire, schema, loaded, aliases, &deferred)?;
+        Ok(migrated)
     }
 
     /// Rebuilds a store whose declarations have just been installed.

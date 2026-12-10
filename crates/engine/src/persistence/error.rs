@@ -41,6 +41,7 @@ pub enum JournalError {
     OtherStore {
         at: JournalLocation,
     },
+    MigrationUnsupported,
     Encoding,
     Unavailable,
 }
@@ -61,6 +62,7 @@ impl fmt::Display for JournalError {
             } => write!(f, "Cannot {operation} {}: {detail}", file.display()),
             Self::Corrupt { at, detail } => write!(f, "{at}: {detail}"),
             Self::OtherStore { at } => write!(f, "{at}: file belongs to another store"),
+            Self::MigrationUnsupported => f.write_str("Journal does not support migrations"),
             Self::Encoding => f.write_str("Cannot encode the journal record"),
             Self::Unavailable => f.write_str("Journal is unavailable"),
         }

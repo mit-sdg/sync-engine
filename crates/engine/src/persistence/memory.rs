@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{
-    ChangeSet, Journal, JournalError, LoadError, LoadedState, Replay, SchemaDescription, Snapshot,
+    ChangeSet, Journal, JournalError, LoadError, LoadedState, MigrationJournal, Replay,
+    SchemaDescription, Snapshot,
 };
 
 /// A shareable journal for in-process tests.
@@ -54,6 +55,10 @@ impl Journal for MemoryJournal {
 
     fn load_state(&mut self) -> Result<Option<LoadedState>, LoadError> {
         self.replay().map(Replay::into_loaded).transpose()
+    }
+
+    fn migration(&mut self) -> Result<&mut dyn MigrationJournal, JournalError> {
+        Ok(self)
     }
 
     fn append(
@@ -126,6 +131,26 @@ impl Journal for MemoryJournal {
         replay.snapshot = Some(snapshot.clone());
         replay.changes.clear();
         Ok(())
+    }
+}
+
+impl MigrationJournal for MemoryJournal {
+    fn load_for_migration(&mut self) -> Result<Option<LoadedState>, LoadError> {
+        self.load_state()
+    }
+
+    fn finish_load(&mut self) -> Result<(), JournalError> {
+        Ok(())
+    }
+
+    fn append_migration(
+        &mut self,
+        sequence: u64,
+        schema: &SchemaDescription,
+        commit: &ChangeSet,
+        checkpoint: &Snapshot,
+    ) -> Result<(), JournalError> {
+        self.append(sequence, schema, commit, Some(checkpoint))
     }
 }
 
