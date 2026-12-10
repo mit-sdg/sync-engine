@@ -14,8 +14,6 @@ state
     a unique Token
     an expiresAt Time
 
-  Rule: Time is the flow's time in milliseconds.
-
 actions
   start(User) : (entry: Session, session: Token, expiresAt: Time)
     Adds a session with a new token from secure entropy and one day until expiry.
@@ -27,14 +25,14 @@ actions
   expire(Session)
     Removes a session that has reached expiry.
     refuses SessionNotFound when the session does not exist
-    refuses SessionNotExpired when flow time is before expiry
+    refuses SessionNotExpired when the current time is before expiry
 
   endAllForUser(User) : (User)
     Removes every session for the user and succeeds when none remain.
 
 queries
   getUser(session: Token) : optional (User)
-    Answers the user only while the session exists and flow time is before expiry.
+    Answers the user only while the session exists and the current time is before expiry.
 
   isExpired(session: Token) : (expired: Boolean)
     Answers true when a retained session has reached or passed expiry.

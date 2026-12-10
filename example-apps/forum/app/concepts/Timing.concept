@@ -25,7 +25,7 @@ actions
   due(Job) : (Subject, Topic)
     Removes and answers the job's subject and topic.
     refuses JobNotFound when the job does not exist
-    refuses JobNotDue when flow time is before the scheduled time
+    refuses JobNotDue when the current time is before the scheduled time
 
 queries
   nextDue() : optional (scheduledFor: Time)

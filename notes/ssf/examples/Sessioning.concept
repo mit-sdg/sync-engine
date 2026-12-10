@@ -17,8 +17,6 @@ state
   a Limits with
     a sessionLifetime Duration
 
-  Rule: Time is the flow's time in milliseconds.
-
 actions
   start(User) : (entry: Session, session: Token, expiresAt: Time)
     Adds a session with a new token from secure entropy, expiring after the session lifetime.
@@ -30,11 +28,11 @@ actions
   expire(Session)
     Removes a session that has reached expiry.
     refuses SessionNotFound when the session does not exist
-    refuses SessionNotExpired when flow time is before expiry
+    refuses SessionNotExpired when the current time is before expiry
 
   setLifetime(sessionLifetime: Duration)
     Sets the lifetime of sessions started from now on.
 
 queries
   getUser(session: Token) : optional (User)
-    Answers the user only while the session exists and flow time is before expiry.
+    Answers the user only while the session exists and the current time is before expiry.
