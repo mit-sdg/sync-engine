@@ -123,6 +123,15 @@ refused if any stored field anywhere can refer to them, and two old rows
 with the same key are an error. The new rows' identities are the other
 concept's, so nothing is allocated and no counter moves.
 
+## Filling another concept's parameter set (added 2026-12-10)
+
+Moving email from the forum's Authenticating to Profiling needed a second
+operation: `m.backfill_parameter("Authenticating.Users", "Profiling.Users",
+|old, new| ...)` adds a row to a parameter's set for every member of an owned
+set that has none, mapping fields from the owned row (a profile for each
+account that lacked one, its email copied, the username as display name). The
+existing parameter rows are kept; nothing is allocated.
+
 ## Not now
 
 Splitting or merging sets, reassigning an identity origin, and renumbering
