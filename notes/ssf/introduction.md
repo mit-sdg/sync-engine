@@ -142,7 +142,7 @@ state
     unique reporter and target
 
 actions
-  flag(reporter: User, Target, Reason) : (Flag)
+  flag(reporter: User, Target, Reason, at: Time) : (Flag)
     refuses FlagAlreadyExists when the reporter already has an open flag on the target
 ```
 
