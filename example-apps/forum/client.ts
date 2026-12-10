@@ -1147,7 +1147,7 @@ export type Requests = {
 const routes = {
   ["/setup/register-admin"]: {
     path: "/api/setup/register-admin",
-    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Conflict"]: 409, ["InvalidBody"]: 400, ["UsernameInvalidLength"]: 400, ["UsernameInvalidChars"]: 400, ["PasswordInvalidLength"]: 400, ["UsernameTaken"]: 409, ["ProfileAlreadyExists"]: 409 },
+    errors: { ["BadInput"]: 400, ["Unauthorized"]: 401, ["Conflict"]: 409, ["InvalidEmail"]: 400, ["UsernameInvalidLength"]: 400, ["UsernameInvalidChars"]: 400, ["PasswordInvalidLength"]: 400, ["UsernameTaken"]: 409, ["ProfileAlreadyExists"]: 409 },
     writes: true,
     requestKey: true,
     answer: ["row", [["user", ["identity", ["Authenticating.Users"]]]]],

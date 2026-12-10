@@ -36,7 +36,7 @@ request registerInitialAdmin(setupSecret, username, password, displayName, email
     at "/setup/register-admin"
   check setupSecretMatches(secret: setupSecret) otherwise Unauthorized
   check Authenticating.getUserCount() is 0 otherwise Conflict
-  check validProfileEmail(email) otherwise InvalidBody
+  check validProfileEmail(email) otherwise InvalidEmail
   user = Authenticating.register(username, password)
   Profiling.createProfile(user, displayName, email)
   answer (user)

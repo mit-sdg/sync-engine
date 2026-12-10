@@ -4,7 +4,7 @@ request registerInitialAdmin at "/setup/register-admin"
     check otherwise Unauthorized
     read Authenticating.getUserCount
     check otherwise Conflict
-    check otherwise InvalidBody
+    check otherwise InvalidEmail
     Authenticating.register writes Authenticating [1:40:10]
       when
         select BootstrapAdminOnRegister (where)
@@ -22,7 +22,7 @@ request registerInitialAdmin at "/setup/register-admin"
     BadInput: request input decoding
     Unauthorized: written at 1:37:59
     Conflict: written at 1:38:54
-    InvalidBody: written at 1:39:44
+    InvalidEmail: written at 1:39:44
     UsernameInvalidLength: Authenticating.register refusal at 1:40:10
     UsernameInvalidChars: Authenticating.register refusal at 1:40:10
     PasswordInvalidLength: Authenticating.register refusal at 1:40:10

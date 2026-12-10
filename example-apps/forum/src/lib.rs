@@ -309,7 +309,7 @@ pub fn http() -> transport_http::Contract {
             expiry: "expiresAt",
             clear: &["logout", "changePassword"],
         })
-        .status("InvalidBody", 400)
+        .status("InvalidEmail", 400)
         .status("PasswordInvalidLength", 400)
         .status("UsernameInvalidChars", 400)
         .status("UsernameInvalidLength", 400)

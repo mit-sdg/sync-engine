@@ -395,7 +395,7 @@ impl Response {
             None => 200,
             Some(
                 "BadInput"
-                | "InvalidBody"
+                | "InvalidEmail"
                 | "PasswordInvalidLength"
                 | "UsernameInvalidChars"
                 | "UsernameInvalidLength",
