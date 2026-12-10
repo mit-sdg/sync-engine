@@ -24,8 +24,8 @@ state
 `a set of Users` declares a collection of members, each with an identity. The
 engine picks each identity, and an identity carries no information about the
 user. Each line under `with` is a field, required unless it says `optional`. A
-field takes its type's name with a lowercase first letter (`username`), unless
-you give it one (`a reporter User`). `unique` means no two users can share a
+field is named after its type with a lowercase first letter (`username`),
+unless you name it yourself (`a reporter User`). `unique` means no two users can share a
 username.
 
 SSF has no built-in primitive types: `Username`, `PasswordVerifier`, and
@@ -78,8 +78,9 @@ state
 `a Stage that is Open, Done, or Canceled` is a classification that partitions
 `Tasks` so every task is in exactly one stage. Each value names a subset
 (`Open Tasks`, `Done Tasks`, `Canceled Tasks`). A classification can only be
-declared in a top-level set's or seq's block, so there are no stages inside
-stages. A singleton or a set field uses a value type instead (`a Theme`).
+declared directly in a top-level set or seq, so there are no stages inside
+stages. A singleton, or a set field (section 6), uses a value type instead
+(`a Theme`).
 
 The same line declares both a field and a type. Each task has a `stage` field of
 type `Stage`, named after its type like any field, and `Stage` can appear in
@@ -139,38 +140,36 @@ actions
     refuses FlagAlreadyExists when the reporter already has an open flag on the target
 ```
 
-A `unique` line is a promise, and the engine uses it in two ways:
+A `unique` line does two jobs. The build generates
+`find_open_by_reporter_and_target`, an index-backed lookup that returns at most
+one flag. At every commit, the line also acts as a safety net: the engine checks
+the rows the request changed. If an action breaks uniqueness, the whole request
+rolls back and the client gets an internal error with a trace id.
 
-- **A lookup.** The build generates `find_open_by_reporter_and_target`,
-  backed by an index, which returns at most one flag.
-- **A safety net.** At every commit the engine checks the promise for the
-  rows the request changed. If an action ever breaks it, the whole request
-  rolls back and the client gets an internal error with a trace id.
+The engine never makes anything unique by itself. The `flag` action keeps
+the rule by using the lookup and refusing with `FlagAlreadyExists` if an open flag
+already exists.
 
-The engine never makes anything unique itself. The `flag` action keeps the
-rule: it uses the lookup and refuses with `FlagAlreadyExists` if there is
-already an open flag.
+Where the `unique` line sits says what kind of rule it is. On a set, it defines
+a key, like `a unique Username` on Users or `unique user and item` on Bookmarks.
+That is structural: at most one row per key, and code uses the lookup to find
+that row.
 
-Where the line sits says what kind of promise it is:
+On a stage or a subset, it states a policy about members while they are in it,
+such as at most one open flag per reporter and target. Once a moderator
+dismisses a flag, the reporter can flag the same target again, and the dismissed
+flags stay.
 
-- **On a set, it is a key:** `a unique Username` on Users, or `unique user
-  and item` on Bookmarks. This is structure: at most one row per key, and
-  the lookup is how code finds that row.
-- **On a stage or a subset, it is a policy** about members while they are
-  in it: at most one open flag per reporter and target. Once a moderator
-  dismisses a flag, the reporter can flag the same target again, and the
-  dismissed flags stay.
-
-In the forum, every `unique` line but one is a key on a set; Flagging's is
-the only policy. Leaving such a rule to the actions alone would lose the
-lookup's index and the check that catches a future action that forgets the
-rule, and a separate section for it would add syntax for one case, so
-uniqueness stays in the state.
+In the forum, every `unique` line except one is a key on a set, and Flagging's
+is the only policy. Leaving a policy rule to the actions alone would lose the
+index behind the lookup and the commit check that catches a future action that
+forgets the rule. A separate section for policies would add syntax for a single
+case, so uniqueness stays in the state.
 
 ## 6. Relationships
 
-Data about a member of another concept, or about a pair of members, takes
-one of three shapes, and each costs something different in the engine.
+Data about a member of another concept, or about a pair of members, takes one of
+three shapes. Each has a different cost in the engine.
 
 **Data about one outside member goes on the parameter's set.**
 
@@ -185,11 +184,11 @@ state
     an applied seq of Tag
 ```
 
-`Targets` is the parameter's own set: the targets that have tags here, each
-with its applied tags in order. Its rows are keyed by the target's identity,
-so nothing new gets an identity and a lookup needs no index. Writing `a seq
-of TagLists with a unique Target` instead would give each list an identity
-nothing uses, and an index to find it.
+`Target` is a parameter, so `Targets` holds those outside identities: the
+targets that have tags here, each with its applied tags in order. Each row is
+keyed by the target's identity, so no new identity is created and looking up a
+target needs no index. Writing `a seq of TagLists with a unique Target` instead
+would give each list an unused identity and require an index to find it.
 
 **A relationship that can grow without bound gets its own set.**
 
@@ -204,14 +203,14 @@ state
     unique user and item
 ```
 
-Each bookmark is a row with its own identity, keyed by the pair. A
-relationship gets its own set when it can grow without bound per owner (a
-user's bookmarks), when something refers to it, when it has its own stages
-or order, or when it can occur more than once for the same pair (a flag
-filed again after a dismissal).
+Each bookmark is a row with its own identity, keyed by the user and item pair.
+A relationship gets its own set when it can grow without bound per owner, like a
+user's bookmarks. It also gets its own set when something refers to it, when it
+has its own stages or order, or when it can occur more than once for the same
+pair, like a flag filed again after a dismissal.
 
-**A small collection reached only through its owner can be a set field with
-fields.**
+**A small collection reached only through its owner can be a set field with its
+own fields.**
 
 ```text
 concept Grading [Learner, Item, Criterion]
@@ -230,16 +229,16 @@ state
 ```
 
 `a set of Criteria (Criterion) with a Points` gives each grade its own points
-for each criterion. The points belong to the pair (this grade, that
-criterion), so the same criterion can have 8 points on one grade and 6 on
-another. Removing a grade removes its criterion points with it.
+for each criterion. The points belong to the grade and criterion pair, so the
+same criterion can have 8 points on one grade and 6 on another. Removing a grade
+removes its criterion points along with it.
 
-`(Criterion)` names the member type explicitly, because the default rule just
-strips a trailing `s` from the set's name (`Grades` holds `Grade`), which
-doesn't work for `Criteria`. `unique learner and item` allows at most one grade
-per learner and item.
+`(Criterion)` names the member type explicitly. The default rule just strips a
+trailing `s` from the set's name (`Grades` holds `Grade`), which doesn't work
+for `Criteria`. `unique learner and item` allows at most one grade per learner
+and item.
 
-The points are stored inside the grade's row, so changing one writes the
+The points are stored inside the grade's row, so changing any of them writes the
 whole row to the journal. That suits a handful of criteria per grade, not a
 collection that keeps growing.
 
@@ -275,7 +274,7 @@ relation and a constraint:
 | `a Stage that is Open, Done, or Canceled` | `Open, Done, Canceled ⊆ Tasks` | a partition: disjoint, covering |
 | `a set of Done Tasks with a doneAt Time` | `doneAt ⊆ Done × Time` | total on Done, empty elsewhere |
 | `a set of Disclosed Notes` | `Disclosed ⊆ Notes` | none |
-| `a set of Targets with an applied seq of Tag` (Target a parameter) | `Targets ⊆ Target`, `applied: Targets → seq of Tag` | keyed by another concept's identities; none new |
+| `a set of Targets with an applied seq of Tag` (where Target is a parameter) | `Targets ⊆ Target`, `applied: Targets → seq of Tag` | keyed by another concept's identities; none new |
 | `a set of Criteria (Criterion) with a Points` | `points ⊆ Grades × Criterion × Points` | a function on (grade, criterion) pairs |
 | `unique reporter and target` in Open Flags | | `(reporter, target)` is injective on Open |
 | `a Limits with ...` | `Limits` | exactly one member |
@@ -319,8 +318,8 @@ is closest to a SQL `DOMAIN`.
 
 A set maps to a collection, with a plain subset stored as a boolean flag; a
 parameter's set is a collection whose `_id` is the other concept's id. A
-classification becomes an enum field whose stage-specific fields are omitted
-outside that stage. Fields on a set field become an embedded array of
+classification becomes an enum field, and a stage's own fields appear only on
+documents in that stage. Fields on a set field become an embedded array of
 `{criterion, points}`; uniqueness inside a stage uses a unique index with a
 `partialFilterExpression`. MongoDB doesn't enforce the remaining invariants
 (that `doneAt` is present when the stage is Done and absent otherwise, or that
@@ -330,8 +329,8 @@ ids refer to existing members), so application code has to check them.
 
 The mapping only goes one way:
 
-- Every SSF state declaration has one relational reading; different meanings
-  produce different schemas.
+- Every SSF state declaration has exactly one relational reading, and
+  declarations that mean different things get different schemas.
 - Most SQL or MongoDB schemas have no SSF form. SSF can't express foreign keys
   between concepts, cascades across them, composite natural keys used as
   identity, arbitrary `CHECK` constraints and triggers, or a column that's null
@@ -390,7 +389,8 @@ pub trait Actions {
 }
 ```
 
-The other concepts add what their state declares. Flagging gets
+For the other examples, the generated code follows what their state
+declares. Flagging gets
 `find_open_by_reporter_and_target`, an index lookup that returns at most one
 flag because the key is unique. Noting gets `disclosed_notes()` with `add`,
 `remove`, and `contains`. Grading's `criteria` field becomes a map from
