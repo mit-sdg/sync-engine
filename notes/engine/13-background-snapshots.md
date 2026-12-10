@@ -77,10 +77,16 @@ The first snapshot after a migration or a schema change, before serving
   lasting failure, reported with the last snapshotted sequence and the log
   kept since, not retried at full cost on every rollover. Larger stores
   need chunked snapshot frames, not built yet.
-- **Not yet: a fingerprint of the live state** checked against each built
-  snapshot. It would catch a replay bug that silently drops a row, which
-  would affect recovery at start too, so it is a general integrity feature
-  to design on its own; today tests check byte equality at every rollover.
+- **No production fingerprint of the live state, for now** (decided
+  2026-12-10 after round 34). A replay bug that applies a change wrongly
+  while passing every promise, or a writer change no change set records,
+  would go unnoticed in production. Instead, tests compare the live state
+  with replayed state at every rollover of every persistence test, and
+  injected replay faults prove the comparison catches each kind
+  ([task](tasks/replay-oracle.md)). Opus's design (an incremental 128-bit
+  sum per block, stored per commit and checked by the checkpointer and
+  recovery) is in `../advisors/34-state-fingerprint/2-opus.md`, for when a
+  divergence escapes the tests.
 
 ## Measured (2026-12-10)
 
