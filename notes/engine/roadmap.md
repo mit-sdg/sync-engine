@@ -310,7 +310,7 @@ to be designed with the board before it is built:
    ([task](tasks/mail-concurrency.md)) built 2026-12-10, keeping up with
    the benchmark's mail.
 2. **Safe retries and offline creation:** request keys and temporary
-   references (designed in `../ssf/introduction.md`, "Deferred").
+   references (`../ssf/discussion.md`, "Identities and the wire").
    *Decided 2026-12-09 with the board (round 31):* request keys now
    ([design](11-request-keys.md), [task](tasks/request-keys.md));
    temporary references wait for a real offline client. Built and reviewed

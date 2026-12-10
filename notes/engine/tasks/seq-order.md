@@ -18,9 +18,8 @@ in the order they were made" either scans the whole seq or depends on identity
 order, which SSF says carries none.
 
 The design notes already say what order should be: spaced tags, so moving a
-member writes only that member (`notes/engine/05-store.md`,
-`notes/ssf/introduction.md` section 10). The positional form was a stopgap from
-before persistence.
+member writes only that member (`notes/engine/05-store.md`). The positional form
+was a stopgap from before persistence.
 
 ## What to build
 

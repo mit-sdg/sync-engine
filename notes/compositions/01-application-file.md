@@ -45,7 +45,7 @@ concepts
   when the app wants independent copies, each with its own queue and rules.
 - **No unbound parameters.** "Any identity" would let a post be passed as a
   session's subject and would grow silently as concepts are added; outside
-  identifiers are values, not identities ([../ssf/introduction.md](../ssf/introduction.md));
+  identifiers are values, not identities ([../ssf/reference.md](../ssf/reference.md), "Identities");
   and identities are never chosen by a caller. Users from an outside sign-in
   service come from a concept that owns users and maps each outside ID to a
   user; a small stock concept can provide this (for example `Identifying`,

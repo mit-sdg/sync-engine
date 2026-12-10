@@ -153,10 +153,10 @@ queries
 ## Noting
 
 ```text
-concept Noting [Author, Subject]
+concept Noting [Author, Learner]
 
 purpose
-  Keep notes about a subject, and choose which ones the subject can see.
+  Keep notes about a learner, and choose which ones the learner can see.
 
 principle
   Ana writes a note about Bo, resolves it, and discloses it, so Bo can now
@@ -167,7 +167,7 @@ principle
 state
   a set of Notes with
     an Author
-    a Subject
+    a Learner
     a Body
     a Status that is Open, Resolved, or Archived
 
@@ -176,7 +176,7 @@ state
   an optional Pinned Note
 
 actions
-  write(Author, Subject, Body) : (Note)
+  write(Author, Learner, Body) : (Note)
     Adds an open note that isn't disclosed.
 
   resolve(Note)
@@ -188,11 +188,11 @@ actions
     refuses AlreadyArchived when the note is archived
 
   disclose(Note)
-    Lets the subject see the note.
+    Lets the learner see the note.
     refuses AlreadyDisclosed when the note is disclosed
 
   undisclose(Note)
-    Hides the note from the subject again.
+    Hides the note from the learner again.
     refuses NotDisclosed when the note isn't disclosed
 
   pin(Note)
@@ -202,11 +202,11 @@ actions
     Leaves no note pinned.
 
 queries
-  getNotes(Subject) : many (Note, Author, Body, status: Status)
-    Answers every note about the subject.
+  getNotes(Learner) : many (Note, Author, Body, status: Status)
+    Answers every note about the learner.
 
-  getDisclosed(Subject) : many (Note, Body)
-    Answers the subject's disclosed notes, leaving out archived ones.
+  getDisclosed(Learner) : many (Note, Body)
+    Answers the learner's disclosed notes, leaving out archived ones.
 
   getPinned() : optional (Note)
     Answers the pinned note, if any.
