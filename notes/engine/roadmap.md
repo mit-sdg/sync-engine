@@ -333,7 +333,9 @@ to be designed with the board before it is built:
    at 1 to 100 clients (one core).
    Snapshots are built in the background from the log
    ([design](13-background-snapshots.md),
-   [task](tasks/background-snapshots.md); round 33).
+   [task](tasks/background-snapshots.md); round 33). Built and reviewed
+   2026-12-10: the longest writer pause during a snapshot went from 1.76 s
+   to 30 ms on the forum benchmark.
 5. **Parallel writes:** only once a workload needs them (one writer serves
    the forum benchmark at 501 req/s on one core); to discuss.
 

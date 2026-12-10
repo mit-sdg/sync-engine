@@ -49,8 +49,11 @@ about 1 s for a 14 MB forum snapshot under load.
   through the synchronous path (a single pause), so the store is
   recoverable without the damaged segment. If that fails too, the app stops,
   as for a failed sync.
-- **Replay succeeds but breaks a promise, or differs from the live state:**
-  that is an engine bug, and the app stops loudly with recovery's message.
+- **Replay succeeds but breaks a promise:** that is an engine bug, and the
+  app stops loudly with recovery's message. (Comparing a build with the
+  live state at runtime isn't possible: the writer has moved past S by the
+  time the build ends. Tests check that a built snapshot is byte-equal to
+  one encoded from the live state at every rollover.)
 - **Writing the snapshot fails** (a full disk): the log is kept, the failure
   reported, and the next rollover tries again; writes continue as long as
   the journal itself can sync.
@@ -59,6 +62,40 @@ about 1 s for a 14 MB forum snapshot under load.
 
 The first snapshot after a migration or a schema change, before serving
 ([migrations](12-migrations.md)).
+
+## After the review (2026-12-10)
+
+- **Shutdown finishes the build.** A clean shutdown waits for the build in
+  progress while the live state still exists, runs any repair it asks for,
+  and reports a fatal result, so a repair is never lost between the last
+  commit and exit.
+- **An explicit checkpoint asks the checkpointer** rather than stopping the
+  app.
+- **The writer never waits on the checkpointer:** the handoff at a durable
+  boundary doesn't block on a lock the checkpointer holds.
+- **A snapshot too large to encode** (a frame holds at most 4 GiB) is a
+  lasting failure, reported with the last snapshotted sequence and the log
+  kept since, not retried at full cost on every rollover. Larger stores
+  need chunked snapshot frames, not built yet.
+- **Not yet: a fingerprint of the live state** checked against each built
+  snapshot. It would catch a replay bug that silently drops a row, which
+  would affect recovery at start too, so it is a general integrity feature
+  to design on its own; today tests check byte equality at every rollover.
+
+## Measured (2026-12-10)
+
+Forum benchmark at 100 clients with 4 MiB segments (six snapshots per
+60-second run), before and after:
+
+| Cores | Write p99 in snapshot windows | Longest writer pause | Requests/s |
+| ---: | ---: | ---: | ---: |
+| 1 | 1,728 → 57 ms | 1,764 → 30 ms | 393 → 406 |
+| 4 | 1,211 → 85 ms | 1,200 → 28 ms | 389 → 394 |
+
+A build takes 2.4 to 4.9 s on another core; snapshots trail the log by up
+to about 1,400 sequences; peak process memory rose from about 490 to 667
+MiB in this run. Five 300-kill soaks recovered every acknowledged write
+(83,353 across 1,500 kills).
 
 ## Not chosen
 
