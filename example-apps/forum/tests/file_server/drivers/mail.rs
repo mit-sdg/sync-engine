@@ -1,3 +1,6 @@
+#[path = "mail/concurrent.rs"]
+mod concurrent;
+
 use std::io::{self, BufRead, BufReader};
 
 use engine::{
@@ -50,7 +53,7 @@ struct CrashProvider {
 }
 
 impl MailProvider for CrashProvider {
-    fn send(&mut self, key: &MailKey, mail: Mail<'_>, deadline: Instant) -> io::Result<()> {
+    fn send(&self, key: &MailKey, mail: Mail<'_>, deadline: Instant) -> io::Result<()> {
         if self.accepted {
             self.provider.send(key, mail, deadline)?;
         }
@@ -127,22 +130,22 @@ fn mail_is_reclaimed_after_either_crash_boundary() {
         assert!(reached.unwrap());
 
         let spool = scratch.0.join("mail");
-        let mut provider = FileProvider::new(spool.clone()).unwrap();
+        let provider = FileProvider::new(spool.clone()).unwrap();
         let harness = Harness::open(
             Some(file(&scratch.data(), OpenMode::Existing)),
             NOW + LEASE - 1,
         );
         assert_eq!(
-            mail_step(&harness.context, &mut Retry::default(), &mut provider).unwrap(),
+            mail_step(&harness.context, &mut Retry::default(), &provider).unwrap(),
             Some(NOW + LEASE)
         );
         harness.clock.store(NOW + LEASE, Relaxed);
         assert_eq!(
-            mail_step(&harness.context, &mut Retry::default(), &mut provider).unwrap(),
+            mail_step(&harness.context, &mut Retry::default(), &provider).unwrap(),
             None
         );
         assert_eq!(
-            mail_step(&harness.context, &mut Retry::default(), &mut provider).unwrap(),
+            mail_step(&harness.context, &mut Retry::default(), &provider).unwrap(),
             None
         );
         let attempts = fs::read_to_string(spool.join("attempts")).unwrap();
@@ -239,17 +242,17 @@ fn claims_compete_and_late_reports_cannot_change_a_new_generation() {
         )
     };
     let spool = scratch.0.join("mail");
-    let mut provider = FileProvider::new(spool.clone()).unwrap();
+    let provider = FileProvider::new(spool.clone()).unwrap();
     failure();
     harness.clock.store(NOW + LEASE / 2, Relaxed);
     failure();
     assert_eq!(
-        mail_step(context, &mut Retry::default(), &mut provider).unwrap(),
+        mail_step(context, &mut Retry::default(), &provider).unwrap(),
         Some(NOW + LEASE)
     );
     harness.clock.store(NOW + LEASE, Relaxed);
     assert_eq!(
-        mail_step(context, &mut Retry::default(), &mut provider).unwrap(),
+        mail_step(context, &mut Retry::default(), &provider).unwrap(),
         None
     );
     sent();
@@ -263,7 +266,7 @@ fn claims_compete_and_late_reports_cannot_change_a_new_generation() {
     sent();
     failure();
     assert_eq!(
-        mail_step(context, &mut Retry::default(), &mut provider).unwrap(),
+        mail_step(context, &mut Retry::default(), &provider).unwrap(),
         None
     );
     let attempts = fs::read_to_string(spool.join("attempts")).unwrap();
@@ -289,7 +292,7 @@ fn rolled_back_mail_and_a_failed_claim_sync_never_reach_the_provider() {
     let harness = Harness::open(Some(Box::new(journal)), NOW);
     let context = &harness.context;
     let spool = scratch.0.join("mail");
-    let mut provider = FileProvider::new(spool.clone()).unwrap();
+    let provider = FileProvider::new(spool.clone()).unwrap();
     let key = harness
         .writer
         .run(|app, _, _| {
@@ -303,7 +306,7 @@ fn rolled_back_mail_and_a_failed_claim_sync_never_reach_the_provider() {
         })
         .unwrap();
     assert_eq!(
-        mail_step(context, &mut Retry::default(), &mut provider).unwrap(),
+        mail_step(context, &mut Retry::default(), &provider).unwrap(),
         None
     );
     let before = context.durable_sequence();
@@ -313,21 +316,23 @@ fn rolled_back_mail_and_a_failed_claim_sync_never_reach_the_provider() {
         .run(move |app, _, _| enqueue(app, key, "failed claim"))
         .unwrap();
     assert!(matches!(context.wait_past(before, None), Wake::Advanced(_)));
-    assert!(mail_step(context, &mut Retry::default(), &mut provider).is_err());
+    assert!(mail_step(context, &mut Retry::default(), &provider).is_err());
     assert!(!spool.join("attempts").exists());
     assert!(matches!(harness.finish(), Err(ServeError::WriterStopped)));
 }
 
 struct GatedProvider {
     entered: mpsc::SyncSender<()>,
-    resume: mpsc::Receiver<()>,
+    resume: Mutex<mpsc::Receiver<()>>,
     file: FileProvider,
 }
 
 impl MailProvider for GatedProvider {
-    fn send(&mut self, key: &MailKey, mail: Mail<'_>, deadline: Instant) -> io::Result<()> {
+    fn send(&self, key: &MailKey, mail: Mail<'_>, deadline: Instant) -> io::Result<()> {
         self.entered.send(()).map_err(io::Error::other)?;
         self.resume
+            .lock()
+            .unwrap()
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .map_err(io::Error::other)?;
         self.file.send(key, mail, deadline)
@@ -350,7 +355,7 @@ fn shutdown_wakes_drivers_and_commits_the_in_flight_report() {
     let (awake, wake) = mpsc::sync_channel(1);
     let provider = GatedProvider {
         entered,
-        resume: resumed,
+        resume: Mutex::new(resumed),
         file: FileProvider::new(scratch.0.join("mail")).unwrap(),
     };
     let server = thread::spawn(move || {
@@ -386,9 +391,9 @@ fn shutdown_wakes_drivers_and_commits_the_in_flight_report() {
     server.join().unwrap().unwrap();
 
     let harness = Harness::open(Some(file(&scratch.data(), OpenMode::Existing)), NOW + LEASE);
-    let mut provider = FileProvider::new(scratch.0.join("mail")).unwrap();
+    let provider = FileProvider::new(scratch.0.join("mail")).unwrap();
     assert_eq!(
-        mail_step(&harness.context, &mut Retry::default(), &mut provider).unwrap(),
+        mail_step(&harness.context, &mut Retry::default(), &provider).unwrap(),
         None
     );
     assert_eq!(
@@ -429,9 +434,9 @@ fn an_http_mention_delivers_the_rendered_notification() {
     );
 
     let spool = scratch.0.join("mail");
-    let mut provider = FileProvider::new(spool.clone()).unwrap();
+    let provider = FileProvider::new(spool.clone()).unwrap();
     assert_eq!(
-        mail_step(&harness.context, &mut Retry::default(), &mut provider).unwrap(),
+        mail_step(&harness.context, &mut Retry::default(), &provider).unwrap(),
         None
     );
     let attempts = fs::read_to_string(spool.join("attempts")).unwrap();
@@ -441,7 +446,7 @@ fn an_http_mention_delivers_the_rendered_notification() {
     assert_eq!(mail["recipient"], "bob@example.test");
     assert!(mail["text"].as_str().unwrap().contains("Hello @bob"));
     assert_eq!(
-        mail_step(&harness.context, &mut Retry::default(), &mut provider).unwrap(),
+        mail_step(&harness.context, &mut Retry::default(), &provider).unwrap(),
         None
     );
     harness.finish().unwrap();
@@ -481,7 +486,7 @@ struct ReportingProvider {
 }
 
 impl MailProvider for ReportingProvider {
-    fn send(&mut self, key: &MailKey, mail: Mail<'_>, deadline: Instant) -> io::Result<()> {
+    fn send(&self, key: &MailKey, mail: Mail<'_>, deadline: Instant) -> io::Result<()> {
         self.file.send(key, mail, deadline)?;
         self.delivered.send(()).map_err(io::Error::other)
     }
@@ -554,18 +559,32 @@ fn a_faulted_claim_retries_on_a_quiet_server() {
 
 struct BlockingProvider {
     entered: mpsc::Sender<()>,
-    resume: mpsc::Receiver<()>,
+    resume: Mutex<mpsc::Receiver<()>>,
 }
 
 impl MailProvider for BlockingProvider {
-    fn send(&mut self, _: &MailKey, _: Mail<'_>, _: Instant) -> io::Result<()> {
+    fn send(&self, _: &MailKey, _: Mail<'_>, _: Instant) -> io::Result<()> {
         self.entered.send(()).unwrap();
-        self.resume.recv().map_err(io::Error::other)
+        self.resume.lock().unwrap().recv().map_err(io::Error::other)
     }
 }
 
 #[test]
 fn shutdown_drains_the_writer_with_a_provider_still_blocked() {
+    shutdown_with_provider_blocked(Shutdown::Signal);
+}
+
+#[test]
+fn a_coordinator_panic_stops_the_server_with_a_provider_still_blocked() {
+    shutdown_with_provider_blocked(Shutdown::CoordinatorPanic);
+}
+
+enum Shutdown {
+    Signal,
+    CoordinatorPanic,
+}
+
+fn shutdown_with_provider_blocked(shutdown: Shutdown) {
     let scratch = Scratch::new("mail-blocked-shutdown");
     {
         let mut app = start(Some(file(&scratch.data(), OpenMode::CreateIfMissing)), NOW).unwrap();
@@ -577,6 +596,8 @@ fn shutdown_drains_the_writer_with_a_provider_still_blocked() {
     let (unblock, resume) = mpsc::channel();
     let (finished, result) = mpsc::channel();
     let (stop, stopping) = tokio::sync::oneshot::channel();
+    let panic = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let panic_in_clock = Arc::clone(&panic);
     let server = thread::spawn(move || {
         finished
             .send(serve(
@@ -584,9 +605,19 @@ fn shutdown_drains_the_writer_with_a_provider_still_blocked() {
                 forum::http(),
                 Settings {
                     bind: ([127, 0, 0, 1], 0).into(),
-                    clock: Box::new(|| NOW),
+                    clock: Box::new(move || {
+                        assert!(
+                            !panic_in_clock.load(Relaxed)
+                                || thread::current().name() != Some("app-driver"),
+                            "coordinator clock panicked"
+                        );
+                        NOW
+                    }),
                     driver_shutdown_timeout: Duration::from_millis(20),
-                    drivers: vec![forum_drivers::mail(BlockingProvider { entered, resume })],
+                    drivers: vec![forum_drivers::mail(BlockingProvider {
+                        entered,
+                        resume: Mutex::new(resume),
+                    })],
                     test_only: TIMER_ADDRESSES.to_vec(),
                     ..Settings::default()
                 },
@@ -597,23 +628,41 @@ fn shutdown_drains_the_writer_with_a_provider_still_blocked() {
             .unwrap();
     });
     sending.recv_timeout(TEST_DEADLINE).unwrap();
-    stop.send(()).unwrap();
+    let stop = match shutdown {
+        Shutdown::Signal => {
+            stop.send(()).unwrap();
+            None
+        }
+        Shutdown::CoordinatorPanic => {
+            panic.store(true, Relaxed);
+            Some(stop)
+        }
+    };
     let completed = result.recv_timeout(Duration::from_secs(5));
     let _ = unblock.send(());
-    completed.unwrap().unwrap();
+    if let Some(stop) = stop {
+        let _ = stop.send(());
+    }
     server.join().unwrap();
+    let completed = completed.unwrap();
+    match shutdown {
+        Shutdown::Signal => completed.unwrap(),
+        Shutdown::CoordinatorPanic => {
+            assert!(matches!(completed, Err(ServeError::Driver(_))));
+        }
+    }
     let harness = Harness::open(Some(file(&scratch.data(), OpenMode::Existing)), NOW);
     let spool = scratch.0.join("mail");
-    let mut provider = FileProvider::new(spool.clone()).unwrap();
+    let provider = FileProvider::new(spool.clone()).unwrap();
     let mut retry = Retry::default();
     assert_eq!(
-        mail_step(&harness.context, &mut retry, &mut provider).unwrap(),
+        mail_step(&harness.context, &mut retry, &provider).unwrap(),
         Some(NOW + LEASE)
     );
     assert!(!spool.join("attempts").exists());
     harness.clock.store(NOW + LEASE, Relaxed);
     assert_eq!(
-        mail_step(&harness.context, &mut retry, &mut provider).unwrap(),
+        mail_step(&harness.context, &mut retry, &provider).unwrap(),
         None
     );
     assert_eq!(
@@ -643,37 +692,12 @@ fn pages_past_a_full_batch_of_poisoned_messages() {
     let harness = Harness::open(Some(Box::new(journal)), NOW);
     harness
         .writer
-        .run(|app, _, _| {
-            use forum::generated::{AuthenticatingUserId, PostingPostId};
-            let first = seed(app);
-            let user = AuthenticatingUserId::decode(
-                &Wire::String("Authenticating.Users~1".into()),
-                app.wire(),
-            )
-            .unwrap();
-            let post =
-                PostingPostId::decode(&Wire::String("Posting.Posts~1".into()), app.wire()).unwrap();
-            enqueue(app, first, "early poisoned");
-            for index in 2..=9 {
-                let key = app
-                    .without_reactions(NOW, 0, |direct| {
-                        direct.notifying.notify(
-                            user,
-                            Kind(format!("mention {index}")),
-                            post,
-                            None,
-                            Time(NOW),
-                        )
-                    })
-                    .unwrap();
-                enqueue(app, key, "another message");
-            }
-        })
+        .run(|app, _, _| enqueue_many(app, 9))
         .unwrap();
     let spool = scratch.0.join("mail");
-    let mut provider = FileProvider::new(spool.clone()).unwrap();
+    let provider = FileProvider::new(spool.clone()).unwrap();
     let mut retry = Retry::default();
-    let deadline = mail_step(&harness.context, &mut retry, &mut provider)
+    let deadline = mail_step(&harness.context, &mut retry, &provider)
         .unwrap()
         .unwrap();
     assert!(deadline > NOW);
@@ -681,13 +705,38 @@ fn pages_past_a_full_batch_of_poisoned_messages() {
     assert_eq!(attempts.lines().count(), 1);
     assert!(attempts.trim().contains("Mailing.Messages~9-"));
     assert_eq!(
-        mail_step(&harness.context, &mut retry, &mut provider).unwrap(),
+        mail_step(&harness.context, &mut retry, &provider).unwrap(),
         Some(deadline)
     );
     harness.clock.store(deadline, Relaxed);
-    let next = mail_step(&harness.context, &mut retry, &mut provider)
+    let next = mail_step(&harness.context, &mut retry, &provider)
         .unwrap()
         .unwrap();
     assert!(next - deadline > deadline - NOW);
     harness.finish().unwrap();
+}
+
+fn enqueue_many(app: &mut App, count: usize) {
+    use forum::generated::{AuthenticatingUserId, PostingPostId};
+
+    let first = seed(app);
+    let user =
+        AuthenticatingUserId::decode(&Wire::String("Authenticating.Users~1".into()), app.wire())
+            .unwrap();
+    let post = PostingPostId::decode(&Wire::String("Posting.Posts~1".into()), app.wire()).unwrap();
+    enqueue(app, first, "first message");
+    for index in 2..=count {
+        let key = app
+            .without_reactions(NOW, 0, |direct| {
+                direct.notifying.notify(
+                    user,
+                    Kind(format!("mention {index}")),
+                    post,
+                    None,
+                    Time(NOW),
+                )
+            })
+            .unwrap();
+        enqueue(app, key, "another message");
+    }
 }

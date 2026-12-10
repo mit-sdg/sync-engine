@@ -115,13 +115,16 @@ The server runs two in-process drivers. Timing removes sessions at expiry
 and delivers jobs missed during downtime when the server restarts. Session
 checks reject expired tokens even before their jobs run.
 
-Mailing records rendered messages in the journal. The driver claims one
-message at a time and retries failed or interrupted attempts after a minute.
+Mailing records rendered messages in the journal. The driver uses eight
+senders by default. Each sender claims one message at a time. Failed or
+interrupted attempts are eligible for retry after a minute.
 The file provider writes one JSON file per delivery key and records every
 attempt in `attempts`. Keys include the store ID, message ID, and enqueue
 generation. Deliveries are files on the server. To use another provider,
-implement `MailProvider` and pass it to `forum::drivers::mail`. The driver
-gives each send a 10-second I/O deadline.
+implement `MailProvider` and pass it to `forum::drivers::mail`. Providers are
+shared across senders and receive a 10-second I/O deadline for each send.
+Use `forum::drivers::mail_with_senders` to choose the number of senders in Rust.
+The file provider holds the spool lock for its lifetime.
 
 The Mailing schema changed with the addition of delivery stages and
 generations. A journal created with the previous schema requires a

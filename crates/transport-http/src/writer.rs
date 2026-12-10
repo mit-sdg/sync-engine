@@ -285,10 +285,24 @@ impl<A> WriterHandle<A> {
         self.0.release.durable()
     }
 
-    pub(crate) fn wait_past(&self, watcher: usize, sequence: u64, deadline: Option<u64>) -> Wake {
-        self.0
-            .release
-            .wait_past(watcher, sequence, deadline, || self.driver_now().ok())
+    pub(crate) fn wait_past(
+        &self,
+        watcher: usize,
+        sequence: u64,
+        deadline: Option<u64>,
+        ready: &mut dyn FnMut() -> bool,
+    ) -> Wake {
+        self.0.release.wait_past(
+            watcher,
+            sequence,
+            deadline,
+            || self.driver_now().ok(),
+            ready,
+        )
+    }
+
+    pub(crate) fn notify_driver(&self, watcher: usize) {
+        self.0.release.notify(watcher);
     }
 
     pub(crate) fn driver_now(&self) -> Result<u64, RunError> {

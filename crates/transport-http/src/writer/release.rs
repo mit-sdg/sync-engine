@@ -142,12 +142,20 @@ impl Release {
         }
     }
 
+    pub(super) fn notify(&self, watcher: usize) {
+        let _state = self.lock();
+        if let Some(watch) = self.watchers.get(watcher) {
+            watch.changed.notify_all();
+        }
+    }
+
     pub(super) fn wait_past(
         &self,
         watcher: usize,
         sequence: u64,
         deadline: Option<u64>,
         mut now: impl FnMut() -> Option<u64>,
+        mut ready: impl FnMut() -> bool,
     ) -> Wake {
         let Some(watch) = self.watchers.get(watcher) else {
             return Wake::Stopping;
@@ -160,6 +168,9 @@ impl Release {
             let changed = state.watched[watcher];
             if changed > sequence {
                 return Wake::Advanced(changed);
+            }
+            if ready() {
+                return Wake::Notified;
             }
             state = if let Some(deadline) = deadline {
                 let Some(now) = now() else {
@@ -221,13 +232,19 @@ mod tests {
         thread::scope(|scope| {
             scope.spawn(|| {
                 let mut sampled = Some(sampled);
-                let wake = release.wait_past(0, 0, Some(deadline), || {
-                    let now = clock.load(Relaxed);
-                    if let Some(sampled) = sampled.take() {
-                        sampled.send(()).unwrap();
-                    }
-                    Some(now)
-                });
+                let wake = release.wait_past(
+                    0,
+                    0,
+                    Some(deadline),
+                    || {
+                        let now = clock.load(Relaxed);
+                        if let Some(sampled) = sampled.take() {
+                            sampled.send(()).unwrap();
+                        }
+                        Some(now)
+                    },
+                    || false,
+                );
                 woke.send(wake).unwrap();
             });
             if let Err(error) = first_sample.recv_timeout(Duration::from_secs(5)) {
@@ -245,7 +262,7 @@ mod tests {
     fn each_driver_sees_only_durable_changes_to_its_watched_concepts() {
         let release = Release::new(vec![&["Mailing"], &["Timing"]]);
         let deadline =
-            |watcher, sequence| release.wait_past(watcher, sequence, Some(0), || Some(0));
+            |watcher, sequence| release.wait_past(watcher, sequence, Some(0), || Some(0), || false);
         let changes = [("Mailing", 2), ("Timing", 4)];
 
         release.advance(1, &changes);

@@ -164,7 +164,7 @@ fn serve_with_log<A: Served>(
                 }
                 tokio::select! {
                     biased;
-                    Some(()) = driver_failure.recv() => break (Ok(()), None),
+                    Some(error) = driver_failure.recv() => break (Err(ServeError::Driver(error)), None),
                     () = &mut shutdown => break (Ok(()), None),
                     result = &mut signals => break (result.map_err(ServeError::Io), None),
                     result = &mut done => {
@@ -208,6 +208,9 @@ fn serve_with_log<A: Served>(
                         .write(format_args!("driver shutdown deadline elapsed")),
                     Err(error) => driver_result = driver_result.and(Err(ServeError::Driver(error))),
                 }
+            }
+            if let Ok(error) = driver_failure.try_recv() {
+                driver_result = driver_result.and(Err(ServeError::Driver(error)));
             }
             if writer_result.is_none() {
                 handle.close();

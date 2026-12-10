@@ -1,10 +1,8 @@
 mod file;
+mod mail;
 mod retry;
 
-use std::{
-    fmt, io,
-    time::{Duration, Instant},
-};
+use std::{fmt, io};
 
 use engine::{
     Reply,
@@ -15,8 +13,9 @@ use transport_http::{Driver, DriverContext, Wake};
 use crate::generated::App;
 
 pub use file::FileProvider;
+pub use mail::{Mail, MailKey, MailProvider, mail, mail_step, mail_with_senders};
 pub use retry::Retry;
-use retry::{Backoff, Page, log_error, stopping};
+use retry::{Attempt, Backoff, Page, log_error, stopping};
 
 const MAIL_REQUESTS: &[&str] = &[
     "mail pending",
@@ -32,63 +31,21 @@ pub fn addresses() -> impl Iterator<Item = &'static str> {
     MAIL_REQUESTS.iter().chain(TIMING_REQUESTS).copied()
 }
 
-/// A key identifying one delivery across retries.
-pub struct MailKey {
-    store: [u8; 16],
-    message: u64,
-    generation: u64,
-}
-
-impl fmt::Display for MailKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.store {
-            write!(f, "{byte:02x}")?;
-        }
-        write!(f, "-Mailing.Messages~{}-{}", self.message, self.generation)
-    }
-}
-
-/// The rendered email authorized by a claim.
-pub struct Mail<'a> {
-    pub recipient: &'a str,
-    pub subject: &'a str,
-    pub text: &'a str,
-    pub html: &'a str,
-}
-
-/// A synchronous mail provider for the forum driver.
-///
-/// Enforce the supplied deadline with I/O timeouts, including network timeouts.
-/// The driver cannot interrupt a blocking call. A provider stuck past its
-/// deadline stops delivery until the call returns. The file provider is a
-/// stand-in for tests and demos.
-pub trait MailProvider {
-    fn send(&mut self, key: &MailKey, mail: Mail<'_>, deadline: Instant) -> io::Result<()>;
-}
-
-pub fn mail(mut provider: impl MailProvider + Send + 'static) -> Driver<App> {
-    Driver::new(
-        MAIL_REQUESTS.iter().copied(),
-        &["Mailing"],
-        move |context| {
-            let mut retry = Retry::default();
-            run(&context, |context| {
-                mail_step(context, &mut retry, &mut provider)
-            });
-        },
-    )
-}
-
 pub fn timing() -> Driver<App> {
     Driver::new(TIMING_REQUESTS.iter().copied(), &["Timing"], |context| {
         let mut retry = Retry::default();
-        run(&context, |context| timer_step(context, &mut retry));
+        run(
+            &context,
+            |context| timer_step(context, &mut retry),
+            || false,
+        );
     })
 }
 
 fn run(
     context: &DriverContext<App>,
     mut step: impl FnMut(&DriverContext<App>) -> io::Result<Option<u64>>,
+    ready: impl Fn() -> bool,
 ) {
     let mut backoff = Backoff::default();
     loop {
@@ -113,73 +70,13 @@ fn run(
                 }
             }
         };
-        if context.wait_past(sequence, deadline) == Wake::Stopping {
+        if context.wait_past_or(sequence, deadline, || {
+            backoff.deadline(now).is_none() && ready()
+        }) == Wake::Stopping
+        {
             return;
         }
     }
-}
-
-/// Delivers at most one mail attempt and returns the next deadline.
-pub fn mail_step(
-    context: &DriverContext<App>,
-    retry: &mut Retry,
-    provider: &mut impl MailProvider,
-) -> io::Result<Option<u64>> {
-    let page = Page {
-        address: "mail pending",
-        rows: "messages",
-        limit: 8,
-    };
-    retry.process(context, page, 1, |message| {
-        match context.request("mail claim", object_from([("message", message.clone())]))? {
-            Reply::Failed("NotClaimable" | "MessageNotFound") => Ok(false),
-            reply => {
-                let attempt = answer("mail claim", reply)?;
-                send(context, provider, message, &attempt)?;
-                Ok(true)
-            }
-        }
-    })?;
-    let next = next(context, "mail next", "retryAt")?;
-    Ok(retry.next_deadline(context.now()?, next))
-}
-
-fn send(
-    context: &DriverContext<App>,
-    provider: &mut impl MailProvider,
-    message: &Value,
-    attempt: &Value,
-) -> io::Result<()> {
-    let generation = field(attempt, "generation")?;
-    let key = MailKey {
-        store: context.store_id(),
-        message: text(message)?
-            .strip_prefix("Mailing.Messages~")
-            .and_then(|number| number.parse().ok())
-            .ok_or_else(invalid_reply)?,
-        generation: number(generation)?,
-    };
-    let mail = Mail {
-        recipient: text(field(attempt, "recipient")?)?,
-        subject: text(field(attempt, "subject")?)?,
-        text: text(field(attempt, "text")?)?,
-        html: text(field(attempt, "html")?)?,
-    };
-    let mut fields = vec![
-        ("message", message.clone()),
-        ("generation", generation.clone()),
-    ];
-    let outcome = provider.send(&key, mail, Instant::now() + Duration::from_secs(10));
-    let address = match outcome {
-        Ok(()) => "mail sent",
-        Err(error) => {
-            fields.push(("attempts", field(attempt, "attempts")?.clone()));
-            fields.push(("reason", Value::String(error.to_string())));
-            "mail failed"
-        }
-    };
-    answer(address, context.report(address, object_from(fields))?)?;
-    Ok(())
 }
 
 /// Delivers one batch of due jobs and returns the next deadline.
@@ -191,10 +88,10 @@ pub fn timer_step(context: &DriverContext<App>, retry: &mut Retry) -> io::Result
     };
     retry.process(context, page, 64, |job| {
         match context.request("timing due", object_from([("job", job.clone())]))? {
-            Reply::Failed("JobNotDue" | "JobNotFound") => Ok(false),
+            Reply::Failed("JobNotDue" | "JobNotFound") => Ok(Attempt::Skipped),
             reply => {
                 answer("timing due", reply)?;
-                Ok(true)
+                Ok(Attempt::Finished)
             }
         }
     })?;

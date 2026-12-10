@@ -9,6 +9,7 @@ use crate::{RunError, WriterHandle, log::Log};
 pub enum Wake {
     Advanced(u64),
     Deadline,
+    Notified,
     Stopping,
 }
 
@@ -48,29 +49,36 @@ impl<A: Served> Driver<A> {
         writer: WriterHandle<A>,
         watcher: usize,
         log: Log,
-        failed: tokio::sync::mpsc::UnboundedSender<()>,
+        failed: tokio::sync::mpsc::UnboundedSender<io::Error>,
     ) -> io::Result<thread::JoinHandle<io::Result<()>>> {
         thread::Builder::new()
             .name("app-driver".into())
             .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if let Some(store_id) = writer.driver_store() {
-                        (self.run)(DriverContext {
-                            writer,
-                            watcher,
-                            log,
-                            addresses: self.addresses,
-                            store_id,
-                        });
-                    }
-                }))
-                .map_err(|_| io::Error::other("Driver panicked"));
-                if result.is_err() {
-                    let _ = failed.send(());
+                if let Some(store_id) = writer.driver_store() {
+                    let context = DriverContext {
+                        writer,
+                        watcher,
+                        log,
+                        addresses: self.addresses,
+                        store_id,
+                        failed: failed.clone(),
+                    };
+                    run(&failed, || (self.run)(context))
+                } else {
+                    Ok(())
                 }
-                result
             })
     }
+}
+
+fn run(
+    failed: &tokio::sync::mpsc::UnboundedSender<io::Error>,
+    work: impl FnOnce(),
+) -> io::Result<()> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|_| {
+        let _ = failed.send(io::Error::other("Driver panicked"));
+        io::Error::other("Driver panicked")
+    })
 }
 
 pub(crate) async fn join(
@@ -103,6 +111,7 @@ pub struct DriverContext<A: 'static> {
     log: Log,
     addresses: Vec<&'static str>,
     store_id: [u8; 16],
+    failed: tokio::sync::mpsc::UnboundedSender<io::Error>,
 }
 
 impl<A: Served> DriverContext<A> {
@@ -125,7 +134,52 @@ impl<A: Served> DriverContext<A> {
 
     /// Waits for durability to advance or the app clock to reach the deadline.
     pub fn wait_past(&self, sequence: u64, deadline: Option<u64>) -> Wake {
-        self.writer.wait_past(self.watcher, sequence, deadline)
+        self.wait_past_or(sequence, deadline, || false)
+    }
+
+    /// Also wakes when a driver worker has local work for the caller.
+    /// The readiness check must not call back into the writer.
+    pub fn wait_past_or(
+        &self,
+        sequence: u64,
+        deadline: Option<u64>,
+        mut ready: impl FnMut() -> bool,
+    ) -> Wake {
+        self.writer
+            .wait_past(self.watcher, sequence, deadline, &mut ready)
+    }
+
+    /// Wakes a readiness check after publishing local work.
+    pub fn notify(&self) {
+        self.writer.notify_driver(self.watcher);
+    }
+
+    /// Reports a coordinator panic before joining its scoped workers.
+    pub fn with_workers<'env>(
+        &'env self,
+        work: impl for<'scope> FnOnce(&'scope thread::Scope<'scope, 'env>),
+    ) {
+        thread::scope(|scope| {
+            let _ = run(&self.failed, || work(scope));
+        });
+    }
+
+    /// Starts a scoped worker whose failure stops the server.
+    pub fn spawn_worker<'scope>(
+        &'scope self,
+        scope: &'scope thread::Scope<'scope, '_>,
+        work: impl FnOnce() + Send + 'scope,
+    ) -> io::Result<()> {
+        thread::Builder::new()
+            .name("driver-worker".into())
+            .spawn_scoped(scope, || {
+                self.log.route_panics();
+                let _ = run(&self.failed, work);
+            })
+            .map(|_| ())
+            .inspect_err(|error| {
+                let _ = self.failed.send(io::Error::other(error.to_string()));
+            })
     }
 
     /// Records an unexpected reply or delivery error in the server log.

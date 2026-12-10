@@ -34,6 +34,13 @@ pub struct Retry {
     items: BTreeMap<String, Backoff>,
 }
 
+pub(super) enum Attempt {
+    Finished,
+    Skipped,
+    InFlight,
+    Dispatched,
+}
+
 pub(super) struct Page {
     pub(super) address: &'static str,
     pub(super) rows: &'static str,
@@ -45,8 +52,8 @@ impl Retry {
         &mut self,
         context: &DriverContext<App>,
         page: Page,
-        mut successes: usize,
-        mut attempt: impl FnMut(&Value) -> io::Result<bool>,
+        mut remaining: usize,
+        mut attempt: impl FnMut(&Value) -> io::Result<Attempt>,
     ) -> io::Result<()> {
         let now = context.now()?;
         self.items
@@ -72,32 +79,49 @@ impl Retry {
                     anchor = Some(item);
                     continue;
                 }
-                match attempt(item) {
-                    Ok(done) => {
-                        self.items.remove(key);
-                        successes -= usize::from(done);
-                        if successes == 0 {
-                            return Ok(());
-                        }
-                    }
-                    Err(error) if stopping(context, &error) => return Err(error),
-                    Err(error) => {
-                        log_error(context, error);
-                        self.items
-                            .entry(key.into())
-                            .or_default()
-                            .defer(context.now()?);
-                        anchor = Some(item);
-                    }
+                let result = attempt(item);
+                match result {
+                    Ok(Attempt::Dispatched | Attempt::InFlight) | Err(_) => anchor = Some(item),
+                    _ => {}
+                }
+                if matches!(result, Ok(Attempt::Finished | Attempt::Dispatched)) {
+                    remaining -= 1;
+                }
+                self.finish(context, key, result)?;
+                if remaining == 0 {
+                    return Ok(());
                 }
             }
-            // A delivered job may have removed its row. Use a deferred item as the cursor.
+            // A delivered job may have removed its row. Use a deferred or in-flight item as the cursor.
             let Some(anchor) = anchor.filter(|&item| items.len() == page.limit && item != &after)
             else {
                 return Ok(());
             };
             after = anchor.clone();
         }
+    }
+
+    pub(super) fn finish(
+        &mut self,
+        context: &DriverContext<App>,
+        key: &str,
+        result: io::Result<Attempt>,
+    ) -> io::Result<()> {
+        match result {
+            Ok(Attempt::Finished | Attempt::Skipped) => {
+                self.items.remove(key);
+            }
+            Ok(Attempt::InFlight | Attempt::Dispatched) => {}
+            Err(error) if stopping(context, &error) => return Err(error),
+            Err(error) => {
+                log_error(context, error);
+                self.items
+                    .entry(key.into())
+                    .or_default()
+                    .defer(context.now()?);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn next_deadline(&self, now: u64, next: Option<u64>) -> Option<u64> {
