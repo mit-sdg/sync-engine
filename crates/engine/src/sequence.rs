@@ -3,8 +3,8 @@ mod tags;
 pub(crate) use tags::TaggedOrder;
 
 use crate::{
-    Fault, FaultKind, Flow, Key, Ref, Relations, Store, flow::Slot, persistence::OrderEdit,
-    savepoint::Write, wire::BadInput,
+    Fault, FaultKind, Flow, Key, Ref, Relations, Store, flow::Slot, identity::IdentitySlots,
+    persistence::OrderEdit, savepoint::Write, wire::BadInput,
 };
 
 /// A seq field with positional edits.
@@ -52,12 +52,20 @@ impl<T> Sequence<T> {
     }
 }
 
+type IdentityOrder = TaggedOrder<Ref, IdentitySlots<u64>>;
+
 #[derive(Clone, Copy)]
-pub(crate) struct Order(Slot<TaggedOrder<Ref>>, Relations, Key);
+pub(crate) struct Order(Slot<IdentityOrder>, Relations, Key);
+
+pub(crate) enum MatchOrder {
+    Identity,
+    Unspecified,
+}
 
 impl Order {
-    pub fn new(store: &mut Store, relations: Relations, key: Key) -> Self {
-        Self(store.slot(TaggedOrder::new()), relations, key)
+    pub fn new(store: &mut Store, relations: Relations, key: Key, owned: Option<Ref>) -> Self {
+        let order = TaggedOrder::with_index(IdentitySlots::new(owned));
+        Self(store.slot(order), relations, key)
     }
 
     pub(crate) fn index(self) -> usize {
@@ -70,7 +78,7 @@ impl Order {
         members: Vec<Ref>,
     ) -> Result<(), BadInput> {
         if let Some(order) = flow.slot_mut(self.0) {
-            *order = TaggedOrder::from_members(members).map_err(|_| {
+            order.restore(members).map_err(|_| {
                 BadInput::Expected("sequence order containing every member exactly once")
             })?;
         }
@@ -84,19 +92,33 @@ impl Order {
             .copied()
     }
 
-    pub fn sorted<I: Iterator<Item = Ref>>(
+    pub fn sorted<'a, I: Iterator<Item = Ref>>(
         self,
-        flow: &Flow,
+        flow: &'a Flow<'_>,
         matches: I,
-    ) -> impl Iterator<Item = Ref> + use<I> {
-        let mut matches: Vec<_> = match flow.slot(self.0) {
-            Some(order) => matches
-                .filter_map(|id| Some((order.tag(&id)?, id)))
-                .collect(),
-            None => Vec::new(),
+        input_order: MatchOrder,
+    ) -> impl Iterator<Item = Ref> + use<'a, I> {
+        let (ordered, sorted) = match flow.slot(self.0) {
+            Some(order)
+                if matches!(input_order, MatchOrder::Identity) && order.identity_ordered =>
+            {
+                (Some((order, matches)), Vec::new())
+            }
+            Some(order) => {
+                let mut tagged: Vec<_> = matches
+                    .filter_map(|id| Some((order.tag(&id)?, id)))
+                    .collect();
+                if !tagged.is_sorted_by_key(|&(tag, _)| tag) {
+                    tagged.sort_unstable_by_key(|&(tag, _)| tag);
+                }
+                (None, tagged)
+            }
+            None => (None, Vec::new()),
         };
-        matches.sort_unstable_by_key(|&(tag, _)| tag);
-        matches.into_iter().map(|(_, id)| id)
+        ordered
+            .into_iter()
+            .flat_map(|(order, matches)| matches.filter(move |id| order.tag(id).is_some()))
+            .chain(sorted.into_iter().map(|(_, id)| id))
     }
 
     pub fn append(self, flow: &mut Flow<'static>, id: Ref) {
@@ -133,7 +155,11 @@ impl Order {
             return;
         };
         let id = *edit.id();
-        let next = order.successor(&id).copied();
+        let identity_ordered = order.identity_ordered;
+        let next = match edit {
+            OrderEdit::Append { .. } => None,
+            _ => order.successor(&id).copied(),
+        };
         if order.apply(&edit).is_err() {
             flow.fault(Fault::at(FaultKind::Journal, self.2.declaration()));
             return;
@@ -147,6 +173,7 @@ impl Order {
                             let _ = order.place(id, next.as_ref());
                         }
                     }
+                    order.identity_ordered = identity_ordered;
                 }
             }),
             self.1.index(),

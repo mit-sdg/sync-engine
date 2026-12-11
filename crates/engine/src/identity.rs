@@ -1,3 +1,7 @@
+mod slots;
+
+pub(crate) use slots::IdentitySlots;
+
 use std::{
     fmt,
     sync::atomic::{AtomicU32, Ordering},

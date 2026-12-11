@@ -54,9 +54,16 @@ fn membership_follows_the_collection_named_by_the_key() {
     let pinned = subset(&mut store, PINNED, TableOrder::Seq);
     let [a, b, c] = store
         .startup(0, 0, |flow| {
-            let mut rows = things.tx(flow);
-            let [a, b, c] = [1, 2, 3].map(|number| rows.add(number));
-            assert!(rows.move_before(c, a));
+            let [a, b, c] = [1, 2, 3].map(|number| things.tx(flow).add(number));
+            assert!(things.read(flow).members(OPEN).eq([a, c]));
+
+            let mark = flow.savepoint();
+            assert!(things.tx(flow).move_before(c, a));
+            assert!(things.read(flow).members(OPEN).eq([c, a]));
+            flow.undo_to(mark);
+            assert!(things.read(flow).members(OPEN).eq([a, c]));
+
+            assert!(things.tx(flow).move_before(c, a));
             for member in [b, c, a] {
                 picked.tx(flow).set(member, ());
                 pinned.tx(flow).set(member, ());

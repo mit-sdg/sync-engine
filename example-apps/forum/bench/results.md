@@ -711,3 +711,162 @@ label.
 
 - Rust v5 · 1 core. [Run 1](seq-order-before-1-rust.json.gz) · [Run 2](seq-order-before-2-rust.json.gz) · [Run 3](seq-order-before-3-rust.json.gz)
 - Rust v6 · 1 core. [Run 1](seq-order-after-1-rust.json.gz) · [Run 2](seq-order-after-2-rust.json.gz) · [Run 3](seq-order-after-3-rust.json.gz)
+
+## 2026-12-11 · Sequence lookup and append speed
+
+In the initial three-trial comparison, the optimized format-6 build
+completed **5.0%, 8.1%, and 8.6% more
+requests/s** than format 5 at 1, 10, and 100 users. It completed **10.1%
+fewer at 50 users**, where read and write p99 were 16.0% and 8.0% higher.
+Write p99 also missed the 5% target at 100 users, by rising 7.1%.
+The five-pair recheck below puts the 50-user throughput gap within
+observed run-to-run variation.
+
+### Conditions
+
+The one-core comparison used the prebuilt `9129200a` release (format 5)
+and the optimized release based on `969ef3a6` (format 6). Both ran on the
+same 16-vCPU Xeon E5-2699 v4 VM with ext4 on `/dev/vdb`, Rust 1.100.1
+and Bun 1.4.0. The server used CPU 0 and the client used CPUs 4–7. Each
+format's seed had the same logical inventory. Each level copied its
+format's stopped seed, warmed up for 5 s, and admitted requests for
+15 s with one latest-feed request in flight. The build order alternated
+within the three trial pairs. All six trials passed the reserved-core
+idle check after three attempts were stopped at preflight. No builds or
+tests ran during measurement. Activity on CPUs 0–7 outside the sampled
+server and client ranged from 0.05 to 0.27 cores in the accepted windows.
+
+### Throughput, latency, journal growth and CPU
+
+Cells show format 5 → optimized format 6. Each value is the median of
+three trial statistics at that level. Throughput includes in-flight
+drain. Read and write percentiles are grouped within each trial. Journal
+growth counts bytes of frames timestamped in the measurement window,
+including 28-byte frame prefixes and background mail commits. MB is
+decimal. Server CPU includes background work.
+
+| Users | Req/s | Read p50 (ms) | Read p99 (ms) | Write p50 (ms) | Write p99 (ms) | Journal (MB/s) | Server CPU (ms/req) |
+| ---: | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 157.25 → 165.12 (+5.0%) | 1.56 → 1.42 (-9.0%) | 18.25 → 17.75 (-2.7%) | 9.91 → 9.68 (-2.2%) | 29.89 → 30.46 (+1.9%) | 0.166 → 0.183 (+9.9%) | 2.545 → 2.342 (-8.0%) |
+| 10 | 405.89 → 438.59 (+8.1%) | 14.72 → 13.74 (-6.7%) | 34.30 → 33.18 (-3.2%) | 20.09 → 19.17 (-4.6%) | 47.81 → 48.07 (+0.5%) | 0.408 → 0.463 (+13.5%) | 2.109 → 1.950 (-7.5%) |
+| 50 | 431.24 → 387.48 (-10.1%) | 14.08 → 14.87 (+5.6%) | 38.93 → 45.15 (+16.0%) | 19.51 → 22.45 (+15.1%) | 66.47 → 71.76 (+8.0%) | 0.452 → 0.431 (-4.7%) | 2.022 → 2.121 (+4.9%) |
+| 100 | 408.05 → 443.05 (+8.6%) | 15.35 → 14.29 (-6.9%) | 52.78 → 46.95 (-11.1%) | 21.88 → 21.77 (-0.5%) | 84.96 → 90.96 (+7.1%) | 0.418 → 0.477 (+14.3%) | 2.109 → 1.898 (-10.0%) |
+
+At one user, latest-feed p50 fell from 12.05 to 11.06 ms. At 50 users,
+the optimized build used 4.9% more server CPU per request
+and occupied a slightly smaller share of its core (median 82.1% versus
+84.2%). Its three rates ranged from 365.6 to 401.3 requests/s, and the
+baseline ranged from 394.8 to 431.8. Inbox and bookmark had the largest
+route-level p99 increases in milliseconds at this level. At 100 users,
+reply p99 went from 77.87 to 100.63 ms even as total server CPU per
+request fell 10.0%.
+
+In a separate 50-user diagnostic, `strace` measured successful
+`fdatasync` calls on the journal descriptor for a 12 s window in each
+build. The writer spent 44.1% and 37.7% of the traced windows syncing
+for format 5 and optimized format 6, respectively. Sync p99 was 46.0
+and 23.1 ms. Both traced runs completed about 287 requests/s, below the
+untraced mixed trials. Sync is a substantial source of write latency.
+The traced pair leaves the optimized build's 50-user throughput gap and
+the remaining write tails in the untraced trials unresolved.
+
+### Profile before the change
+
+The diagnostic compared `9129200a` with the unmodified format-6 build at
+`969ef3a6`. Each case drove one route at a time at 1 and 100 users, with
+2 s of warm-up and 10 s of request admission. All users could dispatch a
+feed request in the feed-only case. The server used CPU 0, the Bun client
+used CPUs 4–7, and the sampler used CPU 3. Each case loaded a fresh copy
+of its format's seed.
+
+This host blocked `perf`. A separate process used `ptrace` and libunwind
+to take native stacks from runnable server threads at jittered intervals.
+The CPU column uses server process accounting divided by completed HTTP
+requests, including background work. Stack shares give approximate
+attribution. Inlining and stops around syscalls limit their precision.
+
+| Operation | Users | Server CPU per request, v5 → unmodified v6 (ms) | Stacks sampled, v5 → v6 |
+| --- | ---: | ---: | ---: |
+| Latest threads | 1 | 7.013 → 7.497 | 1,331 → 1,331 |
+| Latest threads | 100 | 5.411 → 5.413 | 2,027 → 2,008 |
+| Notification inbox | 1 | 0.543 → 0.578 | 1,141 → 1,181 |
+| Notification inbox | 100 | 0.272 → 0.330 | 2,237 → 2,279 |
+| Reply | 1 | 5.031 → 6.094 | 674 → 703 |
+| Reply | 100 | 1.407 → 1.793 | 1,286 → 1,215 |
+
+On format 6, sequence lookups appeared on 6.9% and 6.1% of feed stacks at
+1 and 100 users. They were strongest in the path that collects members
+from an identity-ordered relation. The format-6 feed also makes a full pass
+over nodes to compute activity. Identity encoding appeared on 14–21% of
+feed stacks across the two builds, with much of that work under formatting
+and string growth.
+
+Sequence lookup accounted for 0.4% and 1.5% of format-6 inbox stacks.
+Allocator, HTTP and scheduling frames accounted for much of the remaining
+activity. Sequence lookup appeared on 2.8% of the 100-user reply stacks.
+Append and commit membership checks each accounted for less than 1% of
+reply stacks. Journal frame encoding including CRC rose from 1.8% to 2.8%
+of the 100-user reply stacks. At one user, `fdatasync` appeared on about
+32% of reply stacks in each build, including calls from the background mail
+driver. The samples support the lookup and allocation changes and give
+only coarse attribution for the additional cost of the write workloads.
+
+### Engine changes
+
+Live order tags use the same paged identity index as rows, including the
+sparse fallback for large identity gaps. A membership lookup can stream
+identity-ordered matches when the sequence agrees with identity order.
+Lookups that collect their matches check tag order before sorting. The
+engine saves and restores the identity-order state at savepoints.
+Appends use the last tag directly and use the existing tag relabeling when
+space runs out. Identity encoding reserves space for the complete wire
+name before writing. The journal encodes the same format-6 order edits and
+commit validation still checks membership.
+
+### Five-pair recheck at 50 and 100 users
+
+The recheck reused the same release binaries, stopped seeds and one-core
+configuration. It ran 50 and then 100 users on each trial, alternating
+format 5 and optimized format 6 for five trials per build. Each level
+used a 5 s warm-up, 15 s of request admission and one latest feed in
+flight. The process check and reserved-core preflight ran before every
+attempt. Seven attempts stopped at preflight for busy cores. One more
+trial was discarded after five socket closures at 50 users. All ten
+accepted trials had zero request errors. During measurement, activity on
+CPUs 0–7 outside the sampled server and client ranged from 0.05 to 0.41
+cores.
+
+Each cell shows the median and the trial minimum–maximum in parentheses.
+Throughput includes in-flight drain. Server CPU is process CPU time per
+completed request, including background work.
+
+| Users | Build | Req/s | Read p99 (ms) | Write p99 (ms) | Server CPU (ms/req) |
+| ---: | --- | --- | --- | --- | --- |
+| 50 | Before | 423.99 (408.63–472.84) | 34.52 (32.54–35.31) | 48.49 (43.28–50.37) | 1.977 (1.794–2.091) |
+| 50 | After | 435.73 (410.68–442.96) | 35.15 (32.10–39.25) | 48.34 (47.01–75.55) | 1.971 (1.896–2.010) |
+| 100 | Before | 428.59 (410.67–440.28) | 47.65 (37.91–68.04) | 75.27 (59.27–93.48) | 2.013 (1.916–2.084) |
+| 100 | After | 401.24 (396.57–478.95) | 42.59 (32.98–46.55) | 62.11 (58.52–71.31) | 2.000 (1.807–2.127) |
+
+At 50 users the throughput gap was within the observed run-to-run
+variation. The optimized median was 2.8% higher and CPU per request was
+nearly equal. The paired throughput changes ranged from −7.85% to +5.38%,
+with the optimized build ahead in two of the five pairs. Read and write
+p99 medians differed by +1.8% and −0.3%, respectively. Two optimized
+trials had higher write p99s of 65.95 and 75.55 ms.
+
+At 100 users the optimized median throughput was 6.4% lower. The trial
+ranges overlapped, with paired changes from −9.9% to +16.6%. Read and
+write p99 medians fell 10.6% and 17.5%, respectively, and CPU per request
+was nearly equal. The two sessions show opposite directions for median
+100-user throughput.
+
+### Raw data
+
+The gzip summaries include individual request samples and the timestamp,
+sequence, request name and size of measured journal frames. Store format
+versions were verified against the journal headers.
+
+- Rust v5 · 1 core. [Run 1](seq-speed-before-1-rust.json.gz) · [Run 2](seq-speed-before-2-rust.json.gz) · [Run 3](seq-speed-before-3-rust.json.gz)
+- Optimized Rust v6 · 1 core. [Run 1](seq-speed-after-1-rust.json.gz) · [Run 2](seq-speed-after-2-rust.json.gz) · [Run 3](seq-speed-after-3-rust.json.gz)
+- Rust v5 · 50/100-user recheck. [Run 1](seq-speed-repeat-before-1-rust.json.gz) · [Run 2](seq-speed-repeat-before-2-rust.json.gz) · [Run 3](seq-speed-repeat-before-3-rust.json.gz) · [Run 4](seq-speed-repeat-before-4-rust.json.gz) · [Run 5](seq-speed-repeat-before-5-rust.json.gz)
+- Optimized Rust v6 · 50/100-user recheck. [Run 1](seq-speed-repeat-after-1-rust.json.gz) · [Run 2](seq-speed-repeat-after-2-rust.json.gz) · [Run 3](seq-speed-repeat-after-3-rust.json.gz) · [Run 4](seq-speed-repeat-after-4-rust.json.gz) · [Run 5](seq-speed-repeat-after-5-rust.json.gz)

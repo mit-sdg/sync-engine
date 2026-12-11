@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use rows::{Entry, Rows};
-
 use crate::{
     Facts, Fault, FaultKind, Flow, Key, KeyPart, Members, Origin, Ref, Relations, RowRef, Store,
-    flow::Slot, savepoint::Write, sequence::Order,
+    flow::Slot,
+    identity::IdentitySlots,
+    savepoint::Write,
+    sequence::{MatchOrder, Order},
 };
 
 /// Whether a block stores set membership or sequence order.
@@ -20,9 +21,15 @@ pub enum TableSource {
 }
 
 mod persisted;
-mod rows;
 #[cfg(test)]
 mod tests;
+
+enum Entry<T> {
+    Reserved,
+    Filled(T),
+}
+
+type Rows<T> = IdentitySlots<Entry<T>>;
 
 /// A set or sequence of rows keyed by member identity.
 pub struct Table<T> {
@@ -96,7 +103,7 @@ impl<T: Send + Sync + 'static> Table<T> {
             order: match order {
                 TableOrder::Set => None,
                 TableOrder::Seq => {
-                    let order = Order::new(store, relations, key);
+                    let order = Order::new(store, relations, key, owned);
                     relations.register_order(store, key, order);
                     Some(order)
                 }
@@ -371,7 +378,7 @@ impl<T: Send + Sync + 'static, F: crate::flow::FlowAccess> TableAccess<T, F> {
     pub fn in_order(&self, ids: impl Iterator<Item = Ref>) -> impl Iterator<Item = Ref> {
         self.table
             .order
-            .map(|order| order.sorted(self.flow.flow(), ids))
+            .map(|order| order.sorted(self.flow.flow(), ids, MatchOrder::Unspecified))
             .into_iter()
             .flatten()
     }

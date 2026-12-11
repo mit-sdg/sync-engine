@@ -4,7 +4,7 @@ use std::{
     ops::Bound::{Excluded, Unbounded},
 };
 
-use crate::{persistence::OrderEdit, wire::BadInput};
+use crate::{Ref, identity::IdentitySlots, persistence::OrderEdit, wire::BadInput};
 
 const GAP: u64 = 1 << 32;
 // Bender et al.'s tag-range thresholds, (2/T)^i for T = 5/4.
@@ -20,44 +20,97 @@ const LABEL_LIMITS: [u64; 64] = {
     limits
 };
 
-pub(crate) struct TaggedOrder<I> {
+pub(crate) trait TagIndex<I> {
+    fn tag(&self, id: &I) -> Option<u64>;
+    fn replace(&mut self, id: I, tag: Option<u64>) -> Option<u64>;
+    fn empty_like(&self) -> Self;
+}
+
+impl<I: Eq + Hash> TagIndex<I> for HashMap<I, u64> {
+    fn tag(&self, id: &I) -> Option<u64> {
+        self.get(id).copied()
+    }
+
+    fn replace(&mut self, id: I, tag: Option<u64>) -> Option<u64> {
+        match tag {
+            Some(tag) => self.insert(id, tag),
+            None => self.remove(&id),
+        }
+    }
+
+    fn empty_like(&self) -> Self {
+        Self::new()
+    }
+}
+
+impl TagIndex<Ref> for IdentitySlots<u64> {
+    fn tag(&self, id: &Ref) -> Option<u64> {
+        self.get(*id).copied()
+    }
+
+    fn replace(&mut self, id: Ref, tag: Option<u64>) -> Option<u64> {
+        self.replace(id, tag)
+    }
+
+    fn empty_like(&self) -> Self {
+        self.empty_like()
+    }
+}
+
+pub(crate) struct TaggedOrder<I, T = HashMap<I, u64>> {
     members: BTreeMap<u64, I>,
-    tags: HashMap<I, u64>,
+    tags: T,
+    pub(super) identity_ordered: bool,
     #[cfg(test)]
     renumbered: usize,
 }
 
-impl<I: Clone + Eq + Hash> TaggedOrder<I> {
+impl<I: Clone + Ord + Hash> TaggedOrder<I> {
     pub(crate) fn new() -> Self {
+        Self::with_index(HashMap::new())
+    }
+
+    pub(crate) fn from_members(members: Vec<I>) -> Result<Self, I> {
+        let mut order = Self::new();
+        order.restore(members)?;
+        Ok(order)
+    }
+
+    pub(crate) fn into_members(self) -> Vec<I> {
+        self.members.into_values().collect()
+    }
+}
+
+impl<I: Clone + Ord, T: TagIndex<I>> TaggedOrder<I, T> {
+    pub(crate) fn with_index(tags: T) -> Self {
         Self {
             members: BTreeMap::new(),
-            tags: HashMap::new(),
+            tags,
+            identity_ordered: true,
             #[cfg(test)]
             renumbered: 0,
         }
     }
 
-    pub(crate) fn from_members(members: Vec<I>) -> Result<Self, I> {
-        let mut order = Self::new();
+    pub(crate) fn restore(&mut self, members: Vec<I>) -> Result<(), I> {
+        let mut order = Self::with_index(self.tags.empty_like());
+        order.identity_ordered = members.is_sorted();
         for (tag, id) in evenly_spaced(members.into_iter()) {
-            if order.tags.insert(id.clone(), tag).is_some() {
+            if order.tags.replace(id.clone(), Some(tag)).is_some() {
                 return Err(id);
             }
             order.members.insert(tag, id);
         }
-        Ok(order)
+        *self = order;
+        Ok(())
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &I> {
         self.members.values()
     }
 
-    pub(crate) fn into_members(self) -> Vec<I> {
-        self.members.into_values().collect()
-    }
-
     pub(crate) fn tag(&self, id: &I) -> Option<u64> {
-        self.tags.get(id).copied()
+        self.tags.tag(id)
     }
 
     pub(super) fn successor(&self, id: &I) -> Option<&I> {
@@ -70,9 +123,16 @@ impl<I: Clone + Eq + Hash> TaggedOrder<I> {
 
     pub(crate) fn apply(&mut self, edit: &OrderEdit<I>) -> Result<(), BadInput> {
         let id = edit.id();
-        edit.check_membership(self.tags.contains_key(id))?;
+        edit.check_membership(self.tag(id).is_some())?;
         match edit {
-            OrderEdit::Append { .. } => self.place(id.clone(), None),
+            OrderEdit::Append { .. } => {
+                let left = self.members.last_key_value().map_or(0, |(&tag, last)| {
+                    self.identity_ordered &= last < id;
+                    tag
+                });
+                self.insert_between(id.clone(), left, u64::MAX);
+                Ok(())
+            }
             OrderEdit::Move { before, .. } => self.place(id.clone(), before.as_ref()),
             OrderEdit::Remove { .. } => {
                 self.remove(id);
@@ -82,37 +142,42 @@ impl<I: Clone + Eq + Hash> TaggedOrder<I> {
     }
 
     pub(super) fn remove(&mut self, id: &I) {
-        if let Some(tag) = self.tags.remove(id) {
+        if let Some(tag) = self.tags.replace(id.clone(), None) {
             self.members.remove(&tag);
         }
     }
 
     pub(super) fn place(&mut self, id: I, before: Option<&I>) -> Result<(), BadInput> {
-        if before.is_some_and(|before| before == &id || !self.tags.contains_key(before)) {
+        if before.is_some_and(|before| before == &id || self.tag(before).is_none()) {
             return Err(BadInput::Expected(
                 "another present sequence member as destination",
             ));
         }
-        if self.tags.contains_key(&id) && self.successor(&id) == before {
+        if self.tag(&id).is_some() && self.successor(&id) == before {
             return Ok(());
         }
+        self.identity_ordered = false;
         let right = before.and_then(|id| self.tag(id)).unwrap_or(u64::MAX);
         let left = self
             .members
             .range(..right)
             .next_back()
             .map_or(0, |(&tag, _)| tag);
-        let gap = (right - left) / 2;
-        let offset = if before.is_some() { gap } else { gap.min(GAP) };
         self.remove(&id);
+        self.insert_between(id, left, right);
+        Ok(())
+    }
+
+    fn insert_between(&mut self, id: I, left: u64, right: u64) {
+        let gap = (right - left) / 2;
+        let offset = if right == u64::MAX { gap.min(GAP) } else { gap };
         if offset == 0 {
             self.relabel(left, id);
         } else {
             let tag = left + offset;
-            self.tags.insert(id.clone(), tag);
+            self.tags.replace(id.clone(), Some(tag));
             self.members.insert(tag, id);
         }
-        Ok(())
     }
 
     fn relabel(&mut self, left: u64, id: I) {
@@ -141,14 +206,10 @@ impl<I: Clone + Eq + Hash> TaggedOrder<I> {
             } else {
                 position * fallback_gap
             };
-            if let Some(previous) = self.tags.get_mut(&member) {
-                #[cfg(test)]
-                {
-                    self.renumbered += usize::from(*previous != tag);
-                }
-                *previous = tag;
-            } else {
-                self.tags.insert(member.clone(), tag);
+            let _previous = self.tags.replace(member.clone(), Some(tag));
+            #[cfg(test)]
+            {
+                self.renumbered += usize::from(_previous.is_some_and(|previous| previous != tag));
             }
             self.members.insert(tag, member);
         }

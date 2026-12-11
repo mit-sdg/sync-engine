@@ -1,6 +1,7 @@
 use std::{
     any::TypeId,
     collections::BTreeMap,
+    fmt::Write,
     sync::{Mutex, PoisonError},
 };
 
@@ -183,7 +184,14 @@ impl WireCx {
                 self.note_invalid(BadInput::InvalidIdentity);
                 Value::Null
             },
-            |name| Value::String(format!("{name}~{}", id.number)),
+            |name| {
+                let mut text =
+                    String::with_capacity(name.len() + 1 + u64::MAX.ilog10() as usize + 1);
+                text.push_str(name);
+                text.push('~');
+                let _ = write!(text, "{}", id.number);
+                Value::String(text)
+            },
         )
     }
 

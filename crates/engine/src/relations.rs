@@ -3,8 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::{
-    Fault, FaultKind, Flow, Key, KeyPart, Promise, Ref, RowRef, Store, flow::Slot, row_ref::Root,
-    sequence::Order,
+    Fault, FaultKind, Flow, Key, KeyPart, Promise, Ref, RowRef, Store,
+    flow::Slot,
+    row_ref::Root,
+    sequence::{MatchOrder, Order},
 };
 
 type Membership = (Key, Ref);
@@ -270,13 +272,14 @@ impl Relations {
         flow: &'a Flow<'_>,
         scope: Key,
     ) -> impl Iterator<Item = Ref> + use<'a> {
-        let matches = flow
-            .slot(self.0)
+        let graph = flow.slot(self.0);
+        let matches = graph
             .and_then(|graph| graph.members.get(&scope))
             .into_iter()
             .flatten()
             .copied();
-        self.lookup_order(flow, scope, matches)
+        let order = graph.and_then(|graph| graph.orders.get(&scope));
+        self.lookup_order(flow, order, matches, MatchOrder::Identity)
     }
 
     pub(crate) fn by_field<'a>(
@@ -288,24 +291,25 @@ impl Relations {
         id: Ref,
     ) -> impl Iterator<Item = Ref> + use<'a> {
         let target = (target_set, id);
-        let matches = flow
-            .slot(self.0)
+        let graph = flow.slot(self.0);
+        let matches = graph
             .into_iter()
             .flat_map(move |graph| graph.reverse.range((target, (declaration, None, None))..))
             .take_while(move |((found, (field, ..)), _)| *found == target && *field == declaration)
             .filter_map(|(_, edge)| edge.source.id());
-        self.lookup_order(flow, scope, matches)
+        let order = graph.and_then(|graph| graph.orders.get(&scope));
+        self.lookup_order(flow, order, matches, MatchOrder::Unspecified)
     }
 
-    fn lookup_order<I: Iterator<Item = Ref>>(
+    fn lookup_order<'a, I: Iterator<Item = Ref>>(
         self,
-        flow: &Flow,
-        scope: Key,
+        flow: &'a Flow<'_>,
+        order: Option<&Order>,
         matches: I,
-    ) -> impl Iterator<Item = Ref> + use<I> {
-        let order = flow.slot(self.0).and_then(|graph| graph.orders.get(&scope));
+        input_order: MatchOrder,
+    ) -> impl Iterator<Item = Ref> + use<'a, I> {
         let (ordered, unordered) = match order {
-            Some(order) => (Some(order.sorted(flow, matches)), None),
+            Some(order) => (Some(order.sorted(flow, matches, input_order)), None),
             None => (None, Some(flow.set_iter(matches))),
         };
         ordered

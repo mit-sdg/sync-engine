@@ -2,20 +2,15 @@ use std::{collections::BTreeMap, mem};
 
 use crate::Ref;
 
-pub(super) enum Entry<T> {
-    Reserved,
-    Filled(T),
-}
-
 type Origin = (u32, u32);
 
 const PAGE_SIZE: usize = 1024;
 
-pub(super) struct Rows<T> {
+pub(crate) struct IdentitySlots<T> {
     owned: Option<Origin>,
     local: Pages<T>,
     outside: BTreeMap<Origin, Pages<T>>,
-    sparse: BTreeMap<Ref, Entry<T>>,
+    sparse: BTreeMap<Ref, T>,
 }
 
 struct Pages<T> {
@@ -24,7 +19,7 @@ struct Pages<T> {
 }
 
 struct Page<T> {
-    slots: Box<[Option<Entry<T>>; PAGE_SIZE]>,
+    slots: Box<[Option<T>; PAGE_SIZE]>,
     occupied: u16,
 }
 
@@ -38,7 +33,7 @@ impl<T> Default for Pages<T> {
 }
 
 impl<T> Pages<T> {
-    fn get(&self, index: usize) -> Option<&Entry<T>> {
+    fn get(&self, index: usize) -> Option<&T> {
         let page = self.directory.get(index / PAGE_SIZE)?.as_ref()?;
         page.slots[index % PAGE_SIZE].as_ref()
     }
@@ -77,11 +72,7 @@ impl<T> Pages<T> {
         Some(page)
     }
 
-    fn replace(
-        &mut self,
-        index: usize,
-        entry: Option<Entry<T>>,
-    ) -> Result<Option<Entry<T>>, Entry<T>> {
+    fn replace(&mut self, index: usize, entry: Option<T>) -> Result<Option<T>, T> {
         let page = if entry.is_some() {
             self.page_for_write(index)
         } else {
@@ -103,8 +94,8 @@ impl<T> Pages<T> {
     }
 }
 
-impl<T> Rows<T> {
-    pub(super) fn new(owned: Option<Ref>) -> Self {
+impl<T> IdentitySlots<T> {
+    pub(crate) fn new(owned: Option<Ref>) -> Self {
         Self {
             owned: owned.map(origin),
             local: Pages::default(),
@@ -113,7 +104,16 @@ impl<T> Rows<T> {
         }
     }
 
-    pub(super) fn get(&self, id: Ref) -> Option<&Entry<T>> {
+    pub(crate) fn empty_like(&self) -> Self {
+        Self {
+            owned: self.owned,
+            local: Pages::default(),
+            outside: BTreeMap::new(),
+            sparse: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn get(&self, id: Ref) -> Option<&T> {
         let origin = origin(id);
         let pages = if self.owned == Some(origin) {
             Some(&self.local)
@@ -125,7 +125,7 @@ impl<T> Rows<T> {
             .or_else(|| self.sparse.get(&id))
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.sparse.is_empty()
             && self.local.allocated().next().is_none()
             && self
@@ -134,7 +134,7 @@ impl<T> Rows<T> {
                 .all(|pages| pages.allocated().next().is_none())
     }
 
-    pub(super) fn ids(&self) -> Vec<Ref> {
+    pub(crate) fn ids(&self) -> Vec<Ref> {
         let dense = self
             .owned
             .iter()
@@ -163,7 +163,7 @@ impl<T> Rows<T> {
         ids
     }
 
-    pub(super) fn replace(&mut self, id: Ref, entry: Option<Entry<T>>) -> Option<Entry<T>> {
+    pub(crate) fn replace(&mut self, id: Ref, entry: Option<T>) -> Option<T> {
         if let Some(old) = self.sparse.remove(&id) {
             if let Some(entry) = entry {
                 self.sparse.insert(id, entry);
@@ -188,7 +188,7 @@ impl<T> Rows<T> {
     }
 
     #[cfg(test)]
-    pub(super) fn allocated_pages(&self) -> usize {
+    pub(crate) fn allocated_pages(&self) -> usize {
         self.local.allocated().count()
             + self
                 .outside

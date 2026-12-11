@@ -346,11 +346,13 @@ reviewers are happy, as the transport was.
 A change set records a `seq`'s order as edits, never the whole order: with
 the whole order, a reply's change set carried every `Conversing.Nodes` id.
 
-- **In memory, a seq's order is `u64` tags.** Appends leave a gap of 2^32;
-  when a move finds no free tag, the smallest aligned block of tag space
-  under its density threshold is respaced (list labeling after Bender et al.
-  2002, T = 5/4), so a move costs O(log n) amortized. Lookups on a seq, by a
-  field or a stage, answer in tag order.
+- **In memory, a seq's order is `u64` tags,** kept in the paged identity
+  index. Appends leave a gap of 2^32; when a move finds no free tag, the
+  smallest aligned block of tag space under its density threshold is
+  respaced (list labeling after Bender et al. 2002, T = 5/4), so a move costs
+  O(log n) amortized. Lookups on a seq, by a field or a stage, answer in tag
+  order; while the seq is still in identity order (only appends of rising
+  identities so far), they stream their matches without sorting.
 - **On disk, edits name members:** append, move before a member or to the
   end, remove, in the order the flow made them; edits rolled back to a
   savepoint aren't recorded. Tags never reach disk: snapshots and checkpoints
