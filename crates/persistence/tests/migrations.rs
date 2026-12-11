@@ -38,8 +38,11 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(label: &str) -> Self {
-        let directory =
-            std::env::temp_dir().join(format!("migration-{label}-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!(
+            "migration-{label}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         fs::create_dir(&directory).unwrap();
         Self(directory)
     }

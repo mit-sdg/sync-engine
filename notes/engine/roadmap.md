@@ -54,9 +54,10 @@ engine work applies across apps.
   item 2), then rewrite the forum's remaining ones to match.
 - Set up CI: a GitHub workflow using `cargo-nextest` (test binaries run in
   parallel), a fast job on every push (fmt, clippy with `-D warnings`, docs,
-  tests) and a slow job nightly or before merging (the ignored soak tests:
-  the 300-kill crash run and the full replays), with the build directory
-  cached.
+  tests, about 40 s here) and a slow job nightly or before merging (the
+  ignored tests: the 30- and 300-kill crash runs and the full four-way
+  replays, plus the million-row tests in release mode), with the build
+  directory cached.
 
 ## Ideas for later
 

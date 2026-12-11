@@ -4,7 +4,9 @@ The Rust sync-engine. Design notes are in `notes/`; start at `notes/README.md`.
 
 ## Commands
 
-- `cargo test`: run every test.
+- `cargo test`: the default tests (about 40 s).
+- `cargo test --workspace -- --ignored`: the long soak and replay tests
+  (about 25 minutes); those marked "run in release mode" need `--release`.
 - `cargo clippy --all-targets`: lint; keep it clean.
 - `cargo fmt`: format.
 - `UPDATE_EXPECTED=1 cargo test -p concept --test messages`: refresh

@@ -6,3 +6,7 @@ members = ["crates/*", "example-apps/*"]
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
+
+# Keep full-cost password hashing practical in test builds.
+[profile.test.package.scrypt]
+opt-level = 1

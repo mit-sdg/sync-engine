@@ -452,10 +452,15 @@ fn crash_points(
     perform: impl Fn(&mut dyn Journal) -> Result<(), JournalError>,
     check: impl Fn(&Directory, bool),
 ) {
+    let prepared = Directory::new();
+    prepare(&prepared);
     for after in [false, true] {
         for boundary in 1.. {
             let dir = Directory::new();
-            prepare(&dir);
+            for entry in fs::read_dir(&prepared.0).unwrap() {
+                let entry = entry.unwrap();
+                fs::copy(entry.path(), dir.0.join(entry.file_name())).unwrap();
+            }
             let layer = CrashDisk::new(&dir.0, boundary, after);
             let written = (|| {
                 let mut journal =

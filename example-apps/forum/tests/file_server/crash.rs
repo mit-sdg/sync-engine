@@ -548,7 +548,9 @@ fn verify_recovered_state(
     counts.sessions = state.blocks["Sessioning.Sessions"].counter.unwrap();
 }
 
-fn crash_rounds(rounds: usize, mut random: u64) {
+fn crash_rounds(rounds: usize, mut random: u64, max_jitter_ms: u64) {
+    const MIN_JITTER_MS: u64 = 200;
+
     let scratch = Scratch::new("kills");
     let mut server = spawn_observed(&scratch, Some(&setup_verifier()), OpenMode::CreateIfMissing);
     let mut client = server.ready(&scratch);
@@ -570,7 +572,9 @@ fn crash_rounds(rounds: usize, mut random: u64) {
             .json;
 
         random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
-        let jitter = Duration::from_millis(200 + (random >> 32) % 2_501);
+        let jitter = Duration::from_millis(
+            MIN_JITTER_MS + (random >> 32) % (max_jitter_ms - MIN_JITTER_MS + 1),
+        );
         let (attempts, reads, (verified, with_snapshot)) = kill_under_load(
             &mut server,
             client.addr,
@@ -635,12 +639,18 @@ fn crash_rounds(rounds: usize, mut random: u64) {
 }
 
 #[test]
+fn acknowledged_writes_survive_5_kills() {
+    crash_rounds(5, 17, 450);
+}
+
+#[test]
+#[ignore = "30 process kills under concurrent HTTP load"]
 fn acknowledged_writes_survive_30_kills() {
-    crash_rounds(30, 17);
+    crash_rounds(30, 17, 2_700);
 }
 
 #[test]
 #[ignore = "300 process kills under concurrent HTTP load"]
 fn acknowledged_writes_survive_300_kills() {
-    crash_rounds(300, 8191);
+    crash_rounds(300, 8191, 2_700);
 }

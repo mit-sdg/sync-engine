@@ -12,7 +12,7 @@ use std::{
 
 use crate::generated::{App, REQUESTS};
 use engine::{
-    EntropyUnavailable, Fault, Request,
+    EntropyUnavailable, Fault, Request, Served,
     persistence::{Change, Journal, OrderEdit, Snapshot},
     wire::Value,
 };
@@ -410,6 +410,25 @@ fn check_persistence(steps: &[Step<'_>]) {
     let mut random = 17_u64;
     let mut restarts = 0;
     let mut live = Some(live);
+    let mut restored = None;
+    let mut check_backup = |app: &App, step: &Step<'_>, phase| {
+        let sequence = app.sequences().durable;
+        // Read-only steps and empty drains can share the same restored snapshot.
+        if restored
+            .as_ref()
+            .is_none_or(|(saved, _)| *saved != sequence)
+        {
+            copy.copy_from(&directory);
+            let loaded = persistence::read_state(&copy.0).unwrap();
+            restored = Some((sequence, crate::rebuild_snapshot(loaded).unwrap()));
+        }
+        assert_eq!(
+            restored.as_ref().unwrap().1,
+            app.snapshot().unwrap(),
+            "{}{phase}",
+            step.id
+        );
+    };
     let differences = replay(steps, "Hosting.Forums~1", |step, now, seed, input| {
         let mut app = live.take().unwrap();
         let answer = execute(&mut app, step, now, seed, input);
@@ -420,15 +439,7 @@ fn check_persistence(steps: &[Step<'_>]) {
             "{}",
             step.id
         );
-        copy.copy_from(&directory);
-        let rebuilt = start_journal_app(now, seed, Arc::clone(&draw), Some(copy.open())).unwrap();
-        assert_eq!(
-            rebuilt.snapshot().unwrap(),
-            app.snapshot().unwrap(),
-            "{}",
-            step.id
-        );
-        drop(rebuilt);
+        check_backup(&app, step, "");
 
         random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
         if random.is_multiple_of(7) {
@@ -450,15 +461,7 @@ fn check_persistence(steps: &[Step<'_>]) {
             "{}",
             step.id
         );
-        copy.copy_from(&directory);
-        let drained = start_journal_app(now, seed, Arc::clone(&draw), Some(copy.open())).unwrap();
-        assert_eq!(
-            drained.snapshot().unwrap(),
-            app.snapshot().unwrap(),
-            "{} after drain",
-            step.id
-        );
-        drop(drained);
+        check_backup(&app, step, " after drain");
         live = Some(app);
         answer
     });
@@ -466,58 +469,96 @@ fn check_persistence(steps: &[Step<'_>]) {
     assert!(differences.is_empty(), "\n{}", differences.join("\n"));
 }
 
-fn check_replay(fixture: &str, count: usize) {
+enum ReplayPaths {
+    InProcessAndSnapshots,
+    All,
+}
+
+fn check_replay(fixture: &str, count: usize, paths: ReplayPaths) {
     let fixture = serde_json::from_str(fixture).unwrap();
     let steps = steps(&fixture).unwrap();
     check_fixture(&steps, count);
-    check_persistence(&steps);
+    match paths {
+        ReplayPaths::InProcessAndSnapshots => {
+            let mut app = start_replay_app(START, SEED).unwrap();
+            let differences = replay(&steps, "Hosting.Forums~1", |step, now, seed, input| {
+                let answer = execute(&mut app, step, now, seed, input);
+                app.run_after(now, seed);
+                answer
+            });
+            assert!(differences.is_empty(), "\n{}", differences.join("\n"));
+        }
+        ReplayPaths::All => check_persistence(&steps),
+    }
     background::check_fixture_snapshots(&steps);
-    let differences = http::replay(&steps).unwrap();
-    assert!(differences.is_empty(), "\n{}", differences.join("\n"));
+    if matches!(paths, ReplayPaths::All) {
+        let differences = http::replay(&steps).unwrap();
+        assert!(differences.is_empty(), "\n{}", differences.join("\n"));
+    }
 }
 
-#[test]
-fn threads() {
-    check_replay(include_str!("../fixtures/threads.json"), 21);
+macro_rules! replay_tests {
+    ($default:ident, $all:ident, $fixture:literal, $count:literal) => {
+        #[test]
+        fn $default() {
+            check_replay(
+                include_str!($fixture),
+                $count,
+                ReplayPaths::InProcessAndSnapshots,
+            );
+        }
+
+        #[test]
+        #[ignore = "replays the fixture through all four paths"]
+        fn $all() {
+            check_replay(include_str!($fixture), $count, ReplayPaths::All);
+        }
+    };
 }
 
-#[test]
-fn moderation() {
-    check_replay(include_str!("../fixtures/moderation.json"), 61);
-}
-
-#[test]
-fn notifications_mentions() {
-    check_replay(include_str!("../fixtures/notifications-mentions.json"), 60);
-}
-
-#[test]
-fn profiles_userpages() {
-    check_replay(include_str!("../fixtures/profiles-userpages.json"), 37);
-}
-
-#[test]
-fn reactions_bookmarks() {
-    check_replay(include_str!("../fixtures/reactions-bookmarks.json"), 48);
-}
-
-#[test]
-fn revisions_posts() {
-    check_replay(include_str!("../fixtures/revisions-posts.json"), 44);
-}
-
-#[test]
-fn feed_satellites() {
-    check_replay(include_str!("../fixtures/feed-satellites.json"), 76);
-}
-
-#[test]
-fn forum_links_pins_unread_account() {
-    check_replay(
-        include_str!("../fixtures/forum-links-pins-unread-account.json"),
-        64,
-    );
-}
+replay_tests!(threads, threads_all_paths, "../fixtures/threads.json", 21);
+replay_tests!(
+    moderation,
+    moderation_all_paths,
+    "../fixtures/moderation.json",
+    61
+);
+replay_tests!(
+    notifications_mentions,
+    notifications_mentions_all_paths,
+    "../fixtures/notifications-mentions.json",
+    60
+);
+replay_tests!(
+    profiles_userpages,
+    profiles_userpages_all_paths,
+    "../fixtures/profiles-userpages.json",
+    37
+);
+replay_tests!(
+    reactions_bookmarks,
+    reactions_bookmarks_all_paths,
+    "../fixtures/reactions-bookmarks.json",
+    48
+);
+replay_tests!(
+    revisions_posts,
+    revisions_posts_all_paths,
+    "../fixtures/revisions-posts.json",
+    44
+);
+replay_tests!(
+    feed_satellites,
+    feed_satellites_all_paths,
+    "../fixtures/feed-satellites.json",
+    76
+);
+replay_tests!(
+    forum_links_pins_unread_account,
+    forum_links_pins_unread_account_all_paths,
+    "../fixtures/forum-links-pins-unread-account.json",
+    64
+);
 
 #[test]
 fn file_startup_checkpoints_an_added_optional_field() {
