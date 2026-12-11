@@ -2,66 +2,131 @@
 
 ## How is a file laid out?
 
-The [Publishing example](../README.md#reading-a-concept) starts with
-`concept Publishing [Author]`. The header names the concept and lists
-any parameters in brackets. The header and section headings start at
-the left margin. The reader expects `purpose`, `principle`, `state` and
-`actions` in that order, followed by an optional `queries` section.
-A section can be empty.
+Indentation groups fields under `with` and behavior under a signature.
+Use two or four spaces per level throughout `state`, `actions` and
+`queries`. The first indented syntax line normally sets the width.
 
-Indent each level in `state`, `actions` and `queries` by two or four spaces.
-Use the same width throughout. The first indented line of syntax normally
-sets that width. Indent fields one level under the line ending in `with`.
-Indent behavior one level under its action or query signature.
+Keep the header, section headings and standalone comments at the left
+margin. Follow the section order below. Any section can be empty.
+Only `queries` can be absent.
 
-In syntax, `--` starts a comment. In prose, the reader keeps `--` as text.
-That includes indented purpose and principle paragraphs, behavior prose,
-rules and refusal conditions. Put a standalone comment at the left margin.
+In syntax, `--` starts a comment. The reader keeps `--` in prose,
+including behavior, rules and refusal conditions.
+
+```text
+concept Publishing [Author]  -- Author is a parameter
+
+purpose
+  Let authors publish notes.
+
+principle
+  Ada drafts a note -- only Ada can see it. She publishes it for everyone.
+
+state
+  a set of Notes with
+    an Author
+    a Title
+    a Status that is Draft or Published  -- classification
+    unique author and title              -- key for Notes
+
+-- This stage adds a field to notes whose status is Published.
+  a set of Published Notes with
+    a publishedAt Time
+
+actions
+  publish(Note)
+    refuses NotADraft when the note is already published
+    Set the status to Published and record the publication time.
+
+queries
+  published(Author) : many (Note)
+    Return the author's published notes.
+```
 
 ## How does the reader repair a line?
 
-In `a set of Notes wiht`, the reader swaps the last two letters of
-`wiht`. The repaired `with` opens a block, so the reader treats the
-next line, `an Author`, as a field of each note.
+A typo in `with` can hide the start of a block.
 
-Before editing a state line, the reader tries it both as a top-level
-entry and as a block member. It also checks for a classification that
-spans lines. For example, `a Status that is` can continue with
-`Draft or Published` on the next indented line. Each name keeps its
+```text
+  a set of Notes wiht
+    an Author
+    a Title
+    unique author and title
+```
+
+Without a repair, the reader could mistake `an Author` and `a Title` for
+separate declarations. Errors about indentation and the misplaced key
+could bury the typo.
+
+A repair is one small edit to one line. The reader reports an error,
+then uses the repaired line to check the rest of the file. Here it reads
+`wiht` as `with` and checks the key against the fields of `Notes`.
+
+On line 10 of [Publishing](#how-is-a-file-laid-out), all three slips
+give the same error. The hint identifies the repair.
+
+```text
+10:3: error: This line is not a declaration or a `Rule:` line.
+```
+
+| Slip | Edit (in order) | Hint |
+| --- | --- | --- |
+| `a set of Notes wiht` | Fix the spelling of `with` | Did you mean `with` instead of `wiht`? |
+| `a set Notes with` | Insert the missing keyword | Add `of`. |
+| `a set of of Notes with` | Remove the extra word | Remove `of`. |
+
+The reader stops at the first kind of edit that works. All successful
+edits of that kind must agree on the meaning. Removing either `of` gives
+the same declaration.
+
+Insert `a unique optional Title` before `a Title` on line 12. Now the
+two removals disagree.
+
+| Remove | Meaning |
+| --- | --- |
+| `unique` | A note can lack a title. Notes can share a title. |
+| `optional` | Every note needs a distinct title. |
+
+The reader suggests the modifier order. It makes no repair and keeps
+the line and its children as `Unrecognized` in the written concept.
+
+```text
+12:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
+  Write `optional` before `unique`, each at most once.
+```
+
+### When does a line need an edit?
+
+A line that looks incomplete can continue on the next line. Before
+editing, the reader tries a state line as a top-level entry, a block
+member and part of a wrapped classification. Each name keeps its
 original position.
 
-If neither reading works and no continuation fits, the reader tries
-one edit. At the left margin or one level in, it looks for a declaration
-or a `Rule:` line. Deeper in, it looks for a block member. It tries the
-following edits in order.
+```text
+    a Status that is
+      Draft or Published
+```
 
-1. Correct a keyword's spelling or case, or change the case of a name's
-   first letter. A spelling edit inserts, deletes or replaces one
-   character, or swaps adjacent characters.
-2. Insert a keyword, as in `a set Notes with` where `of` is missing.
-   The reader can also supply a missing parenthesis around a singular
-   member type.
-3. Remove a word, as in `a set of of Notes with`.
+At the left margin or one level in, the reader tries to recover a
+declaration or a `Rule:` line. Deeper in, it looks for a block member.
+A spelling fix can insert, delete or replace one character or swap
+adjacent characters.
 
-The reader stops at the first kind of edit that works. It accepts a
-repair only if all successful edits of that kind agree on the meaning.
-Deleting either `of` in the last example gives the same declaration,
-so the reader keeps the declaration and reports the extra word.
+| Other edits | Slip | Result |
+| --- | --- | --- |
+| Change a keyword's case | `a SET of Notes with` | `a set of Notes with` |
+| Change the case of a name's first letter | `an author` | `an Author` |
+| Supply a parenthesis around a singular member type | `a set of Notes (Note with` | `a set of Notes (Note) with` |
 
-In `a unique optional Title`, deleting `unique` leaves an optional title
-that notes can share. Deleting `optional` makes a distinct title mandatory
-for every note. Since the repairs disagree, the reader reports the error
-and keeps the line and its children as `Unrecognized` in the written concept.
-
-The reader also tries one edit on malformed signatures and refusal
-lines. If it cannot recover a signature, it still checks the refusal
-codes beneath it before dropping the group.
+The reader also tries one edit on malformed signatures and refusals.
+If a signature remains unreadable, the reader checks the refusal codes
+beneath it before dropping the group.
 
 ## How does the reader fix indentation?
 
-The words `a Title` can declare a field of each note or a singleton,
-one title for the whole concept. As written here, `a Title` lines up
-with the declaration of `Notes`, which would make it a singleton.
+Does `a Title` mean one title for the whole concept (a singleton) or one
+per note (a field)? The reader tries nearby indentation levels and
+weighs the corrections across the whole `state` section.
 
 ```text
 state
@@ -71,9 +136,8 @@ state
   unique author and title
 ```
 
-The last line declares a unique key. It needs a collection, so it
-cannot stand directly under `state` or belong to the singleton.
-The reader moves the last two lines into the `Notes` block.
+The key needs a collection. Only `Notes` can hold it, and both fields
+must be in scope.
 
 ```text
 state
@@ -83,63 +147,94 @@ state
     unique author and title
 ```
 
-The reader tries nearby indentation levels for each line and keeps the
-arrangement that needs the fewest corrections across the section.
-When consecutive lines move the same distance in the same direction,
-the reader reports one indentation error for the block. It points to
-the first line, `a Title`.
+For consecutive lines that move the same distance in the same direction,
+the reader reports one indentation error at the first line (`a Title`).
 
 ## What does the checker catch?
 
-The checker resolves names in the written concept to build the schema.
-It can use declarations from later in the file. For example, a `unique`
-line can precede the fields it names.
+A line can fit the grammar and still refer to a missing field or subset.
+The checker resolves names across the file to build the schema, so
+a key can name fields that appear later.
+
+```text
+  a set of Notes with
+    unique author and title
+    an Author
+    a Title
+    a Status that is Draft or Published
+```
 
 ### Names
 
-The checker derives the field name `title` from `a Title`. If the block
-contains another `a Title`, the checker reports a duplicate and keeps
-the first field.
+An explicit field name can collide with a name the checker derives.
+
+```text
+    a Title        -- the checker derives title
+    a title Title  -- DuplicateField, the checker keeps the first field
+```
 
 ### Types
 
-In Publishing, the classification `a Status that is Draft or Published`
-defines the stages `Draft Notes` and `Published Notes`. A field of type
-`Draft Note` can refer only to a note in `Draft Notes`. The checker
-rejects `Archived Note` because `Notes` has no subset called
-`Archived Notes`.
+A field can restrict a reference to a subset. Each value of `Status`
+defines a stage of `Notes`.
+
+| Field | What it can refer to |
+| --- | --- |
+| `a Note` | Any member of `Notes` |
+| `a Draft Note` | Only a member of `Draft Notes` |
+| `an Archived Note` | `UnknownSubsetMember` because Publishing has no `Archived Notes` |
 
 ### Uniqueness
 
-The key `unique author and title` means no two notes by the same author
-can share a title. The checker ignores field order, so it rejects
-`unique title and author` as a duplicate key.
+This key lets each author use a title once. Field order makes no difference.
+
+```text
+    unique author and title
+    unique title and author  -- RepeatedUnique
+```
 
 ### Signatures
 
-A signature takes a single type word per input or output. The checker
-rejects `publish(Draft Note)` even though `Draft Note` works as a field
-type. Publishing uses `publish(Note)` and declares when the action
-refuses. The code `NotADraft` must start with an uppercase letter and
-be unique within the action. The condition stays as text.
+Each input or output takes one type word. To restrict `publish` to drafts,
+use a refusal. Each refusal code must start with an uppercase letter
+and be unique within the action. The checker keeps the condition as text.
+
+```text
+  publish(Draft Note)  -- SubsetPartType
+```
+
+```text
+  publish(Note)
+    refuses NotADraft when the note is already published
+```
 
 ## Which diagnostics appear, and in what order?
 
-The reader keeps the first error it finds on each physical line and
-drops warnings on that line. For example, if the reader finds a tab in
-the indentation and then repairs a keyword on the same line, you see
-the indentation error. A line without errors can have several warnings.
+The reader finds indentation errors before the checker resolves names.
+It sorts diagnostics by line and column so you can fix them in file order.
+Replace `a Title` on line 12 of the [README example](../README.md#reading-a-concept)
+with another `an Author`.
 
-Missing sections are an exception. The reader reports each missing
-section at the header, even if the header has its own error. If the
-reader cannot recover the header, it still checks the sections and
-returns [diagnostics alone](reference.md#read-and-reading).
+```text
+10:3: error: This line is not a declaration or a `Rule:` line.
+  Did you mean `with` instead of `wiht`?
+12:5: error: The field name `author` is already used in this block's scope.
+  Give this field a different name, or remove the repeated field.
+13:1: error: This line is indented 1 level too little.
+  Move the indentation 1 level to the right.
+```
 
-The reader sorts the remaining diagnostics by line and column. Suppose
-you replace `a Title` on line 12 of Publishing with another `an Author`.
-The reader detects the indentation error on line 13 before it checks
-field names. In the report, the duplicate field on line 12 comes
-before the indentation error on line 13.
+The reader keeps the first ordinary error per physical line and drops
+warnings on that line. Missing sections count separately.
+
+| Problems on one physical line | What the reader reports |
+| --- | --- |
+| A tab in the indentation and `wiht` in the declaration | Only `TabInIndentation` |
+| Several warnings and no errors | All warnings |
+| Header typo `conceptt` and missing `purpose` and `principle` sections | One `MissingSection` per missing section at the header, plus `MalformedHeader` |
+
+Even if the reader cannot recover the header, it checks the sections
+and returns [diagnostics alone](reference.md#read-and-reading).
 
 ## Changing the reader
 
@@ -162,25 +257,21 @@ The design notes cover [parsing](../../../notes/engine/01-parsing.md),
 
 ### How the search ranks indentation choices
 
-The search skips blank and comment-only lines in `state` and counts a
-wrapped classification as one line. It places the first line at depth 1,
-directly under `state`. Each later line can stay at the previous depth
-or return to a shallower depth. It can descend one level if the previous
-line can open a block.
+Several placements fit the [indentation example](#how-does-the-reader-fix-indentation).
+The search minimizes total cost. Ties favor fewer moved lines, then
+less total distance.
 
-A declaration or set field can take children even if it lacks `with`.
-The reader keeps a seq field's `with` block for local checks and reports
-`SeqFieldBlock`. An unreadable line can take a child only if the author
-indented the next line more deeply.
+| Placement of `a Title` and `unique author and title` | Cost | Why |
+| --- | ---: | --- |
+| Leave both directly under `state` | 2 | `unique` needs a collection. |
+| Move only `unique` under `a Title` | 4 | Move one line (1), give the singleton children without `with` (1) and put a key under it (2). |
+| Move both into `Notes` | 1 | Both move one level to the right in a single run. |
 
-For each line the search tries depths within two levels of the written
-depth. If no placement fits, it extends the best arrangement so far
-with the deepest legal placement.
+<!-- picture: Compare the three placements of Title and the key. Show which block contains the key and the cost of each placement. -->
 
-The search assigns a cost to each correction. Consecutive lines that
-move the same distance in the same direction form a run. Moving an
-intact block costs more because the child's indentation supports the
-opener's placement.
+A *run* groups consecutive lines with the same change in indentation.
+A child supports its opener's placement, so moving an intact block
+costs more.
 
 | Correction | Cost |
 | --- | ---: |
@@ -190,17 +281,24 @@ opener's placement.
 | Leave a declaration or set field with an empty `with` block, or give it children without `with` | 1 |
 | Put a line where its form does not fit, or put `unique` under a singleton | 2 |
 
-In the [indentation example](#how-does-the-reader-fix-indentation),
-leaving `unique` directly under `state` costs 2. Moving it together
-with `a Title` costs 1 for the whole run. The search picks the lowest
-total cost. Ties go to the arrangement that moves fewer lines, then
-to the one that moves them the shortest total distance.
+The search skips blank and comment-only lines and counts a wrapped
+classification as one line. It starts at depth 1, directly under `state`.
+Each later line can stay at the previous depth, return to a shallower
+depth or descend one level if the previous line can open a block.
 
-For each arrangement the search keeps a stack of enclosing blocks.
-Each entry records whether the block is a collection. Arrangements with
-the same stack have the same choices and costs ahead, so the search keeps
-only the best one per stack. It retraces the winning placements to build
-the written concept.
+| Previous line | When the search allows children |
+| --- | --- |
+| Declaration or set field, such as `a set of Notes` | Even without `with` (`MissingWith`) |
+| Seq field, such as `a seq of Notes with` | Only when the line ends in `with`. The reader reports `SeqFieldBlock` and checks the block locally. |
+| Unreadable line | Only if the next line has deeper indentation in the source |
+
+The search tries depths within two levels of the written depth. If none
+fit, it extends the best arrangement so far with the deepest legal placement.
+
+Each arrangement has a stack of enclosing blocks. Each entry records
+whether the block is a collection. Arrangements with the same stack have
+the same choices and costs ahead, so the search keeps only the best one
+per stack. It retraces the winning placements to build the written concept.
 
 The [placement tests](../tests/state_structure.rs) check the written
 concept through `concept::read`. The [search tests](../src/recover/structure/tests.rs)

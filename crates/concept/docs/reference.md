@@ -2,40 +2,51 @@
 
 ## `read` and `Reading`
 
+Pass the complete text of one `.concept` file. [`Reading`](../src/lib.rs)
+owns its data. Keep the input for original spelling, whitespace and comments.
+
 ```rust
 pub fn read(source: &str) -> Reading
 ```
 
-Pass the complete text of one `.concept` file. [`Reading`](../src/lib.rs)
-owns its data. Keep the input if you need the original spelling,
-whitespace or comments.
+The header determines whether the reader returns a written concept and
+a schema. The reader always checks the sections and returns
+`diagnostics: Vec<Diagnostic>`.
 
 | Header | `concept: Option<written::Concept>` | `schema: Option<schema::Schema>` |
 | --- | --- | --- |
-| Readable, including after repair | `Some` | `Some` |
-| Missing or unreadable | `None` | `None` |
+| `concept Publishing [Author]` | `Some` | `Some` |
+| `conceptt Publishing [Author]` (repair with an error) | `Some` | `Some` |
+| Missing or unreadable, as in `Publishing [Author]` | `None` | `None` |
 
-`Reading.diagnostics` is a `Vec<Diagnostic>` in both cases. The reader
-reports an error for a repaired header. It checks the sections even
-when the header is missing or unreadable.
+For [code generation](../README.md#reading-a-concept), require a schema
+and no `Severity::Error` diagnostics. Warnings alone allow generation.
 
-For code generation, require a schema and no `Severity::Error` diagnostics.
-Warnings alone do not block code generation.
+Treat a schema with errors as partial. Without an `Archived Notes`
+subset, the checker drops `archivedNote` from the fields and keeps it
+in the [unique key](../tests/check_uniques.rs).
 
-Treat a schema with errors as partial. A [unique key](../tests/check_uniques.rs)
-can name a field the checker omitted because it could not resolve the type.
+```text
+  a set of Notes with
+    a Title
+    an Archived Note
+    unique archivedNote and title
+```
 
 ## `written::Concept`
 
-The [written types](../src/written.rs) describe the source after repair
-and before name resolution. In [Publishing](../README.md#reading-a-concept),
-the reader repairs `wiht` and sets `Declaration.with` to `true`.
+Use the [written types](../src/written.rs) to locate names and text
+after repair, before name resolution. In the [README example](../README.md#reading-a-concept),
+`Published` keeps its original position even after the reader moves the line.
 
-`Name` pairs an NFC-normalized string with its source position. `Text`
-pairs prose or unrecognized text with a position. `purpose` and `principle`
-point to their headings. If either is missing, the reader supplies
-empty text at column 1 of the header line. A rule points to `Rule:`
-and stores the text after it.
+```text
+Name { text: "Published", at: Position { line: 13, column: 29 } }
+```
+
+`Name` stores NFC-normalized text. `Text` stores prose or unrecognized
+text with its position. `purpose` and `principle` point to their headings.
+If either is missing, the reader supplies empty text at column 1 of
+the header line. A rule points to `Rule:` and stores the text after it.
 
 | Source | Written representation |
 | --- | --- |
@@ -45,109 +56,176 @@ and stores the text after it.
 | Actions | `Vec<Signature>`. A missing section and an empty section both give an empty vector. |
 | Queries | `None` for an absent section. `Some` holds the signatures of a present section, even if the vector is empty. |
 
-`Declaration` stores its `Count` and type words separately. Its `singular`
-records only an explicit member type. If the author omits `with`,
-`members` can be nonempty even when `Declaration.with` is `false`.
+Check `Declaration.members` even when `with` is `false`. Only an explicit
+member type sets `singular`.
 
-`Field` stores the optional written name separately from `FieldKind`.
-The variants are `Value`, `Collection` and `Classification`. In Publishing,
-`an Author` and `a Title` both use `Value`, which holds the type words.
+| Declaration | `Count` | Type words | `singular` | `with` |
+| --- | --- | --- | --- | --- |
+| `a set of Notes wiht` | `Set` | `Notes` | `None` | `true` after repair |
+| `a set of Notes` with indented fields | `Set` | `Notes` | `None` | `false` (`MissingWith`) |
+| `a set of People (Person)` | `Set` | `People` | `Some` (`Person`) | `false` |
+
+`Field.name` holds only an explicit name. `FieldKind` records the form.
+
+| Field | `name` | `FieldKind` |
+| --- | --- | --- |
+| `an Author` | `None` | `Value` with type word `Author` |
+| `a publishedAt Time` | `Some` (`publishedAt`) | `Value` with type word `Time` |
+| `a set of Tags` | `None` | `Collection` |
+| `a Status that is Draft or Published` | `None` | `Classification` |
 
 ## `schema::Schema`
 
-The [schema types](../src/schema.rs) use resolved names without positions.
-In Publishing, `author` refers to a member of `Authors`. The checker
-supplies that set for the parameter `Author`. The `title` field holds an
-opaque value of type `Title`.
+Use the [schema types](../src/schema.rs) for resolved names and types.
+They carry no source positions. Examples use the
+[complete Publishing file](how-it-reads.md#how-is-a-file-laid-out).
 
 ### State and ownership
 
-| Schema entry | Meaning |
-| --- | --- |
-| `sets` | Top-level sets and seqs in declaration order, then implicit sets in parameter order. `written::Collection` distinguishes sets from seqs. |
-| `singletons` | One-word singleton declarations. `SingletonCount::Exactly` requires one instance and `AtMost` allows absence. |
-| `subsets` | Each entry names its base set and qualifier. `SubsetKind` distinguishes a plain set or seq, a singleton slot and a classification stage. |
-| `classifications` | One `ClassificationType` per bound type name. Its distinct values follow the first definition's order. |
-| `value_types` | Distinct opaque type names in order of first retained use. The checker visits set and seq blocks, singletons and subsets in that order. It then checks signatures in source order. |
-| `rules` | Rule strings in source order across blocks. The written concept retains their nesting. The checker skips rules under unrecognized lines. |
+`Set.owner` identifies who supplies member identities. `Set.declared`
+records whether the author declared the set.
 
-`Set.owner` identifies who supplies member identities (`Owner::Concept`
-or `Owner::Parameter`). `Set.declared` distinguishes `Declared::Written`
-from `Declared::Implicit`. A parameter can own either kind of set.
+| Source | Set | `Owner` | `Declared` | `Set.member` |
+| --- | --- | --- | --- | --- |
+| `a set of Notes with` | `Notes` | `Concept` | `Written` | `Some("Note")` |
+| `[Author]` alone | `Authors` | `Parameter` | `Implicit` | `Some("Author")` |
+| `[Author]` plus `a set of Authors` | `Authors` | `Parameter` | `Written` | `Some("Author")` |
 
 The checker uses the explicit singular for `Set.member` or removes a
 final `s` from the set name. If neither applies, `Set.member` is `None`.
 
+| Schema entry | Contents and order |
+| --- | --- |
+| `sets` | Top-level sets and seqs in declaration order, then implicit sets in parameter order. `written::Collection` distinguishes sets from seqs. |
+| `singletons` | One-word singleton declarations. `a Profile` requires one instance (`SingletonCount::Exactly`). `an optional Profile` allows absence (`AtMost`). |
+| `subsets` | Base set and qualifier for each subset. `SubsetKind` distinguishes a plain set or seq, a singleton slot and a classification stage. |
+| `classifications` | One `ClassificationType` per bound type name. Distinct values follow the first definition's order. |
+| `value_types` | Distinct opaque types in order of first retained use (`Title`, then `Time`). The checker visits set and seq blocks, singletons and subsets in that order, then signatures in source order. |
+| `rules` | Rule strings in source order across blocks. The written concept retains their nesting. The checker skips rules under unrecognized lines. |
+
 ### Classifications and stages
 
 Each distinct classification value defines a stage of its set.
-In Publishing, the field `status` has type `Status`. Its values `Draft`
-and `Published` define the stages `Draft Notes` and `Published Notes`.
-`SubsetKind::Stage` records the classification name (`Status`) and the
-defining field (`status`).
+`SubsetKind::Stage` identifies the classification and the field that
+determines membership. Both stages of `Notes` have the same `kind`.
 
-`Schema.subsets` lists declared subsets first, in source order. An
-explicit stage declaration supplies the stage's fields and keys at
-that position. Stages without declarations follow in classification
-and value order.
+```text
+Stage { classification: "Status", field: "status" }
+```
+
+`Schema.subsets` lists declared subsets in source order, then stages
+without declarations in classification and value order.
+
+| Source | First subset | Second subset |
+| --- | --- | --- |
+| [README](../README.md#reading-a-concept) with `Draft or Published` | `Draft Notes` | `Published Notes` |
+| [Complete file](how-it-reads.md#how-is-a-file-laid-out) with a block for `Published Notes` | `Published Notes` | `Draft Notes` |
+
+`Subset.fields` lists only fields from the subset's own block
+(`publishedAt` for `Published Notes`). Its keys can also name fields
+on the base set.
 
 ### Fields and keys
 
-`schema::Field` has a resolved name and a `Type`. If the author omits
-the name, the checker joins the type words and lowercases the first
-letter. `Type::Member` identifies the set by name. `Type::SubsetMember`
-adds the qualifier. `Type::Value` and `Type::Classification` name the
-respective types.
+Use `schema::Field` for the resolved name and `Type`. For an unnamed
+field the checker joins the type words and lowercases the first letter.
 
-`Type::Collection` contains the element type. For a set field, nested
-fields describe each owner–element pair. Keys apply within one owner.
-A seq field has no nested fields or keys. Collection fields cannot
-be optional or unique.
+| Field | Name | `Type` |
+| --- | --- | --- |
+| `an Author` | `author` | `Member { set: "Authors" }` |
+| `a Title` | `title` | `Value("Title")` |
+| `a Status that is Draft or Published` | `status` | `Classification("Status")` |
+| `a Draft Note` | `draftNote` | `SubsetMember { set: "Notes", qualifier: "Draft" }` |
 
-`Unique.fields` lists field names. Keys from field modifiers precede
-keys from `unique` lines. `Subset.fields` omits inherited fields.
-A subset's keys can refer to fields on its base set.
+`Unique.fields` lists the names in a key. The checker puts keys from
+field modifiers before keys from `unique` lines.
+
+```text
+    unique author and title
+    an Author
+    a Title
+    a unique Slug
+```
+
+```text
+[Unique { fields: ["slug"] }, Unique { fields: ["author", "title"] }]
+```
+
+`Type::Collection` contains the element type. Collection fields cannot
+be optional or unique. Seq fields have no nested fields or keys.
+
+In a set field, nested fields describe each owner–element pair. Keys
+apply within one owner. Two notes can reuse a label.
+
+```text
+  a set of Notes with
+    a set of Tags with
+      a Label
+      unique label
+```
+
+<!-- picture: Show two notes whose tags share a label. Mark the key violation when two tags on the same note share that label. -->
 
 ## Signatures
 
-`written::Signature` represents both actions and queries. Its `outputs`
-is `None` when the author omits the output clause. An explicit `: ()`
-gives `Some(Outputs)` with no parts and an error. Refusals and prose
-have separate vectors. A refusal without a condition has `when: None`.
+Use `written::Signature` to distinguish an omitted output clause from
+an empty one. Use `schema::Action` and `schema::Query` for checked parts.
 
-`schema::Action` and `schema::Query` each have vectors of input and
-output parts. Each `schema::Part` has a resolved name. Its `ty` describes
-one value. Its `count` specifies how many (`written::Count`). A set or
-seq part requires a written name. For unnamed parts, the checker derives
-the name as it does for fields.
+| Source | `Signature.outputs` | Schema and diagnostics |
+| --- | --- | --- |
+| Action `publish(Note)` | `None` | Empty output vector |
+| Action `publish(Note) : ()` | `Some(Outputs)` with no parts | Empty output vector and `EmptyActionOutputs` |
+| Query `latest(Author)` | `None` | No query and `QueryNeedsOutputs` |
 
-An action without outputs has an empty output vector. The checker keeps
-valid refusal codes and their optional condition text on the action.
+The written signature keeps refusals and prose in separate vectors.
+The checker keeps valid action refusal codes and any condition text.
 It does no semantic checking of behavior prose or conditions.
 
-A query requires at least one output and cannot refuse. The checker
-omits queries with no usable outputs. An absent `queries` section gives
-an empty `Schema.queries` vector.
+| Refusal | `when` in `schema::Refusal` |
+| --- | --- |
+| `refuses NotADraft` | `None` |
+| `refuses NotADraft when the note is already published` | `Some("the note is already published")` |
 
-`Query.shape` counts rows. Each output part's `count` applies within a
-row. In the [signatures](../../../notes/spec/02-actions-and-queries.md)
-below, `latest` can return no row. `pinned` requires a row and allows
-the note to be absent.
+Queries cannot refuse. Each query requires an output. The checker
+omits queries with no usable outputs. An absent `queries` section
+gives an empty `Schema.queries` vector.
+
+Each input or output is a `schema::Part`. Set and seq parts require a
+name. The checker derives other missing names as it does for fields.
+`Part.ty` describes one value.
+
+| Input | `Part.name` | `Part.count` | `Part.ty` |
+| --- | --- | --- | --- |
+| `Note` | `note` | `One` | `Member { set: "Notes" }` |
+| `notes: set of Note` | `notes` | `Set` | `Member { set: "Notes" }` |
+
+In a [query](../../../notes/spec/02-actions-and-queries.md), `Query.shape`
+counts rows. Each output part's `count` applies within a row.
 
 | Signature | `written::QueryShape` | Output `written::Count` |
 | --- | --- | --- |
 | `latest(Author) : optional (Note)` | `Optional` (zero or one row) | `One` |
-| `pinned(Author) : (optional Note)` | `One` (one row) | `Optional` |
+| `pinned(Author) : (optional Note)` | `One` (one row) | `Optional` (zero or one note) |
 | `published(Author) : many (Note)` | `Many` (zero or more rows) | `One` |
 
 ## `Diagnostic` and `Kind`
 
-`concept::Diagnostic` is an alias for
-[`source::Diagnostic<Kind>`](../../source/src/diagnostic.rs).
 Match on the stable [`Kind`](../src/report/diagnostic.rs) to identify
-the problem. Match on `Severity` for `Error` or `Warning`. Message wording
-can change. `Display` prints `line:column: severity: message` followed by
-the optional hint on a new line indented two spaces.
+the problem. Message wording can change. `concept::Diagnostic` aliases
+[`source::Diagnostic<Kind>`](../../source/src/diagnostic.rs).
+
+| Change to Publishing | `Kind` | `Severity` |
+| --- | --- | --- |
+| Write `wiht` on line 10 | `UnrecognizedLine` | `Error` |
+| Write `an optional Title` on line 12 (warning on the key at line 14) | `OptionalUniqueField` | `Warning` |
+
+`Display` prints the position, severity and message, then any hint on
+a new line indented two spaces.
+
+```text
+10:3: error: This line is not a declaration or a `Rule:` line.
+  Did you mean `with` instead of `wiht`?
+```
 
 `Diagnostic.at` and positions in `written` use `concept::Position`.
 Lines and columns start at 1. Columns count Unicode scalar values in the
@@ -155,8 +233,6 @@ original line, including indentation. The reader skips an initial byte
 order mark. Normalization can change a name's length. Use the input
 to determine the source span.
 
-The reader sorts diagnostics by position. A line can have several
-warnings or one ordinary error. `Kind::MissingSection` can share the
-header position with other diagnostics. See
+The reader returns diagnostics in position order. See
 [diagnostic selection](how-it-reads.md#which-diagnostics-appear-and-in-what-order)
-for the precedence rules.
+for errors that suppress warnings and the `Kind::MissingSection` exception.
