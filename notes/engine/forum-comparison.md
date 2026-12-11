@@ -1,10 +1,16 @@
-# The forum, commons against the new engine: results as they come
+# Forum comparison with Commons
 
-Commons is pinned to `78d7167` (the version the forum was ported from); the new forum is `rust-engine` on 2026-12-08. Results are added step by step for the lead designer's group meeting.
+The comparisons use the revisions and counting boundaries named below. See
+the [source examples](forum-before-after.md) for the declarations behind
+the composition counts.
 
-## 1. The backend by line count (2026-12-08)
+## 1. The backend by line count
 
-**Counting:** code lines, without blank lines and comments, for implementation code; every line for specifications (they are prose and structure). Generated code is not counted on either side. Commons' concept code is its TypeScript (Mongo implementations, registries, errors); the new forum's is its hand-written Rust (implementations and value types).
+Commons is at `78d7167` and the Rust forum is at `3522bf32`. Implementation
+counts exclude blank lines, comments, and generated code. Specification
+counts include every line. Commons' concept code includes its TypeScript
+MongoDB implementations, registries, and errors. The Rust count includes
+the handwritten implementations and value types.
 
 ### Totals
 
@@ -15,7 +21,11 @@ Commons is pinned to `78d7167` (the version the forum was ported from); the new 
 | Compositions, the 18 forum modules | 2,068 | 731 | -65% |
 | Compositions, access (auth, policy, roles, session) | 505 | 118 | see note |
 
-The access row overstates commons' side: its `policy.ts` and `auth.ts` also hold course (LMS) rules the forum does not use; the forum modules row is the clean comparison. The new forum also has its app file (`Forum.app`, 25 lines), its computations in Rust (`computing.rs`, 95), and its HTTP contract (`forum::http()`, part of `lib.rs`); commons has its assembly and HTTP policy (`application.ts` 16, `http-policy.ts` 120, `edge.ts` 85).
+The access row includes course rules in Commons' `policy.ts` and `auth.ts`.
+Assembly and transport code sit outside the table. The Rust app file has
+25 lines and `computing.rs` has 95. Commons has 16 lines in
+`application.ts`, 120 in `http-policy.ts`, and 85 in `edge.ts`.
+The Rust HTTP contract is in `forum::http()`.
 
 ### By concept
 
@@ -54,7 +64,7 @@ The access row overstates commons' side: its `policy.ts` and `auth.ts` also hold
 | categories | 117 | 42 |
 | feed | 102 | 39 |
 | fragments | 59 | 20 |
-| hosting (new: the forum's identity) | 0 | 5 |
+| hosting (the forum's identity) | 0 | 5 |
 | links | 41 | 12 |
 | moderation | 287 | 94 |
 | notifications | 255 | 100 |
@@ -73,24 +83,20 @@ The access row overstates commons' side: its `policy.ts` and `auth.ts` also hold
 | threads | 118 | 44 |
 | unread | 45 | 16 |
 
-**Reading it:** the specifications are about half as long (the same purpose, principle, state, actions, and queries, without Markdown scaffolding); the concept code is about the same size in Rust as in TypeScript; the compositions are about a third the size. The side-by-side examples are in [forum-before-after.md](forum-before-after.md).
+## 2. Replaying a Commons pull request (#36)
 
-## 2. Replaying a commons pull request: #36 (2026-12-08)
+Public forum notifications include the triggering post's author and full
+message in text and HTML. The author falls back to `@username` when a display
+name is absent. HTML rendering preserves line breaks and escapes markup.
+The patch comparison uses Commons at `5c9bbdb` and the Rust replay
+`54da8f23..55179057`. [Commons PR #36](https://github.com/mit-sdg/commons/pull/36)
 
-**Commons PR #36, "Include the author and full message in forum
-notification emails":** the notified post's author (display name, else
-`@username`) and full body in both the text and HTML emails, line breaks
-kept and markup escaped in HTML. Replayed on the new forum the way its
-language expresses it, with the PR's tests ported.
-
-**Kept apart, and not counted:** two things the new forum needed first.
-(1) An engine change: computations whose inputs hold identities receive the
-wire context, so they can spell a link (+38/−7, with a test). (2) A catch-up
-to commons' *pre-PR* emails, which already named the event and discussion
-and linked to the post (+353/−65, of which 151 test lines and 88 generated).
-Commons features the forum does not have (administrator previews, private
-audiences, assignment releases, delivery-time checks) are excluded from
-commons' side line by line ([scope audit](forum-comparison-pr36-scope.md)).
+The [scope audit](forum-comparison-pr36-scope.md) identifies the Commons
+lines for administrator previews, private audiences, assignment releases,
+and delivery checks. The Rust feature count excludes shared computation
+support for spelling wire identities (+38/−7 including its test) and
+matching the baseline email's event, discussion, and link (+353/−65,
+including 151 test lines and 88 generated lines).
 
 | What changed (in scope) | Commons +/− (files) | New forum +/− (files) |
 |---|---:|---:|
@@ -102,36 +108,23 @@ commons' side line by line ([scope audit](forum-comparison-pr36-scope.md)).
 | Generated files | 20 / 4 (1) | 38 / 32 (1) |
 | Tests | 46 / 4 (2) | 86 / 8 (1) |
 
-**Reading it:** a small PR whose work is mostly formatting text, so the
-totals are close (94 lines changed against 73). The composition change is
-smaller (one view that gathers the post's content and author, one line in
-`where` and one in `then`), and nothing outside the composition and its
-computations moved: commons also edited four design notes and its concept
-registration, because there the design lives apart from the code. The
-formatting itself is longer in Rust than in TypeScript (escaping HTML and
-keeping paragraphs by hand). A PR that changes flows rather than text
-should show the composition difference more; #59 (unread counts and
-indexes) is next.
+The design and implementation totals count 94 changed lines in Commons
+and 73 in Rust. The Rust view gathers the post content and author for the
+reaction. The rendering computations account for most of the Rust lines.
 
-## 3. Replaying a commons pull request: #59 (2026-12-08)
+## 3. Replaying a Commons pull request (#59)
 
-**Commons PR #59, "Cheaper unread counts and concept indexes":** commons'
-unread badge count checked each notification's visibility by matching it
-against the recipient's whole inbox; the PR checks the subject and link from
-the row it already has, fetches mark-read and dismiss targets directly,
-batches Tracking's seen marks into one query, and adds MongoDB indexes to
-Notifying, Tracking, Conversing, and Posting (and to three course concepts,
-excluded here). Commons reported the badge count going from about 200 ms to
-150 ms on its 450-unread fixture.
+[Commons PR #59](https://github.com/mit-sdg/commons/pull/59) checks an inbox
+row's subject and link directly, fetches mark-read and dismiss targets
+individually, batches Tracking's seen-mark reads, and adds MongoDB indexes.
+The comparison uses the Commons PR head `22700b6` and the Rust replay
+`37bd48b9..83205127`. The [scope audit](forum-comparison-pr59-scope.md) lists the
+excluded course indexes and browser polling change.
 
-**On the new forum, the PR's own work needed no code:** identity fields are
-indexed by the engine (`by_recipient`, `by_subject`, `by_scope`,
-`by_author`, …), lookups by identity are direct, and Tracking's seen marks
-are already in memory. **What the replay did find is a parity gap:** the
-forum counted every unread notification, including ones whose post had been
-trashed, while commons filtered by visibility before this PR (commons'
-wire fixtures never exercised it). The forum now checks visibility in the
-list, inbox, count, mark-read, mark-all-read, and dismiss.
+The Rust store indexes identity fields used by these queries and reads
+Tracking's state in memory. The Rust patch covers visibility. The forum
+checks the subject and any distinct link in the list, inbox, unread count,
+mark-read, mark-all-read, and dismiss paths.
 
 | What changed (in scope) | Commons +/− (files) | New forum +/− (files) |
 |---|---:|---:|
@@ -142,31 +135,32 @@ list, inbox, count, mark-read, mark-all-read, and dismiss.
 | Generated files | 30 / 18 (2) | 23 / 14 (1) |
 | Tests | 154 / 2 (5) | 180 / 0 (2) |
 
-Excluded from commons' side: the course concepts' indexes (Assigning +15,
-Rostering +19, Tasking +11) and the browser's polling change (+18/−12,
-frontend) ([scope audit](forum-comparison-pr59-scope.md)). The forum's lines
-are the visibility check (a parity fix), not the PR's optimization.
+Commons reports about 200 ms and 150 ms of main-thread CPU per badge
+count on its base and PR trees, respectively, with 450 unread
+notifications and 11 passes. In the single-core Rust in-process release
+measurement, the baseline and visibility-check results are 0.11 and
+0.27 ms for unread count, 1.8 and 3.3 ms for the list, and about 9.6 and
+9.8 ms for the inbox. Marking one read takes under a microsecond. The
+Rust seed has 64 users and 68,608 notifications. The measured user has
+4,096 notifications, 1,024 unread. These workloads measure different
+operations and data. The HTTP benchmark below uses a common workload.
 
-**Cost on the new forum** (in process, release build, one core; 64 users,
-68,608 notifications; the measured user has 4,096 notifications, 1,024
-unread): the unread count is 0.11 ms before the visibility check and 0.27
-ms after (more work, now correct); the list 1.8 → 3.3 ms; the inbox about
-9.6 → 9.8 ms; marking one read under a microsecond. These are not
-comparable with commons' 150 ms (its own fixture, over HTTP, with MongoDB);
-the like-for-like numbers come from the benchmark (section 4).
+## 4. Performance
 
-## 4. Performance (2026-12-08; details in `example-apps/forum/bench/results.md`)
+The [benchmark results and raw data](../../example-apps/forum/bench/results.md)
+record the setup for each table. The comparisons use loopback HTTP on a
+16-vCPU Xeon E5-2699 v4 VM with ext4. The logical seed has about 500 users,
+100 threads, 3,000 replies, and 5,000 reactions. The load generator uses
+separate cores. Users sign in and then read the feed, threads, unread
+count, inbox, and profile, or write replies, reactions, and bookmarks.
+The requested mix is about 20% writes. The protocol admits one latest-feed
+request at a time. The Rust server syncs writes before answering. Commons
+uses MongoDB with journaling and its default write concern.
 
-Same machine (16 cores), same fake data (about 500 users, 100 threads, 3,000
-replies, 5,000 reactions), same HTTP workload (sign in, then latest threads,
-open a thread, unread count, inbox, own profile, and about 20% writes:
-reply, reaction, bookmark), the load generator on its own cores, all runs on
-the same day. The new forum on one core; commons (Bun and `mongod`) in two
-versions, each on that one core and on four: **current `main`** (7d5b55b)
-and **the version the forum was ported from** (78d7167). Durable storage on
-every side. Zero errors. One latest-feed request at a time on every side
-(commons answered HTTP 500 to concurrent feed requests at 50 users and
-above).
+### Serial Rust build (`6f9fc53b`)
+
+Commons main is at `7d5b55b`. The port source is the working copy based on
+`78d7167` described in the benchmark results.
 
 **Throughput, requests per second:**
 
@@ -186,33 +180,22 @@ above).
 | Notification inbox | 1.6 ms | 140 ms | 111 ms |
 | Reply (a durable write) | 17.5 ms | 147 ms | 132 ms |
 
-**Why commons' feed is slow:** MongoDB's profiler counted 9,909 operations
-for one latest-feed request on the ported version (a lookup per node, post,
-and trash check) and 946 on `main` (which reads thread data in groups):
-commons' later work cut the feed from 6.5 s to 1.4 s. The new forum reads
-from memory through the engine's indexes.
+For one latest-feed request, MongoDB's profiler counts 9,909 operations
+on the port source and 946 on Commons main. The respective request times
+are about 6.5 s and 1.4 s. Commons main groups thread reads. The Rust
+forum reads through its in-memory indexes.
 
-**Where the new forum's time goes:** it runs flows one at a time, and at
-100 users its writer spent 29% of the time in `fdatasync` (653 syncs). A
-control run that skipped the syncs (not durable, for measurement only)
-reached 433 req/s, 74% more: group commit (designed, not built) is the next
-lever, before any parallelism.
+At 100 users, the syscall trace attributes 29% of the writer's measured
+time to 653 `fdatasync` calls. A control run with sync disabled measures 433 req/s,
+74% more than the corresponding durable control. Password hashing costs
+about 72–76 ms. Recorded peak memory is about 240 MiB for Rust and
+540–690 MiB for Commons with Bun and MongoDB. The measured stores occupy
+about 127 and 212 MiB respectively. Startup takes about 3 s each.
 
-**Also measured:** sign-in costs the same on both (about 72–76 ms of password
-hashing); peak memory about 240 MiB against 540–690 MiB (Bun and `mongod`);
-data on disk 127 MiB against 212 MiB; start-up about 3 s on both.
+### Group commit and parallel reads (`b29b36b4`)
 
-**Caveats:** one machine, loopback, the client on the same host; the new
-forum's single writer against commons' Bun event loop plus a multi-threaded
-`mongod`; commons' full app includes its course features; commons' main
-needed setup changes for its seed (active seats, the Everyone audience, the
-current pin API), not for the timed requests.
-
-### 4b. After group commit and parallel reads (2026-12-08, later)
-
-The same harness and data, two runs per configuration at 100 users on a
-quiet machine; the new forum and commons `main` rerun the same day, the
-ported version's numbers reused from above.
+Commons main is at `7d5b55b2`. Two trials per configuration contribute
+to the 100-user figures. The table reports requests per second.
 
 | Users | New forum, 1 core | New forum, 4 cores | Commons main, 1 core | Commons main, 4 cores |
 | ---: | ---: | ---: | ---: | ---: |
@@ -221,26 +204,23 @@ ported version's numbers reused from above.
 | 50 | 344 | 408 | 11.9 | 14.2 |
 | 100 | 344 | 380 | 17.0 | 23.7 |
 
-At one user, p50: latest threads 10 ms against 836 ms (commons `main`, one
-core), open a thread 1.3 against 60, inbox 1.4 against 96, reply 15.6
-against 84 (commons answers only 8 to 16 requests of each kind at one user
-in the window, so its medians are rough). At 100 users the new forum's
-read p99 was 44 ms on one core after the window's first 2 s.
+At one user and one core, Rust and Commons median latencies in ms are
+10 and 836 for the latest feed, 1.3 and 60 for opening a thread, 1.4 and
+96 for the inbox, and 15.6 and 84 for a reply. Commons has 8 to 16 samples
+of each operation. At 100 users, Rust read p99 is 44 ms on one core after
+the first 2 s. The feed limit queues each user 1.6 to 1.8 s for the feed.
+Without that limit, Rust alone measures 545 and 598 req/s on one and four
+cores. In this build a reply journals the whole post order, a 67 KB order
+record. The log fills a 64 MB segment about every 20 s, and checkpoints
+pause writes about 1 s.
 
-Four cores add only 10% for the new forum, for two reasons. The one-feed
-limit queues each user 1.6 to 1.8 s for the feed: without it (the new forum
-only, not comparable to commons) the rate is 545 on one core and 598 on
-four. And the single writer is now the limit: each reply journals the
-whole order of the forum's posts (67 KB a record; the log fills a 64 MB
-segment every ~20 s, and each checkpoint pauses writes about 1 s). Recording
-only the edit is the next step ([08](08-persistence.md), "Order edits").
+### Journal order edits (`cd3cc544` with creation-record and replay diagnostic changes)
 
-### 4c. After order edits in the journal (2026-12-08, evening)
-
-Journal format v5 records only the edit to an ordered set, so a reply's
-change set fell from 90 KB to 4.6 KB and the log grows 12 times slower.
-Same harness, two runs each at 100 users on a quiet machine; commons
-`main`'s numbers reused from 4b.
+This build journals order edits by member. A reply's mean change set is
+4.6 KB, against 90 KB for the group-commit build. Log growth is about
+one-twelfth as fast. The Rust values pool two trials per core count with
+100 users and 15 s of request admission. The Commons cells use the
+`7d5b55b2` results from the preceding table.
 
 | At 100 users | New forum, 1 core | New forum, 4 cores | Commons main, 1 core | Commons main, 4 cores |
 | --- | ---: | ---: | ---: | ---: |
@@ -248,5 +228,26 @@ Same harness, two runs each at 100 users on a quiet machine; commons
 | Read p99 after 2 s | 27 ms | 24 ms | 9,257 ms | 6,578 ms |
 | Write p99 after 2 s | 35 ms | 35 ms | 4,909 ms | 3,068 ms |
 
-Four cores add nothing here because the one-feed limit caps the rate
-(each user waits over a second for the feed slot).
+The feed limit caps throughput in this workload. Each user waits over a
+second for the feed slot.
+
+### Sequence lookups and appends (`3e156051` implementation)
+
+The optimized measurement build is based on `969ef3a6` and uses the
+sequence lookup and append changes in `3e156051`. The five-pair recheck uses one server core and 15 s of request admission
+per trial, after a 5 s warm-up. The two release builds use the same logical
+inventory and one latest-feed request in flight. The cells show medians
+across the five trials for each build.
+
+| Users | Rust build | Requests/s | Read p99 | Write p99 |
+| ---: | --- | ---: | ---: | ---: |
+| 50 | `9129200a` | 423.99 | 34.52 ms | 48.49 ms |
+| 50 | Optimized build | 435.73 | 35.15 ms | 48.34 ms |
+| 100 | `9129200a` | 428.59 | 47.65 ms | 75.27 ms |
+| 100 | Optimized build | 401.24 | 42.59 ms | 62.11 ms |
+
+The throughput ranges overlap at both user counts. The initial
+three-pair run measures 8.6% higher throughput for the optimized build at
+100 users. The five-pair recheck measures 6.4% lower throughput and lower
+median read and write p99s. The two sessions give different throughput
+results at 100 users.

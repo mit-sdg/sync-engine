@@ -1,55 +1,50 @@
-# Porting commons' forum (second milestone, step 4)
+# The Commons forum in Rust
 
-Set by the lead designer on 2026-12-07: once the language and the engine
-work, implement commons' forum side only (no course features, no in-class
-activities), test it until it behaves as commons does, then compare the two
-backends. This note plans that step; details are settled as we go and
-recorded here.
+The forum is an end-to-end example of a sync-engine app. It covers threads,
+posts, feeds, moderation, notifications, and the access rules these features
+use. The app also provides setup, sign-in, sessions, profiles, and roles.
+Course workflows, tasks, invitations, and in-class activities are outside its
+scope.
 
-## Scope
+## Concepts and compositions
 
-**Compositions:** every file in commons' `src/compositions/forum/` (18 files;
-the forum sweep, `../compositions/drafts/sweep-forum.md`, covers all 178
-compositions and helpers), plus the access compositions the forum cannot run
-without: sessions and sign-in (`access/auth.ts`: register the initial admin,
-log in, log out, who am I, change password), the policy views
-(`access/policy.ts`), and the role endpoints the moderation flows need. Not
-included: course, tasks, invitations, and in-class features.
+[`Forum.app`](../../example-apps/forum/app/Forum.app) binds 24 concepts.
+Hosting owns the forum identity. Roling and Pinning can use the forum or a
+conversation as a scope. Posting and Conversing hold posts and their places in
+threads. Other concepts hold revisions, links, tags, reactions, and moderation
+state. The [concept files](../../example-apps/forum/app/concepts/) declare
+state, actions, and queries. Rust implements the generated interfaces.
 
-**Concepts** (each a `.concept` file translated from commons'
-`design/concepts/<Name>.md`, with a Rust implementation ported from
-`src/concepts/<name>/`), by how often the forum uses them: Posting,
-Conversing, Trashing, Roling, Notifying, Locking, Tagging, Resolving,
-Categorizing, Tracking, Subscribing, Linking, Flagging, Profiling, Pinning,
-Formatting, Revising, Reacting, Bookmarking, Authenticating, Sessioning,
-Mailing (the queue only; delivery is the outside-world piece), and the new
-Hosting (the forum as an identity). Concepts are independent, so their ports
-can run in parallel.
+The [compositions](../../example-apps/forum/app/compositions/) apply policy
+and connect those concepts. A signed-in caller can read their own private
+profile. Reading another user's private profile requires roster-management
+capability. The forum has public threads and feeds and does not bind a
+Rostering concept.
 
-**Policy views that read Rostering** (whether a user is an active student):
-the forum keeps its own behavior without the course; how is decided when the
-policy views are ported, and recorded here.
+The server exposes the forum's HTTP requests under `/api`. Its in-process
+drivers use separately listed requests. Timing schedules session expiry.
+Session checks treat an expired token as absent even if its expiry action
+has yet to run. Sessioning stores token hashes. Mailing queues rendered
+notifications and the file provider records deliveries. See the
+[forum README](../../example-apps/forum/README.md) for server setup.
 
-## How we know it behaves as commons does
+## Fixture replay
 
-Commons has golden wire fixtures: request bodies and the answers commons gave,
-with placeholders for identities and times (`tests/wire/fixtures/*.json`).
-The forum's are `threads`, `moderation`, `notifications-mentions`,
-`profiles-userpages`, `reactions-bookmarks`, `revisions-posts`,
-`feed-satellites`, and `forum-links-pins-unread-account`. A Rust test replays
-each fixture against the new app through in-process requests and compares
-every answer field by field (placeholders match consistently). Fixture setup
-steps (`register-user`) become test helpers. A fixture step that depends on
-something out of scope is listed and explained.
+Eight Commons fixtures cover threads, moderation, notifications and mentions,
+profiles, reactions and bookmarks, revisions and posts, feed data, and the
+remaining link, pin, unread, and account paths. The Rust harness runs 411
+steps, including account setup and direct concept calls. It compares answer
+fields, maps identities consistently, and normalizes time placeholders and
+error names. The harness compares selected set-valued answers without
+regard to order.
 
-Also: the forum part of `tests/app/forum-identity-presentation.test.ts`, and
-the regression cases from the weirdness checks (purge of a reply-less root
-post, a self-answered question, an inbox notification whose post is gone).
+The harness checks the fixtures over HTTP and through in-process calls.
+Journal replay and sampled restarts compare answers and state with an
+uninterrupted run. The harness also checks background snapshots. See
+[fixture replay](../../example-apps/forum/tests/wire_replay/mod.rs).
 
-## The comparison (step 5)
+## The comparison
 
-Commons' forum backend next to the new one: lines of composition code,
-concept specifications, Rust implementations, and how a few representative
-requests and reactions read before and after.
-
-Done: [forum-before-after.md](forum-before-after.md) (2026-12-07).
+The [pinned source comparison](forum-before-after.md) shows representative
+requests, reactions, and views. The [measurements](forum-comparison.md) count
+backend lines, compare two feature patches, and report HTTP benchmark results.

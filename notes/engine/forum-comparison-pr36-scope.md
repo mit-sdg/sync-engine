@@ -1,12 +1,15 @@
-# Commons PR 36 scope audit
+# Commons PR #36 scope
 
-Counts use the raw PR diff. The ranges below are source line numbers before
-(`−`) or after (`+`) the PR. A range includes only lines changed by the PR.
-Whole-file exclusions include all additions and deletions in that file's PR
-diff. Shared lines count once when they also carry the public forum change,
-even when part of the same line refers to assignment mail, recipient access,
-or delivery. For example, the new plain-text and HTML templates both carry
-the public rendering change and retain Commons' existing assignment label.
+The [PR #36 patch](https://github.com/mit-sdg/commons/pull/36/files) at
+`5c9bbdb` supplies the Commons counts for the
+[feature comparison](forum-comparison.md). The Rust replay is
+`54da8f23..55179057`.
+
+Ranges use line numbers on the removed (`−`) or added (`+`) side of the
+diff. Each range counts only changed lines. A whole-file exclusion counts
+every changed line in that file. A shared line counts once if it carries a
+public forum change, even if it also covers assignment mail, recipient
+access, or delivery.
 
 | PR file | Excluded changes | Reason |
 | --- | --- | --- |
@@ -17,7 +20,7 @@ the public rendering change and retain Commons' existing assignment label.
 | `generated/commons.md` | −683, +683, +1703, +2842–2863, −7288, +7327, +7343 | Generated preview query, computation, view, and request checks |
 | `generated/commons.md` | +3381 | Generated recipient-specific audience check |
 | `src/compositions/access/mail.ts` | Entire diff (−2, −7, −168, +2, +6, +8, +153–175, +184, +193) | Administrator preview policy and assignment exception |
-| `src/compositions/forum/notifications.ts` | +123 | Recipient-specific audience check. The Rust baseline already requires a readable post. |
+| `src/compositions/forum/notifications.ts` | +123 | Recipient-specific audience check. The Rust baseline requires a readable post. |
 | `src/computations/mail-content.ts` | +145–154 | Preview key parser |
 | `src/concepts.ts` | +233, +420 | Preview key parser registration |
 | `src/concepts/mailing/mailing.mongo.ts` | Entire diff (−168, +168–170) | Preview key query implementation |
@@ -27,9 +30,7 @@ the public rendering change and retain Commons' existing assignment label.
 | `tests/computations/mail-content.test.ts` | +11, +79–86, +88–96 | Preview key tests and assignment-only assertions |
 | `tests/concepts/mailing.test.ts` | Entire diff (−39, +39–44) | Preview key query assertion |
 
-Existing delivery-time checks had no standalone implementation changes in
-PR 36. The new assertions for that behavior are in the private-discussion
-test above. Invitations and tasks had no changes in the PR diff.
+The delivery eligibility assertions appear in the private-discussion test.
 
 | Category | Full PR + / − / files | Excluded + / − | In scope + / − / files |
 | --- | ---: | ---: | ---: |
@@ -41,6 +42,5 @@ test above. Invitations and tasks had no changes in the PR diff.
 | Generated files | 47 / 6 / 1 | 27 / 2 | 20 / 4 / 1 |
 | Tests | 150 / 9 / 5 | 104 / 5 | 46 / 4 / 2 |
 
-`src/concepts.ts` counts as concept registration, consistent with the
-earlier comparison. The final table counts test and generated files apart
-from the authored implementation totals.
+`src/concepts.ts` counts as concept registration. Generated files and tests
+have their own rows.

@@ -1,28 +1,21 @@
 # Forum backend before and after
 
-## In short
-
-- **Same behavior where it was measured.** Commons' eight forum wire
-  fixtures (411 steps) run against the generated forum; 410 match exactly,
-  and the one left is a bug in commons' own fixture.
-- **Much less to write and read.** The compositions are 1,027 lines against
-  commons' 2,666 (61% fewer). Concept specifications are 1,040 lines against
-  1,906. Hand-written concept code is about the same (2,649 against 2,534).
-- **More checked for you.** Membership and kind checks, missing values,
-  atomic flows, and the flow tree come from the language and the build; the
-  order analysis caught a real ordering bug in commons' purge.
-- **The costs.** About 24,000 lines of generated Rust (no one writes or
-  reads it day to day, but it is compiled); a few explicit conversions
-  between concepts' value types; some commons conveniences (aliases, string
-  contexts) left out or moved to the edge.
-
 ## 1. What was compared
 
-The Rust port keeps the 96 Commons forum and access request addresses and adds `/forum`. Commons is pinned to `78d7167`. The port is pinned to `624368f`.
+The source excerpts and physical line counts compare Commons at `78d7167`
+with the Rust forum at `624368f`. That Rust revision exposes 96 Commons
+forum and access request addresses and adds `/forum`. The measured scope
+covers threads, posts, moderation, feeds, notifications, sign-in, sessions,
+and roles. Course and task workflows, invitations, and mail delivery are
+outside the comparison.
 
-The comparison covers threads, posts, moderation, feeds, notifications, and the related forum features. It includes sign-in, sessions, roles, and the policy rules the forum calls. It leaves out course and task workflows, invitations, and mail delivery.
-
-The replay matches **410 of 411 steps** across eight Commons fixtures. The steps include 370 requests, 23 setup calls, and 18 direct concept calls. The harness normalizes identities, time placeholders, and error names. One Commons fixture sends `user` to a query that reads `reactor` and records an empty list. The replay passes Mara as the reactor and finds her two reactions. `example-apps/forum/tests/wire_replay/mod.rs` · `notes/compositions/02-language.md` section 3.
+At the pinned revision, **410 of 411 steps** match across eight Commons
+fixtures after the harness normalizes identities, time placeholders, and
+error names. The total includes 370 requests, 23 setup calls, and 18 direct
+concept calls. The unmatched fixture sends `user` to a Commons query that
+reads `reactor`. Commons records an empty list. Passing Mara as the reactor
+finds her two reactions. The [forum note](forum-port.md#fixture-replay)
+describes the fixture suite in this repository.
 
 ## 2. Size
 
@@ -42,7 +35,7 @@ The authored composition layer has 1,639 fewer lines, about 61%. Handwritten con
 
 ## 3. Side by side
 
-Each block shows the selected declarations in full. Other helpers remain in their source files.
+The declarations below use the spellings of the pinned revisions.
 
 ### Edit a post
 
@@ -86,7 +79,7 @@ request editPost(session, post, content) at "/posts/edit"
 ```
 
 - Commons uses separate branches and policy views to select a response. The port puts the session, existence, trash, author, and lock checks in one sequence.
-- The sequence makes the error precedence visible. A valid session and live, author-owned post with missing placement now get an explicit `NotFound`.
+- A valid session and live, author-owned post with missing placement get an explicit `NotFound`. The sequence sets which error wins when several checks could fail.
 
 ### Purge a post and clean up its state
 
@@ -185,8 +178,8 @@ reaction DeletedPostClearsSatellites
 ```
 
 - Both versions share the ordinary deletion cleanup. The port matches `Posting.delete`’s input to carry the post key into cleanup after deletion.
-- The port looks up and clears the conversation lock before deletion can remove the root node. The earlier order triggered a warning in the port.
-- The flow tree exposes overlap between the two cleanup paths. For example, both can clear formatting and links. That overlap remains visible in review.
+- The port looks up and clears the conversation lock before deletion can remove the root node the lookup needs.
+- Both cleanup paths can clear formatting and links. The flow tree exposes these repeated calls.
 
 ### Notify the parent author and mentioned users
 
@@ -309,7 +302,7 @@ view theInboxOf(user) : many (notification, kind, optional link, createdAt, read
 ```
 
 - Commons uses `whether` and `splicing` to keep inbox rows when enrichment is absent. The port names the optional fields in the view and keeps them with `otherwise none`.
-- A missing link or linked post leaves the notification in the inbox. Its post and actor presentation are null. A missing profile can leave the actor’s display fields null while the account name remains.
+- At the pinned revision, a missing link or linked post leaves the notification in the inbox with null presentation. The forum applies a visibility check before enrichment. It keeps a notification with an absent link when its subject is readable. A distinct unreadable link excludes the row. See [the inbox view](../../example-apps/forum/app/compositions/notifications.composition).
 
 ### Remove a tag and preserve the refusal
 
@@ -343,39 +336,50 @@ request removeTag(session, target, tag) at "/tags/remove"
 - Both require a live session and a readable post. Commons’ Tagging implementation checks whether the tag was applied to that target.
 - The port’s generated member guard can refuse an absent tag before the concept runs. The local handler maps `TagNotFound` to `TagNotApplied` to preserve the endpoint’s refusal for that case.
 
-## 4. What the language and engine now do for you
+## 4. Checks in the language and engine
 
-| Mechanism | Forum example and consequence |
+| Mechanism | Forum example |
 | --- | --- |
-| Kind and membership checks | The registry checks that a decoded identity has an allowed origin. An action checks membership for identities from its own concept. For example, `Tagging.addTag` gets a generated `TagNotFound` guard. A Tagging target belongs to Posting, so the request still checks `readable(target)` itself. |
-| Missing values | A missing one-row lookup in a request has an explicit outcome such as `otherwise PostNotFound`. An optional query can instead yield no value, and a many-row query can yield an empty list. A rule can drop a case on a missing lookup. The inbox declares where it keeps nulls. The checker requires a presence guard for negation or ordering comparisons that would otherwise treat absence as evidence. |
-| Atomic flows | A request and its immediate reactions share one flow. If tracking or derived content faults during thread creation, the request rolls back its writes. A handled refusal rolls back that action to its savepoint. `commit error` explicitly keeps the flow’s writes. An after-commit reaction runs in a separate flow. |
-| Flow tree | `Forum.flow` shows the paths `purgeItem` can take, the concepts each action writes, and the errors and faults it can produce. It also lists duplicate call paths and client identities that reach foreign-concept actions without a membership check. A snapshot test checks the tree. |
-| Order warnings | The initial purge order read Conversing after `Posting.delete` could trigger `Conversing.remove`. For a reply-less root, that can erase the link to its conversation before the unlock lookup. Moving the unlock first keeps that lookup valid. Immediate sibling reactions select their cases before running their actions. |
-| Returned-member checks | A concept’s own identity output must refer to a member when the call returns. `Roling.revoke` used to return a grant it had just deleted. The replay faulted at `Roling.revoke.grant`. The fixed request reads the grant before revoking it and can still answer with that key. |
+| Identity kinds and membership | The registry checks a wire identity's origin. A generated guard for `Tagging.addTag` requires the tag to be a member. The target belongs to Posting, so the request checks `readable(target)`. |
+| Missing values | A missing request lookup can name an outcome such as `otherwise PostNotFound`. An optional query can yield no row. A rule can drop its case on a missing lookup. The checker requires presence for negation or comparisons that would otherwise treat absence as evidence. |
+| Transactions | A request and its immediate reactions share a flow. A fault during derived content or tracking rolls back the thread creation. A handled refusal rolls the action back to its savepoint. A `commit error` keeps the writes if they pass commit checks. An `after` reaction runs in a separate flow. |
+| Flow tree | The generated flow tree describes paths, writes, errors, and faults. It also shows duplicate call paths and client identities that reach foreign-concept actions without a membership check. |
+| Reaction order | Immediate sibling reactions select their cases before they run their actions. In purge cleanup, the conversation lookup precedes deletion so the lookup can still find the root node. |
+| Returned members | A concept's own identity output must name a member when the call returns. The revoke request looks up the grant before calling `Roling.revoke`, then answers with the saved key. |
 
-## 5. Concept changes the port made
+## 5. Concept design in the Rust forum
 
-| Change | Reason |
+| Design | Reason |
 | --- | --- |
-| Hosting owns a typed forum identity and establishes it at startup. | Roles and pins can target either the forum or a conversation. The forum-wide context is an identity with a known origin. |
-| True/false answers use `Boolean`. | A result such as `Locking.isLocked` can serve directly as a condition. |
-| Removing a member no longer returns that member from its owning action. | Returned-member checks now enforce the output contract. Removal reactions can match inputs. For API replies that still carry the old key, `getGrant`, `getBookmark`, `getSubscription`, and `pinFor` let requests find it before removal. |
-| Linking takes typed targets through `setLinks`. | The app’s `linkedPosts` computation decodes link text with the app’s wire context. The composition filters for current posts before passing the targets to Linking. `userReference` and `roleReference` decode textual references at the app boundary for the same reason. |
-| Flagging stores the classification `Open`, `Upheld`, or `Dismissed`. | The state has three allowed stages. The outcome input remains text so invalid input can still receive `ValidationFailed`. |
-| Sessioning uses a credential token and flow time. | The app can apply the one-day lifetime at the same flow time across calls. The runtime supplies secure entropy for the token. |
-| Concepts share Rust value types for names used across the app. | The generated calls agree on the representation. For example, Posting, Linking, and Revising use the same `Content` type. |
+| Hosting owns a typed forum identity and establishes it at startup. | Roles and pins can target either the forum or a conversation. |
+| True and false answers use `Boolean`. | An answer such as `Locking.isLocked` can serve directly as a condition. |
+| Reactions on deletion can match the call's input. | The input carries the member's identity through cleanup after deletion. |
+| Linking takes typed targets through `setLinks`. | The app decodes link text with the wire context and retains targets that are members of Posting. |
+| Flagging uses the stages `Open`, `Upheld`, and `Dismissed`. | The `uphold` and `dismiss` actions choose the outcome and move every open flag on the target. |
+| Sessioning hashes credentials and checks expiration against the current time. | The session identity can be used by the timer without passing the credential to it. |
+| The app shares Rust value types by name. | Posting and Revising agree on the representation of `Content`. |
 
 ## 6. Behavior differences from Commons
 
-- **Failure boundaries.** Commons can keep earlier concept writes if a later step fails. In the port, the request and its immediate reactions commit or roll back together. This changes failure behavior beyond the successful paths in the fixtures.
-- **Profiles and search.** There is no Rostering state in the forum port. A caller can read their own profile, and a caller with roster-management capability can read another user’s private profile. The course-member profile branch is absent. A signed-in search returns `NotFound`.
-- **Role and scope aliases.** The port accepts a role ID or exact role name for `/roles/revoke`. `/roles/grant` still takes a role ID. Role endpoints that accept a user require a typed user ID. Commons’ user-name aliases and arbitrary string contexts remain outside that contract. The replay maps `"forum"` to the Hosting identity for role and pin scopes.
-- **Wire values.** The in-process registry uses origin-qualified identity strings and integer times. Commons uses UUID strings and JSON date strings. Flag status spelling and error codes also differ at that boundary. The fixture adapter accounts for those representations.
-- **Link text.** Commons stores strings extracted from post content. The port keeps decoded links to posts that exist when the links are set. A new post with a future target key does not establish a link until its content is processed again.
-- **Expired sessions and missing data.** An expired token reads as absent. Session checks reject it without the synchronous deletion done by Commons’ session guard. The port gives explicit errors for missing placement on edit or delete and for a post whose rendering cannot be loaded.
-- **Mail.** The port records notification mail in a queue. Delivery by a mail worker is outside this comparison.
+- **Failure boundaries.** The Rust engine runs a request and its immediate
+  reactions in one transaction. Commons can keep earlier writes if a later
+  step fails.
+- **Profiles and search.** The Rust forum lets users read their own private
+  profile and uses roster-management capability for access to another user's
+  private profile. Search requires a session and searches display names.
+- **Role and scope aliases.** The Rust `/roles/revoke` accepts a role ID or
+  name, and `/roles/grant` takes a role ID. Role endpoints take typed user
+  IDs and typed forum or conversation contexts. The fixture adapter maps
+  `"forum"` to the Hosting identity.
+- **Wire values.** The Rust registry uses origin-qualified identities and
+  integer times. The Commons fixtures use UUID strings and date strings.
+  The harness accounts for representation differences.
+- **Link text.** Commons records strings extracted from post content. The
+  Rust app keeps links to posts that exist when it processes the content.
+- **Expired sessions.** A Rust session check treats an expired token as
+  absent. Timing runs the action that removes expired sessions.
+- **Mail.** The Rust app queues rendered mail and a driver delivers it.
+  The example file provider writes deliveries to disk.
 
-## 7. Not compared yet
-
-Performance, persistence, and the frontend. The replay uses an in-memory generated app and a deterministic fixture harness.
+The line counts and code excerpts cover the pinned backend sources. See the
+[HTTP benchmarks](forum-comparison.md#4-performance) for performance.

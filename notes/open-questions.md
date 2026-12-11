@@ -1,98 +1,77 @@
 # Open questions
 
-## Open SSF questions, with current thinking
+## SSF
 
-These go into the SSF proposal as open questions.
+See also [topics for discussion](ssf/discussion.md).
 
-- **A classification's starting value written in the specification.** Today a
-  plain singleton's starting value comes from the Rust implementation, so
-  "Window starts Closed" is invisible to a reader of the specification.
-  Classification values are already SSF words, so stating a starting value
-  needs no literal syntax. *Thinking:* worth adding if concept-wide state
-  machines turn out to be common; otherwise the implementation's starting
-  value is enough. A spelling has not been proposed.
-- **Top-level fields without a wrapper,** such as `an optional RetentionDays`
-  directly at the top level instead of inside `a Settings with`. *Thinking:*
-  lean no. It is the most minimal option, but at the top level `a X` already
-  declares a singleton, and wrappers group fields that are set together.
-- **How deep `with` blocks may nest.** *Thinking:* no fixed limit in
-  principle, since a limit would be arbitrary. Each level is identified by the
-  path of owners above it. Deeper structure usually reads better as its own
-  set, and the engine stores rows either way, so nesting never buys speed.
-  Decide when a real concept needs more than one level.
-- **Fields on a seq field.** A `with` block on a `seq` field needs a way for
-  actions to point at a position, because a field seq may repeat. *Thinking:*
-  postponed until position addressing is designed with actions.
-- **A list with no repeats,** such as a quiz's ordered questions. *Thinking:*
-  enforced by the actions for now. Once fields on seq fields exist, `unique`
-  inside such a block (per owner) could state it.
-- **Uniqueness over whole collections.** *Thinking:* dropped for now because
-  `unique` on a collection field reads three ways; it may return with one
-  precise meaning if a second real use appears.
-- **A count limit on an ordinary subset,** such as "at most one Open Window".
-  *Thinking:* a `Rule:` line until a real need appears. `a` and `an optional`
-  already cover "exactly one" and "at most one" for a whole subset.
-- **Plurals for other languages.** *Thinking:* postponed. "Plus s, or write the
-  singular" already works in every language; language-specific plural rules
-  would only save typing.
+- **Starting value in a specification.** Should SSF let a plain singleton
+  name its starting value, as in “Window starts Closed”? Rust supplies
+  starting values. Classification values already have names in SSF.
+- **Top-level fields without a wrapper.** Should a specification allow an
+  optional value such as `an optional RetentionDays` at the top level?
+  A wrapper groups fields that are set together, and `a X` at the top level
+  already declares a singleton.
+- **Nested `with` blocks.** How deep should they go? A real concept with a
+  deeper structure can show whether a distinct set reads better.
+- **Fields on a `seq` field and lists without repeats.** A `seq` can repeat
+  a value, so a field on an entry needs a way to address its position.
+  Could per-owner uniqueness express an ordered list without repeats?
+  An action can enforce the rule, or a set can carry an explicit index.
+- **Uniqueness over whole collections.** What should it mean when a key
+  contains a collection field? A concrete use can establish what needs to
+  compare equal.
+- **Count limits on subsets.** Should the state express “at most one Open
+  Window”? The actions can enforce the rule. Singleton forms express
+  exactly one or at most one for the whole subset.
+- **Plurals.** Should spelling rules support other languages? Authors can
+  supply the singular explicitly.
+- **Names in scripts without letter case.** Type and field names have
+  uppercase and lowercase rules. What should those rules mean for names
+  written in Chinese, Arabic, and other scripts without case?
 
-## Specification format and the Rust interface
+## Specification and Rust interface
 
-- **Names in scripts without letter case** (Chinese, Arabic, and others): the
-  rule that types start uppercase and fields lowercase does not work there.
-  Cased scripts are fine. See [spec/01-concept-file.md](spec/01-concept-file.md).
-- **The Rust interface:** how concept implementations are written.
-- **Configuration values.** Some singletons are really deployment
-  configuration, closer to a concept parameter than to state. This belongs with
-  the specification format and the Rust interface.
-- **Guidance for other choices, and the proposed warning** for a
-  classification input whose stage needs fields the action does not take
-  (see "Classifications and choices" in [discussion.md](ssf/discussion.md)).
-- **Wire casing of multi-word classification values** (`"inreview"` or
-  `"in_review"`). *Port note (2026-12-07):* the generated wire codec writes value names as declared (`Upheld`); commons sends lowercase (`upheld`) and uppercase (`PUBLISHED`) in different places. The forum's fixture replay maps them at the edge until this is decided with the server piece.
-
-- **Query rows that mix stages:** how a query over all grades returns
-  stage-specific fields such as `releasedOn`, and how it reports a nested
-  classification that only some rows have. This belongs with queries.
-- **Filters with several values,** such as notes whose status is Open or
-  Resolved.
+- **Deployment configuration.** Which singleton values should come from
+  deployment configuration, and what should the specification say about them?
+- **Classification inputs.** What guidance should authors have for choices
+  other than stages? Should the checker warn when a classification input can
+  choose a stage whose required fields are absent from the action inputs?
+  See [classifications and choices](ssf/discussion.md#classifications-and-choices).
+- **Classification spelling on the wire.** The generated codec uses the
+  declared name, for example `Upheld`. Should a multi-word name keep that
+  spelling or use a convention such as `in_review`?
+- **Query rows that mix stages.** How should a query over all grades expose
+  a field such as `releasedOn` that belongs to one stage, or a classification
+  that only some rows have?
+- **Query filters with several values.** How should a concept query declare
+  a filter for notes whose status is Open or Resolved?
 
 ## Compositions and the client protocol
 
-- **Classifications crossing concepts.** Whether two concepts' classifications
-  with the same values are compatible when a reaction passes one into the
-  other, and how a reaction maps between different value sets.
-- **Reactions that match on a value** (`direction: Up`) or respond to either of
-  two actions. This belongs with compositions.
-- **Creating members on the client, and retries:** request keys for idempotent
-  creation, and client-side temporary references (see "Identities and the wire" in
-  [discussion.md](ssf/discussion.md)).
+- **Classifications crossing concepts.** When two concepts define
+  classifications with the same values, can a reaction pass one to the
+  other? How should it map different value sets?
+- **Reaction trigger values.** Should a trigger match a particular input
+  value such as `direction: Up`? A reaction can test the value in `where`.
+  It can join action triggers with `or` when they bind the same locals.
+- **App-wide rules and paging.** How should an app express shared request
+  checks and page through large view results? See the [roadmap](engine/roadmap.md).
+- **Temporary references.** How should an offline client refer to a member
+  before the server creates it? Request keys handle retries of a writing
+  request. See [identities and the wire](ssf/discussion.md#identities-and-the-wire).
 
 ## Engine and operations
 
-- **`after` runs across a restart** (with persistence): restoring pending
-  and failed runs and their traces, and how a payload's version changes
-  when a trigger's fields are renamed (today a renamed field keeps version
-  1 and an old payload no longer decodes). Found by the second review of
-  the generated app, 2026-12-07.
-- **Subset membership layout** in the engine: a column on the parent row, or a
-  separate table. An engine choice; it does not change SSF.
-- **Schema migrations,** including a required field added to an existing
-  singleton or set, and existing duplicates found when a `unique` constraint
-  is added or a type's normalization changes.
-- **Rolling deploys and deployment-owned singletons.** A known hazard. When
-  several processes start during a deploy, each runs its own startup flow, so
-  a new process can change Terms under an old one that is still serving, and
-  an old process that restarts late can write back the old deployment's
-  values. Before overlapping versions are supported, decide which deployment
-  may write startup-owned values (for example, one startup commit per deploy).
-  Every flow is a serializable transaction, so within one store two startup
-  flows running `ensureRoot` conflict, and the second re-runs and finds the
-  root. The open question is several processes sharing one store during a
-  deploy.
-- **Running flows in parallel.** An app's flows will need to run in
-  parallel (each one still a serializable transaction); how is part of the
-  storage and transactions decision. Reading `.concept` files stays
-  single-threaded: the lead designer wants parallelism there only for a large
-  measured gain (December 2026).
-- **Symbolic names for members in tests.**
+- **Changing a pending `after` payload.** Pending and failed runs are
+  journaled. An incompatible change to a pending payload, such as renaming a
+  field, blocks startup while a stored run uses that shape. Should a
+  migration be able to transform the payload?
+- **Rolling deploys and startup-owned values.** If overlapping app versions
+  share a store, which deployment may write a startup-owned value such as
+  Terms? The file journal holds an exclusive lock on the store directory.
+- **Parallel writes.** Which workload warrants more than one writer, and
+  what concurrency model should it use? The HTTP transport can already run
+  eligible reads in parallel. Consider parallel specification reading only
+  if measurements show a large gain.
+- **Symbolic member names in tests.** Should a test be able to refer to
+  members by names in place of wire identities?

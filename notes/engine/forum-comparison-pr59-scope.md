@@ -1,6 +1,9 @@
 # Commons PR #59 scope
 
-Counts use raw unified diffs as in the PR #36 comparison. Generated files and tests have their own rows.
+The [PR #59 patch](https://github.com/mit-sdg/commons/pull/59/files) at
+`22700b6` and the Rust replay `37bd48b9..83205127` supply the counts for the
+[feature comparison](forum-comparison.md). Counts use raw unified diffs.
+Generated files and tests have their own rows.
 
 | Excluded Commons file | Added | Removed | Scope |
 | --- | ---: | ---: | --- |
@@ -9,9 +12,10 @@ Counts use raw unified diffs as in the PR #36 comparison. Generated files and te
 | src/concepts/tasking/tasking.mongo.ts | 11 | 0 | Tasks by scope and by assignee |
 | **Course total** | **45** | **0** | |
 
-The notification composition and generated wire changes share forum and course types on some lines. Those lines also carry the forum change and count once. The added forum audience tests verify subject/link admission. The Rust regression test uses a trashed post to exercise that invariant under the port's public-forum policy. The shared Mongo index helper and its tests serve all four forum concepts and count in full.
+The notification composition and generated wire changes share forum and course types on some lines. Those lines also carry the forum change and count once. The forum audience tests check admission by subject and link. The Rust regression test uses a trashed post to exercise that invariant under the port's public-forum policy. The shared Mongo index helper and its tests serve all four forum concepts and count in full.
 
-The backend table follows the PR #36 categories. Commons' frontend patch is 18 additions and 12 removals in one file. The Rust repository's demo consumes the Commons frontend from a separate checkout.
+The Commons browser polling patch is outside the backend count. It adds 18
+lines and removes 12 in one file.
 
 | Category | Commons + / − (files) | Rust + / − (files) |
 | --- | ---: | ---: |
