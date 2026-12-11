@@ -1,0 +1,17 @@
+concept Listing
+
+purpose
+  Exercise persisted declarations across an upgrade.
+
+principle
+  Read the same state after reopening.
+
+state
+  a set of Items with
+    a name Text
+
+  a set of Listed Items with
+    unique name
+
+actions
+  act ()

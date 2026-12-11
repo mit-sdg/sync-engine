@@ -1028,6 +1028,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasks"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "codegen",
+ "composition",
+ "concept",
+ "engine",
+ "getrandom",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "persistence",
+ "scrypt",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "transport-http",
+]
+
+[[package]]
 name = "tendril"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

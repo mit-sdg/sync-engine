@@ -1,0 +1,27 @@
+constant reminderTopic = "task reminder"
+
+computation reminderSubject(title: Tasking.Title) : (subject: Mailing.Subject)
+computation reminderText(title: Tasking.Title) : (text: Mailing.Text)
+computation reminderHtml(title: Tasking.Title) : (html: Mailing.Html)
+
+reaction ScheduleReminder
+  when Tasking.add(dueAt) : (task)
+  then Timing.schedule(subject: task, topic: reminderTopic, at: dueAt)
+
+reaction CancelReminder
+  when Tasking.finish(task) or Tasking.cancel(task)
+  where job = Timing.getJob(subject: task, topic: reminderTopic)
+  then Timing.cancel(job)
+
+reaction MailReminder
+  when Timing.due() : (subject: task, topic)
+  where
+    topic is reminderTopic
+    task in Tasking.Tasks
+    details = Tasking.getTask(task)
+    details.stage is Open
+    assignee = details.assignee
+    email = Profiling.getEmail(assignee)
+  then
+    Mailing.enqueue(key: task, recipient: mailRecipient(email), subject: reminderSubject(details.title),
+        text: reminderText(details.title), html: reminderHtml(details.title))

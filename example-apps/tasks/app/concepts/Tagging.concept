@@ -1,0 +1,47 @@
+concept Tagging [Target]
+
+purpose
+  Keep a shared set of named tags, and apply them to targets or take them off.
+
+principle
+  Ken creates an urgent tag and applies it to a report; applying it again is
+  refused. He takes it off the report. Deleting a tag takes it off every
+  target, and clearing a target takes all its tags off.
+
+state
+  a seq of Tags with
+    a unique Name
+
+  a set of Targets with
+    an applied seq of Tag
+
+  Rule: a target's tags stand in the order they were applied, without repetitions.
+
+actions
+  createTag(Name) : (Tag)
+    Adds a tag with the name, after the existing ones.
+    refuses TagAlreadyExists when a tag already has the name
+
+  addTag(Target, Tag)
+    Applies the tag to the target, after the tags it already has.
+    refuses TagAlreadyApplied when the tag is already applied to the target
+
+  removeTag(Target, Tag)
+    Takes the tag off the target.
+    refuses TagNotApplied when the tag isn't applied to the target
+
+  deleteTag(Tag)
+    Takes the tag off every target and deletes it.
+
+  clearTarget(Target)
+    Takes all of the target's tags off.
+
+queries
+  getTags(Target) : many (Tag, Name)
+    Answers the target's tags in the order they were applied.
+
+  getTargets(Tag) : many (Target)
+    Answers the targets the tag is applied to, in no particular order.
+
+  getByName(Name) : optional (Tag)
+    Answers the tag with the name, or no row if there is none.

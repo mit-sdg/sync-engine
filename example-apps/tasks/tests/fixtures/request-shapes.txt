@@ -1,0 +1,15 @@
+moveTask at /tasks/moveBefore
+  errors: ["BadInput", "Unauthorized", "TaskNotFound", "BeforeNotFound"]
+  input: Row([("session", Credential(Text)), ("task", Identity(["Tasking.Tasks"])), ("before", Identity(["Tasking.Tasks"]))])
+  answer: Row([("task", Identity(["Tasking.Tasks"]))])
+  writes: true
+listTasks at /tasks/list
+  errors: ["BadInput"]
+  input: Row([("limit", Optional(Nullable(Integer))), ("after", Optional(Nullable(Identity(["Tasking.Tasks"]))))])
+  answer: Row([("tasks", List(Row([("task", Identity(["Tasking.Tasks"])), ("stage", Classification(["Open", "Done", "Canceled"]))])))])
+  writes: false
+getTask at /tasks/get
+  errors: ["BadInput", "TaskNotFound"]
+  input: Row([("task", Identity(["Tasking.Tasks"]))])
+  answer: Row([("title", Text), ("assignee", Nullable(Identity(["Authenticating.Users"]))), ("dueAt", Time), ("stage", Classification(["Open", "Done", "Canceled"])), ("doneAt", Nullable(Time))])
+  writes: false

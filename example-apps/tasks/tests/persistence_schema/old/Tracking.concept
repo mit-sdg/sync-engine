@@ -1,0 +1,16 @@
+concept Tracking
+
+purpose
+  Exercise persisted declarations across an upgrade.
+
+principle
+  Read the same state after reopening.
+
+state
+  a set of Grades (Grade) with
+    a Timeliness that is Late or Punctual
+
+  a set of Audited Grades
+
+actions
+  act ()

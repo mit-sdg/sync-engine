@@ -1,0 +1,41 @@
+concept Sessioning [User]
+
+purpose
+  Keep a user signed in for a while after they authenticate.
+
+principle
+  Maya starts a session and receives a token. Until the session's lifetime
+  runs out, the token identifies her; after that, or once she ends the
+  session, it identifies nobody.
+
+state
+  a set of Sessions with
+    a User
+    a unique TokenHash
+    an expiresAt Time
+
+  a Limits with
+    a sessionLifetime Duration
+
+actions
+  start(User) : (Session, Token, expiresAt: Time)
+    Adds a session for a new random token, storing only the token's hash, expiring one session lifetime after the current time.
+
+  end(Token)
+    Removes the session with the token.
+    refuses SessionNotFound when no session has the token
+
+  expire(Session)
+    Removes a session whose expiry has passed.
+    refuses SessionNotFound when the session no longer exists
+    refuses SessionNotExpired when the current time is before the session's expiry
+
+  setLifetime(sessionLifetime: Duration)
+    Sets the lifetime of sessions started from now on.
+
+queries
+  getUser(Token) : optional (User)
+    Answers the session's user while the session exists and hasn't expired.
+
+  getExpired() : many (Session)
+    Answers the sessions whose expiry has passed.

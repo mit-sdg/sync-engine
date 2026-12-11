@@ -1,0 +1,17 @@
+concept Roles [Teacher, Student]
+
+purpose
+  Exercise persisted declarations across an upgrade.
+
+principle
+  Read the same state after reopening.
+
+state
+  a set of Staff (Student) with
+    a name Text
+
+  a set of People (Teacher) with
+    a name Text
+
+actions
+  act ()

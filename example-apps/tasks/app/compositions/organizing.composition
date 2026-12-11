@@ -1,0 +1,60 @@
+request createTag(session, name) at "/tags/create"
+  check exists activeUser(session) otherwise Unauthorized
+  tag = Tagging.createTag(name)
+  answer (tag)
+
+request tagTask(session, task, tag) at "/tags/add"
+  check exists activeUser(session) otherwise Unauthorized
+  check task in Tasking.Tasks otherwise TaskNotFound
+  Tagging.addTag(target: task, tag)
+  answer (task)
+
+request untagTask(session, task, tag) at "/tags/remove"
+  check exists activeUser(session) otherwise Unauthorized
+  check task in Tasking.Tasks otherwise TaskNotFound
+  Tagging.removeTag(target: task, tag)
+  answer (task)
+
+request taskTags(task: Tasking.Task) at "/tags/forTask"
+  check task in Tasking.Tasks otherwise TaskNotFound
+  answer (tags: Tagging.getTags(target: task))
+
+request taggedTasks(tag) at "/tags/tasks"
+  answer (tasks: Tagging.getTargets(tag))
+
+request saveTask(session, task) at "/bookmarks/save"
+  user = activeUser(session) otherwise Unauthorized
+  check task in Tasking.Tasks otherwise TaskNotFound
+  bookmark = Bookmarking.save(user, item: task)
+  answer (bookmark)
+
+request unsaveTask(session, task) at "/bookmarks/unsave"
+  user = activeUser(session) otherwise Unauthorized
+  check task in Tasking.Tasks otherwise TaskNotFound
+  Bookmarking.unsave(user, item: task)
+  answer (task)
+
+request savedTasks(session) at "/bookmarks/list"
+  user = activeUser(session) otherwise Unauthorized
+  answer (saved: Bookmarking.getSaved(user))
+
+request flagTask(session, task, reason) at "/flags/raise"
+  user = activeUser(session) otherwise Unauthorized
+  check task in Tasking.Tasks otherwise TaskNotFound
+  flag = Flagging.flag(reporter: user, target: task, reason)
+  answer (flag)
+
+request upholdFlags(session, task) at "/flags/uphold"
+  check exists activeUser(session) otherwise Unauthorized
+  check task in Tasking.Tasks otherwise TaskNotFound
+  Flagging.uphold(target: task)
+  answer (task)
+
+request dismissFlags(session, task) at "/flags/dismiss"
+  check exists activeUser(session) otherwise Unauthorized
+  check task in Tasking.Tasks otherwise TaskNotFound
+  Flagging.dismiss(target: task)
+  answer (task)
+
+request openFlags() at "/flags/open"
+  answer (targets: Flagging.getOpenTargets())

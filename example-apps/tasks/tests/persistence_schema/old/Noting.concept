@@ -1,0 +1,14 @@
+concept Noting
+
+purpose
+  Exercise persisted declarations across an upgrade.
+
+principle
+  Read the same state after reopening.
+
+state
+  a set of Notes with
+    a body Text
+
+actions
+  act (label: Label)

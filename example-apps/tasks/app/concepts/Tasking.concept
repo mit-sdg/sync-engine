@@ -1,0 +1,49 @@
+concept Tasking [Assignee]
+
+purpose
+  Track work that someone has to finish by a deadline.
+
+principle
+  Ana adds a task due Friday and assigns it to Bo. Bo finishes it on Thursday,
+  so it shows as done on Thursday, before its deadline; finishing it again is
+  refused. An open task can also be canceled instead.
+
+state
+  a seq of Tasks with
+    a Title
+    an optional Assignee
+    a dueAt Time
+    a Stage that is Open, Done, or Canceled
+
+  a set of Done Tasks with
+    a doneAt Time
+
+actions
+  add(Title, dueAt: Time) : (Task)
+    Appends an open task with no assignee.
+
+  assign(Task, Assignee)
+    Sets the assignee of an open task.
+    refuses NotOpen when the task is done or canceled
+
+  finish(Task)
+    Moves an open task to Done, recording the current time as doneAt.
+    refuses NotOpen when the task is done or canceled
+
+  cancel(Task)
+    Moves an open task to Canceled.
+    refuses NotOpen when the task is done or canceled
+
+  moveBefore(Task, before: Task)
+    Moves the task immediately before the other task. Moving a task before itself does nothing.
+
+queries
+  getTasks(limit: optional Count, after: optional Task) : many (Task, stage: Stage)
+    Answers tasks with their stages in order, starting after the cursor when supplied.
+    With limit, answers at most that many tasks. A missing cursor task gives no rows.
+
+  getTask(Task) : (Title, assignee: optional Assignee, dueAt: Time, stage: Stage)
+    Answers the task's details.
+
+  getDoneAt(Task) : optional (doneAt: Time)
+    Answers when the task was done, or no row if it isn't done.

@@ -1,0 +1,19 @@
+concept Enrolling [Teacher, Student]
+
+purpose
+  Exercise persisted declarations across an upgrade.
+
+principle
+  Read the same state after reopening.
+
+state
+  a set of Teachers
+
+  a set of Active Teachers
+
+  a set of People (Student) with
+    a name Text
+    an optional mentor Teacher
+
+actions
+  act ()

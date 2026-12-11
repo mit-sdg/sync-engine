@@ -1,0 +1,20 @@
+concept Profiling [User]
+
+purpose
+  Keep an optional email address for each user.
+
+principle
+  Ana starts without an email address. She supplies one for reminders
+  and can replace it or clear it later.
+
+state
+  a set of Users with
+    an optional Email
+
+actions
+  setEmail(User, optional Email)
+    Sets or clears the user's email address.
+
+queries
+  getEmail(User) : optional (Email)
+    Answers the user's email address, if any.

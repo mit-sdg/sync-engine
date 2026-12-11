@@ -1,0 +1,35 @@
+concept Bookmarking [User, Item]
+
+purpose
+  Let a user keep a private list of items to come back to.
+
+principle
+  Ada saves a post and then another, and her list shows the newer one first.
+  Saving the first post again is refused. Bob's bookmarks are separate from
+  Ada's. When an item goes away, clearing it removes it from everyone's list.
+
+state
+  a set of Bookmarks with
+    a User
+    an Item
+    a savedAt Time
+    unique user and item
+
+actions
+  save(User, Item) : (Bookmark)
+    Adds a bookmark, recording the current time as savedAt.
+    refuses BookmarkAlreadyExists when the user already saved the item
+
+  unsave(User, Item)
+    Deletes the bookmark.
+    refuses BookmarkNotFound when the user hasn't saved the item
+
+  clearItem(Item)
+    Deletes every bookmark of the item.
+
+queries
+  getSaved(User) : many (Item, savedAt: Time)
+    Answers the user's bookmarks, newest first; bookmarks saved at the same time come in no particular order.
+
+  isSaved(User, Item) : (saved: Boolean)
+    Answers whether the user has saved the item.

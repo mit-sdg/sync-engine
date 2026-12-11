@@ -1,0 +1,150 @@
+{"concepts": [
+  ["Authenticating","Authenticating"],
+  ["Sessioning","Sessioning"],
+  ["Profiling","Profiling"],
+  ["Tasking","Tasking"],
+  ["Tagging","Tagging"],
+  ["Bookmarking","Bookmarking"],
+  ["Flagging","Flagging"],
+  ["Timing","Timing"],
+  ["Mailing","Mailing"]
+], "normalizations": [
+  ["Authenticating.Username",1],
+  ["Authenticating.PasswordVerifier",1],
+  ["Sessioning.Token",1],
+  ["Sessioning.Time",1],
+  ["Sessioning.Duration",1],
+  ["Profiling.Email",1],
+  ["Tasking.Title",1],
+  ["Tasking.Time",1],
+  ["Tagging.Name",1],
+  ["Bookmarking.Time",1],
+  ["Flagging.Reason",1],
+  ["Flagging.Time",1],
+  ["Timing.Topic",1],
+  ["Timing.Time",1],
+  ["Mailing.Recipient",1],
+  ["Mailing.Subject",1],
+  ["Mailing.Text",1],
+  ["Mailing.Html",1],
+  ["Mailing.Time",1],
+  ["Mailing.Generation",1],
+  ["Mailing.Count",1],
+  ["Mailing.FailureReason",1]
+], "parameters": [
+  ["Sessioning.User",["Authenticating.Users"]],
+  ["Profiling.User",["Authenticating.Users"]],
+  ["Tasking.Assignee",["Authenticating.Users"]],
+  ["Tagging.Target",["Tasking.Tasks"]],
+  ["Bookmarking.User",["Authenticating.Users"]],
+  ["Bookmarking.Item",["Tasking.Tasks"]],
+  ["Flagging.User",["Authenticating.Users"]],
+  ["Flagging.Target",["Tasking.Tasks"]],
+  ["Timing.Subject",["Tasking.Tasks"]],
+  ["Mailing.Key",["Tasking.Tasks"]],
+  ["$after.Run",["$after.pending"]]
+], "blocks": [
+  {"name": "Authenticating.Users", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "username", "optional": false, "atom": ["value","Authenticating.Username"]},
+    {"name": "passwordVerifier", "optional": false, "atom": ["value","Authenticating.PasswordVerifier"]}
+  ], "unique": [
+    ["Authenticating.Users.username"]
+  ]}},
+  {"name": "Sessioning.Sessions", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "user", "optional": false, "atom": ["identity","Sessioning.Users"]},
+    {"name": "token", "optional": false, "atom": ["value","Sessioning.Token"]},
+    {"name": "expiresAt", "optional": false, "atom": ["value","Sessioning.Time"]}
+  ], "unique": [
+    ["Sessioning.Sessions.token"]
+  ]}},
+  {"name": "Sessioning.Users", "kind": ["parameter",["set","Sessioning.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Sessioning.Limits", "kind": ["singleton",true], "row": {"fields": [
+    {"name": "sessionLifetime", "optional": false, "atom": ["value","Sessioning.Duration"]}
+  ], "unique": []}},
+  {"name": "Profiling.Users", "kind": ["parameter",["set","Profiling.User"]], "row": {"fields": [
+    {"name": "email", "optional": true, "atom": ["value","Profiling.Email"]}
+  ], "unique": []}},
+  {"name": "Tasking.Tasks", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "title", "optional": false, "atom": ["value","Tasking.Title"]},
+    {"name": "assignee", "optional": true, "atom": ["identity","Tasking.Assignees"]},
+    {"name": "dueAt", "optional": false, "atom": ["value","Tasking.Time"]},
+    {"name": "stage", "optional": false, "atom": ["classification","Tasking.Stage",["Open","Done","Canceled"]], "stages": [
+      ["Open", {"fields": [], "unique": []}],
+      ["Done", {"fields": [
+        {"name": "doneAt", "optional": false, "atom": ["value","Tasking.Time"]}
+      ], "unique": []}],
+      ["Canceled", {"fields": [], "unique": []}]
+    ]}
+  ], "unique": []}},
+  {"name": "Tasking.Assignees", "kind": ["parameter",["set","Tasking.Assignee"]], "row": {"fields": [], "unique": []}},
+  {"name": "Tagging.Tags", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "name", "optional": false, "atom": ["value","Tagging.Name"]}
+  ], "unique": [
+    ["Tagging.Tags.name"]
+  ]}},
+  {"name": "Tagging.Targets", "kind": ["parameter",["set","Tagging.Target"]], "row": {"fields": [
+    {"name": "applied", "optional": false, "atom": ["identity","Tagging.Tags"], "collection": "seq"}
+  ], "unique": []}},
+  {"name": "Bookmarking.Bookmarks", "kind": ["owned","set"], "row": {"fields": [
+    {"name": "user", "optional": false, "atom": ["identity","Bookmarking.Users"]},
+    {"name": "item", "optional": false, "atom": ["identity","Bookmarking.Items"]},
+    {"name": "savedAt", "optional": false, "atom": ["value","Bookmarking.Time"]}
+  ], "unique": [
+    ["Bookmarking.Bookmarks.user","Bookmarking.Bookmarks.item"]
+  ]}},
+  {"name": "Bookmarking.Users", "kind": ["parameter",["set","Bookmarking.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Bookmarking.Items", "kind": ["parameter",["set","Bookmarking.Item"]], "row": {"fields": [], "unique": []}},
+  {"name": "Flagging.Flags", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "reporter", "optional": false, "atom": ["identity","Flagging.Users"]},
+    {"name": "target", "optional": false, "atom": ["identity","Flagging.Targets"]},
+    {"name": "reason", "optional": false, "atom": ["value","Flagging.Reason"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Flagging.Time"]},
+    {"name": "stage", "optional": false, "atom": ["classification","Flagging.Stage",["Open","Upheld","Dismissed"]], "stages": [
+      ["Open", {"fields": [], "unique": [
+        ["Flagging.Flags.reporter","Flagging.Flags.target"]
+      ]}],
+      ["Upheld", {"fields": [], "unique": []}],
+      ["Dismissed", {"fields": [], "unique": []}]
+    ]}
+  ], "unique": []}},
+  {"name": "Flagging.Users", "kind": ["parameter",["set","Flagging.User"]], "row": {"fields": [], "unique": []}},
+  {"name": "Flagging.Targets", "kind": ["parameter",["set","Flagging.Target"]], "row": {"fields": [], "unique": []}},
+  {"name": "Timing.Jobs", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "subject", "optional": false, "atom": ["identity","Timing.Subjects"]},
+    {"name": "topic", "optional": false, "atom": ["value","Timing.Topic"]},
+    {"name": "scheduledFor", "optional": false, "atom": ["value","Timing.Time"]}
+  ], "unique": [
+    ["Timing.Jobs.subject","Timing.Jobs.topic"]
+  ]}},
+  {"name": "Timing.Subjects", "kind": ["parameter",["set","Timing.Subject"]], "row": {"fields": [], "unique": []}},
+  {"name": "Mailing.Messages", "kind": ["owned","seq"], "row": {"fields": [
+    {"name": "key", "optional": false, "atom": ["identity","Mailing.Keys"]},
+    {"name": "recipient", "optional": false, "atom": ["value","Mailing.Recipient"]},
+    {"name": "subject", "optional": false, "atom": ["value","Mailing.Subject"]},
+    {"name": "text", "optional": false, "atom": ["value","Mailing.Text"]},
+    {"name": "html", "optional": false, "atom": ["value","Mailing.Html"]},
+    {"name": "createdAt", "optional": false, "atom": ["value","Mailing.Time"]},
+    {"name": "generation", "optional": false, "atom": ["value","Mailing.Generation"]},
+    {"name": "attempts", "optional": false, "atom": ["value","Mailing.Count"]},
+    {"name": "stage", "optional": false, "atom": ["classification","Mailing.Stage",["Queued","Attempting","Sent","Failed"]], "stages": [
+      ["Queued", {"fields": [], "unique": []}],
+      ["Attempting", {"fields": [
+        {"name": "attemptedAt", "optional": false, "atom": ["value","Mailing.Time"]}
+      ], "unique": []}],
+      ["Sent", {"fields": [
+        {"name": "sentAt", "optional": false, "atom": ["value","Mailing.Time"]}
+      ], "unique": []}],
+      ["Failed", {"fields": [
+        {"name": "reason", "optional": false, "atom": ["value","Mailing.FailureReason"]},
+        {"name": "retryAt", "optional": false, "atom": ["value","Mailing.Time"]}
+      ], "unique": []}]
+    ]}
+  ], "unique": [
+    ["Mailing.Messages.key"]
+  ]}},
+  {"name": "Mailing.Keys", "kind": ["parameter",["set","Mailing.Key"]], "row": {"fields": [], "unique": []}},
+  {"name": "$after.pending", "kind": ["owned","seq"], "row": {"fields": [], "unique": []}},
+  {"name": "$after.failed", "kind": ["parameter",["seq","$after.Run"]], "row": {"fields": [], "unique": []}},
+  {"name": "$requesting.records", "kind": ["owned","set"], "row": {"fields": [], "unique": []}},
+  {"name": "$requesting.prunedThrough", "kind": ["singleton",false], "row": {"fields": [], "unique": []}}
+]}

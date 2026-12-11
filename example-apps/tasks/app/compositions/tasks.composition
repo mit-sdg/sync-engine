@@ -1,0 +1,33 @@
+request addTask(session, title, dueAt) at "/tasks/add"
+  check exists activeUser(session) otherwise Unauthorized
+  task = Tasking.add(title, dueAt)
+  answer (task)
+
+request assignTask(session, task, assignee) at "/tasks/assign"
+  check exists activeUser(session) otherwise Unauthorized
+  check assignee in Authenticating.Users otherwise AssigneeNotFound
+  Tasking.assign(task, assignee)
+  answer (task)
+
+request finishTask(session, task) at "/tasks/finish"
+  check exists activeUser(session) otherwise Unauthorized
+  Tasking.finish(task)
+  answer (task)
+
+request cancelTask(session, task) at "/tasks/cancel"
+  check exists activeUser(session) otherwise Unauthorized
+  Tasking.cancel(task)
+  answer (task)
+
+request moveTask(session, task, before) at "/tasks/moveBefore"
+  check exists activeUser(session) otherwise Unauthorized
+  Tasking.moveBefore(task, before)
+  answer (task)
+
+request getTask(task) at "/tasks/get"
+  details = Tasking.getTask(task)
+  doneAt = Tasking.getDoneAt(task) otherwise none
+  answer (details.title, details.assignee, details.dueAt, details.stage, doneAt)
+
+request listTasks(optional limit: Tasking.Count, optional after: Tasking.Task) at "/tasks/list"
+  answer (tasks: Tasking.getTasks(limit, after))

@@ -1,0 +1,38 @@
+computation mailRecipient(email: Profiling.Email) : (recipient: Mailing.Recipient)
+
+view activeUser(session) : optional (user)
+  user = Sessioning.getUser(session)
+
+request register(username, password) at "/auth/register"
+  user = Authenticating.register(username, password)
+  answer (user)
+
+request login(username, password) at "/auth/login"
+  user = Authenticating.authenticate(username, password)
+  started = Sessioning.start(user)
+  answer (session: started.token, started.expiresAt, user)
+
+request logout(session) at "/auth/logout"
+  check exists activeUser(session) otherwise Unauthorized
+  Sessioning.end(session)
+  answer (ok: true)
+
+request me(session) at "/auth/me"
+  user = activeUser(session) otherwise Unauthorized
+  username = Authenticating.getUsername(user)
+  email = Profiling.getEmail(user) otherwise none
+  answer (user, username, email)
+
+request setEmail(session, optional email: Profiling.Email) at "/auth/setEmail"
+  user = activeUser(session) otherwise Unauthorized
+  if exists email
+    Mailing.normalizeRecipient(recipient: mailRecipient(email))
+      on MailRecipientInvalid: fail InvalidEmail
+  Profiling.setEmail(user, email)
+  answer (user)
+
+reaction RemoveExpiredSessions
+  when started
+  then
+    for each session in Sessioning.getExpired()
+      Sessioning.expire(session)

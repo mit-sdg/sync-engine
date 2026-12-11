@@ -1,0 +1,40 @@
+concept Authenticating
+
+purpose
+  Let people register with a username and a password, and later prove who
+  they are.
+
+principle
+  Nadia registers as "nadia" with a password. Later she authenticates with the
+  same username and password and is recognized as the same user. A wrong
+  password and a username nobody has are refused the same way, so the answer
+  doesn't reveal whether the account exists.
+
+state
+  a set of Users with
+    a unique Username
+    a PasswordVerifier
+
+actions
+  register(Username, Password) : (User)
+    Adds a user whose verifier is derived from the password.
+    refuses UsernameInvalidLength when the username isn't 3 to 32 characters
+    refuses UsernameInvalidChars when the username doesn't start with an ASCII letter or has characters other than ASCII letters, digits, hyphens, and underscores
+    refuses PasswordInvalidLength when the password isn't 8 to 128 characters
+    refuses UsernameTaken when a user already has the username
+
+  authenticate(Username, Password) : (User)
+    Answers the user whose verifier matches the password.
+    refuses InvalidCredentials when no user has the username or the password doesn't match
+
+  changePassword(User, current: Password, replacement: Password)
+    Replaces the user's verifier with one derived from the replacement password.
+    refuses InvalidCredentials when the current password doesn't match
+    refuses PasswordInvalidLength when the replacement password isn't 8 to 128 characters
+
+queries
+  getUsername(User) : (Username)
+    Answers the user's username.
+
+  getByUsername(Username) : optional (User)
+    Answers the user with the username, or no row if there is none.

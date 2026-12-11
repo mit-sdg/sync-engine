@@ -1,0 +1,42 @@
+[package]
+name = "tasks"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# Run generated state access, flows, and wire codecs.
+engine = { path = "../../crates/engine" }
+# Name private spools for temporary servers.
+getrandom = "0.4"
+# Persist task flows in the server data directory.
+persistence = { path = "../../crates/persistence" }
+# Store SHA-256 hashes of session tokens.
+sha2 = { version = "0.11", default-features = false }
+# Share the HTTP contract between serving and client generation.
+transport-http = { path = "../../crates/transport-http" }
+# Keep the scrypt work factor and use RustCrypto's verifier and constant-time check.
+scrypt = { version = "0.12", features = ["alloc", "phc"] }
+
+[build-dependencies]
+# Read and compile the task board’s concept specifications.
+codegen = { path = "../../crates/codegen" }
+
+[dev-dependencies]
+# Read and check the app and its compositions against the flow tree snapshot.
+app = { path = "../../crates/app" }
+composition = { path = "../../crates/composition" }
+concept = { path = "../../crates/concept" }
+# Read the scripted wire workload.
+serde_json = "1"
+# Drive real HTTP/1.1 requests and collect responses in the fixture replay.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+# Drive the replay client and signal server shutdown.
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
+
+[[bin]]
+name = "tasks-serve"
+path = "src/bin/serve.rs"
