@@ -43,6 +43,11 @@ See also [topics for discussion](ssf/discussion.md).
 - **Query rows that mix stages.** How should a query over all grades expose
   a field such as `releasedOn` that belongs to one stage, or a classification
   that only some rows have?
+- **A query that answers exactly one row about a member.** Generated code
+  checks that the member exists before calling `getTask(Task) : (...)`, but
+  the implementation still gets an `Option` from `tasks.get(task)` and has no
+  clean way to answer the impossible `None`. Should such a query receive the
+  member's row, or answer `Option` with `None` turned into a fault?
 - **Query filters with several values.** How should a concept query declare
   a filter for notes whose status is Open or Resolved?
 

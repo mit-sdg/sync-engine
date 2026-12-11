@@ -51,6 +51,11 @@ engine work applies across apps.
 - Design a paging contract for views over large collections. The language
   supports `limit` and `offset` in views. The forum's feed and thread requests
   return their collections without page arguments.
+- Name the record that broke a promise when recovery finds the problem only
+  in the final state; today the error points to the replay base
+  ([persistence](08-persistence.md)).
+- Settle what `Rule:` lines are for ([SSF discussion](../ssf/discussion.md),
+  item 2), then rewrite the forum's remaining ones to match.
 
 ## Ideas for later
 

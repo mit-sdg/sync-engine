@@ -450,10 +450,66 @@ startup.
 
 You write two things: a `values` module for the value types, and
 implementations of `Actions` and `Queries` for the action and query bodies.
+For Tasking, abridged:
+
+```rust
+// values.rs: what each value type is
+pub use engine::Time;               // Tasking's Time is the engine's clock time
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Title(pub String);
+
+impl Wire for Title {                // how a title is written on the wire and in the journal
+    fn shape() -> Shape { Shape::Text }
+    fn encode(&self, cx: &WireCx) -> Value { self.0.encode(cx) }
+    fn decode(value: &Value, cx: &WireCx) -> Result<Self, BadInput> {
+        String::decode(value, cx).map(Self)
+    }
+}
+```
+
+```rust
+// mod.rs: the action and query bodies
+pub struct Tasking;
+
+impl Actions for Tasking {
+    fn add(&self, tx: &mut Tx<'_>, title: values::Title, due_at: values::Time) -> TaskId {
+        tx.tasks().append(Task { title, assignee: None, due_at, stage: TaskStage::Open })
+    }
+
+    fn finish(&self, tx: &mut Tx<'_>, task: TaskId) -> Result<(), FinishRefusal> {
+        let done_at = tx.now();
+        let mut tasks = tx.tasks();
+        if !tasks.get(task).is_some_and(|row| matches!(row.stage(), TaskStage::Open)) {
+            return Err(FinishRefusal::NotOpen);
+        }
+        tasks.set_stage(task, TaskStage::Done { done_at });
+        Ok(())
+    }
+    // assign, cancel
+}
+
+impl Queries for Tasking {
+    fn get_tasks(&self, tx: &ReadTx<'_>) -> Vec<GetTasksRow> {
+        let tasks = tx.tasks();
+        tasks.iter()                // in the seq's order
+            .filter_map(|task| Some(GetTasksRow { task, stage: tasks.get(task)?.stage().kind() }))
+            .collect()
+    }
+
+    fn get_done_at(&self, tx: &ReadTx<'_>, task: TaskId) -> Option<values::Time> {
+        match tx.tasks().get(task)?.stage() {
+            TaskStage::Done { done_at } => Some(*done_at),
+            _ => None,
+        }
+    }
+    // get_task
+}
+```
+
 Since a done task's `doneAt` lives inside the `Done { done_at }` enum variant,
-finishing a task is a single `set_stage(task, TaskStage::Done { done_at: now })`
-call, where `now` is the current time from `tx.now()`. Queries receive
-read-only access, so a query that tries to write won't compile. An action can
-refuse only with the codes its spec lists, and actions and queries reach only
-their own concept's state: anything about another concept comes in through
-their inputs.
+finishing a task is a single `set_stage` call, with the current time from
+`tx.now()`. Queries receive read-only access, so a query that tries to write
+won't compile. An action can refuse only with the codes its spec lists, and
+actions and queries reach only their own concept's state: anything about another
+concept comes in through their inputs.
