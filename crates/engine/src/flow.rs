@@ -399,26 +399,39 @@ impl Store {
         &mut self,
         wire: &WireCx,
         schema: &SchemaDescription,
-        loaded: LoadedState,
+        mut loaded: LoadedState,
         aliases: &[Alias<'_>],
         deferred: &BTreeSet<(usize, Key)>,
     ) -> Result<(), LoadError> {
         let flow = &mut self.transaction;
-        let located = |error: LoadError| error.at(loaded.source.clone());
         let aliases = if loaded.state.schema == *schema {
             &[]
         } else {
             aliases
         };
-        persistence::restore(&self.storage, flow, wire, schema, loaded.state, aliases)
-            .map_err(&located)?;
+        persistence::restore(
+            &self.storage,
+            flow,
+            wire,
+            schema,
+            &mut loaded.state,
+            &loaded.locations,
+            aliases,
+        )
+        .map_err(|error| match error {
+            LoadError::At { .. } => error,
+            _ => error.at(loaded.source.clone()),
+        })?;
+        let locate = loaded
+            .locations
+            .locate(&self.storage, wire, &loaded.state.schema, aliases);
         let faults: Vec<_> = self
             .relations
             .iter()
-            .flat_map(|relations| relations.check_all(flow, deferred))
+            .flat_map(|relations| relations.check_all(flow, deferred, &locate))
             .collect();
         if !faults.is_empty() {
-            return Err(located(LoadError::Promises(faults)));
+            return Err(LoadError::promises(faults, loaded.source));
         }
         flow.touched.clear();
         self.committed_now = loaded.committed_now;

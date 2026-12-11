@@ -93,6 +93,10 @@ impl Storage {
         self
     }
 
+    pub(super) fn stores_table(&self) -> bool {
+        self.table_is_empty.is_some()
+    }
+
     pub(crate) fn slots(&self) -> impl Iterator<Item = usize> {
         std::iter::once(self.slot).chain(self.order)
     }

@@ -2,6 +2,7 @@ use std::{
     collections::BTreeMap,
     fmt,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use engine::{
@@ -112,16 +113,9 @@ impl History {
         else {
             return Ok(None);
         };
-        let state = state
-            .finish()
-            .map_err(|error| error.at(Some(source.clone())))?;
-        Ok(Some(LoadedState {
-            state,
-            last_sequence: self.last,
-            last_trace,
-            committed_now: self.committed_now,
-            source: Some(source),
-        }))
+        state
+            .finish_loaded(self.last, last_trace, self.committed_now, Some(source))
+            .map(Some)
     }
 
     fn begin(&mut self, at: JournalLocation, schema: SchemaDescription, scan: Scan) {
@@ -129,17 +123,6 @@ impl History {
             self.state = Some(StateBuilder::new(schema.clone()));
         }
         self.base = Some((at, schema));
-    }
-
-    fn apply(
-        &mut self,
-        apply: impl FnOnce(&mut StateBuilder) -> Result<(), LoadError>,
-        at: impl FnOnce() -> JournalLocation,
-    ) -> Result<(), LoadError> {
-        if let Some(state) = &mut self.state {
-            apply(state).map_err(|error| error.at(Some(at())))?;
-        }
-        Ok(())
     }
 
     fn identify(&mut self, id: StoreId, at: JournalLocation) -> Result<(), JournalError> {
@@ -176,7 +159,11 @@ impl History {
             self.last_trace = Some(trace);
             self.committed_now = self.committed_now.max(now);
             self.log_growth = None;
-            self.apply(|state| state.apply_snapshot(snapshot.state), || at)?;
+            if let Some(state) = &mut self.state {
+                state
+                    .apply_snapshot(snapshot.state)
+                    .map_err(|error| error.at(Some(at)))?;
+            }
         }
         Ok(())
     }
@@ -394,6 +381,7 @@ fn read_log(
         history.begin(file.at(0, 1), schema.clone(), scan);
     }
     history.segment_growth = None;
+    let path = Arc::new(file.path.clone());
     let mut first = true;
     let mut synced_through = sequence - 1;
     while sequence <= scan.until() {
@@ -492,10 +480,9 @@ fn read_log(
             history.last_trace = Some(commit.trace);
             record_growth(&mut history.log_growth, commit.now, frame.size);
             record_growth(&mut history.segment_growth, commit.now, frame.size);
-            history.apply(
-                |state| state.apply_commit(commit.changes),
-                || file.at(offset, sequence),
-            )?;
+            if let Some(state) = &mut history.state {
+                state.apply_commit_at(commit.changes, &path, offset as u64, sequence)?;
+            }
         }
         first = false;
         sequence = sequence

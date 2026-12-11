@@ -64,11 +64,12 @@ replay from it. [Background snapshots](13-background-snapshots.md)
    A declared migration publishes its checkpoint before startup.
    [Declared migrations](12-migrations.md)
 
-A failed replay reports the offending record when known. A later checkpoint
-does not clear an error from a record already replayed. A final-state
-promise failure can point to the replay base, for example when the last
-record clears a required singleton. Tracking the last record that touched
-each row and singleton would give a closer location.
+A failed replay reports the offending record. A later checkpoint does not
+clear an error from a record already replayed. Row values and the other
+promises are checked over the final state, and a failure there names the
+last record that wrote the row or singleton at fault (the later write, for
+a uniqueness collision), or the snapshot or checkpoint when no record
+touched it. Recovery remembers that writer beside each replayed row.
 
 ## One process at a time
 

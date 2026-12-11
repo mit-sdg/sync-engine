@@ -9,49 +9,59 @@ use super::{AfterPayload, SchemaDescription};
 pub(in crate::persistence) fn check_after_payloads(
     stored: &StoredState,
     current: &SchemaDescription,
+    locate: impl Fn(&str, LoadError) -> LoadError,
 ) -> Result<(), LoadError> {
     let pending = stored
         .blocks
         .get(PENDING_AFTER)
         .into_iter()
-        .flat_map(|block| block.rows.values());
-    for value in pending {
-        let before = stored.schema.after_payload(value)?;
-        let reaction = &before.reaction;
-        let after = current
-            .after_payloads
+        .flat_map(|block| &block.rows);
+    for (id, value) in pending {
+        check_payload(stored, current, value).map_err(|error| locate(id, error))?;
+    }
+    Ok(())
+}
+
+fn check_payload(
+    stored: &StoredState,
+    current: &SchemaDescription,
+    value: &Value,
+) -> Result<(), LoadError> {
+    let before = stored.schema.after_payload(value)?;
+    let reaction = &before.reaction;
+    let after = current
+        .after_payloads
+        .iter()
+        .find(|payload| &payload.reaction == reaction)
+        .ok_or_else(|| {
+            state_error(
+                PENDING_AFTER,
+                format!("Pending reaction {reaction} was removed"),
+            )
+        })?;
+    if before.version != after.version {
+        return Err(state_error(
+            PENDING_AFTER,
+            format!("Changed payload version of pending reaction {reaction}"),
+        ));
+    }
+    for (name, ty) in &before.fields {
+        if !after
+            .fields
             .iter()
-            .find(|payload| &payload.reaction == reaction)
-            .ok_or_else(|| {
-                state_error(
-                    PENDING_AFTER,
-                    format!("Pending reaction {reaction} was removed"),
-                )
-            })?;
-        if before.version != after.version {
+            .any(|(field, current)| name == field && compatible_type(ty, current))
+        {
             return Err(state_error(
                 PENDING_AFTER,
-                format!("Changed payload version of pending reaction {reaction}"),
+                format!("Changed type or normalization of pending field {reaction}.{name}"),
             ));
         }
-        for (name, ty) in &before.fields {
-            if !after
-                .fields
-                .iter()
-                .any(|(field, current)| name == field && compatible_type(ty, current))
-            {
-                return Err(state_error(
-                    PENDING_AFTER,
-                    format!("Changed type or normalization of pending field {reaction}.{name}"),
-                ));
-            }
-        }
-        if before.fields.len() != after.fields.len() {
-            return Err(state_error(
-                PENDING_AFTER,
-                format!("Added payload fields to pending reaction {reaction}"),
-            ));
-        }
+    }
+    if before.fields.len() != after.fields.len() {
+        return Err(state_error(
+            PENDING_AFTER,
+            format!("Added payload fields to pending reaction {reaction}"),
+        ));
     }
     Ok(())
 }

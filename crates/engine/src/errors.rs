@@ -1,6 +1,9 @@
 use std::{error::Error, fmt};
 
-use crate::{DispatchTrace, RowRef, TraceId, persistence::LoadError};
+use crate::{
+    DispatchTrace, RowRef, TraceId,
+    persistence::{JournalLocation, LoadError},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Promise {
@@ -57,6 +60,7 @@ pub struct Fault {
 struct FaultDetails {
     persistence: Option<Box<LoadError>>,
     replay: Option<FaultReplay>,
+    location: Option<JournalLocation>,
 }
 
 impl Fault {
@@ -109,6 +113,13 @@ impl Fault {
         self.details.as_ref()?.persistence.as_deref()
     }
 
+    pub(crate) fn with_location(mut self, location: Option<JournalLocation>) -> Self {
+        if let Some(location) = location {
+            self.details.get_or_insert_with(Box::default).location = Some(location);
+        }
+        self
+    }
+
     pub(crate) fn unhandled(trace: DispatchTrace) -> Self {
         let mut fault = Self::at(FaultKind::UnhandledRefusal, trace.action);
         fault.dispatch = Some(trace);
@@ -138,6 +149,13 @@ impl fmt::Display for Fault {
             FaultKind::Journal => "Application journal failed",
             FaultKind::SiblingWrite => "Sibling reactions wrote different values",
         };
+        if let Some(location) = self
+            .details
+            .as_ref()
+            .and_then(|details| details.location.as_ref())
+        {
+            write!(f, "{location}: ")?;
+        }
         write!(f, "{reason} ({})", self.declaration)?;
         if let Some(detail) = self
             .details

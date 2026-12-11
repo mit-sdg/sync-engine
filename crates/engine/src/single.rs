@@ -96,6 +96,7 @@ impl<T: Send + Sync + 'static> SingleSubset<T> {
         }
         members.register(
             store,
+            single.cell.index,
             move |flow, id, facts| {
                 if let Some((member, row)) = single.get(flow)
                     && *member == id
@@ -275,7 +276,7 @@ impl<T: Send + Sync + 'static> Single<T> {
     }
 
     fn refresh(self, flow: &mut Flow<'static>, previous: Option<Ref>) {
-        let mut facts = Facts::new(RowRef::singleton(self.key));
+        let mut facts = Facts::new(RowRef::singleton(self.key), self.cell.index);
         match (self.get(flow), self.kind) {
             (Some(row), Kind::Row(collect)) => collect(row, &mut facts),
             (None, Kind::Subset(_, _, Count::Required)) => facts = self.missing(previous),
@@ -286,7 +287,7 @@ impl<T: Send + Sync + 'static> Single<T> {
 
     fn missing(self, previous: Option<Ref>) -> Facts {
         let root = RowRef::singleton(self.key);
-        let mut facts = Facts::new(root.clone());
+        let mut facts = Facts::new(root.clone(), self.cell.index);
         facts.missing(
             self.key,
             previous.map_or(root, |id| RowRef::row(self.key, id)),

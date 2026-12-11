@@ -9,6 +9,7 @@ use super::{
     Alias, BlockKind, Change, LoadError, SchemaDescription, StoredState,
     parameters::materialize_parameters,
     schema,
+    state::locations::Locations,
     storage::{Storage, state_error},
 };
 
@@ -17,7 +18,8 @@ pub(crate) fn restore(
     flow: &mut Flow<'static>,
     wire: &WireCx,
     current: &SchemaDescription,
-    mut state: StoredState,
+    state: &mut StoredState,
+    locations: &Locations,
     aliases: &[Alias<'_>],
 ) -> Result<(), LoadError> {
     for entry in storage {
@@ -26,11 +28,13 @@ pub(crate) fn restore(
     current
         .compatibility(&state.schema, aliases)
         .map_err(LoadError::Schema)?;
-    schema::check_after_payloads(&state, current)?;
-    materialize_parameters(&mut state, current, aliases)?;
+    schema::check_after_payloads(state, current, |id, error| {
+        error.at(locations.write(crate::application::PENDING_AFTER, Some(id)))
+    })?;
+    materialize_parameters(state, current, aliases)?;
     let mut blocks = BTreeMap::new();
     let mut stored = BTreeMap::new();
-    let mut raw = state.blocks;
+    let mut raw = std::mem::take(&mut state.blocks);
     let mut wire = wire.for_persistence();
     for old in &state.schema.blocks {
         let name = schema::renamed(&old.name, aliases);
@@ -66,6 +70,7 @@ pub(crate) fn restore(
         let name = entry.name();
         wire.stored_scope(name);
         let mut apply = |change: Change| {
+            let singleton = matches!(change, Change::Singleton { .. });
             let identity = match &change {
                 Change::Row { id, .. } => Some(id.clone()),
                 Change::Singleton {
@@ -87,9 +92,13 @@ pub(crate) fn restore(
             let result = entry.apply(flow, &wire, change);
             flow.journal.clear();
             result.map_err(|error| {
+                let id = if singleton { None } else { identity.as_deref() };
+                let location = old
+                    .filter(|_| singleton || id.is_some())
+                    .and_then(|block| locations.write(&block.name, id));
                 let detail =
                     identity.map_or_else(|| error.to_string(), |id| format!("{id}: {error}"));
-                state_error(name, detail)
+                state_error(name, detail).at(location)
             })
         };
         if let Some(last) = state.counter {

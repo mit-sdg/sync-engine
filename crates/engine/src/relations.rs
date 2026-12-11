@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::{
     Fault, FaultKind, Flow, Key, KeyPart, Promise, Ref, RowRef, Store,
     flow::Slot,
+    persistence::JournalLocation,
     row_ref::Root,
     sequence::{MatchOrder, Order},
 };
@@ -17,6 +18,7 @@ type UniqueKey = (Key, Option<RowRef>, Vec<KeyPart>);
 struct Edge {
     declaration: &'static str,
     source: RowRef,
+    slot: usize,
     promise: Option<Promise>,
 }
 
@@ -28,20 +30,28 @@ impl Edge {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct UniqueMember {
+    row: RowRef,
+    slot: usize,
+}
+
 /// The index facts contributed by a row and its pairs.
 pub struct Facts {
     source: RowRef,
+    pub(crate) slot: usize,
     owner: Option<RowRef>,
     present: Vec<Membership>,
     references: Vec<(Target, Edge)>,
-    unique: Vec<(UniqueKey, RowRef)>,
-    missing: Option<Fault>,
+    unique: Vec<(UniqueKey, UniqueMember)>,
+    missing: Option<(usize, Fault)>,
 }
 
 impl Facts {
-    pub(crate) fn new(source: RowRef) -> Self {
+    pub(crate) fn new(source: RowRef, slot: usize) -> Self {
         Self {
             source,
+            slot,
             owner: None,
             present: vec![],
             references: vec![],
@@ -78,6 +88,7 @@ impl Facts {
             Edge {
                 declaration,
                 source: self.source.clone(),
+                slot: self.slot,
                 promise,
             },
         ));
@@ -92,8 +103,13 @@ impl Facts {
     }
 
     pub fn unique_parts(&mut self, key: Key, parts: Vec<KeyPart>) {
-        self.unique
-            .push(((key, self.owner.clone(), parts), self.source.clone()));
+        self.unique.push((
+            (key, self.owner.clone(), parts),
+            UniqueMember {
+                row: self.source.clone(),
+                slot: self.slot,
+            },
+        ));
     }
 
     pub fn pairs<K: Clone + Eq + std::hash::Hash + std::fmt::Debug + Send + Sync + 'static, V>(
@@ -113,7 +129,10 @@ impl Facts {
     }
 
     pub(crate) fn missing(&mut self, key: Key, member: RowRef) {
-        self.missing = Some(broken(Promise::Required, key.declaration(), vec![member]));
+        self.missing = Some((
+            self.slot,
+            broken(Promise::Required, key.declaration(), vec![member]),
+        ));
     }
 }
 
@@ -124,7 +143,7 @@ struct Graph {
     members: BTreeMap<Key, BTreeSet<Ref>>,
     orders: BTreeMap<Key, Order>,
     reverse: BTreeMap<(Target, Referrer), Edge>,
-    unique: HashMap<UniqueKey, Vec<RowRef>>,
+    unique: HashMap<UniqueKey, Vec<UniqueMember>>,
 }
 
 impl Graph {
@@ -143,7 +162,7 @@ impl Graph {
         let previous = self
             .rows
             .remove(&root)
-            .unwrap_or_else(|| Facts::new(next.source.clone()));
+            .unwrap_or_else(|| Facts::new(next.source.clone(), next.slot));
         for (scope, id) in &previous.present {
             if let Some(ids) = self.members.get_mut(scope) {
                 ids.remove(id);
@@ -376,15 +395,24 @@ impl Relations {
         key: Vec<KeyPart>,
     ) -> Option<(&'a RowRef, Option<&'a RowRef>)> {
         let members = flow.slot(self.0)?.unique.get(&(scope, owner, key))?;
-        let first = members.iter().min_by_key(|member| member.root)?;
+        let first = members
+            .iter()
+            .map(|member| &member.row)
+            .min_by_key(|row| row.root)?;
         let second = members
             .iter()
+            .map(|member| &member.row)
             .filter(|&member| member != first)
-            .min_by_key(|member| member.root);
+            .min_by_key(|row| row.root);
         Some((first, second))
     }
 
-    pub(crate) fn check_all(self, flow: &Flow, deferred: &BTreeSet<(usize, Key)>) -> Vec<Fault> {
+    pub(crate) fn check_all(
+        self,
+        flow: &Flow,
+        deferred: &BTreeSet<(usize, Key)>,
+        locate: impl Fn(usize, Option<Ref>) -> Option<JournalLocation>,
+    ) -> Vec<(Fault, Option<JournalLocation>)> {
         let Some(graph) = flow.slot(self.0) else {
             return Vec::new();
         };
@@ -395,15 +423,19 @@ impl Relations {
         for root in roots {
             let first = faults.len();
             if let Some(facts) = graph.rows.get(root) {
-                if !deferred.contains(&(self.index(), root.key)) {
-                    faults.extend(facts.missing.iter().cloned());
+                if let Some((slot, fault)) = &facts.missing
+                    && !deferred.contains(&(self.index(), root.key))
+                {
+                    faults.push((fault.clone(), locate(*slot, root.id)));
                 }
                 for ((scope, id), edge) in &facts.references {
                     if let Some(scope) = scope
                         && let Err(fault) = graph.check_reference((*scope, *id), edge)
-                        && !faults[first..].contains(&fault)
+                        && !faults[first..]
+                            .iter()
+                            .any(|(previous, _)| *previous == fault)
                     {
-                        faults.push(fault);
+                        faults.push((fault, locate(edge.slot, edge.source.id())));
                     }
                 }
                 for (key, _) in &facts.unique {
@@ -411,15 +443,19 @@ impl Relations {
                         continue;
                     }
                     let mut members: Vec<_> = graph.unique.get(key).into_iter().flatten().collect();
-                    members.sort_by_key(|row| graph.order(&row.root));
-                    members.dedup();
+                    members.sort_by_key(|member| graph.order(&member.row.root));
+                    members.dedup_by(|left, right| left.row == right.row);
                     if members.len() > 1 {
                         let fault = broken(
                             Promise::Unique,
                             key.0.declaration(),
-                            members.into_iter().cloned().collect(),
+                            members.iter().map(|member| member.row.clone()).collect(),
                         );
-                        faults.push(fault);
+                        let location = members
+                            .iter()
+                            .filter_map(|member| locate(member.slot, member.row.id()))
+                            .max_by_key(|location| location.sequence);
+                        faults.push((fault, location));
                     }
                 }
             }
@@ -437,7 +473,7 @@ impl Relations {
             let Some(facts) = graph.rows.get(root) else {
                 continue;
             };
-            if let Some(missing) = &facts.missing {
+            if let Some((_, missing)) = &facts.missing {
                 return Err(missing.clone());
             }
             for ((scope, id), edge) in &facts.references {
@@ -451,13 +487,14 @@ impl Relations {
                     .get(key)
                     .into_iter()
                     .flatten()
-                    .filter(|other| *other != member)
+                    .map(|other| &other.row)
+                    .filter(|other| *other != &member.row)
                     .min_by_key(|other| other.root)
                 {
                     return Err(broken(
                         Promise::Unique,
                         key.0.declaration(),
-                        vec![member.clone(), other.clone()],
+                        vec![member.row.clone(), other.clone()],
                     ));
                 }
             }

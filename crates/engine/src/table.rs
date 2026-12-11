@@ -116,6 +116,7 @@ impl<T: Send + Sync + 'static> Table<T> {
         let remove = move |flow: &mut Flow<'static>, id| table.erase(flow, id);
         members.register(
             store,
+            table.rows.index,
             move |flow, id, facts| match table.entry(flow, id) {
                 Some(Entry::Reserved) => facts.missing(key, RowRef::row(key, id)),
                 Some(Entry::Filled(row)) => {

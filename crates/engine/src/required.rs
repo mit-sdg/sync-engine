@@ -110,7 +110,7 @@ impl<T: Send + Sync + 'static> Required<T> {
     }
 
     fn facts(&self, row: &T) -> Facts {
-        let mut facts = Facts::new(RowRef::singleton(self.key));
+        let mut facts = Facts::new(RowRef::singleton(self.key), self.replacement.index);
         (self.collect)(row, &mut facts);
         facts
     }

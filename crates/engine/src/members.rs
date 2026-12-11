@@ -6,6 +6,7 @@ type Collect = Box<dyn Fn(&Flow, Ref, &mut Facts) + Send + Sync>;
 type Remove = Arc<dyn Fn(&mut Flow<'static>, Ref) + Send + Sync>;
 
 struct Source {
+    slot: usize,
     collect: Collect,
     remove: Option<Remove>,
 }
@@ -41,11 +42,13 @@ impl Members {
     pub(crate) fn register(
         self,
         store: &mut Store,
+        slot: usize,
         collect: impl Fn(&Flow, Ref, &mut Facts) + Send + Sync + 'static,
         remove: Option<Remove>,
     ) {
         if let Some(sources) = store.get_mut(self.sources) {
             sources.push(Source {
+                slot,
                 collect: Box::new(collect),
                 remove,
             });
@@ -69,9 +72,10 @@ impl Members {
     }
 
     pub(crate) fn refresh(self, flow: &mut Flow<'static>, id: Ref) {
-        let mut facts = Facts::new(RowRef::row(self.key, id));
+        let mut facts = Facts::new(RowRef::row(self.key, id), self.sources.index);
         if let Some(sources) = flow.slot(self.sources) {
             for source in sources {
+                facts.slot = source.slot;
                 (source.collect)(flow, id, &mut facts);
             }
         }

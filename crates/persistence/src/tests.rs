@@ -2,6 +2,7 @@ mod background;
 mod oracle;
 mod order;
 mod order_prefixes;
+mod recovery_blame;
 
 use std::{
     collections::BTreeMap,

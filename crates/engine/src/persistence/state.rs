@@ -1,13 +1,21 @@
 #[cfg(test)]
 mod oracle_tests;
 
-use std::collections::{BTreeMap, HashMap};
+pub(crate) mod locations;
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::PathBuf,
+    sync::Arc,
+};
+
+use locations::{Locations, RecordLocation};
 
 use crate::{sequence::TaggedOrder, wire::Value};
 
 use super::{
-    BlockKind, Change, Collection, LoadError, OrderMembership, Replay, SchemaDescription,
-    check_permutation, storage::state_error,
+    BlockKind, Change, Collection, JournalLocation, LoadError, OrderMembership, Replay,
+    SchemaDescription, check_permutation, storage::state_error,
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -31,7 +39,8 @@ pub struct LoadedState {
     pub last_sequence: u64,
     pub last_trace: crate::TraceId,
     pub committed_now: u64,
-    pub source: Option<super::JournalLocation>,
+    pub source: Option<JournalLocation>,
+    pub(crate) locations: Locations,
 }
 
 impl Replay {
@@ -57,16 +66,16 @@ impl Replay {
             for commit in self.changes {
                 builder.apply_commit(commit.changes)?;
             }
-            builder.finish()
+            Ok::<_, LoadError>(builder)
         };
-        let state = fold().map_err(|error| error.at(self.source.clone()))?;
-        Ok(LoadedState {
-            state,
-            last_sequence: self.last_sequence,
-            last_trace: self.last_trace,
-            committed_now,
-            source: self.source,
-        })
+        fold()
+            .map_err(|error| error.at(self.source.clone()))?
+            .finish_loaded(
+                self.last_sequence,
+                self.last_trace,
+                committed_now,
+                self.source,
+            )
     }
 }
 
@@ -80,8 +89,8 @@ pub struct StateBuilder {
 #[derive(Default)]
 struct ReplayBlock {
     counter: Option<u64>,
-    rows: HashMap<String, Value>,
-    singleton: Option<Option<Value>>,
+    rows: HashMap<String, (Value, Option<RecordLocation>)>,
+    singleton: Option<(Option<Value>, Option<RecordLocation>)>,
     order: Option<TaggedOrder<String>>,
 }
 
@@ -122,22 +131,37 @@ impl StateBuilder {
 
     pub fn apply_snapshot(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
         self.blocks.clear();
-        self.apply(changes, Record::Snapshot)?;
-        #[cfg(test)]
-        oracle_tests::inject(self, Record::Snapshot);
+        self.apply(changes, Record::Snapshot, None)?;
         self.check_orders()
     }
 
     pub fn apply_commit(&mut self, changes: Vec<Change>) -> Result<(), LoadError> {
-        let result = self.apply(changes, Record::Commit);
-        #[cfg(test)]
-        if result.is_ok() {
-            oracle_tests::inject(self, Record::Commit);
-        }
-        result
+        self.apply(changes, Record::Commit, None)
     }
 
-    fn apply(&mut self, changes: Vec<Change>, record: Record) -> Result<(), LoadError> {
+    /// Replays a commit and remembers the frame that wrote each surviving row.
+    pub fn apply_commit_at(
+        &mut self,
+        changes: Vec<Change>,
+        file: &Arc<PathBuf>,
+        offset: u64,
+        sequence: u64,
+    ) -> Result<(), LoadError> {
+        let location = RecordLocation {
+            file: Arc::clone(file),
+            offset,
+            sequence,
+        };
+        self.apply(changes, Record::Commit, Some(&location))
+            .map_err(|error| error.at(Some(location.journal_location())))
+    }
+
+    fn apply(
+        &mut self,
+        changes: Vec<Change>,
+        record: Record,
+        location: Option<&RecordLocation>,
+    ) -> Result<(), LoadError> {
         let mut touched = BTreeMap::new();
         let mut identities = Vec::new();
         for change in changes {
@@ -163,7 +187,7 @@ impl StateBuilder {
                             .track(id.clone(), || block.rows.contains_key(&id));
                     }
                     if let Some(value) = value {
-                        block.rows.insert(id, value);
+                        block.rows.insert(id, (value, location.cloned()));
                     } else {
                         block.rows.remove(&id);
                     }
@@ -180,7 +204,7 @@ impl StateBuilder {
                         };
                         identities.push((name, kind, id.clone()));
                     }
-                    block.singleton = Some(value);
+                    block.singleton = Some((value, location.cloned()));
                 }
                 Change::Order { members, .. }
                     if matches!(record, Record::Snapshot) && sequence(kind) =>
@@ -251,10 +275,35 @@ impl StateBuilder {
                     })?;
             }
         }
+        #[cfg(test)]
+        oracle_tests::inject(self, record);
         Ok(())
     }
 
     pub fn finish(self) -> Result<StoredState, LoadError> {
+        Ok(self.finish_state(None)?.0)
+    }
+
+    /// Finishes replay with its base and per-row write locations.
+    pub fn finish_loaded(
+        self,
+        last_sequence: u64,
+        last_trace: crate::TraceId,
+        committed_now: u64,
+        source: Option<JournalLocation>,
+    ) -> Result<LoadedState, LoadError> {
+        let (state, locations) = self.finish_state(source.as_ref())?;
+        Ok(LoadedState {
+            state,
+            last_sequence,
+            last_trace,
+            committed_now,
+            source,
+            locations,
+        })
+    }
+
+    fn check(&self) -> Result<(), LoadError> {
         for declaration in &self.schema.blocks {
             let name = &declaration.name;
             let block = self.blocks.get(name.as_str());
@@ -270,30 +319,59 @@ impl StateBuilder {
                 declaration.kind,
                 BlockKind::Singleton { required: true }
                     | BlockKind::SingletonSubset { required: true }
-            ) && matches!(block.and_then(|block| block.singleton.as_ref()), Some(None))
+            ) && let Some((None, location)) = block.and_then(|block| block.singleton.as_ref())
             {
-                return Err(state_error(name, "Expected a required singleton row"));
+                return Err(state_error(name, "Expected a required singleton row")
+                    .at(location.as_ref().map(RecordLocation::journal_location)));
             }
         }
-        self.check_orders()?;
-        Ok(StoredState {
+        self.check_orders()
+    }
+
+    fn finish_state(
+        self,
+        source: Option<&JournalLocation>,
+    ) -> Result<(StoredState, Locations), LoadError> {
+        self.check().map_err(|error| match error {
+            LoadError::At { .. } => error,
+            _ => error.at(source.cloned()),
+        })?;
+        let mut locations = Locations::default();
+        let state = StoredState {
             schema: self.schema,
             blocks: self
                 .blocks
                 .into_iter()
                 .map(|(name, block)| {
+                    let mut written = locations::BlockLocations::default();
+                    let rows = block
+                        .rows
+                        .into_iter()
+                        .map(|(id, (value, location))| {
+                            if let Some(location) = location {
+                                written.record(&id, location);
+                            }
+                            (id, value)
+                        })
+                        .collect();
+                    let singleton = block.singleton.map(|(value, location)| {
+                        written.singleton = location;
+                        value
+                    });
+                    locations.insert(&name, written);
                     (
                         name,
                         BlockState {
                             counter: block.counter,
-                            rows: block.rows.into_iter().collect(),
-                            singleton: block.singleton,
+                            rows,
+                            singleton,
                             order: block.order.map(TaggedOrder::into_members),
                         },
                     )
                 })
                 .collect(),
-        })
+        };
+        Ok((state, locations))
     }
 
     fn check_orders(&self) -> Result<(), LoadError> {
@@ -306,8 +384,13 @@ impl StateBuilder {
                     .order
                     .as_ref()
                     .ok_or_else(|| state_error(name, "Missing sequence order"))?;
-                check_permutation(order.iter(), block.rows.keys())
-                    .map_err(|id| bad_order(name, id))?;
+                check_permutation(order.iter(), block.rows.keys()).map_err(|id| {
+                    let location = block
+                        .rows
+                        .get(id)
+                        .and_then(|(_, location)| location.as_ref());
+                    bad_order(name, id).at(location.map(RecordLocation::journal_location))
+                })?;
             }
         }
         Ok(())

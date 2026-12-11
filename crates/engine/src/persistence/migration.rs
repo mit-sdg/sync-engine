@@ -141,7 +141,7 @@ fn apply(
     step: Option<&Step>,
     now: u64,
 ) -> Result<()> {
-    check_after_payloads(state, target)?;
+    check_after_payloads(state, target, |_, error| error)?;
     for old in &state.schema.blocks {
         let Some(new) = target.block(&old.name) else {
             continue;

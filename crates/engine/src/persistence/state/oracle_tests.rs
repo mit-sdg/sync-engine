@@ -267,7 +267,7 @@ fn set_note(state: &mut StateBuilder, note: &str) {
         .get_mut(ITEMS)
         .unwrap()
         .rows
-        .insert(identity(1), item(note).encode(&WireCx::default()));
+        .insert(identity(1), (item(note).encode(&WireCx::default()), None));
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn dropped_plain_subset_membership() {
                     .unwrap()
                     .rows
                     .remove(&identity(1)),
-                Some(Value::Null)
+                Some((Value::Null, None))
             );
         },
         "Example.Items.Selected identity Example.Items~1 (row or membership)",
@@ -348,7 +348,7 @@ fn finished_after_run_stays_pending() {
         move |state| {
             let pending = state.blocks.get_mut("$after.pending").unwrap();
             let id = "$after.pending~1".to_owned();
-            pending.rows.insert(id.clone(), run);
+            pending.rows.insert(id.clone(), (run, None));
             pending
                 .order
                 .as_mut()
@@ -425,7 +425,7 @@ fn pruned_request_key_survives_replay() {
                 .get_mut("$requesting.records")
                 .unwrap()
                 .rows
-                .insert(saved.0, saved.1);
+                .insert(saved.0, (saved.1, None));
         },
         "$requesting.records identity $requesting.records~1 (row or membership)",
     );

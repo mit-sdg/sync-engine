@@ -636,12 +636,14 @@ fn file_startup_preserves_typed_schema_and_promise_failures() {
             panic!("missing typed persistence failure: {fault}");
         };
         assert_eq!(location.file, directory.0.join("log-1"));
-        assert_eq!((location.offset, location.sequence), (0, 1));
+        assert_eq!(location.sequence, 1);
         if incompatible {
+            assert_eq!(location.offset, 0);
             assert!(
                 matches!(error.as_ref(), LoadError::Schema(issues) if issues == &[SchemaIssue::RemovedBlock("Removed.Declaration".into())])
             );
         } else {
+            assert!(location.offset > 0);
             assert!(
                 matches!(error.as_ref(), LoadError::Promises(faults) if faults.iter().any(|fault| fault.kind == FaultKind::Promise(Promise::SetMember)))
             );

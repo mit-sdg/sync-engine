@@ -271,6 +271,28 @@ impl From<JournalError> for LoadError {
 }
 
 impl LoadError {
+    pub(crate) fn promises(
+        mut faults: Vec<(Fault, Option<JournalLocation>)>,
+        base: Option<JournalLocation>,
+    ) -> Self {
+        for (_, location) in &mut faults {
+            if location.is_none() {
+                *location = base.clone();
+            }
+        }
+        let common = faults.first().and_then(|(_, location)| location.clone());
+        if faults.iter().all(|(_, location)| *location == common) {
+            Self::Promises(faults.into_iter().map(|(fault, _)| fault).collect()).at(common)
+        } else {
+            Self::Promises(
+                faults
+                    .into_iter()
+                    .map(|(fault, location)| fault.with_location(location))
+                    .collect(),
+            )
+        }
+    }
+
     pub fn at(self, location: Option<JournalLocation>) -> Self {
         match location {
             Some(location) => Self::At {
