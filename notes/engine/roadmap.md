@@ -65,6 +65,12 @@ engine work applies across apps.
   position first (the tags make "after this member" cheap), sorted value
   indexes only if that isn't enough. A view's `limit` and `offset` shrink the
   answer but still compute every row.
+- A benchmark on the engine's own example app, once the forum and its
+  benchmark have moved out.
+- One performance comparison with the TypeScript Commons, once Commons on
+  the engine replaces it: its `main` becomes a `legacy-typescript` branch,
+  and the forum benchmark harness (`example-apps/forum/bench`, in this
+  repository's history) runs against both. No comparisons after that.
 - Add temporary references when an offline client needs to refer to a member
   before the server creates it.
 - Decide retention policies for growing history. A collection field is part
