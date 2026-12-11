@@ -1,5 +1,10 @@
 # Task: the forum moves to a `rust` branch of the commons repository
 
+**Changed by the lead designer while in progress:** the branch holds only the
+Rust backend, at the repository root. The TypeScript app, frontend, demo,
+benchmark, comparison notes, generated `client.ts`, and Bun CI are left out.
+The sections below are the original brief; where they disagree, this note wins.
+
 The forum app (`example-apps/forum` in sync-engine) is the forum part of
 Commons running on the engine. It moves to its own home: the `rust` branch of
 `mit-sdg/commons`, as the start of Commons on the engine. Later it grows into
