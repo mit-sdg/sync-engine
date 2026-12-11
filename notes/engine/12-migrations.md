@@ -132,7 +132,7 @@ set that has none, mapping fields from the owned row (a profile for each
 account that lacked one, its email copied, the username as display name). The
 existing parameter rows are kept; nothing is allocated.
 
-## A set that becomes a seq (added 2026-12-10)
+## A set that becomes a seq
 
 `m.order_by_identity("Posting.Posts")` turns an owned set into a seq with the
 same row, ordering the existing members by identity, once: identities carry no

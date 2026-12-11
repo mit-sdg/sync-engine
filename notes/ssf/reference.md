@@ -66,6 +66,10 @@ with them. Names in parentheses are the checker's diagnostic kinds.
   declare a new subset. A stage can't be declared as a singleton subset
   (`StageDeclaration`).
 - **A one-value classification** gets a warning (`SingleClassificationValue`).
+- **Optional:** `an optional Outcome that is Upheld or Dismissed` puts a member
+  in at most one stage, and in none until it has an outcome. Use it when
+  "nothing yet" really is nothing; name a waiting stage instead when it has
+  fields of its own or something refers to it.
 - **Optional and unique together:** `an optional unique Medal that is Gold,
   Silver, or Bronze` allows one gold, one silver, one bronze, and no medal for
   everyone else.
@@ -102,6 +106,31 @@ with them. Names in parentheses are the checker's diagnostic kinds.
   so look up before swapping.
 - **Lookups are scoped:** `find_open_by_reporter_and_target` is unique only
   among Open flags, and only when every part of the key is present.
+
+## Relationships and ownership
+
+- **When a relationship gets its own set:** when a member can have any number
+  of them, when something refers to it, when it has stages or an order of its
+  own, or when the same pair can occur twice (a flag filed again after a
+  dismissal). Otherwise its data goes on the parameter's set or inside the
+  owner's row (the proposal, section 6).
+- **The declaring side owns:** whatever a member's declaration contains (its
+  fields, stage fields, and set fields) goes away with it.
+- **References block deletion:** a reference held anywhere else must still
+  point to a member, so deleting a member that something refers to fails at
+  commit until the reference is dealt with.
+- **No automatic cleanup:** it would be behavior nobody wrote down, so an
+  action removes what depends on a member, or refuses. The commit checks are
+  always on, in production too, and cost what the request writes, not how
+  much data exists.
+
+## Time
+
+- **An action reads the current time from the engine:** the time of the
+  request, the same for every action in it, and never earlier than any
+  committed time. There is no second, "real" clock inside a request.
+- **A `Time` input** only when someone chooses it (a due date, when a timer
+  should fire) or to carry an earlier moment into a later request.
 
 ## Identities
 

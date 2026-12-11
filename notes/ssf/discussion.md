@@ -1,103 +1,119 @@
-# SSF: topics for further discussion
+# SSF: topics for discussion
 
-Gathered on 2026-12-10 from the early topic notes (`01-concepts.md` to
-`13-rules-and-derived-values.md`, folded into [introduction.md](introduction.md)
-and [reference.md](reference.md); git history keeps them). Each item is an open
-question, a deferred idea, or an argument worth bringing back. Where I have a
-recommendation, it says so.
+Open questions, ideas the proposal ([introduction.md](introduction.md)) leaves
+out, and arguments worth bringing back. The finer rules are in
+[reference.md](reference.md). Where I have a recommendation, it says so.
 
-## Two gaps in what's built
+## The guiding principle
 
-1. **Sets aren't shuffled in tests.** The early notes promised that "hidden
-   order stays hidden: the test harness shuffles them", but nothing does. Set
-   iteration is deterministic (in identity order), so concept code and tests
-   can quietly depend on creation order, the hidden order the proposal says
-   doesn't exist. *Recommendation:* iterate sets in a shuffled order in test
-   builds, so such a dependency fails a test.
-2. **Tokens are stored as plain text.** The early notes planned a secret value
-   type stored only as a hash and never printed, with a separate rotatable
-   "displayable code" for things like join codes. The forum's `Token` is a
-   credential on the wire but stored as is. *Recommendation:* a secret value
-   type that stores a hash, used by Sessioning.
+1. Keep the language minimal, with a few simple primitives, while making it
+   pleasant to use. Extend a form the language already has before adding a
+   keyword, and avoid arbitrary limits. The language never changes your words:
+   keywords are fixed, and your names are never inflected (which is why there's
+   no pluralizer).
+
+## What `Rule:` lines are for
+
+2. **Their job.** Should `Rule:` lines have one narrow job (a promise about the
+   state that SSF can't express, kept by every action), or go? Both advisors
+   chose the narrow job, with transition rules allowed
+   ([round 35](../advisors/35-rule-lines/)); open with the lead designer.
+3. **No formal subset of `Rule:` lines.** Commons has 270 of them across 55
+   specs. That is the answer when the group asks "why not check rules?".
+4. **Transitions as state.** "A canceled task never reopens" stays with the
+   actions; if transitions keep coming up, they might deserve a form of their
+   own.
+5. **Alloy-style counterexamples** once action specs are formal: the
+   proposal's Alloy comparison invites it.
+
+## Promises SSF could add
+
+The proposal's section 8 lists what SSF leaves to the actions. These are the
+candidates for an extension. *Recommendation:* add one only when real concepts
+keep needing it.
+
+6. **A reference that must share an owner.** In `a set of ReadPositions with a
+   User, a Room, a lastRead Message`, nothing stops the message from belonging
+   to a different room. One of the two most common needs.
+7. **Uniqueness across several stages** of one classification: at most one
+   Held or Confirmed reservation per room and slot. The other common need;
+   related, a count limit on a subset ("at most one Open Window").
+8. **Uniqueness over a whole collection.** `unique members` reads three ways,
+   and adding it later breaks nothing.
+9. **A uniqueness constraint on a derived key** (a key computed from a display
+   value), where the value type's own equality isn't the right key.
+10. **Counts and quorums.** "Approved after two of three approvers sign" is up
+    to an action deciding when to move a request to Approved. Since a stage's
+    fields go away when a member leaves it, signatures that must outlive
+    Pending belong outside that stage.
+11. **Identities for computed things.** The occurrences of a recurring event
+    have no identity until a concept stores them.
+
+## More tempting mistakes
+
+Found in commons; the proposal's section 9 has the main ones.
+
+12. **Order that's only implied.** About 30 commons sets, and seven in the
+    forum, were listed in arrival order without saying so. A set has no order
+    to rely on; if the order matters, it's a `seq`.
+13. **Exactly one of two fields.** `an optional User` and `an optional Group`
+    with "Rule: exactly one" is a classification in disguise: `a Kind that is
+    Personal or Shared`, with `a set of Personal Grants with a User` and `a set
+    of Shared Grants with a Group`.
+14. **A subset-typed field used as a precondition.** `a Review with a Done
+    Task` promises the task stays Done for as long as the review exists, so
+    reopening the task breaks the commit. If you meant "only review done
+    tasks", write `a Task` and let the action refuse.
 
 ## Classifications and choices
 
-3. **Guidance for choices that aren't stages** (advisor round 2, never
-   confirmed): choices that need different inputs become separate actions;
-   choices that can be listed or renamed become a set with identities (`a set
-   of Roles`); outside data is an opaque value type; a member's stage is a
-   classification input. Also proposed: a warning when a classification input
-   (`move(grade, to: Stage)`) can pick a stage whose required fields the action
-   doesn't take as input.
-4. **The alternative for stage fields.** The early notes argued against making
-   actions clear a stage's fields themselves: the fields are part of being in
-   the stage, and every transition would repeat the bookkeeping. The proposal
-   now states the decision; the group may still raise the alternative.
+15. **Guidance for choices that aren't stages** (not yet agreed): choices that
+    need different inputs become separate actions; choices that can be listed
+    or renamed become a set with identities (`a set of Roles`); outside data is
+    an opaque value type; a member's stage is a classification input. Also
+    proposed: a warning when a classification input (`move(grade, to: Stage)`)
+    can pick a stage whose required fields the action doesn't take as input.
+16. **Actions clearing stage fields themselves,** instead of the fields going
+    away with the stage. Against it: the fields are part of being in the stage,
+    and every transition would repeat the bookkeeping.
 
 ## Singletons
 
-5. **Rolling deploys and starting values.** A new process changing a starting
-   value under an old one, or an old process restarting with old values. Now
-   that starting values come from the generated `Initial` and an action can
-   replace them, which wins after a restart?
-6. **A starting state in the spec** ("the window starts Closed"). With no
-   classifications on singletons, re-ask it as "a singleton's starting value
-   written in the spec".
-7. **A count limit on a subset** ("at most one Open Window"), deferred to
-   `Rule:` lines; related to the deferred "uniqueness across several stages".
-8. **A required singleton added in a later version** to an existing store:
-   check that `Initial` or a declared migration fills it.
-
-## Uniqueness
-
-9. **Uniqueness over a whole collection** was dropped because `unique members`
-   reads three ways, and adding it later breaks nothing; the advisors split 2–1
-   (Opus and Astra wanted it). Worth a line in the proposal's "leaving out on
-   purpose" list.
-10. **A uniqueness constraint on a derived key** (a key computed from a display
-    value). Mostly moot now that a value type's own equality decides, but
-    still open for keys that are genuinely derived.
+17. **Rolling deploys and starting values.** A new process changing a starting
+    value under an old one, or an old process restarting with old values:
+    starting values come from the generated `Initial` and an action can replace
+    them, so which wins after a restart?
+18. **A singleton's starting value written in the spec** ("the window starts
+    Closed").
+19. **A required singleton added in a later version** of an existing store:
+    check that `Initial` or a declared migration fills it.
 
 ## Identities and the wire
 
-11. **Temporary references for client-side creation.** The early notes said
-    this "must be settled before the wire protocol is fixed"; request keys
-    deferred it until a real offline client exists. Now that the wire is
-    fixed, does that order still matter?
-12. **Errors print the wire form, never internal counters,** and tests may want
-    symbolic names for members. With in-order wire numbers, the original
-    reason (hiding counts) is gone, but consistency remains.
-13. **Credentials when identities were secret.** The early notes rejected
-    128-bit random identities and a marker that makes a set's identities
-    secret while the wire hid order. Now that it doesn't, a line in the
-    Sessioning discussion would explain why a token is the answer.
+20. **Temporary references for client-side creation,** for an offline client
+    that creates members before the server has seen them. Request keys already
+    make retries safe; this waits for a real offline client.
+21. **Symbolic names for members in tests.** Errors print a member's wire form
+    (`Concept.Set~N`); tests might read better with names.
+22. **A displayable code beside a credential:** a value people can read and
+    share (a join code), rotatable without touching the secret.
 
 ## Sequences and collections
 
-14. **A list without repeats, and fields on seq fields:** still deferred.
-    "Make every seq an ordered set" was rejected (playlists and score histories
-    repeat).
-15. **Why `with` on a set field, and not a `per` keyword:** two `per` fields
+23. **A list without repeats, and fields on seq fields.** The proposal's
+    answer for now is a set with an index field. Not every seq can be an
+    ordered set: playlists and score histories repeat.
+24. **Why `with` on a set field, and not a `per` keyword:** two `per` fields
     would be two independent maps (bread could have a unit for salt but no
-    amount). A good argument the proposal dropped.
-16. **How deep `with` blocks may nest:** "no fixed limit in principle", to be
-    decided when a real concept needs it. What the checker does today isn't
-    written down.
-17. **A pull toward documents.** Deep nesting turns SSF into a document
-    schema; the journal cost of entries inside a row (section 6) is now the
+    amount).
+25. **How deep `with` blocks may nest:** no limit is designed; decide when a
+    real concept needs one.
+26. **A pull toward documents.** Deep nesting turns SSF into a document schema;
+    the journal cost of entries inside a row (proposal, section 6) is the
     concrete reason to keep it shallow.
 
-## Rules and the future
+## Names and types
 
-18. **Alloy-style counterexamples** once action specs are formal: the
-    proposal's Alloy comparison invites it.
-19. **No formal subset of `Rule:` lines.** Considered and rejected; commons has
-    270 `Rule:` lines across 55 specs. The group will ask "why not check
-    rules?", and that number is the answer.
-20. **Same name, same type, across the app.** Values crossing concepts used to
-    match by Rust representation; now they match by name, so two concepts that
-    both say `Content` share a type whether or not they mean the same thing.
-    The group may want to discuss the trade-off.
-21. **Transitions as state.** "A canceled task never reopens" stays with the
-    actions; if transitions keep coming up, they might deserve a form of their
-    own.
+27. **Same name, same type, across the app.** Values crossing concepts match by
+    name, so two concepts that both say `Content` share a type whether or not
+    they mean the same thing. The group may want to discuss the trade-off.

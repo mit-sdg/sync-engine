@@ -341,66 +341,42 @@ About 1,000 to 1,500 lines across `engine` (change sets, snapshots, schema
 descriptions) and `persistence`, plus tests; reviewed until two fresh
 reviewers are happy, as the transport was.
 
-## Order edits (decided 2026-12-08, advisor round 28)
+## Sequence order
 
-Measured on the forum benchmark: a reply's change set averaged 67 KB
-(reactions and bookmarks under 300 bytes) because touching a `seq` set's
-order recorded the whole order, here every `Conversing.Nodes` id. The log
-then filled a 64 MB segment every ~20 s under load, each followed by a
-checkpoint (a 14 MB snapshot, about a 1 s pause for writes).
-
-- **A change set records a `seq`'s order as the flow's committed positional
-  edits,** in the order they happened: `{id, from, to}`, `from` absent for
-  an insert, `to` absent for a removal, `to` an index after removing
-  `from` (as the undo log applies them). No coalescing; edits rolled back
-  to a savepoint are not recorded. Snapshots keep whole orders. Format v5;
-  v4 stores are refused with the recreate message.
-- **The check, at commit before acknowledging and again at replay,** costs
-  O(k) for k touched identities (applying an edit to the order is O(n), as in
-  memory): for each identity touched by a row change
-  or an order edit, its presence in the order starts as its row membership
-  before the change set; an insert must find it absent, a removal or move
-  must find it at exactly `from`, every destination is in bounds; after
-  all edits each such identity is present exactly when its row exists.
-  This also catches a row created or deleted without its order edit, and a
-  duplicate insert. Loading ends with one full check that each order is a
-  permutation of its rows.
-- **Not now:** a whole-order fallback for large edits (no bulk reorder
-  exists), an index from identity to position (a scan is microseconds at
-  forum size), orders kept per parent.
-- **After review (Astra, Opus):** the creation record is the final order as
-  plain inserts; identities in a record are checked against the counters
-  as of that record; a checkpoint's orders are checked at the checkpoint;
-  opening existing history over populated tables is refused.
-- **Next of the same kind, to measure first:** rows whose fields are
-  collections are rewritten whole on every touch; history kept without
-  limit (failed `after` runs, expired sessions) grows every snapshot.
-
-## Order by identity (decided 2026-12-10)
-
-Replaces the positional edits above ([task](tasks/seq-order.md)). Lookups by
-a field or a stage on a `seq` came back in identity order, which matches the
-seq only until a member moves, and finding a position was a scan.
+A change set records a `seq`'s order as edits, never the whole order: with
+the whole order, a reply's change set carried every `Conversing.Nodes` id.
 
 - **In memory, a seq's order is `u64` tags.** Appends leave a gap of 2^32;
-  when a move finds no free tag, the smallest aligned block of tag space under
-  its density threshold is respaced (list labeling after Bender et al. 2002,
-  T = 5/4), so a move costs O(log n) amortized. Lookups on a seq, by a field
-  or a stage, sort their matches by tag.
-- **On disk, edits name members, not positions:** append, move before a
-  member or to the end, remove. Tags never reach disk; snapshots keep the
-  ordered members, and recovery assigns fresh tags. Format v6; earlier
-  formats are refused, with no special message for any of them.
-- **A schema transition commit carries only its checkpoint.** Its changes
-  were a diff across two schemas that recovery never applied and nothing
-  checked; `log`, `dump`, and `verify` show the checkpoint instead.
-- **Recovery keeps the first error it finds.** A later checkpoint doesn't
-  clear an error found while replaying an earlier record; the start stops
-  naming that record. Replay checks each record's identities and order edits;
-  row values and the other promises are checked over the final state, as
-  before (the writer checked every commit before acknowledging it).
-- **Known gap (seq-order review 4):** a promise broken in the final state,
-  such as a required singleton cleared by the last record, is reported at the
-  replay base instead of at the record that broke it. To fix with the next
-  persistence change: remember the last record that touched each row and
-  singleton, and name it.
+  when a move finds no free tag, the smallest aligned block of tag space
+  under its density threshold is respaced (list labeling after Bender et al.
+  2002, T = 5/4), so a move costs O(log n) amortized. Lookups on a seq, by a
+  field or a stage, answer in tag order.
+- **On disk, edits name members:** append, move before a member or to the
+  end, remove, in the order the flow made them; edits rolled back to a
+  savepoint aren't recorded. Tags never reach disk: snapshots and checkpoints
+  keep the ordered members, and recovery assigns fresh tags. The creation
+  record is the final order as plain appends. Format v6; other formats are
+  refused.
+- **The check, at commit before acknowledging and again at replay,** costs
+  O(k) for k touched identities: an identity's presence in the order starts as
+  its row membership before the change set; an append must find it absent, a
+  move or removal present, and a move's anchor present and different from it;
+  after all edits each such identity is present exactly when its row exists.
+  Identities in a record are checked against the counters as of that record,
+  and malformed identities or self-moves are refused when decoding. A
+  checkpoint holds exactly one order per sequence, each a permutation of its
+  rows, and loading ends with that check over every order.
+- **A schema transition commit carries only its checkpoint;** `log`, `dump`,
+  and `verify` show the checkpoint.
+- **Recovery keeps the first error it finds:** a later checkpoint doesn't
+  clear an error found while replaying an earlier record, and the start stops
+  naming that record. Row values and the other promises are checked over the
+  final state (the writer checked every commit before acknowledging it).
+  Opening existing history over populated tables is refused.
+- **Known gap:** a promise broken in the final state, such as a required
+  singleton cleared by the last record, is reported at the replay base instead
+  of at the record that broke it. The fix is to remember the last record that
+  touched each row and singleton, and name it.
+- **To measure first:** rows whose fields are collections are rewritten whole
+  on every touch; history kept without limit (failed `after` runs, expired
+  sessions) grows every snapshot; orders kept per parent.
