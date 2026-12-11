@@ -163,8 +163,8 @@ fn the_ranked_reading_chooses_the_block_tree() {
             &[1, 2, 2, 2],
         ),
         (
-            "tab on a block",
-            &["|\ta set of Items with", tags, code, title],
+            "mixed tabs and spaces on a block",
+            &["|\t a set of Items with", tags, code, title],
             &[1, 2, 3, 2],
         ),
         (

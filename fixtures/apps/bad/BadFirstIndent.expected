@@ -1,4 +1,4 @@
-IndentationUnit 3:1: error: The first instance is indented with 3 spaces.
-  Indent instances with two or four spaces.
-IndentationCharacter 4:1: error: Indentation may contain only spaces.
-  Indent the instance with 2 spaces.
+IndentationCharacter 3:1: error: Indentation contains whitespace other than a space or a tab.
+  Use spaces or tabs for indentation.
+MixedIndentation 5:1: error: This file uses both tabs and spaces for indentation.
+  Use either spaces or tabs consistently throughout the file.

@@ -2,9 +2,10 @@
 
 ## How is a file laid out?
 
-Indentation groups fields under `with` and behavior under a signature.
-Use two or four spaces per level throughout `state`, `actions` and
-`queries`. The first indented syntax line normally sets the width.
+Indentation groups fields under `with` and behavior under a signature. A
+level is any number of spaces or one tab, the same throughout `state`,
+`actions` and `queries`. The first indented syntax line normally sets
+it.
 
 Keep the header, section headings and standalone comments at the left
 margin. Follow the section order below. Any section can be empty.

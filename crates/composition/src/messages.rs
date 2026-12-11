@@ -475,14 +475,12 @@ pub(super) fn row_argument(diagnostic: &mut Diagnostic, field: &str) {
 pub(super) fn indentation(at: Position, problem: IndentationProblem) -> Diagnostic {
     let mut diagnostic = error(Kind::Indentation, at);
     diagnostic.hint = Some(match problem {
-        IndentationProblem::NonSpace(_) => {
-            "Indent with spaces, not tabs or other whitespace.".to_owned()
+        IndentationProblem::Mixed => {
+            "Use either spaces or tabs consistently throughout the file.".to_owned()
         }
-        IndentationProblem::InvalidUnit(_) => {
-            "Use two or four spaces per level throughout the file.".to_owned()
-        }
-        IndentationProblem::NotMultiple(_, unit) => {
-            format!("This file uses {} spaces per level.", unit.spaces())
+        IndentationProblem::InvalidCharacter => "Use spaces or tabs for indentation.".to_owned(),
+        IndentationProblem::NotMultiple { width, .. } => {
+            format!("This file uses {width} spaces per level.")
         }
         IndentationProblem::TooFar(_) => {
             "Move this line back to its body's indentation.".to_owned()

@@ -133,3 +133,16 @@ pub fn classification(declaration: &Declaration) -> (&Field, &[Name]) {
         })
         .expect("a classification")
 }
+
+/// Rewrites the indentation of a two-space fixture.
+pub fn reindent(source: &str, unit: &str) -> String {
+    source
+        .lines()
+        .map(|line| {
+            let content = line.trim_start_matches(' ');
+            let depth = (line.len() - content.len()) / 2;
+            format!("{}{content}", unit.repeat(depth))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}

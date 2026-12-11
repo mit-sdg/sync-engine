@@ -23,12 +23,13 @@ are recognized as body lines with missing indentation. Repeated prose
 sections share a body. State and behavior sections are read occurrence by
 occurrence, so a block ends at a heading.
 
-The indentation unit is two or four ASCII spaces throughout the file.
-Normally the first significant indented line sets the unit. The reader can
-infer it from a following line when the first indent is invalid or a state
-line is missing its indent. Blank and comment-only state lines do not affect
-indentation. Purpose and principle are prose. The reader joins their lines
-into paragraphs and preserves paragraph breaks.
+The indentation unit is any number of ASCII spaces or one tab, the same
+throughout the file. Normally the first significant indented line sets the
+unit; mixing tabs and spaces is an error. The reader can infer it from a
+following line when the first indent is invalid or a state line is missing
+its indent. Blank and comment-only state lines do not affect indentation.
+Purpose and principle are prose. The reader joins their lines into
+paragraphs and preserves paragraph breaks.
 
 `--` starts a comment in parsed text. Inside a purpose or principle paragraph,
 an indented behavior prose line, or text after `Rule:`, it can be part of the

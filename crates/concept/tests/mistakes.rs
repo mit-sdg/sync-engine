@@ -6,15 +6,15 @@ mod mutations;
 
 use std::collections::BTreeSet;
 
-use common::{FIRST_STATE_LINE, concept_files, located, with_state};
+use common::{FIRST_STATE_LINE, concept_files, located, reindent, with_state};
 use concept::{
     Kind, Reading, Severity,
     schema::Schema,
     written::{FieldKind, Member, TopLevel},
 };
 use mutations::{
-    Expectation, Mistake, Mutation, four_spaces, indentation_mistakes, mutations,
-    signature_mutations, state_lines, whole_file_width,
+    Expectation, Mistake, Mutation, indentation_mistakes, mutations, signature_mutations,
+    state_lines,
 };
 
 const SUBSET_STAGE: &[&str] = &[
@@ -175,12 +175,6 @@ fn check_mutation(
                     .iter()
                     .any(|d| d.at.line == *error_line && d.kind == *kind)
         }
-        Expectation::OneIndentationUnit => reading
-            .diagnostics
-            .iter()
-            .filter(|d| d.kind == Kind::IndentationUnit)
-            .map(|d| d.at.line)
-            .eq([*error_line]),
     };
     let schema_changed = expectation.same_schema() && reading.schema.as_ref() != Some(schema);
     let lost = if edits.iter().any(|(_, text)| text.contains('\n')) {
@@ -249,7 +243,7 @@ fn check_concept(
             "subset-stage.concept" | "set-field.concept" | "singleton-set-field.concept"
         )
     {
-        wide = four_spaces(source);
+        wide = reindent(source, "    ");
         wide_control = concept::read(&wide);
         assert!(
             wide_control.diagnostics.is_empty(),
@@ -268,17 +262,6 @@ fn check_concept(
         let concept = control.concept.as_ref().unwrap();
         let state = state_lines(&lines, &concept.state);
         let original_lines = written_lines(control);
-        if unit == 2 {
-            check_mutation(
-                file,
-                &lines,
-                &whole_file_width(&lines, state[0].index),
-                schema,
-                &original_lines,
-                state[0].owner + 1,
-                failures,
-            );
-        }
         let mut junk = Vec::new();
         for (index, line) in state.iter().enumerate() {
             let previous = index.checked_sub(1).and_then(|i| state.get(i));
@@ -289,6 +272,10 @@ fn check_concept(
                 indentation_mistakes(line, previous, following, unit)
             };
             for mutation in cases {
+                // Either a wider indent or a tab can establish a new unit on the first line.
+                if index == 0 && matches!(mutation.kind, Mistake::TooFar | Mistake::Tab) {
+                    continue;
+                }
                 let reading = check_mutation(
                     file,
                     &lines,

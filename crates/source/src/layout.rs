@@ -1,4 +1,4 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, num::NonZeroUsize};
 
 use crate::Position;
 
@@ -15,12 +15,15 @@ impl Line<'_> {
         !self.leading.is_empty()
     }
 
-    /// Counts the leading spaces, or returns `None` for other whitespace.
-    pub fn spaces(&self) -> Option<usize> {
-        self.leading
-            .bytes()
-            .all(|c| c == b' ')
-            .then_some(self.leading.len())
+    /// The unit this line can establish at depth one.
+    pub fn indent_unit(&self) -> Option<IndentUnit> {
+        match self.leading.as_bytes().first()? {
+            b' ' if self.leading.bytes().all(|byte| byte == b' ') => {
+                IndentUnit::from_spaces(self.leading.len())
+            }
+            b'\t' if self.leading.bytes().all(|byte| byte == b'\t') => Some(IndentUnit::Tab),
+            _ => None,
+        }
     }
 
     /// The depth to use even if the indentation is invalid.
@@ -28,8 +31,12 @@ impl Line<'_> {
         if !self.is_indented() {
             return 0;
         }
-        let tabs = self.leading.bytes().filter(|&c| c == b'\t').count();
-        (tabs + (self.leading.chars().count() - tabs) / unit.spaces()).max(1)
+        let tabs = self.leading.bytes().filter(|&byte| byte == b'\t').count();
+        let depth = match unit {
+            IndentUnit::Spaces(width) => tabs + (self.leading.chars().count() - tabs) / width,
+            IndentUnit::Tab => tabs,
+        };
+        depth.max(1)
     }
 
     /// The position at a byte offset into the trimmed text, or its end if invalid.
@@ -56,33 +63,25 @@ pub fn lines(source: &str) -> impl Iterator<Item = Line<'_>> + Clone {
     })
 }
 
-/// The number of spaces in an indentation level.
+/// The indentation used for one level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IndentUnit {
-    Two = 2,
-    Four = 4,
+    Spaces(NonZeroUsize),
+    Tab,
 }
 
 impl IndentUnit {
     pub fn from_spaces(spaces: usize) -> Option<Self> {
-        match spaces {
-            2 => Some(Self::Two),
-            4 => Some(Self::Four),
-            _ => None,
-        }
-    }
-
-    pub fn spaces(self) -> usize {
-        self as usize
+        NonZeroUsize::new(spaces).map(Self::Spaces)
     }
 }
 
 /// An indentation problem, without diagnostic wording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IndentationProblem {
-    NonSpace(IndentUnit),
-    InvalidUnit(usize),
-    NotMultiple(usize, IndentUnit),
+    Mixed,
+    InvalidCharacter,
+    NotMultiple { spaces: usize, width: NonZeroUsize },
     TooFar(usize),
     TooLittle(usize),
 }
@@ -109,7 +108,6 @@ pub struct Indent {
 #[derive(Default)]
 pub struct Indentation {
     unit: Option<IndentUnit>,
-    seen: bool,
 }
 
 impl Indentation {
@@ -118,15 +116,15 @@ impl Indentation {
         self.unit
     }
 
-    /// Recovers a unit before any indented line has been measured.
+    /// Recovers a unit when none has been established.
     pub fn infer_unit(&mut self, infer: impl FnOnce() -> Option<IndentUnit>) {
-        if !self.seen && self.unit.is_none() {
+        if self.unit.is_none() {
             self.unit = infer();
         }
     }
 
-    /// Measures a significant line. The fallback is used only for an invalid
-    /// first indent; without a recovered unit, measurements use two spaces.
+    /// Measures a significant line. The fallback recovers the unit when the
+    /// first indent is invalid and the reader can infer it from another line.
     pub fn measure(
         &mut self,
         line: Line<'_>,
@@ -135,24 +133,37 @@ impl Indentation {
         if !line.is_indented() {
             return Indent::default();
         }
-        let spaces = line.spaces();
-        let first_indent = !std::mem::replace(&mut self.seen, true) && self.unit.is_none();
-        if first_indent {
-            self.unit = spaces.and_then(IndentUnit::from_spaces).or_else(fallback);
-        }
-        let unit = self.unit.unwrap_or(IndentUnit::Two);
-        let problem = match spaces {
-            None => Some(IndentationProblem::NonSpace(unit)),
-            Some(spaces) if first_indent && IndentUnit::from_spaces(spaces).is_none() => {
-                Some(IndentationProblem::InvalidUnit(spaces))
+        let written = line.indent_unit();
+        let established = self.unit;
+        self.infer_unit(|| written.or_else(fallback));
+        let problem = match (written, self.unit) {
+            (None, _)
+                if line
+                    .leading
+                    .bytes()
+                    .any(|byte| !matches!(byte, b' ' | b'\t')) =>
+            {
+                Some(IndentationProblem::InvalidCharacter)
             }
-            Some(spaces) if !spaces.is_multiple_of(unit.spaces()) => {
-                Some(IndentationProblem::NotMultiple(spaces, unit))
+            (None, _)
+            | (Some(IndentUnit::Tab), Some(IndentUnit::Spaces(_)))
+            | (Some(IndentUnit::Spaces(_)), Some(IndentUnit::Tab)) => {
+                Some(IndentationProblem::Mixed)
+            }
+            (Some(IndentUnit::Spaces(spaces)), Some(IndentUnit::Spaces(width)))
+                if !spaces.get().is_multiple_of(width.get()) =>
+            {
+                Some(IndentationProblem::NotMultiple {
+                    spaces: spaces.get(),
+                    width,
+                })
             }
             _ => None,
         };
         Indent {
-            depth: line.recovered_depth(unit),
+            depth: established
+                .or(written)
+                .map_or(1, |unit| line.recovered_depth(unit)),
             problem,
         }
     }

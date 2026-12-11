@@ -7,7 +7,7 @@ principle
     Later lines keep their indentation.
 
 state
-	a set of Items with
+ a set of Items with
         a Title
     a set of Notes
         a Body

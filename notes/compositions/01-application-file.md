@@ -23,12 +23,11 @@ concepts
 ## What the author writes
 
 The application header and concept list live in one file, such as
-`Blog.app`. Write the `app` header and `concepts` heading at the left margin.
-Indent the concept lines by one level of two or four spaces. A separate
-file lets tools read the concept instances and their bindings without
-reading compositions. Compositions refer to instances by
-the names in this list, as in `Topics.add`. See
-[the composition language](02-language.md).
+`Blog.app`. Write the `app` header and `concepts` heading at the left
+margin. Indent the concept lines by one level. A separate file lets
+tools read the concept instances and their bindings without reading
+compositions. Compositions refer to instances by the names in this list,
+as in `Topics.add`. See [the composition language](02-language.md).
 
 Each line names a concept and fills each parameter once in brackets.
 `as` gives the instance a distinct name. Each instance has its own state.

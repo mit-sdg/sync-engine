@@ -14,7 +14,7 @@ pub enum Kind {
     DuplicateSection,
     IndentedSection,
     IndentationCharacter,
-    IndentationUnit,
+    MixedIndentation,
     OddIndentation,
     IndentedTooFar,
     IndentedTooLittle,
@@ -145,23 +145,22 @@ fn indentation(problem: IndentationProblem) -> (Kind, String, String) {
     use Kind as K;
 
     match problem {
-        NonSpace(unit) => (
+        Mixed => (
+            K::MixedIndentation,
+            "This file uses both tabs and spaces for indentation.".into(),
+            "Use either spaces or tabs consistently throughout the file.".into(),
+        ),
+        InvalidCharacter => (
             K::IndentationCharacter,
-            "Indentation may contain only spaces.".into(),
-            format!("Indent the instance with {} spaces.", unit.spaces()),
+            "Indentation contains whitespace other than a space or a tab.".into(),
+            "Use spaces or tabs for indentation.".into(),
         ),
-        InvalidUnit(spaces) => (
-            K::IndentationUnit,
-            format!("The first instance is indented with {spaces} spaces."),
-            "Indent instances with two or four spaces.".into(),
-        ),
-        NotMultiple(spaces, unit) => (
+        NotMultiple { spaces, width } => (
             K::OddIndentation,
             format!(
-                "An indentation of {spaces} spaces is not a multiple of {}.",
-                unit.spaces()
+                "This line is indented by {spaces} spaces, which is not a whole number of levels."
             ),
-            format!("Indent the instance with {} spaces.", unit.spaces()),
+            format!("This file uses {width} spaces per level."),
         ),
         TooFar(_) => (
             K::IndentedTooFar,

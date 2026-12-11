@@ -2,44 +2,97 @@
 
 mod common;
 
-use common::{read_state, with_state};
+use common::{read_state, reindent, with_state};
 use concept::written::{Member, TopLevel};
 
 #[test]
-fn the_first_indented_line_sets_the_width_for_every_section() {
+fn fixtures_read_the_same_with_each_indent_unit() {
+    for source in [
+        include_str!("../../../fixtures/concepts/examples/Posting.concept"),
+        include_str!("../../../fixtures/concepts/examples/Sessioning.concept"),
+    ] {
+        let canonical = concept::read(source);
+        assert!(canonical.diagnostics.is_empty());
+        let schema = canonical.schema.unwrap();
+        for unit in [" ", "   ", "    ", "        ", "\t"] {
+            let reading = concept::read(&reindent(source, unit));
+            assert!(
+                reading.diagnostics.is_empty(),
+                "{unit:?}: {:?}",
+                reading.diagnostics
+            );
+            assert_eq!(reading.schema.as_ref(), Some(&schema), "{unit:?}");
+        }
+    }
+}
+
+#[test]
+fn misaligned_fields_and_classification_continuations_keep_their_schema() {
     let canonical = with_state(&[
         "a set of Items with",
         "  a Title",
         "  a Status that is Draft",
         "    or Published",
     ]);
-    let schema = concept::read(&canonical).schema;
-    let wide = canonical
-        .lines()
-        .map(|line| {
-            format!(
-                "{}{}",
-                " ".repeat(line.len() - line.trim_start().len()),
-                line
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let reading = concept::read(&wide);
-    assert!(reading.diagnostics.is_empty());
-    assert_eq!(reading.schema, schema);
-    let reading =
-        concept::read(&wide.replace("            or Published", "                or Published"));
-    assert_eq!(reading.schema, schema);
-    let reading = concept::read(&wide.replace("        a Title", "      a Title"));
-    assert_eq!(reading.schema, schema);
-    for (source, indent) in [(&canonical, "  "), (&wide, "    ")] {
-        for invalid in [" ", "   ", "     ", "      ", "\t"] {
-            let source = source.replace(&format!("{indent}a set"), &format!("{invalid}a set"));
+    let schema = concept::read(&canonical).schema.unwrap();
+    for unit in ["  ", "   ", "    ", "        ", "\t"] {
+        let source = reindent(&canonical, unit);
+        let wrap = source.replace(
+            &format!("{}or Published", unit.repeat(3)),
+            &format!("{}or Published", unit.repeat(4)),
+        );
+        let field = source.replace(
+            &format!("\n{}a Title", unit.repeat(2)),
+            &format!("\n{unit} a Title"),
+        );
+        for changed in [wrap, field] {
             assert_eq!(
-                concept::read(&source).schema,
-                schema,
-                "{indent:?} to {invalid:?}"
+                concept::read(&changed).schema.as_ref(),
+                Some(&schema),
+                "{unit:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn prose_and_comments_do_not_set_the_indent_unit() {
+    let source = with_state(&["a set of Notes with", "  a Title"])
+        .replace("  Exists for tests.", "\t Exists for tests.")
+        .replace(
+            "\nstate\n",
+            "\nstate\n        -- before the first declaration\n",
+        );
+    let reading = concept::read(&source);
+    assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);
+    assert_eq!(reading.schema.unwrap().sets[0].fields.len(), 1);
+}
+
+#[test]
+fn invalid_first_indents_and_left_margin_openers_keep_their_children() {
+    let canonical = with_state(&["a set of Items with", "  a Title", "a set of Logs"]);
+    let schema = concept::read(&canonical).schema.unwrap();
+    for unit in [" ", "   ", "    ", "        ", "\t"] {
+        let source = reindent(&canonical, unit);
+        for (indent, kind) in [
+            ("\u{a0}", "IndentationCharacter"),
+            (" \t", "MixedIndentation"),
+            ("", "IndentedTooLittle"),
+        ] {
+            let source = source.replace(
+                &format!("\n{unit}a set of Items"),
+                &format!("\n{indent}a set of Items"),
+            );
+            let reading = concept::read(&source);
+            assert_eq!(
+                reading.schema.as_ref(),
+                Some(&schema),
+                "{unit:?} to {indent:?}"
+            );
+            assert_eq!(
+                common::located(&reading),
+                [format!("10:1 {kind}")],
+                "{unit:?} to {indent:?}"
             );
         }
     }
@@ -68,17 +121,27 @@ fn text_outside_a_section_does_not_establish_the_indent_width() {
 }
 
 #[test]
-fn only_the_first_bad_indent_is_reported_as_the_width() {
-    let source =
-        with_state(&[" a set of Notes", " a set of Logs"]).replace("  act ()", "   act ()");
-    assert_eq!(
-        common::located(&concept::read(&source)),
-        [
-            "10:1 IndentationUnit",
-            "11:1 OddIndentation",
-            "14:1 OddIndentation"
-        ]
-    );
+fn indentation_errors_keep_the_established_unit() {
+    let canonical = with_state(&["a set of Notes"]);
+    for (unit, wrong, kind) in [
+        ("   ", "\t", "MixedIndentation"),
+        ("   ", "    ", "OddIndentation"),
+        ("   ", "         ", "IndentedTooFar"),
+        ("\t", " ", "MixedIndentation"),
+        ("\t", "\t ", "MixedIndentation"),
+        ("\t", "\t\t\t", "IndentedTooFar"),
+        ("\t", "\u{a0}", "IndentationCharacter"),
+    ] {
+        let source = reindent(&canonical, unit).replace(
+            &format!("{unit}act ()"),
+            &format!("{wrong}act ()\n{unit}other ()"),
+        );
+        assert_eq!(
+            common::located(&concept::read(&source)),
+            [format!("13:1 {kind}")],
+            "{wrong:?}"
+        );
+    }
 }
 
 #[test]
@@ -124,7 +187,7 @@ fn a_stray_quote_does_not_hide_a_comment_in_ssf() {
 
 #[test]
 fn an_invalid_first_indent_keeps_later_state_lines() {
-    let (state, _) = read_state(&["    a set of Notes", "???", "a set of Logs"]);
+    let (state, _) = read_state(&["\u{a0}a set of Notes", "???", "a set of Logs"]);
     let [
         TopLevel::Declaration(notes),
         TopLevel::Unrecognized(line),

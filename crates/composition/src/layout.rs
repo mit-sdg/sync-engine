@@ -14,6 +14,7 @@ pub(super) struct Line<'a> {
     pub depth: usize,
     pub handler: bool,
     pub too_deep: bool,
+    bad_indent: bool,
     fragments: Vec<(usize, PhysicalLine<'a>)>,
 }
 
@@ -62,20 +63,20 @@ pub(super) fn read<'a>(input: &'a str, diagnostics: &mut Vec<Diagnostic>) -> Vec
             line.append(physical, text);
         } else {
             let handler = suffix == Some(Rule::handler_suffix);
-            let depth = if handler {
-                0
+            let indent = if handler {
+                source::Indent::default()
             } else {
-                let indent = indentation.measure(physical, || None);
-                if let Some(problem) = indent.problem {
-                    diagnostics.push(messages::indentation(physical.position(0), problem));
-                }
-                indent.depth
+                indentation.measure(physical, || None)
             };
+            if let Some(problem) = indent.problem {
+                diagnostics.push(messages::indentation(physical.position(0), problem));
+            }
             lines.push(Line {
                 text: text.to_owned(),
-                depth,
+                depth: indent.depth,
                 handler,
                 too_deep: false,
+                bad_indent: indent.problem.is_some(),
                 fragments: vec![(0, physical)],
             });
         }
@@ -144,6 +145,9 @@ impl Brackets {
 }
 
 pub(super) fn depth_problem(line: &Line<'_>, expected: usize) -> Option<Diagnostic> {
+    if line.bad_indent {
+        return None;
+    }
     let problem = IndentationProblem::between(line.depth, expected)?;
     Some(messages::indentation(line.position(0), problem))
 }

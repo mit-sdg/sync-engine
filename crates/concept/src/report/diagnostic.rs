@@ -2,8 +2,8 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     IndentedFirstLine,
-    TabInIndentation,
-    IndentationUnit,
+    MixedIndentation,
+    IndentationCharacter,
     OddIndentation,
     IndentedTooFar,
     IndentedTooLittle,

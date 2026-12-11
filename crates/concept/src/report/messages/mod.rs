@@ -161,17 +161,17 @@ pub(super) fn diagnostic(at: Position, what: ProblemKind, member_hint: Option<&s
                 hint,
             )
         },
-        TabInIndentation(unit) => error(
-            "This line is indented with a tab or a non-standard space.",
-            indentation_hint(unit),
+        MixedIndentation => error(
+            "This file uses both tabs and spaces for indentation.",
+            "Use either spaces or tabs consistently throughout the file.",
         ),
-        IndentationUnit(spaces) => error(
-            format!("The first indented line has {spaces} spaces."),
-            "Indent the first indented line with two or four spaces.",
+        IndentationCharacter => error(
+            "Indentation contains whitespace other than a space or a tab.",
+            "Use spaces or tabs for indentation.",
         ),
         OddIndentation(spaces, unit) => error(
             format!("This line is indented by {spaces} spaces, which is not a whole number of levels."),
-            indentation_hint(unit),
+            format!("This file uses {unit} spaces per level."),
         ),
         IndentedTooFar(levels) => indentation(levels, "too far", "left"),
         IndentedTooLittle(levels) => indentation(levels, "too little", "right"),
@@ -391,14 +391,6 @@ fn collection_keyword(collection: Collection) -> &'static str {
     match collection {
         Collection::Set => "set",
         Collection::Seq => "seq",
-    }
-}
-
-fn indentation_hint(unit: usize) -> &'static str {
-    if unit == 4 {
-        "Indent with four spaces per level."
-    } else {
-        "Indent with two spaces per level."
     }
 }
 

@@ -29,9 +29,9 @@ for line in lines("app Blog\n  concepts -- concept list\n") {
 1: concepts
 ```
 
-The first indented line sets the width to two or four spaces. The reader
-decides where comments apply and what depth each line should have. Use
-`Strings::DoubleQuoted` where the language allows double-quoted strings.
+The first indented line sets the unit: any number of spaces, or one tab. The
+reader decides where comments apply and what depth each line should have.
+Use `Strings::DoubleQuoted` where the language allows double-quoted strings.
 
 `Diagnostic<Kind>` uses the reader's own kind enum and wording and provides
 shared display formatting. The library takes text and returns data; it does

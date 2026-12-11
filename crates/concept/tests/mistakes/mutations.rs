@@ -25,7 +25,6 @@ pub enum Mistake {
     MissingKeyword,
     BlockToColumnOne,
     UnreadOwnerRepeatedValue,
-    WholeFileWidth,
     SplitWrap,
     DamagedSingular,
 }
@@ -38,7 +37,6 @@ pub enum Expectation {
     Repair,
     Error,
     ErrorsOnEdits(Kind),
-    OneIndentationUnit,
 }
 
 impl Expectation {
@@ -534,34 +532,4 @@ pub fn signature_mutations(lines: &[&str], concept: &Concept, unit: usize) -> Ve
         }
     }
     mutations
-}
-
-pub fn four_spaces(source: &str) -> String {
-    source
-        .lines()
-        .map(|line| reindent(line, 4))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-pub fn whole_file_width(lines: &[&str], first_state: usize) -> Mutation {
-    Mutation {
-        kind: Mistake::WholeFileWidth,
-        edits: lines
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &line)| {
-                let changed = reindent(line, 3);
-                (changed != line).then_some((index, changed))
-            })
-            .collect(),
-        expectation: Expectation::OneIndentationUnit,
-        error_line: first_state + 1,
-    }
-}
-
-fn reindent(line: &str, width: usize) -> String {
-    let content = line.trim_start_matches(' ');
-    let indent = (line.len() - content.len()) * width / 2;
-    format!("{}{content}", " ".repeat(indent))
 }

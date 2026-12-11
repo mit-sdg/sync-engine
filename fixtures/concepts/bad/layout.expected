@@ -3,6 +3,6 @@ IndentedFirstLine 1:1: error: The first line starts at the left margin.
 LineOutsideSection 2:5: error: This indented line comes before any section.
   Put it under `purpose`, `principle`, `state`, `actions`, or `queries`.
 OddIndentation 13:1: error: This line is indented by 3 spaces, which is not a whole number of levels.
-  Indent with two spaces per level.
-TabInIndentation 14:1: error: This line is indented with a tab or a non-standard space.
-  Indent with two spaces per level.
+  This file uses 2 spaces per level.
+MixedIndentation 14:1: error: This file uses both tabs and spaces for indentation.
+  Use either spaces or tabs consistently throughout the file.

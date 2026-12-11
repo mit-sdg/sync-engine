@@ -1,2 +1,2 @@
-IndentationUnit 5:1: error: The first indented line has 5 spaces.
-  Indent the first indented line with two or four spaces.
+MixedIndentation 5:1: error: This file uses both tabs and spaces for indentation.
+  Use either spaces or tabs consistently throughout the file.

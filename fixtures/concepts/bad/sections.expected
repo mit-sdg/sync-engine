@@ -19,6 +19,6 @@ IndentedTooFar 29:1: error: This line is indented 1 level too far.
 IndentedTooFar 31:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
 OddIndentation 33:1: error: This line is indented by 3 spaces, which is not a whole number of levels.
-  Indent with two spaces per level.
-TabInIndentation 34:1: error: This line is indented with a tab or a non-standard space.
-  Indent with two spaces per level.
+  This file uses 2 spaces per level.
+MixedIndentation 34:1: error: This file uses both tabs and spaces for indentation.
+  Use either spaces or tabs consistently throughout the file.

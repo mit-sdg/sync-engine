@@ -1,6 +1,6 @@
 //! Reads the header and the concepts section.
 
-use source::{IndentUnit, Indentation, IndentationProblem, Line, Strings, without_comment};
+use source::{Indentation, IndentationProblem, Line, Strings, without_comment};
 
 use crate::grammar;
 use crate::messages::Problem::*;
@@ -42,7 +42,7 @@ pub(crate) fn read(text: &str, diagnostics: &mut Vec<Diagnostic>) -> App {
     let mut indentation = Indentation::default();
     let mut seen_section = false;
     let mut instances = Vec::new();
-    while let Some((line, text)) = lines.next() {
+    for (line, text) in lines {
         if grammar::is_section(text) {
             if seen_section {
                 diagnostics.push(DuplicateSection.at(line.position(0)));
@@ -53,8 +53,7 @@ pub(crate) fn read(text: &str, diagnostics: &mut Vec<Diagnostic>) -> App {
             continue;
         }
 
-        let indent =
-            indentation.measure(line, || IndentUnit::from_spaces(lines.peek()?.0.spaces()?));
+        let indent = indentation.measure(line, || None);
         if let Some(problem) = indent
             .problem
             .or_else(|| IndentationProblem::between(indent.depth, 1))

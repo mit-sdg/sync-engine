@@ -15,6 +15,61 @@ fn name(text: &str, line: usize, column: usize) -> Name {
 }
 
 #[test]
+fn blog_checks_with_each_indent_unit() {
+    let concepts = blog_concepts();
+    let canonical = read(BLOG, &concepts).app.unwrap();
+    for unit in [" ", "   ", "    ", "        ", "\t"] {
+        let source = BLOG.replace("\n  ", &format!("\n{unit}"));
+        let reading = read(&source, &concepts);
+        assert!(
+            reading.diagnostics.is_empty(),
+            "{unit:?}: {:?}",
+            reading.diagnostics
+        );
+        let mut expected = canonical.clone();
+        let shift = |name: &mut Name| name.at.column = name.at.column - 2 + unit.len();
+        for instance in &mut expected.instances {
+            shift(&mut instance.name);
+            shift(&mut instance.concept);
+            for binding in &mut instance.bindings {
+                shift(&mut binding.parameter);
+                for ty in &mut binding.types {
+                    shift(&mut ty.instance);
+                    shift(&mut ty.member);
+                }
+            }
+        }
+        assert_eq!(reading.app.unwrap(), expected, "{unit:?}");
+    }
+}
+
+#[test]
+fn indentation_errors_keep_the_established_unit() {
+    for (unit, wrong, kind) in [
+        ("   ", "\t", Kind::MixedIndentation),
+        ("   ", "    ", Kind::OddIndentation),
+        ("   ", "         ", Kind::IndentedTooFar),
+        ("\t", " ", Kind::MixedIndentation),
+        ("\t", "\t ", Kind::MixedIndentation),
+        ("\t", "\t\t\t", Kind::IndentedTooFar),
+        ("\t", "\u{a0}", Kind::IndentationCharacter),
+    ] {
+        let source = format!(
+            "app Blog\nconcepts\n{unit}Accounting\n{wrong}Posting [Author = Accounting.User]\n{unit}Publishing [Item = Posting.Post]"
+        );
+        let reading = read(&source, &blog_concepts());
+        assert_eq!(
+            reading.diagnostics.len(),
+            1,
+            "{wrong:?}: {:?}",
+            reading.diagnostics
+        );
+        assert_eq!(reading.diagnostics[0].kind, kind);
+        assert_eq!(reading.diagnostics[0].at, Position { line: 4, column: 1 });
+    }
+}
+
+#[test]
 fn blog_resolves_to_positioned_instances_and_owned_types() {
     let reading = read(BLOG, &blog_concepts());
     assert!(reading.diagnostics.is_empty(), "{:?}", reading.diagnostics);

@@ -39,7 +39,7 @@ queries
 | --- | --- |
 | Header | Write `concept Name` at the left margin. If the concept has parameters, list them in brackets as in `concept Publishing [Item]`. Explain their meaning in the purpose and principle. |
 | Sections | Write `purpose`, `principle`, `state`, `actions`, and `queries` at the left margin, in that order. `queries` may be omitted. |
-| Indentation | Use two or four spaces per level for the parsed sections, consistently within the file. The first indented syntax line sets the width. Tabs and partial levels are errors there. |
+| Indentation | A level is any number of spaces or one tab, the same throughout the file. The first indented syntax line sets it. Mixing tabs and spaces, and partial levels, are errors in the parsed sections. |
 | Comments | In syntax, `--` starts a comment through the end of the line. In prose, including behavior text and the text after `Rule:` or `refuses Code when`, `--` is part of the prose. Use a left-margin `--` line for a standalone comment. |
 | Prose | Purpose and principle are plain text. The reader trims the lines, joins lines in a paragraph with spaces, and keeps paragraph breaks. |
 | Names | Names use letters, marks, decimal digits, and underscores. Type and set names start with an uppercase letter. Field names start with a lowercase letter. |

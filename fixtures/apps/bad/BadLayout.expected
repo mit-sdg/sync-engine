@@ -8,8 +8,8 @@ IndentedTooFar 4:1: error: This instance is indented too far.
   Indent each instance one level under `concepts`.
 IndentedTooLittle 5:1: error: This instance is not indented.
   Indent each instance one level under `concepts`.
-OddIndentation 6:1: error: An indentation of 3 spaces is not a multiple of 2.
-  Indent the instance with 2 spaces.
+OddIndentation 6:1: error: This line is indented by 3 spaces, which is not a whole number of levels.
+  This file uses 2 spaces per level.
 DuplicateSection 7:1: error: The `concepts` section appears more than once.
   List all instances in one `concepts` section.
 MalformedInstance 8:29: error: This line is not a concept instance.

@@ -2,7 +2,7 @@ concept Example
 purpose
 principle
 state
-     a set of Notes
+	 a set of Notes
     a set of Items
 actions
     act ()

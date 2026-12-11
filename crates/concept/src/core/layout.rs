@@ -90,14 +90,15 @@ fn next_indent<'a>(
     mut following: impl Iterator<Item = source::Line<'a>>,
 ) -> Option<IndentUnit> {
     let next = following.find(|line| !parsed_text(line.text).is_empty())?;
-    let width = next.spaces()?;
-    // Treat the next line after an opener as a child, not a sibling.
-    let level = if line.ends_with(" with") && matches!(width, 4 | 8) {
-        width / 2
-    } else {
-        width
-    };
-    IndentUnit::from_spaces(level)
+    let unit = next.indent_unit()?;
+    // An opener at depth one can establish the unit from its child at depth two.
+    if line.ends_with(" with")
+        && let IndentUnit::Spaces(width) = unit
+        && width.get().is_multiple_of(2)
+    {
+        return IndentUnit::from_spaces(width.get() / 2);
+    }
+    Some(unit)
 }
 
 /// Sections in their required order.

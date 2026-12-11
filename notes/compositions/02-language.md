@@ -21,13 +21,13 @@ and parameter bindings. Put composition declarations in `.composition`
 files. The build checks the declarations together and generates Rust.
 Changing a composition requires a rebuild.
 
-Use two or four spaces per indentation level within a file. `--` starts a
-comment outside a string. A line can continue within open parentheses or
-brackets, or on a line that begins with `and`, `or`, or an `otherwise`
-suffix. A request's `at "address"` and a view's or computation's result
-signature can start on continuation lines. These continuations do not
-set indentation. A refusal handler is a separate line attached to the
-preceding step.
+A level of indentation is any number of spaces or one tab, the same
+throughout the file. `--` starts a comment outside a string. A line can
+continue within open parentheses or brackets, or on a line that begins
+with `and`, `or`, or an `otherwise` suffix. A request's `at "address"`
+and a view's or computation's result signature can start on continuation
+lines. These continuations do not set indentation. A refusal handler is
+a separate line attached to the preceding step.
 
 Reaction names start with an uppercase letter. Requests, views, computations,
 constants, and variables start with a lowercase letter. Error codes start

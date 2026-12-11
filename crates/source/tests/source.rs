@@ -19,13 +19,17 @@ fn line_numbers_and_character_columns_survive_trimming() {
 
 #[test]
 fn the_first_indented_line_sets_the_unit() {
-    for unit in [IndentUnit::Two, IndentUnit::Four] {
-        let spaces = " ".repeat(unit.spaces());
-        let source = format!("app Example\n{spaces}concepts\n{spaces}{spaces}Example");
+    for (prefix, unit) in [
+        (" ", IndentUnit::from_spaces(1).unwrap()),
+        ("   ", IndentUnit::from_spaces(3).unwrap()),
+        ("        ", IndentUnit::from_spaces(8).unwrap()),
+        ("\t", IndentUnit::Tab),
+    ] {
+        let source = format!("app Example\n{prefix}concepts\n{prefix}{prefix}Example");
         let mut indentation = Indentation::default();
         for (depth, line) in lines(&source).enumerate() {
             assert_eq!(
-                indentation.measure(line, || None),
+                indentation.measure(line, || panic!("valid indentation needs no fallback")),
                 Indent {
                     depth,
                     problem: None
@@ -37,26 +41,40 @@ fn the_first_indented_line_sets_the_unit() {
 }
 
 #[test]
-fn indentation_problems_keep_recovered_depths() {
-    use IndentationProblem::{InvalidUnit, NonSpace, NotMultiple, TooFar, TooLittle};
-
+fn multiple_tabs_on_the_first_indented_line_keep_their_written_depth() {
     let mut indentation = Indentation::default();
-    let problem_lines = lines("   one\n      two\n\t    three\n\u{a0}four");
-    let expected = [
-        (1, InvalidUnit(3)),
-        (1, NotMultiple(6, IndentUnit::Four)),
-        (2, NonSpace(IndentUnit::Four)),
-        (1, NonSpace(IndentUnit::Four)),
-    ];
-    for (line, (depth, problem)) in problem_lines.zip(expected) {
-        let indent = indentation.measure(line, || Some(IndentUnit::Four));
-        assert_eq!(
-            indent,
-            Indent {
-                depth,
-                problem: Some(problem)
-            }
-        );
+    let first = lines("\t\t\tfirst").next().unwrap();
+    assert_eq!(indentation.measure(first, || None).depth, 3);
+    assert_eq!(indentation.unit(), Some(IndentUnit::Tab));
+}
+
+#[test]
+fn indentation_problems_keep_recovered_depths() {
+    use IndentationProblem::{InvalidCharacter, Mixed, NotMultiple, TooFar, TooLittle};
+
+    let width = 3.try_into().unwrap();
+    for (text, expected) in [
+        (
+            "   one\n       two\n\t   three\n\u{a0}four",
+            [
+                None,
+                Some(NotMultiple { spaces: 7, width }),
+                Some(Mixed),
+                Some(InvalidCharacter),
+            ],
+        ),
+        (
+            "\tone\n\t\ttwo\n\t\t three\n\u{a0}four",
+            [None, None, Some(Mixed), Some(InvalidCharacter)],
+        ),
+    ] {
+        let mut indentation = Indentation::default();
+        for ((line, problem), depth) in lines(text).zip(expected).zip([1, 2, 2, 1]) {
+            assert_eq!(
+                indentation.measure(line, || None),
+                Indent { depth, problem }
+            );
+        }
     }
     assert_eq!(IndentationProblem::between(3, 1), Some(TooFar(2)));
     assert_eq!(IndentationProblem::between(0, 1), Some(TooLittle(1)));

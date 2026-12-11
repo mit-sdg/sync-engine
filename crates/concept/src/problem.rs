@@ -19,10 +19,10 @@ impl ProblemKind {
 impl From<IndentationProblem> for ProblemKind {
     fn from(problem: IndentationProblem) -> Self {
         match problem {
-            IndentationProblem::NonSpace(unit) => Self::TabInIndentation(unit.spaces()),
-            IndentationProblem::InvalidUnit(spaces) => Self::IndentationUnit(spaces),
-            IndentationProblem::NotMultiple(spaces, unit) => {
-                Self::OddIndentation(spaces, unit.spaces())
+            IndentationProblem::Mixed => Self::MixedIndentation,
+            IndentationProblem::InvalidCharacter => Self::IndentationCharacter,
+            IndentationProblem::NotMultiple { spaces, width } => {
+                Self::OddIndentation(spaces, width.get())
             }
             IndentationProblem::TooFar(levels) => Self::IndentedTooFar(levels),
             IndentationProblem::TooLittle(levels) => Self::IndentedTooLittle(levels),
@@ -61,8 +61,8 @@ pub(crate) enum ProblemKind {
     SubsetSingular,
     NamedCollectionSingular,
     IndentedFirstLine(String),
-    TabInIndentation(usize),
-    IndentationUnit(usize),
+    MixedIndentation,
+    IndentationCharacter,
     OddIndentation(usize, usize),
     IndentedTooFar(usize),
     IndentedTooLittle(usize),
