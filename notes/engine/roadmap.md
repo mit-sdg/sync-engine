@@ -49,14 +49,18 @@ engine work applies across apps.
 
 - Design app-wide rules for policies such as sign-in, which a request can
   express in its own body.
-- Design a paging contract for views over large collections. The language
-  supports `limit` and `offset` in views. The forum's feed and thread requests
-  return their collections without page arguments.
+- Page the forum's feeds and inbox in its concept queries (`limit` and an
+  `after` cursor, as the drivers do), with no engine or language change
+  ([task](tasks/forum-paging.md)).
 - Settle what `Rule:` lines are for ([SSF discussion](../ssf/discussion.md),
   item 2), then rewrite the forum's remaining ones to match.
 
 ## Ideas for later
 
+- Engine support for paging only if a measured feed needs it: pages by seq
+  position first (the tags make "after this member" cheap), sorted value
+  indexes only if that isn't enough. A view's `limit` and `offset` shrink the
+  answer but still compute every row.
 - Add temporary references when an offline client needs to refer to a member
   before the server creates it.
 - Decide retention policies for growing history. A collection field is part
