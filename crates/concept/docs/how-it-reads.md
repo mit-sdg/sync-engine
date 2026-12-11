@@ -95,6 +95,8 @@ the line and its children as `Unrecognized` in the written concept.
   Write `optional` before `unique`, each at most once.
 ```
 
+![Three lines, each tried with spelling or case edits, then inserted keywords, then removed words. In a set Notes with, no spelling edit works, and inserting of before Notes does, so the reader keeps a set of Notes with and tries no removals. In a set of of Notes with, removing either of works and both give the same line, so the reader keeps it. In a unique optional Title, removing unique and removing optional both work but mean different things, so the line stays Unrecognized.](images/line-repair.svg)
+
 ### When does a line need an edit?
 
 A line that looks incomplete can continue on the next line. Before
@@ -128,24 +130,10 @@ Does `a Title` mean one title for the whole concept (a singleton) or one
 per note (a field)? The reader tries nearby indentation levels and
 weighs the corrections across the whole `state` section.
 
-```text
-state
-  a set of Notes with
-    an Author
-  a Title
-  unique author and title
-```
+![As written, a Title and unique author and title sit directly under state. There a Title would be a singleton, and the unique line has no collection. As read, both lines move one level deeper into the Notes block, where a Title is a field and the unique line is a key. The move gives one error, IndentedTooLittle at 12:1.](images/indentation.svg)
 
 The key needs a collection. Only `Notes` can hold it, and both fields
 must be in scope.
-
-```text
-state
-  a set of Notes with
-    an Author
-    a Title
-    unique author and title
-```
 
 For consecutive lines that move the same distance in the same direction,
 the reader reports one indentation error at the first line (`a Title`).
@@ -266,8 +254,6 @@ less total distance.
 | Leave both directly under `state` | 2 | `unique` needs a collection. |
 | Move only `unique` under `a Title` | 4 | Move one line (1), give the singleton children without `with` (1) and put a key under it (2). |
 | Move both into `Notes` | 1 | Both move one level to the right in a single run. |
-
-<!-- picture: Compare the three placements of Title and the key. Show which block contains the key and the cost of each placement. -->
 
 A *run* groups consecutive lines with the same change in indentation.
 A child supports its opener's placement, so moving an intact block

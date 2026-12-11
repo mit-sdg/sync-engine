@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="384" viewBox="0 0 860 384" role="img" aria-labelledby="title desc">
+  <title id="title">Repairing a line by one edit</title>
+  <desc id="desc">Three lines, each tried with spelling or case edits, then inserted keywords, then removed words. In a set Notes with, no spelling edit reads, and the seventh insertion, of before Notes, reads, so the reader keeps a set of Notes with and tries no removals. In a set of of Notes with, removing either of reads and gives the same line, so the reader keeps a set of Notes with. In a unique optional Title, removing unique and removing optional both read but mean different things, so the line stays Unrecognized.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .note { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .kept { fill: #0969da }
+    .slip { fill: #bc4c00 }
+    .tried { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .reads { fill: #0969da }
+    .rule { stroke: #d1d9e0 }
+    .strike { stroke: #59636e; stroke-width: 1.5 }
+    .mark { stroke: #0969da; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .note, .muted { fill: #9198a1 }
+      .kept, .reads { fill: #4493f8 }
+      .slip { fill: #f0883e }
+      .tried { stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .strike { stroke: #9198a1 }
+      .mark { stroke: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="383" rx="6"/>
+
+  <!-- The three lines, one word per tspan on a 9 px grid. -->
+  <g class="code">
+    <text y="44"><tspan x="156">a</tspan><tspan x="174">set</tspan><tspan x="210">Notes</tspan><tspan x="264">with</tspan></text>
+    <text y="44"><tspan x="372">a</tspan><tspan x="390">set</tspan><tspan x="426">of</tspan><tspan x="453">of</tspan><tspan x="480">Notes</tspan><tspan x="534">with</tspan></text>
+    <text y="44"><tspan x="600">a</tspan><tspan x="618">unique</tspan><tspan x="681">optional</tspan><tspan x="762">Title</tspan></text>
+  </g>
+
+  <path class="rule" d="M24 60.5H836M24 106.5H836M24 190.5H836M24 290.5H836"/>
+  <g class="label">
+    <text x="24" y="89">spelling or case</text>
+    <text x="24" y="133">insert a keyword</text>
+    <text x="24" y="217">remove a word</text>
+    <text x="24" y="325">result</text>
+  </g>
+
+  <!-- One circle per edit tried, in order. -->
+  <g>
+    <circle class="tried" cx="160" cy="84" r="3.5"/>
+    <circle class="tried" cx="172" cy="84" r="3.5"/>
+    <circle class="tried" cx="184" cy="84" r="3.5"/>
+    <circle class="tried" cx="160" cy="128" r="3.5"/>
+    <circle class="tried" cx="172" cy="128" r="3.5"/>
+    <circle class="tried" cx="184" cy="128" r="3.5"/>
+    <circle class="tried" cx="196" cy="128" r="3.5"/>
+    <circle class="tried" cx="208" cy="128" r="3.5"/>
+    <circle class="tried" cx="220" cy="128" r="3.5"/>
+    <circle class="reads" cx="232" cy="128" r="4.5"/>
+    <circle class="tried" cx="244" cy="128" r="3.5"/>
+    <circle class="tried" cx="256" cy="128" r="3.5"/>
+    <circle class="tried" cx="268" cy="128" r="3.5"/>
+    <circle class="tried" cx="280" cy="128" r="3.5"/>
+    <circle class="tried" cx="292" cy="128" r="3.5"/>
+    <circle class="tried" cx="304" cy="128" r="3.5"/>
+    <circle class="tried" cx="316" cy="128" r="3.5"/>
+    <circle class="tried" cx="328" cy="128" r="3.5"/>
+    <circle class="tried" cx="340" cy="128" r="3.5"/>
+    <circle class="tried" cx="376" cy="84" r="3.5"/>
+    <circle class="tried" cx="388" cy="84" r="3.5"/>
+    <circle class="tried" cx="400" cy="84" r="3.5"/>
+    <circle class="tried" cx="412" cy="84" r="3.5"/>
+    <circle class="tried" cx="424" cy="84" r="3.5"/>
+    <circle class="tried" cx="376" cy="128" r="3.5"/>
+    <circle class="tried" cx="388" cy="128" r="3.5"/>
+    <circle class="tried" cx="400" cy="128" r="3.5"/>
+    <circle class="tried" cx="412" cy="128" r="3.5"/>
+    <circle class="tried" cx="424" cy="128" r="3.5"/>
+    <circle class="tried" cx="436" cy="128" r="3.5"/>
+    <circle class="tried" cx="448" cy="128" r="3.5"/>
+    <circle class="tried" cx="460" cy="128" r="3.5"/>
+    <circle class="tried" cx="472" cy="128" r="3.5"/>
+    <circle class="tried" cx="484" cy="128" r="3.5"/>
+    <circle class="tried" cx="496" cy="128" r="3.5"/>
+    <circle class="tried" cx="508" cy="128" r="3.5"/>
+    <circle class="tried" cx="520" cy="128" r="3.5"/>
+    <circle class="tried" cx="532" cy="128" r="3.5"/>
+    <circle class="tried" cx="544" cy="128" r="3.5"/>
+    <circle class="tried" cx="556" cy="128" r="3.5"/>
+    <circle class="tried" cx="376" cy="144" r="3.5"/>
+    <circle class="tried" cx="388" cy="144" r="3.5"/>
+    <circle class="tried" cx="400" cy="144" r="3.5"/>
+    <circle class="tried" cx="412" cy="144" r="3.5"/>
+    <circle class="tried" cx="424" cy="144" r="3.5"/>
+    <circle class="tried" cx="436" cy="144" r="3.5"/>
+    <circle class="tried" cx="448" cy="144" r="3.5"/>
+    <circle class="tried" cx="460" cy="144" r="3.5"/>
+    <circle class="tried" cx="472" cy="144" r="3.5"/>
+    <circle class="tried" cx="484" cy="144" r="3.5"/>
+    <circle class="tried" cx="376" cy="212" r="3.5"/>
+    <circle class="tried" cx="388" cy="212" r="3.5"/>
+    <circle class="reads" cx="400" cy="212" r="4.5"/>
+    <circle class="reads" cx="412" cy="212" r="4.5"/>
+    <circle class="tried" cx="424" cy="212" r="3.5"/>
+    <circle class="tried" cx="436" cy="212" r="3.5"/>
+    <circle class="tried" cx="604" cy="84" r="3.5"/>
+    <circle class="tried" cx="616" cy="84" r="3.5"/>
+    <circle class="tried" cx="604" cy="128" r="3.5"/>
+    <circle class="tried" cx="616" cy="128" r="3.5"/>
+    <circle class="tried" cx="628" cy="128" r="3.5"/>
+    <circle class="tried" cx="640" cy="128" r="3.5"/>
+    <circle class="tried" cx="652" cy="128" r="3.5"/>
+    <circle class="tried" cx="664" cy="128" r="3.5"/>
+    <circle class="tried" cx="676" cy="128" r="3.5"/>
+    <circle class="tried" cx="688" cy="128" r="3.5"/>
+    <circle class="tried" cx="700" cy="128" r="3.5"/>
+    <circle class="tried" cx="712" cy="128" r="3.5"/>
+    <circle class="tried" cx="724" cy="128" r="3.5"/>
+    <circle class="tried" cx="736" cy="128" r="3.5"/>
+    <circle class="tried" cx="748" cy="128" r="3.5"/>
+    <circle class="tried" cx="760" cy="128" r="3.5"/>
+    <circle class="tried" cx="772" cy="128" r="3.5"/>
+    <circle class="tried" cx="784" cy="128" r="3.5"/>
+    <circle class="tried" cx="604" cy="212" r="3.5"/>
+    <circle class="reads" cx="616" cy="212" r="4.5"/>
+    <circle class="reads" cx="628" cy="212" r="4.5"/>
+    <circle class="tried" cx="640" cy="212" r="3.5"/>
+  </g>
+  <text class="note" x="156" y="217">not tried</text>
+
+  <!-- The edits that read. -->
+  <g class="code">
+    <text y="172"><tspan x="156">a</tspan><tspan x="174">set</tspan><tspan class="kept" x="210">of</tspan><tspan x="237">Notes</tspan><tspan x="291">with</tspan></text>
+    <text y="246"><tspan x="372">a</tspan><tspan x="390">set</tspan><tspan class="muted" x="426">of</tspan><tspan x="453">of</tspan><tspan x="480">Notes</tspan><tspan x="534">with</tspan></text>
+    <text y="270"><tspan x="372">a</tspan><tspan x="390">set</tspan><tspan x="426">of</tspan><tspan class="muted" x="453">of</tspan><tspan x="480">Notes</tspan><tspan x="534">with</tspan></text>
+    <text y="246"><tspan x="600">a</tspan><tspan class="muted" x="618">unique</tspan><tspan x="681">optional</tspan><tspan x="762">Title</tspan></text>
+    <text y="270"><tspan x="600">a</tspan><tspan x="618">unique</tspan><tspan class="muted" x="681">optional</tspan><tspan x="762">Title</tspan></text>
+  </g>
+  <!-- Same meaning, different meanings. -->
+  <text class="code kept" x="358" y="264" text-anchor="middle" font-size="19">=</text>
+  <text class="code slip" x="586" y="264" text-anchor="middle" font-size="19">≠</text>
+  <path class="mark" d="M210 177.5H228"/>
+  <path class="strike" d="M424 241.5H446M451 265.5H473M616 241.5H674M679 265.5H755"/>
+
+  <g class="code">
+    <text class="kept" y="325"><tspan x="156">a</tspan><tspan x="174">set</tspan><tspan x="210">of</tspan><tspan x="237">Notes</tspan><tspan x="291">with</tspan></text>
+    <text class="kept" y="325"><tspan x="372">a</tspan><tspan x="390">set</tspan><tspan x="426">of</tspan><tspan x="453">Notes</tspan><tspan x="507">with</tspan></text>
+    <text class="slip" x="600" y="325">Unrecognized</text>
+  </g>
+
+  <circle class="tried" cx="160" cy="358" r="3.5"/>
+  <text class="note" x="172" y="362">doesn’t read</text>
+  <circle class="reads" cx="276" cy="358" r="4.5"/>
+  <text class="note" x="288" y="362">reads</text>
+</svg>

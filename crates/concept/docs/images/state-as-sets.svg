@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="380" viewBox="0 0 860 380" role="img" aria-labelledby="title desc">
+  <title id="title">The state of Publishing as sets</title>
+  <desc id="desc">The set Notes is split into two stages, Draft Notes and Published Notes, so each note is in exactly one. The plain subset Disclosed Notes holds notes from both stages. The singleton subset Pinned Note marks at most one note. One note has the fields author, title and status; its author is a member of the parameter set Authors, and its status is Published, which places it in Published Notes.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .accent { fill: #0969da }
+    .region { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .divider { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .member { fill: #59636e }
+    .subset { fill: none; stroke: #0969da; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .slot { fill: none; stroke: #0969da; stroke-width: 2 }
+    .link { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .head { fill: #59636e }
+    .halo { paint-order: stroke; stroke: #ffffff; stroke-width: 6px; stroke-linejoin: round }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .accent { fill: #4493f8 }
+      .region { fill: #0d1117; stroke: #656c76 }
+      .divider { stroke: #656c76 }
+      .member, .head { fill: #9198a1 }
+      .subset, .slot { stroke: #4493f8 }
+      .link { stroke: #9198a1 }
+      .halo { stroke: #0d1117 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="379" rx="6"/>
+
+  <!-- Notes, split by status into two stages. -->
+  <text class="code" x="24" y="50">Notes</text>
+  <rect class="region" x="24.5" y="64.5" width="436" height="280" rx="8"/>
+  <path class="divider" d="M242.5 65V344"/>
+  <text class="code" x="40" y="92">Draft Notes</text>
+  <text class="label" x="40" y="112">status is Draft</text>
+  <text class="code" x="258" y="92">Published Notes</text>
+  <text class="label" x="258" y="112">status is Published</text>
+
+  <!-- Plain subset: notes from either stage. -->
+  <rect class="subset" x="166.5" y="206.5" width="170" height="90" rx="20"/>
+  <text class="code accent halo" x="251.5" y="284" text-anchor="middle">Disclosed Notes</text>
+
+  <!-- Singleton subset: at most one note. -->
+  <circle class="slot" cx="290" cy="156" r="12"/>
+  <text class="code accent" x="310" y="161">Pinned Note</text>
+
+  <g class="member">
+    <circle cx="72" cy="160" r="6"/>
+    <circle cx="150" cy="180" r="6"/>
+    <circle cx="90" cy="250" r="6"/>
+    <circle cx="204" cy="236" r="6"/>
+    <circle cx="70" cy="310" r="6"/>
+    <circle cx="290" cy="156" r="6"/>
+    <circle cx="290" cy="236" r="6"/>
+    <circle cx="420" cy="196" r="6"/>
+    <circle cx="410" cy="250" r="6"/>
+    <circle cx="370" cy="318" r="6"/>
+  </g>
+
+  <!-- One note's fields. -->
+  <path class="link" d="M416 250H520"/>
+  <rect class="region" x="520.5" y="196.5" width="196" height="108" rx="4"/>
+  <text class="code" x="536" y="224">author</text>
+  <text class="code" x="536" y="256">title</text>
+  <text class="code muted" x="610" y="256">Title</text>
+  <text class="code" x="536" y="288">status</text>
+  <text class="code" x="610" y="288">Published</text>
+
+  <!-- Authors, supplied by the parameter. -->
+  <text class="code" x="740" y="50">Authors</text>
+  <rect class="region" x="740.5" y="64.5" width="96" height="280" rx="8"/>
+  <text class="label" x="754" y="92">parameter</text>
+  <g class="member">
+    <circle cx="772" cy="150" r="6"/>
+    <circle cx="796" cy="219" r="6"/>
+    <circle cx="770" cy="300" r="6"/>
+  </g>
+  <path class="link" d="M598 219H782"/>
+  <path class="head" d="M789 219L781 214.5V223.5Z"/>
+</svg>

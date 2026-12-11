@@ -109,6 +109,8 @@ Each distinct classification value defines a stage of its set.
 `SubsetKind::Stage` identifies the classification and the field that
 determines membership. Both stages of `Notes` have the same `kind`.
 
+![The set Notes is split into two stages, Draft Notes and Published Notes, so each note is in exactly one. The plain subset Disclosed Notes holds notes from both stages. The singleton subset Pinned Note marks at most one note. One note has the fields author, title and status. Its author is a member of the parameter set Authors. Its status is Published, which puts it in Published Notes.](images/state-as-sets.svg)
+
 ```text
 Stage { classification: "Status", field: "status" }
 ```
@@ -163,8 +165,6 @@ apply within one owner. Two notes can reuse a label.
       a Label
       unique label
 ```
-
-<!-- picture: Show two notes whose tags share a label. Mark the key violation when two tags on the same note share that label. -->
 
 ## Signatures
 

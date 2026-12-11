@@ -11,7 +11,7 @@ and returns a `Reading`. With a readable header, you get two views of the file.
 The reader reports mistakes in `reading.diagnostics` and uses repairs
 to keep checking the rest of the file.
 
-![The reader reports wiht on line 10 and too little indentation on line 13. In the recovered schema, Notes has fields author, title and status, and stages Draft Notes and Published Notes.](docs/images/recovery.svg)
+![Each name in the source connects to what it became in the schema. The parameter Author becomes the set Authors and Notes becomes the set Notes. Author, Title and Status become the fields author, title and status. Draft and Published become the stages Draft Notes and Published Notes. The diagnostics list an UnrecognizedLine error at 10:3 for wiht and an IndentedTooLittle error at 13:1.](docs/images/two-views.svg)
 
 If [two repairs of the same kind](docs/how-it-reads.md#how-does-the-reader-repair-a-line)
 give a line different meanings, the reader reports it as unreadable.

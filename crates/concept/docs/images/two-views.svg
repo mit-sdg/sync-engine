@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="452" viewBox="0 0 860 452" role="img" aria-labelledby="title desc">
+  <title id="title">The two views of Publishing, read with two slips</title>
+  <desc id="desc">Each name in the source connects to what it became in the schema: the parameter Author to the set Authors, Notes to the set Notes, Author, Title and Status to the fields author, title and status, and Draft and Published to the stages Draft Notes and Published Notes. The slips wiht on line 10 and the indentation of line 13 appear as two errors in the diagnostics.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .name { fill: #0969da }
+    .slip { fill: #bc4c00 }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .rule { stroke: #d1d9e0 }
+    .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .ref { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .slip-mark { fill: none; stroke: #bc4c00; stroke-width: 2 }
+    .dot { fill: #0969da }
+    .head { fill: #59636e }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted, .head { fill: #9198a1 }
+      .name, .dot { fill: #4493f8 }
+      .slip { fill: #f0883e }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .link { stroke: #4493f8 }
+      .ref { stroke: #9198a1 }
+      .slip-mark { stroke: #f0883e }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="451" rx="6"/>
+
+  <text class="label" x="80" y="32">reading.concept</text>
+  <text class="label" x="500" y="32">reading.schema</text>
+
+  <!-- Source, one word per tspan on a 9 px grid. -->
+  <g class="code" text-anchor="end">
+    <text class="muted" x="58" y="76">1</text>
+    <text class="muted" x="58" y="104">⋮</text>
+    <text class="muted" x="58" y="132">9</text>
+    <text class="slip" x="58" y="166">10</text>
+    <text class="muted" x="58" y="200">11</text>
+    <text class="muted" x="58" y="234">12</text>
+    <text class="slip" x="58" y="268">13</text>
+  </g>
+  <g class="code">
+    <text y="76"><tspan class="muted" x="80">concept</tspan><tspan x="152">Publishing</tspan><tspan class="muted" x="251">[</tspan><tspan class="name" x="260">Author</tspan><tspan class="muted" x="314">]</tspan></text>
+    <text class="muted" x="80" y="132">state</text>
+    <text y="166"><tspan class="muted" x="98">a</tspan><tspan class="muted" x="116">set</tspan><tspan class="muted" x="152">of</tspan><tspan class="name" x="179">Notes</tspan><tspan class="slip" x="233">wiht</tspan></text>
+    <text y="200"><tspan class="muted" x="116">an</tspan><tspan class="name" x="143">Author</tspan></text>
+    <text y="234"><tspan class="muted" x="116">a</tspan><tspan class="name" x="134">Title</tspan></text>
+    <text y="268"><tspan class="muted" x="98">a</tspan><tspan class="name" x="116">Status</tspan><tspan class="muted" x="179">that</tspan><tspan class="muted" x="224">is</tspan><tspan class="name" x="251">Draft</tspan><tspan class="muted" x="305">or</tspan><tspan class="name" x="332">Published</tspan></text>
+  </g>
+  <!-- Line 13 belongs one level deeper. -->
+  <path class="slip-mark" d="M80 263H94 M89 258.5L94 263L89 267.5"/>
+
+  <!-- Name to schema entry. -->
+  <path class="link" d="M330 71H500"/>
+  <path class="link" d="M201.5 172V178Q201.5 184 207.5 184H456Q474 184 478 172Q482 161 496 161H500"/>
+  <path class="link" d="M203 195H500"/>
+  <path class="link" d="M185 229H500"/>
+  <path class="link" d="M143 254V252Q143 246 149 246H456Q474 246 478 255Q482 263 496 263H500"/>
+  <path class="link" d="M372.5 274V286Q372.5 292 378.5 292H730Q736 292 736 298V316"/>
+  <path class="link" d="M273.5 274V294Q273.5 300 279.5 300H564Q570 300 570 306V316"/>
+  <g class="dot">
+    <circle cx="330" cy="71" r="2.5"/>
+    <circle cx="201.5" cy="172" r="2.5"/>
+    <circle cx="203" cy="195" r="2.5"/>
+    <circle cx="185" cy="229" r="2.5"/>
+    <circle cx="143" cy="254" r="2.5"/>
+    <circle cx="372.5" cy="274" r="2.5"/>
+    <circle cx="273.5" cy="274" r="2.5"/>
+  </g>
+
+  <!-- Schema. -->
+  <rect class="card" x="500.5" y="53.5" width="320" height="35" rx="4"/>
+  <text class="code" x="516" y="76">Authors</text>
+  <text class="label" x="806" y="76" text-anchor="end">parameter set</text>
+
+  <rect class="card" x="500.5" y="142.5" width="320" height="141" rx="4"/>
+  <path class="rule" d="M501 178.5H820"/>
+  <text class="code" x="516" y="166">Notes</text>
+  <text class="label" x="806" y="166" text-anchor="end">set</text>
+  <text class="code" x="516" y="200">author</text>
+  <text class="code" x="516" y="234">title</text>
+  <text class="code muted" x="624" y="234">Title</text>
+  <text class="code" x="516" y="268">status</text>
+  <text class="code muted" x="624" y="268">Status</text>
+  <!-- author refers to a member of Authors. -->
+  <path class="ref" d="M821 195H834Q840 195 840 189V77Q840 71 834 71H828"/>
+  <path class="head" d="M822 71L830 66.5V75.5Z"/>
+
+  <rect class="card" x="500.5" y="316.5" width="140" height="35" rx="4"/>
+  <text class="code" x="570" y="339" text-anchor="middle">Draft Notes</text>
+  <rect class="card" x="652.5" y="316.5" width="168" height="35" rx="4"/>
+  <text class="code" x="736" y="339" text-anchor="middle">Published Notes</text>
+
+  <!-- Diagnostics. -->
+  <path class="rule" d="M24 380.5H836"/>
+  <text class="label" x="80" y="412">reading.diagnostics</text>
+  <text class="code" y="412"><tspan class="slip" x="260">10:3</tspan><tspan class="muted" x="314">error</tspan><tspan x="377">UnrecognizedLine</tspan></text>
+  <text class="code" y="436"><tspan class="slip" x="260">13:1</tspan><tspan class="muted" x="314">error</tspan><tspan x="377">IndentedTooLittle</tspan></text>
+</svg>

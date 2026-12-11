@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="320" viewBox="0 0 860 320" role="img" aria-labelledby="title desc">
+  <title id="title">Fixing the indentation of two state lines</title>
+  <desc id="desc">As written, a Title and unique author and title sit directly under state, where a Title would be a singleton and the unique line has no collection. As read, both lines move one level deeper into the Notes block, where a Title is a field and the unique line is a key. The move gives one error, at line 12.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .note { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .slip { fill: #bc4c00 }
+    .kept { fill: #0969da }
+    .edge { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .edge-slip { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
+    .edge-kept { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .rule { stroke: #d1d9e0 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .note, .muted { fill: #9198a1 }
+      .slip { fill: #f0883e }
+      .kept { fill: #4493f8 }
+      .edge { stroke: #656c76 }
+      .edge-slip { stroke: #f0883e }
+      .edge-kept { stroke: #4493f8 }
+      .rule { stroke: #3d444d }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="319" rx="6"/>
+
+  <text class="label" x="72" y="36">as written</text>
+  <text class="label" x="514" y="36">as read</text>
+
+  <!-- As written. -->
+  <g class="code" text-anchor="end">
+    <text class="muted" x="52" y="80">9</text>
+    <text class="muted" x="52" y="116">10</text>
+    <text class="muted" x="52" y="152">11</text>
+    <text class="slip" x="52" y="188">12</text>
+    <text class="muted" x="52" y="224">13</text>
+  </g>
+  <path class="edge" d="M78 86V111M78 111H94M104 122V147H120"/>
+  <path class="edge-slip" d="M78 111V219M78 183H94M78 219H94"/>
+  <g class="code">
+    <text class="muted" x="72" y="80">state</text>
+    <text x="98" y="116">a set of Notes with</text>
+    <text x="124" y="152">an Author</text>
+    <text class="slip" x="98" y="188">a Title</text>
+    <text class="slip" x="98" y="224">unique author and title</text>
+  </g>
+  <text class="note" x="174" y="188">singleton</text>
+  <text class="note" x="320" y="224">needs a collection</text>
+
+  <!-- As read. -->
+  <g class="code" text-anchor="end">
+    <text class="muted" x="494" y="80">9</text>
+    <text class="muted" x="494" y="116">10</text>
+    <text class="muted" x="494" y="152">11</text>
+    <text class="muted" x="494" y="188">12</text>
+    <text class="muted" x="494" y="224">13</text>
+  </g>
+  <path class="edge" d="M520 86V111H536M546 122V147M546 147H562"/>
+  <path class="edge-kept" d="M546 147V219M546 183H562M546 219H562"/>
+  <g class="code">
+    <text class="muted" x="514" y="80">state</text>
+    <text x="540" y="116">a set of Notes with</text>
+    <text x="566" y="152">an Author</text>
+    <text class="kept" x="566" y="188">a Title</text>
+    <text class="kept" x="566" y="224">unique author and title</text>
+  </g>
+  <text class="note" x="642" y="188">field</text>
+  <text class="note" x="788" y="224">key</text>
+
+  <!-- One error for the two lines that moved together. -->
+  <path class="rule" d="M24 256.5H836"/>
+  <text class="label" x="72" y="292">reading.diagnostics</text>
+  <text class="code" y="292"><tspan class="slip" x="252">12:1</tspan><tspan class="muted" x="306">error</tspan><tspan x="369">IndentedTooLittle</tspan></text>
+</svg>
