@@ -52,6 +52,11 @@ engine work applies across apps.
   express in its own body.
 - Settle what `Rule:` lines are for ([SSF discussion](../ssf/discussion.md),
   item 2), then rewrite the forum's remaining ones to match.
+- Set up CI: a GitHub workflow using `cargo-nextest` (test binaries run in
+  parallel), a fast job on every push (fmt, clippy with `-D warnings`, docs,
+  tests) and a slow job nightly or before merging (the ignored soak tests:
+  the 300-kill crash run and the full replays), with the build directory
+  cached.
 
 ## Ideas for later
 
