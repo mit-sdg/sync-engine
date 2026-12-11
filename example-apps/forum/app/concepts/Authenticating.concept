@@ -33,8 +33,8 @@ actions
     refuses PasswordInvalidLength when the replacement password isn't 8 to 128 characters
 
 queries
-  getUsername(User) : optional (Username)
-    Answers the user's username if the user exists.
+  getUsername(User) : (Username)
+    Answers the user's username.
 
   getByUsername(Username) : optional (User)
     Answers the user with the username, or no row if there is none.

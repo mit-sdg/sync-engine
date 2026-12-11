@@ -72,9 +72,7 @@ fn register_stores_username_and_a_salted_verifier_but_no_password() {
     let other = accounts.add("other");
     accounts.ask(|auth, read| {
         assert_eq!(
-            auth.get_username(read, read.users().get(user).unwrap())
-                .unwrap()
-                .0,
+            auth.get_username(read, read.users().get(user).unwrap()).0,
             "nadia"
         );
         assert_eq!(

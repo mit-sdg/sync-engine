@@ -111,8 +111,8 @@ impl Queries for Conversing {
         *node.parent()
     }
 
-    fn get_item(&self, _: &ReadTx<'_>, node: NodeView<'_>) -> Option<Item> {
-        Some(*node.item())
+    fn get_item(&self, _: &ReadTx<'_>, node: NodeView<'_>) -> Item {
+        *node.item()
     }
 
     fn has_children(&self, tx: &ReadTx<'_>, node: NodeView<'_>) -> Boolean {

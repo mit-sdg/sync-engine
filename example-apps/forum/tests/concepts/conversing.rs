@@ -36,7 +36,7 @@ fn start_and_reply_place_items_with_their_parent_and_depth() {
         assert_eq!(Conversing.get_node_by_item(&read, unplaced), None);
         assert_eq!(
             Conversing.get_item(&read, read.nodes().get(root.node).unwrap()),
-            Some(question)
+            question
         );
         assert_eq!(
             Conversing.parent_of(&read, read.nodes().get(root.node).unwrap()),

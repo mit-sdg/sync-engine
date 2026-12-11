@@ -173,11 +173,11 @@ impl Queries for Mailing {
             .min()
     }
 
-    fn get_status(&self, _: &ReadTx<'_>, message: MessageView<'_>) -> Option<Option<Time>> {
-        Some(match message.stage() {
+    fn get_status(&self, _: &ReadTx<'_>, message: MessageView<'_>) -> Option<Time> {
+        match message.stage() {
             MessageStage::Sent { sent_at } => Some(*sent_at),
             _ => None,
-        })
+        }
     }
 }
 

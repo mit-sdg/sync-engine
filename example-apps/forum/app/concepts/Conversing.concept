@@ -44,7 +44,7 @@ queries
     follow their order in Nodes.
 
   getRoot(Conversation) : optional (Item)
-    Answers the conversation's root item, or no row when the conversation does not exist.
+    Answers the conversation's root item, or no row if its root node is absent.
 
   getConversation(Node) : optional (Conversation)
     Answers the conversation containing the node.
@@ -55,7 +55,7 @@ queries
   parentOf(Node) : optional (parent: Node)
     Answers the parent, or no row for a root or unknown node.
 
-  getItem(Node) : optional (Item)
+  getItem(Node) : (Item)
     Answers the item placed by the node.
 
   hasChildren(Node) : (present: Boolean)

@@ -199,9 +199,7 @@ fn ensure_preserves_existing_details_and_creates_only_when_the_name_is_new() {
     assert_ne!(new, first);
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        let detail = Categorizing
-            .get_category_detail(&read, read.categories().get(first).unwrap())
-            .unwrap();
+        let detail = Categorizing.get_category_detail(&read, read.categories().get(first).unwrap());
         assert_eq!(
             (detail.name, detail.description),
             (name("Homework"), description("original"))
@@ -239,9 +237,8 @@ fn rename_keeps_items_and_refuses_a_name_another_category_holds() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        let detail = Categorizing
-            .get_category_detail(&read, read.categories().get(homework).unwrap())
-            .unwrap();
+        let detail =
+            Categorizing.get_category_detail(&read, read.categories().get(homework).unwrap());
         assert_eq!(
             (detail.name, detail.description),
             (name("Practice"), description("original"))

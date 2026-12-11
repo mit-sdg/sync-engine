@@ -53,7 +53,7 @@ request logout(session) at "/auth/logout"
 
 request me(session) at "/auth/me"
   user = activeUser(session) otherwise Unauthorized
-  username = Authenticating.getUsername(user) otherwise UserNotFound
+  username = Authenticating.getUsername(user)
   profile = Profiling.getProfile(user) otherwise ProfileNotFound
   email = Profiling.getProfileFields(user).email otherwise ProfileNotFound
   answer (user, username, email, profile)

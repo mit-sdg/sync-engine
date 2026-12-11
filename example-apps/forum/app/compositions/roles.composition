@@ -38,7 +38,7 @@ request roleCan(user, context, capability) at "/roles/can"
   answer (allowed: Roling.hasCapability(user, context, capability))
 
 request roleGet(role) at "/roles/get"
-  detail = Roling.getRoleDetail(role) otherwise RoleNotFound
+  detail = Roling.getRoleDetail(role)
   answer (detail.name, detail.capabilities)
 
 request roleList() at "/roles/list"

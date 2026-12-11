@@ -1494,7 +1494,7 @@ const routes = {
   },
   ["/users/resolve"]: {
     path: "/api/users/resolve",
-    errors: { ["BadInput"]: 400, ["NotFound"]: 404 },
+    errors: { ["BadInput"]: 400 },
     answer: ["row", [["user", ["nullable", ["identity", ["Authenticating.Users"]]]], ["username", "text"]]],
   },
   ["/reactions/add"]: {

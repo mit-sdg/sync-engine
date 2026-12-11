@@ -81,7 +81,7 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
         );
         assert_eq!(
             Mailing.get_status(&read, read.messages().get(first).unwrap()),
-            Some(None)
+            None
         );
         first
     });
@@ -97,7 +97,7 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
         );
         assert_eq!(
             Mailing.get_status(&read, read.messages().get(first).unwrap()),
-            Some(Some(Time(8)))
+            Some(Time(8))
         );
     });
     run(&mut store, 9, |flow| {
@@ -124,7 +124,7 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
         assert_eq!(row.html(), &Html("<p>latest</p>".into()));
         assert_eq!(
             Mailing.get_status(&read, read.messages().get(first).unwrap()),
-            Some(None)
+            None
         );
     });
 }
@@ -221,7 +221,7 @@ fn pending_orders_by_enqueue_time_then_seq_order_across_pages() {
         let read = state.read_tx(flow).unwrap();
         assert_eq!(
             Mailing.get_status(&read, read.messages().get(second).unwrap()),
-            Some(Some(Time(10)))
+            Some(Time(10))
         );
         assert_eq!(
             Mailing.get_pending(
@@ -266,7 +266,7 @@ fn invalid_enqueue_does_not_replace_a_message() {
         let first = read.messages().find_by_key(&key).unwrap();
         assert_eq!(
             Mailing.get_status(&read, read.messages().get(first).unwrap()),
-            Some(Some(Time(8)))
+            Some(Time(8))
         );
     });
 }
@@ -360,7 +360,7 @@ fn acceptance_from_an_earlier_attempt_finishes_the_current_attempt() {
         let read = state.read_tx(flow).unwrap();
         assert_eq!(
             Mailing.get_status(&read, read.messages().get(message).unwrap()),
-            Some(Some(Time(60_010)))
+            Some(Time(60_010))
         );
     });
 }

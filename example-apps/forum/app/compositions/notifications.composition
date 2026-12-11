@@ -17,6 +17,7 @@ view notificationOpening(conversation) : optional (content)
 view notificationMailPost(post) : optional (content, username, optional displayName)
   entry = Posting.getPost(post)
   content = entry.content
+  entry.author in Authenticating.Users
   username = Authenticating.getUsername(entry.author)
   displayName = Profiling.getProfileFields(entry.author).displayName otherwise none
 
@@ -42,6 +43,7 @@ reaction NotificationQueuesEmail
       on MailRecipientInvalid: ignore
 
 view isNotMentionedIn(user, post)
+  user in Authenticating.Users
   username = Authenticating.getUsername(user)
   not (mentionHandle(username) in Posting.getMentions(post))
 
@@ -54,6 +56,7 @@ view otherUsersMentionedIn(post) : many (user)
 reaction ReplyNotifiesParentAuthor
   when Conversing.reply(item, parent)
   where
+    parent in Conversing.Nodes
     parentItem = Conversing.getItem(parent)
     parentAuthor = Posting.getPost(parentItem).author
     replyAuthor = Posting.getPost(item).author
@@ -80,6 +83,7 @@ reaction RootMentionsNotify
 reaction ReplyMentionsNotify
   when Conversing.reply(item, parent)
   where
+    parent in Conversing.Nodes
     parentItem = Conversing.getItem(parent)
     parentAuthor = Posting.getPost(parentItem).author
     each mentioned in otherUsersMentionedIn(item)
@@ -115,6 +119,7 @@ view theNotificationsOf(user) : many (notification, kind, subject, optional link
 
 view theNotificationPresentationOf(item) : optional (post, actor)
   post = thePostSummaryOf(item)
+  post.author in Authenticating.Users
   username = Authenticating.getUsername(post.author)
   actor : (user, username, optional displayName, optional avatar)
     user = post.author

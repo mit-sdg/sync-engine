@@ -74,8 +74,8 @@ impl Actions for Authenticating {
 }
 
 impl Queries for Authenticating {
-    fn get_username(&self, _: &ReadTx<'_>, user: UserView<'_>) -> Option<Username> {
-        Some(user.username().clone())
+    fn get_username(&self, _: &ReadTx<'_>, user: UserView<'_>) -> Username {
+        user.username().clone()
     }
 
     fn get_by_username(&self, tx: &ReadTx<'_>, username: Username) -> Option<UserId> {

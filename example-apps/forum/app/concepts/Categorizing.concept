@@ -48,8 +48,8 @@ queries
   getCategory(Item) : optional (Category, Name, Description)
     Answers the item's category with its name and description, or no row when uncategorized.
 
-  getCategoryDetail(Category) : optional (Name, Description)
-    Answers the category's name and description, or no row when unknown.
+  getCategoryDetail(Category) : (Name, Description)
+    Answers the category's name and description.
 
   getHome(Item) : optional (Home)
     Answers the same category, name, and description as getCategory, nested under home.

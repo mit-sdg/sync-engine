@@ -82,14 +82,10 @@ fn define_and_ensure_keep_existing_capabilities_and_definition_order() {
                 .get_role_by_name(&read, name("opaque-role"))
                 .is_none()
         );
-        let detail = Roling
-            .get_role_detail(&read, read.roles().get(first).unwrap())
-            .unwrap();
+        let detail = Roling.get_role_detail(&read, read.roles().get(first).unwrap());
         assert_eq!(detail.name, name("instructor"));
         assert_eq!(detail.capabilities, capabilities(["grade"]));
-        let detail = Roling
-            .get_role_detail(&read, read.roles().get(next).unwrap())
-            .unwrap();
+        let detail = Roling.get_role_detail(&read, read.roles().get(next).unwrap());
         assert_eq!(detail.name, name("assistant"));
         assert_eq!(
             detail.capabilities,

@@ -213,11 +213,11 @@ impl Queries for Roling {
         tx.roles().find_by_name(&name)
     }
 
-    fn get_role_detail(&self, _: &ReadTx<'_>, role: RoleView<'_>) -> Option<GetRoleDetailRow> {
-        Some(GetRoleDetailRow {
+    fn get_role_detail(&self, _: &ReadTx<'_>, role: RoleView<'_>) -> GetRoleDetailRow {
+        GetRoleDetailRow {
             name: role.name().clone(),
             capabilities: role.capabilities().iter().cloned().collect(),
-        })
+        }
     }
 
     fn list_roles(&self, tx: &ReadTx<'_>) -> Vec<ListRolesRow> {

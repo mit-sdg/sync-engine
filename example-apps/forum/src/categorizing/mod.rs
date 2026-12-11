@@ -94,11 +94,11 @@ impl Queries for Categorizing {
         &self,
         _: &ReadTx<'_>,
         category: CategoryView<'_>,
-    ) -> Option<GetCategoryDetailRow> {
-        Some(GetCategoryDetailRow {
+    ) -> GetCategoryDetailRow {
+        GetCategoryDetailRow {
             name: category.name().clone(),
             description: category.description().clone(),
-        })
+        }
     }
 
     fn get_home(&self, tx: &ReadTx<'_>, item: Item) -> Option<Home> {

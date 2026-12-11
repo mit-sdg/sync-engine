@@ -71,8 +71,8 @@ queries
   getRoleByName(Name) : optional (Role)
     Answers the role with the exact name, or no row if unknown.
 
-  getRoleDetail(Role) : optional (Name, capabilities: seq of Capability)
-    Answers the role's name and capabilities, or no row if unknown.
+  getRoleDetail(Role) : (Name, capabilities: seq of Capability)
+    Answers the role's name and capabilities.
 
   listRoles() : many (Role, Name, capabilities: seq of Capability)
     Answers every role in definition order.

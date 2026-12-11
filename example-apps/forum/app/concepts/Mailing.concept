@@ -67,6 +67,5 @@ queries
   nextAttempt() : optional (retryAt: Time)
     Answers the earliest time a message can be claimed.
 
-  getStatus(Message) : optional (sentAt: optional Time)
+  getStatus(Message) : (sentAt: optional Time)
     Answers the message's sent time, or an empty sentAt while pending.
-    Answers no row when the message does not exist.

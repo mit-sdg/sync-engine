@@ -41,6 +41,7 @@ request searchUsers(session, query: Profiling.DisplayName) at "/users/search"
 
 view theUserSearch(query) : many (user, username, profile)
   each user in Profiling.searchDisplayNames(query)
+  user in Authenticating.Users
   username = Authenticating.getUsername(user)
   profile = theProfileFaceOf(user)
 
@@ -48,7 +49,7 @@ computation userReference(ref: Authenticating.Username) : (users: seq of Authent
 
 request resolvePublicUser(ref) at "/users/resolve"
   if user = first(userReference(ref)) where user in Authenticating.Users
-    username = Authenticating.getUsername(user) otherwise NotFound
+    username = Authenticating.getUsername(user)
     answer (user, username)
   user = Authenticating.getByUsername(username: ref) otherwise none
   answer (user, username: ref)
