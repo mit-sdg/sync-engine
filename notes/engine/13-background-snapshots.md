@@ -1,116 +1,73 @@
-# Snapshots that don't stop writes
+# Background snapshots
 
-Decided 2026-12-10 with the advisory board (round 33), for the lead
-designer to comment on.
+The forum builds snapshots from closed log segments. It uses recovery's
+replay path, so a snapshot covers the same stored state that a restart
+can rebuild. Requests wait for journal durability. The checkpointer can
+build and publish a snapshot while requests continue.
 
-## The problem
+## From rollover to snapshot
 
-A snapshot is written once per 64 MB of log or once a day, synchronously
-between flows: the writer stops, encodes the whole state, writes and syncs
-it, and continues. Every write waits: 124 ms for a million-row store, and
-about 1 s for a 14 MB forum snapshot under load.
+1. At a durability boundary, the writer publishes a new log segment with
+   a synced header and syncs the directory. The forum rolls over when
+   the active segment reaches 64,000,000 bytes by default, or when its
+   earliest commit time is a day old. An explicit checkpoint can request a
+   rollover at the current durable sequence.
+2. The writer hands the closed segment's end sequence to the
+   checkpointer. If the mailbox is busy, the writer keeps the target and
+   tries again at a later boundary. One build runs at a time, and a newer
+   target can take the place of a waiting build.
+3. The checkpointer loads a usable snapshot and replays closed segments
+   through the target sequence. The next active segment starts after
+   that sequence. For the forum, the rebuild callback restores a private
+   store and checks its promises without running application flows.
+4. The checkpointer syncs a staging file, publishes it as `snap-<sequence>`,
+   and syncs the directory. It then retires files older than the previous
+   checkpoint generation. A schema transition record counts as a
+   checkpoint. Recovery ignores staging files and can use the retained
+   checkpoint and log after an interrupted build.
 
-## The decision
-
-**Build snapshots in the background from the log, with recovery's code.**
-
-- **The writer only rolls segments over,** at a group-commit boundary, as it
-  already does: sync, close the segment, create the next one with its
-  header, sync the directory. It never encodes a snapshot or waits on one.
-  The triggers are unchanged (64 MB, daily).
-- **A checkpointer thread** takes the newest closed segment's end S, loads
-  the previous snapshot plus the closed segments up to S into a private
-  store through the same load path recovery uses (stopping exactly at S, and
-  never opening the active segment), runs the full promise check, and writes
-  `snap-S` through the existing snapshot writer: a staging file, sync,
-  rename, directory sync, then today's retention rule.
-- **One build at a time.** If segments close faster than snapshots are
-  built, the next build skips to the newest closed segment; the lag is
-  reported in sequences, and only start-up time grows with it.
-- **A crash during a build** leaves the staging file, which is ignored;
-  recovery starts from the older snapshot and a longer log, the existing
-  fallback.
-- **Nothing about durability changes:** a snapshot covers only durable
-  sequences, answers never wait on it, and group commit and the release rule
-  are untouched.
-- **What a snapshot holds** is exactly what the log carries, through
-  recovery's code: rows, identity counters, seq orders (whole, rebuilt from
-  order edits), singletons, pending and failed `after` runs, request-key
-  records, and the schema. Indexes are rebuilt on load. There is no second
-  encoder or loader to keep in step.
-- **Cost:** one extra copy of the stored state while a build runs (about
-  14 MB for the forum), and replay CPU on another core.
+A snapshot holds rows, identity counters, whole seq orders, singletons,
+pending and failed `after` runs, request-key records, and the schema.
+Indexes are rebuilt when the app restores its state. Replay uses CPU on
+the checkpointer thread and needs memory for a private store while the
+live store continues. The completion message reports the build time and
+the lag behind the writer in sequences. A longer lag leaves more log to
+replay at startup. [Persistence](08-persistence.md)
 
 ## When the checkpointer finds a problem
 
-- **A closed segment fails its checksum or can't be read** (damage on
-  disk): the live state, which every acknowledged write is in, is still
-  right. The app logs it loudly and writes one snapshot from the live state
-  through the synchronous path (a single pause), so the store is
-  recoverable without the damaged segment. If that fails too, the app stops,
-  as for a failed sync.
-- **Replay succeeds but breaks a promise:** that is an engine bug, and the
-  app stops loudly with recovery's message. (Comparing a build with the
-  live state at runtime isn't possible: the writer has moved past S by the
-  time the build ends. Tests check that a built snapshot is byte-equal to
-  one encoded from the live state at every rollover.)
-- **Writing the snapshot fails** (a full disk): the log is kept, the failure
-  reported, and the next rollover tries again; writes continue as long as
-  the journal itself can sync.
+| Problem | Result |
+| --- | --- |
+| The closed history has a read or corruption error, or ends before its target | The writer publishes a synchronous snapshot from the live state at a durable boundary and retires the damaged history. A failed repair stops the app. |
+| Replay metadata differs from the target, or the rebuilt state fails its checks | The checkpointer reports a fatal error and the writer stops. |
+| Writing or publishing a snapshot fails | The checkpointer reports the error. The log remains available. The next rollover can try again. |
+| The snapshot cannot be encoded, for example because the payload exceeds the frame size limit | The checkpointer reports the last saved sequence and retained log size. Automatic builds are suspended. An explicit checkpoint can try again. |
 
-## Stays synchronous
+The checkpointer compares the store id, schema, last trace, and committed
+time against the target. A replay bug can still produce different data that
+satisfies every promise. Persistence tests compare live state with replayed
+state and check that the comparison detects injected divergence.
 
-The first snapshot after a migration or a schema change, before serving
-([migrations](12-migrations.md)).
+## Checkpoint paths
 
-## After the review (2026-12-10)
+An explicit checkpoint needs a durable sequence. With the background
+journal it queues the build and returns. A journal opened without
+background snapshots writes an explicit snapshot from live state.
 
-- **Shutdown finishes the build.** A clean shutdown waits for the build in
-  progress while the live state still exists, runs any repair it asks for,
-  and reports a fatal result, so a repair is never lost between the last
-  commit and exit.
-- **An explicit checkpoint asks the checkpointer** rather than stopping the
-  app.
-- **The writer never waits on the checkpointer:** the handoff at a durable
-  boundary doesn't block on a lock the checkpointer holds.
-- **A snapshot too large to encode** (a frame holds at most 4 GiB) is a
-  lasting failure, reported with the last snapshotted sequence and the log
-  kept since, not retried at full cost on every rollover. Larger stores
-  need chunked snapshot frames, not built yet.
-- **No production fingerprint of the live state, for now** (decided
-  2026-12-10 after round 34). A replay bug that applies a change wrongly
-  while passing every promise, or a writer change no change set records,
-  would go unnoticed in production. Instead, tests compare the live state
-  with replayed state at every rollover of every persistence test, and
-  injected replay faults prove the comparison catches each kind
-  ([task](tasks/replay-oracle.md)). Opus's design (an incremental 128-bit
-  sum per block, stored per commit and checked by the checkpointer and
-  recovery) is in `../advisors/34-state-fingerprint/2-opus.md`, for when a
-  divergence escapes the tests.
-
-## Measured (2026-12-10)
-
-Forum benchmark at 100 clients with 4 MiB segments (six snapshots per
-60-second run), before and after:
-
-| Cores | Write p99 in snapshot windows | Longest writer pause | Requests/s |
-| ---: | ---: | ---: | ---: |
-| 1 | 1,728 → 57 ms | 1,764 → 30 ms | 393 → 406 |
-| 4 | 1,211 → 85 ms | 1,200 → 28 ms | 389 → 394 |
-
-A build takes 2.4 to 4.9 s on another core; snapshots trail the log by up
-to about 1,400 sequences; peak process memory rose from about 490 to 667
-MiB in this run. Five 300-kill soaks recovered every acknowledged write
-(83,353 across 1,500 kills).
+A migration or an additive schema change publishes its transition
+checkpoint synchronously in a new log segment before serving. A clean
+shutdown waits for the checkpointer to finish and handles any repair or
+fatal result while the live state is still available.
+[Declared migrations](12-migrations.md)
 
 ## Not chosen
 
-- **Copy-on-write pages** shared between the writer and a snapshot thread
-  (now that tables are paged): no replay, less memory, but every kind of
-  stored state (pages, orders, singletons, pending runs, records) must be
-  captured by hand at the boundary, a checklist that can drift from
-  recovery. Revisit only if a measurement shows replay's memory or CPU is a
-  problem.
-- **A full clone at the barrier:** keeps a pause that grows with the state.
-- **`fork`:** unsafe with threads and locks.
-- **Incremental snapshots:** the log already is the incremental record.
+- Copy-on-write pages require capturing every kind of stored state at the
+  boundary. Revisit if replay's memory or CPU cost warrants it.
+
+## Open questions
+
+- Chunk snapshot frames for stores whose encoded payload exceeds the
+  frame limit.
+- Consider a fingerprint of live state if a replay divergence gets past
+  the test comparison.

@@ -1,30 +1,25 @@
 # Declared migrations
 
-Decided 2026-12-10 with the advisory board (round 32), for the lead
-designer to comment on. Nothing here changes SSF or the composition
-language.
+A declared migration transforms stored rows when the additive compatibility
+rule cannot preserve their meaning. The app supplies Rust steps and
+generated schema descriptions to its normal start path. Migration runs
+before startup flows, drivers, and requests. [Persistence](08-persistence.md)
 
-## The problem
+## Declaring a step
 
-A start accepts a stored schema only if it reappears in the app's
-unchanged, apart from additions and pure extensions
-([persistence](08-persistence.md)). Anything else (a removed field, a new
-required field, a type change, a relaxed promise, a restructured concept)
-refuses to start, and the only remedy was to recreate the store. Building
-mail delivery hit this: the forum's Mailing went from `an optional sentAt
-Time` to a generation, an attempt count, and a classification with stage
-fields, and every forum store had to be recreated.
+Keep the generated stored schema descriptions in release order. The
+forum uses files named `schema/0001.json`, `schema/0002.json`, and so on,
+and registers them as `SchemaVersion` values. Its `serve schema <file>`
+command writes the description for the build. The history check compares
+the newest description with the app's schema and requires a Rust
+`Step` for each adjacent change the additive rule refuses.
 
-## What the developer writes
-
-A **step** per release that changes stored shape, in Rust, over the rows of
-the blocks that changed. For Mailing:
+A `Step` names its `from` and `to` schema versions and supplies a function.
+The forum's Mailing step maps each row by field name.
 
 ```rust
-pub const STEPS: &[Step] = &[Step { from: "0001", to: "0002", run: mail_delivery }];
-
-fn mail_delivery(m: &mut Migration) -> Result<()> {
-    m.rows("Mailing.Messages", |old: &Row, new: &mut Row| {
+fn mail_delivery(m: &mut Migration<'_>) -> Result<()> {
+    m.rows("Mailing.Messages", |old, new| {
         new.copy(old, ["key", "recipient", "subject", "text", "html", "createdAt"])?;
         new.set("generation", 1)?;
         new.set("attempts", 0)?;
@@ -36,124 +31,76 @@ fn mail_delivery(m: &mut Migration) -> Result<()> {
 }
 ```
 
-The app passes its steps when it opens the store. Everything else is
-carried over by the engine: unchanged blocks, identities (a row keeps its
-identity), identity counters, and whatever the additive rule already
-accepts.
+A mapped row uses name-keyed wire values. The migration checks the source
+row against the stored description and the mapped row against the step's
+destination description. A present old field needs to be transferred or
+marked with `old.drop("…")`. Reading a field with `get` alone leaves it
+unaccounted for. An error in a mapping names the block and identity, with
+field details where available. Full decoding with the app's Rust value
+types and the app's promise check run on the result of the chain.
 
-- **Old rows are untyped,** name-keyed wire values, checked against the
-  stored schema description; no Rust types are generated for old schemas.
-- **New rows are checked** by decoding them as the current schema's rows;
-  a wrong type or a missing required field names the block, the identity,
-  and the field.
-- **Nothing is dropped silently:** an old field a step neither copies nor
-  marks with `old.drop("…")` is an error, and so is a changed block the step
-  doesn't map.
-- **Steps are deterministic:** `m.now()` is the last committed time; no
-  randomness, no wall clock, no concept code, no reactions.
+`rows` preserves identities, counters, membership, and order. The engine
+carries forward unchanged and additive blocks. A changed block needs an
+applicable mapping. The author makes the step pure using the supplied
+rows and `m.now()`, the last committed time. The forum tests that
+registered steps give the same result on retry.
 
-## The schema history
+## Moving rows into a parameter's set
 
-The app keeps its stored-schema history in the repository
-(`schema/0001.json`, `0002.json`, …), written by the code generator. A
-test fails when the current schema differs from the newest file, so a
-change is noticed at build time: an additive change just adds a file; a
-change that isn't additive needs a file and a step. A store whose schema
-matches an older file (up to additive changes) runs the steps from there
-in order (a store that skipped releases runs the chain in memory), each
-step's output checked against the next file. A store older than the oldest
-step kept refuses with a message.
+`move_rows(source, destination, key, map)` moves an owned set or seq
+into a parameter's set with fields. The source declaration leaves the
+schema. A field in each old row supplies the destination identity. The
+destination must be unused apart from implied members, and the move must
+supply every implied member. Duplicate keys and stored schema references
+to the old identities cause an error.
 
-## At start
+## Other row operations
 
-1. Load and replay under the stored schema (replay needs no app code).
-2. Run the steps in memory.
-3. Run the full promise check on the result.
-4. Publish the new state as one checkpoint under the new schema, through
-   the store's existing schema-transition path, so a crash leaves either
-   the old state or the new one, and the next start finishes the job. A
-   migration is never a stream of ordinary commits.
-5. Only then run the startup flow, drivers, and serving.
+| Operation | Effect |
+| --- | --- |
+| `backfill_parameter(source, destination, map)` | For each member of an owned set or seq missing from an unchanged parameter's set, adds a row with that member's identity. Existing parameter rows are kept. The source must be an identity origin of the destination. |
+| `order_by_identity(block)` | Converts an owned set into a seq with the same row. It initializes order by numeric identity, giving a deterministic order for existing members. Later changes to that order are stored as seq edits. |
 
-The old files stay as the previous generation, so restoring with the old
-binary works until the operator removes them. A second start doesn't
-migrate again. `verify --migrate` runs the same steps and checks without
-writing anything and prints row counts per block and per stage, before and
-after.
+These operations allocate no identities. Splitting or merging owned sets
+and renumbering members have no migration operation. The identity origin
+of an existing declaration cannot be reassigned.
 
-**Other stored state:** a pending `after` run whose payload no longer
-decodes refuses the start (drain under the old release first, as today);
-request-key records are kept unchanged (they are answers already given);
-driver claims and leases are concept rows and are mapped like any other.
+## Choosing and applying steps
 
-## After the review (2026-12-10)
+Startup replays the journal under its stored schema. It prefers an exact
+match in the registered history. For an inexact match, it looks for
+descriptions compatible in either additive direction. The app refuses
+when the candidates imply different steps or when a direct additive
+upgrade conflicts with a matching migration path. With no applicable
+step, startup uses the additive rule or refuses the upgrade.
 
-- **Exact history matches first.** A store whose schema matches no history
-  file exactly, and could extend several, is refused when those starting
-  points would run different steps; a silent additive match must never skip
-  a step.
-- **Journals support migrations explicitly;** nothing has a default that
-  quietly skips the rollback copy. A rollback copy left by an earlier try is
-  reused only after checking its store id, source schema, and sequence.
-- **Steps are pure by the author's promise:** documented, and a test runs
-  every registered step twice and compares the results.
-- **One start path** takes the migration options; apps don't gain new
-  generated entry points, and the schema history is written with one line
-  per field.
-- Not taken: validating intermediate values in a chain that skips a
-  release. The intermediate state exists only in memory, and whatever
-  survives the chain is checked against the current types.
+The engine applies the chain in memory. Mapped rows are checked against
+each step's schema. Pending `after` runs must keep compatible payload
+descriptions throughout and decode in the final app. Request-key
+records and failed `after` runs remain stored history. Driver claims
+and leases are concept rows and follow the same rules as other rows.
 
-## Moving rows into a parameter's set (decided 2026-12-10)
+## Publishing and verifying
 
-The first case beyond row-by-row mapping: the forum's Tagging and Linking
-move from `a seq of TagLists with a unique Target, ...` to `a set of Targets
-with ...` (fields on the parameter's set, see the SSF introduction, section
-6). A step moves each row of an owned set into a parameter's set, keyed by
-one of the old row's fields:
+A journal used with migration options must implement the migration
+interface. The file journal finishes recovery and saves an independent
+rollback copy under `before-migration-<sequence>`. It reuses an existing
+copy only after checking its store id, source schema, and source sequence.
 
-```rust
-m.move_rows("Tagging.TagLists", "Tagging.Targets", "target", |old, new| {
-    new.copy(old, ["applied"])
-})
-```
+The app publishes the checked result as one synced transition checkpoint
+in a new log segment, then runs startup. A crash during publication leaves
+either the source state or the published migrated state. The published
+schema already matches the app, so restart skips the migration. For
+rollback, stop the upgraded app and open the saved copy with the binary
+that accepts the source schema. Its state ends at the sequence before
+migration.
 
-The old rows' own identities are dropped with the old set, so the move is
-refused if any stored field anywhere can refer to them, and two old rows
-with the same key are an error. The new rows' identities are the other
-concept's, so nothing is allocated and no counter moves.
-
-## Filling another concept's parameter set (added 2026-12-10)
-
-Moving email from the forum's Authenticating to Profiling needed a second
-operation: `m.backfill_parameter("Authenticating.Users", "Profiling.Users",
-|old, new| ...)` adds a row to a parameter's set for every member of an owned
-set that has none, mapping fields from the owned row (a profile for each
-account that lacked one, its email copied, the username as display name). The
-existing parameter rows are kept; nothing is allocated.
-
-## A set that becomes a seq
-
-`m.order_by_identity("Posting.Posts")` turns an owned set into a seq with the
-same row, ordering the existing members by identity, once: identities carry no
-order, but old data has nothing else to go by, and from then on the order is
-state. Changing a set to a seq without this step is refused. The forum's
-schema 0007 uses it for the sets whose queries promised an order
-([task](tasks/forum-order.md)).
-
-## Not now
-
-Splitting or merging sets, reassigning an identity origin, and renumbering
-are refused in the first version. When a case needs them: rows moving to a
-new set get fresh identities and every reference is rewritten (the promise
-check catches misses); a merged set keeps both origins as aliases. A
-migration never reuses an identity or lowers a counter.
+The forum's `serve verify --migrate <directory>` replays and checks the
+upgrade without publishing it or running startup. It prints before and
+after row counts by block and stage. Use a stopped store or a copy. The
+command takes a shared lock when the lock file exists.
 
 ## Not chosen
 
-- **Generated Rust types for old schemas** (Astra): typed migration code,
-  but generated code for every old schema stays in the build forever.
-- **A migration written in the composition language:** a second surface,
-  and reactions must not run during a migration.
-- **A declarative vocabulary** (drop, default, map into a stage): grows
-  syntax exactly where migrations get interesting.
+- Generated Rust types for old schemas keep code for every supported
+  source schema in the build.
