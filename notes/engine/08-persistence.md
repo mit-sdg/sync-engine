@@ -42,7 +42,7 @@ one sequence. Indexes are rebuilt on load. Staging files publish by sync,
 rename, and directory sync. See the
 [journal format](../../crates/persistence/FORMAT.md).
 
-The forum builds routine snapshots from closed segments. Normal
+Tasks builds routine snapshots from closed segments. Normal
 retention keeps a previous recoverable snapshot and the log needed to
 replay from it. [Background snapshots](13-background-snapshots.md)
 
@@ -168,8 +168,8 @@ move writes one member and its destination even in a long seq.
 The file journal tests exercise interrupted creation, group commit,
 snapshot publication and pruning, and schema transition. They check
 that acknowledged state survives and that replay can fall back after
-snapshot damage. The forum also exercises the journal in process and
-through HTTP.
+snapshot damage. Tasks also runs the same journaled workload in process
+and through HTTP. [Tasks replay test](../../example-apps/tasks/tests/file_server/replay.rs)
 
 ## Open questions
 

@@ -43,11 +43,6 @@ See also [topics for discussion](ssf/discussion.md).
 - **Query rows that mix stages.** How should a query over all grades expose
   a field such as `releasedOn` that belongs to one stage, or a classification
   that only some rows have?
-- **A query that answers exactly one row about a member.** Generated code
-  checks that the member exists before calling `getTask(Task) : (...)`, but
-  the implementation still gets an `Option` from `tasks.get(task)` and has no
-  clean way to answer the impossible `None`. Should such a query receive the
-  member's row, or answer `Option` with `None` turned into a fault?
 - **Query filters with several values.** How should a concept query declare
   a filter for notes whose status is Open or Resolved?
 
@@ -72,8 +67,9 @@ See also [topics for discussion](ssf/discussion.md).
   field, blocks startup while a stored run uses that shape. Should a
   migration be able to transform the payload?
 - **Rolling deploys and startup-owned values.** If overlapping app versions
-  share a store, which deployment may write a startup-owned value such as
-  Terms? The file journal holds an exclusive lock on the store directory.
+  use the same store directory, which deployment should set a value
+  supplied by startup? The file journal holds an exclusive lock on the
+  store directory.
 - **Parallel writes.** Which workload warrants more than one writer, and
   what concurrency model should it use? The HTTP transport can already run
   eligible reads in parallel. Consider parallel specification reading only

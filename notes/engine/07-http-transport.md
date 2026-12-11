@@ -13,7 +13,7 @@ proxy. The server limits admitted connections, request body bytes, and
 the number of decoded JSON values. Header, body, and response write
 deadlines bound the time spent on a slow connection. Keep the proxy's
 upstream idle timeout shorter than the server's header timeout, which
-also applies between requests. [Forum reverse proxy settings](../../example-apps/forum/README.md#reverse-proxy)
+also applies between requests.
 
 HTTP handlers submit work to bounded queues. One thread runs writes. A
 pool of reader threads runs read-only requests with shared access to the
@@ -67,14 +67,14 @@ are nonnegative integer milliseconds. Decimals travel as strings such as
 Wire answer encoding checks the integer range inside the flow, so an
 out-of-range answer faults before the write commits.
 
-Identity strings use the form `Posting.Posts~17`. The separator `~`
+Identity strings use the form `Tasking.Tasks~17`. The separator `~`
 is unreserved in URLs and cannot appear in an origin name, so the string
 can occupy a path segment without escaping a separator.
 
 ## Errors
 
 An application error uses the code from its composition, for example
-`{"error":"PostNotFound"}`. The default status is 400 for `BadInput`, 401
+`{"error":"TaskNotFound"}`. The default status is 400 for `BadInput`, 401
 for `Unauthorized`, 403 for `Forbidden`, 404 for a code ending in
 `NotFound`, and 409 for other application codes. Contract overrides set
 the status of individual application codes. Transport rejections keep
@@ -120,7 +120,7 @@ allowlist. The server echoes an allowed origin in CORS responses.
 ## Configuration
 
 The Rust HTTP contract names the base path, exposed requests, session
-binding, and status overrides. In the forum, `forum::http()` supplies it
+binding, and status overrides. In Tasks, `tasks::http()` supplies it
 to both the server and the client generator. Startup checks the request
 addresses and shapes against the registry, rejects paths that a browser
 rewrites, and checks exposure across transports.
@@ -128,8 +128,9 @@ rewrites, and checks exposure across transports.
 Deployment settings supply the bind address, public origin and allowed
 origins, resource limits, timeouts, and durability settings. Exact
 canonical HTTP or HTTPS origins are required, with lowercase scheme and
-host and the default port omitted. The forum reads deployment settings
-in `src/bin/serve.rs`. [Forum server settings](../../example-apps/forum/README.md)
+host and the default port omitted. The Tasks server reads deployment
+settings from `TASKS_*` environment variables.
+[Tasks server settings](../../example-apps/tasks/README.md#run-the-server)
 
 ## The TypeScript client
 
@@ -153,14 +154,11 @@ signal. Automatic network retries use the same request key.
 
 ## Tests
 
-The forum runs its wire replay through the HTTP server on an ephemeral
-loopback port with a file journal. The 411-step replay combines 370 HTTP
-requests, 23 setup steps, and 18 direct concept steps. It checks statuses
-and error envelopes and restarts the server at reproducibly selected
-steps. A separate session test checks cookies across password changes.
-The HTTP crate also checks admission, request validation, timeouts, and
-shutdown. The forum checks its `client.ts` snapshot. The HTTP crate
-compiles the generated Blog client with `tsc --strict` and
+Tasks replays a scripted workload through an HTTP server on an ephemeral
+loopback port with a file journal. It checks response statuses, wire
+answers, and cookie issuance and clearing. Tasks also checks its
+`client.ts` snapshot. The HTTP crate tests admission, request validation,
+timeouts, and shutdown. It compiles the generated Blog client with `tsc --strict` and
 `--exactOptionalPropertyTypes`, and exercises it against a live server.
 
 ## Open questions

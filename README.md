@@ -109,11 +109,10 @@ Reading it from the top:
 
 Early work. Nothing is published yet, and interfaces are still changing.
 
-Built today: checking specifications, generating Rust from them (the state,
-and the actions and queries the code must implement), and running flows in
-memory, one at a time, with the promises checked. Not built yet: reactions
-between concepts, running flows in parallel, saving state to disk, and a
-server.
+The engine checks specifications, generates Rust interfaces, and runs
+transactional flows across concepts. It serves requests over HTTP with
+parallel reads and stores changes in a file journal. See the
+[engine roadmap](notes/engine/roadmap.md).
 
 ## The code
 
@@ -132,7 +131,8 @@ server.
 
 - [`fixtures/concepts/`](fixtures/concepts/): example concept specifications and specifications with mistakes, along with their expected diagnostics.
 - [`fixtures/apps/`](fixtures/apps/) and [`fixtures/compositions/`](fixtures/compositions/): app and composition examples and test cases.
-- [`example-apps/forum/app/`](example-apps/forum/app/): source specifications for the forum application.
+- [Tasks](example-apps/tasks/README.md) demonstrates the engine end to end. Its [app sources](example-apps/tasks/app/) include the concepts and compositions.
+- [Commons on the engine](https://github.com/mit-sdg/commons/tree/rust) is available on the Commons repository's `rust` branch.
 - [`notes/spec/01-concept-file.md`](notes/spec/01-concept-file.md): the `.concept` file format.
 - [`notes/spec/02-actions-and-queries.md`](notes/spec/02-actions-and-queries.md): how actions, refusals, and queries are written.
 - [`notes/ssf/`](notes/ssf/): what SSF means.

@@ -9,7 +9,7 @@ registry of requests. [Composition language](../compositions/02-language.md)
 The build script reads the `.concept`, `.app`, and `.composition` files
 and writes the concept modules and an includable `app.rs`. Each concept
 module supplies the struct named after its concept, such as
-`posting::Posting`, implementing the generated `Actions` and `Queries`.
+`tasking::Tasking`, implementing the generated `Actions` and `Queries`.
 `crate::Computing` implements the generated `Computations` and `CodeViews`.
 Each app instance has its own state and call wrappers, so two instances of
 one concept can set off different reactions.
@@ -29,7 +29,8 @@ fields with its Rust struct.
 
 `cargo run -p codegen -- flow-tree <app dir>` prints the wire origins and
 the checked flow tree. The tree shows reaction selection and execution
-apart. The forum checks the composition tree against `app/Forum.flow`.
+apart. Tasks checks the composition tree against
+[`app/Tasks.flow`](../../example-apps/tasks/app/Tasks.flow).
 Its snapshot test refreshes that file with `UPDATE_EXPECTED=1`.
 
 ## Calling an action
@@ -101,7 +102,7 @@ and encodes and decodes values with a `WireCx`. Generated implementations
 cover identities, classifications, and request rows.
 
 An identity uses its registered origin name and number, for example
-`Posting.Posts~17`. `WireCx` maps those names to process-local origins.
+`Tasking.Tasks~17`. `WireCx` maps those names to process-local origins.
 Decoding checks the spelling and allowed origins. Membership is checked
 when the identity is used. To preserve an origin's spelling across a
 rename, supply its alias at startup. The first registered name is the
@@ -115,18 +116,15 @@ composition orders them.
 ### Text into identities
 
 A computation with identity inputs or outputs receives `&WireCx`.
-The forum uses it to read post links and to spell identities in
-notification links. For parsed links, the composition checks current
-membership before calling a concept, so a link to a deleted post is
-dropped.
+It can decode identity text into a typed identity. A composition can
+then check membership before using that identity.
 
 ## The fixture harness
 
-The forum replays commons' wire fixtures through the registry with a
-controlled clock, seed, and entropy. The comparison binds identity
-placeholders such as `uuid#1` as it encounters them and checks answer
-fields and `<date>` values. Lists at fixture paths marked unordered are
-compared as multisets. [Forum fixture replay](../../example-apps/forum/README.md#test)
+Tasks runs the same scripted requests in memory, with a file journal
+across a restart, with background snapshots, and through HTTP. The test
+checks the wire answers and compares the final live and recovered state.
+[Tasks replay test](../../example-apps/tasks/tests/file_server/replay.rs)
 
 ## Open questions
 

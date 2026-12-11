@@ -31,5 +31,5 @@ transports. See [Requests](02-language.md#5-requests).
 `crates/` contains the engine crates and their test infrastructure.
 `fixtures/` contains shared examples and diagnostic fixtures for concepts,
 apps, and compositions. Each example app is a crate under `example-apps/`.
-The forum's input files live in `example-apps/forum/app/`: `Forum.app`,
-`concepts/`, and `compositions/`.
+Tasks keeps `Tasks.app`, `concepts/`, and `compositions/` together in its
+[app directory](../../example-apps/tasks/app/).

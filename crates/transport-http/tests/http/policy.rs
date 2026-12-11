@@ -785,11 +785,11 @@ fn default_body_limit_accepts_one_mebibyte_and_rejects_larger_bodies() {
 #[test]
 fn configured_origins_must_match_browser_serialization() {
     for (setting, expected) in [
-        ("HTTPS://forum.example", "https://forum.example"),
-        ("https://Forum.Example", "https://forum.example"),
-        ("https://forum.example:443", "https://forum.example"),
-        ("http://forum.example:80", "http://forum.example"),
-        ("https://forum.example:00444", "https://forum.example:444"),
+        ("HTTPS://tasks.example", "https://tasks.example"),
+        ("https://Tasks.Example", "https://tasks.example"),
+        ("https://tasks.example:443", "https://tasks.example"),
+        ("http://tasks.example:80", "http://tasks.example"),
+        ("https://tasks.example:00444", "https://tasks.example:444"),
         ("http://[0:0::1]", "http://[::1]"),
     ] {
         for public in [true, false] {

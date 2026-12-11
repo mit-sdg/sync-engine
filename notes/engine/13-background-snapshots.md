@@ -1,6 +1,6 @@
 # Background snapshots
 
-The forum builds snapshots from closed log segments. It uses recovery's
+Tasks builds snapshots from closed log segments. It uses recovery's
 replay path, so a snapshot covers the same stored state that a restart
 can rebuild. Requests wait for journal durability. The checkpointer can
 build and publish a snapshot while requests continue.
@@ -8,7 +8,7 @@ build and publish a snapshot while requests continue.
 ## From rollover to snapshot
 
 1. At a durability boundary, the writer publishes a new log segment with
-   a synced header and syncs the directory. The forum rolls over when
+   a synced header and syncs the directory. Tasks rolls over when
    the active segment reaches 64,000,000 bytes by default, or when its
    earliest commit time is a day old. An explicit checkpoint can request a
    rollover at the current durable sequence.
@@ -18,7 +18,7 @@ build and publish a snapshot while requests continue.
    target can take the place of a waiting build.
 3. The checkpointer loads a usable snapshot and replays closed segments
    through the target sequence. The next active segment starts after
-   that sequence. For the forum, the rebuild callback restores a private
+   that sequence. In Tasks, the rebuild callback restores a private
    store and checks its promises without running application flows.
 4. The checkpointer syncs a staging file, publishes it as `snap-<sequence>`,
    and syncs the directory. It then retires files older than the previous

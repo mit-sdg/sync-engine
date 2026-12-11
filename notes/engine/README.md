@@ -6,6 +6,9 @@ concepts through compositions. Start with the [roadmap](roadmap.md) for
 the engine's scope and next work. Start with [parsing](01-parsing.md) to
 follow a concept from source text to a running transaction.
 
+The [Tasks app](../../example-apps/tasks/README.md) exercises the full
+stack, including HTTP, journal recovery, migrations, and drivers.
+
 | Topic | What it covers |
 | --- | --- |
 | [Parsing](01-parsing.md) | Sections, indentation, line forms, and Unicode. |

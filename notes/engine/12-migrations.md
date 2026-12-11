@@ -8,25 +8,29 @@ before startup flows, drivers, and requests. [Persistence](08-persistence.md)
 ## Declaring a step
 
 Keep the generated stored schema descriptions in release order. The
-forum uses files named `schema/0001.json`, `schema/0002.json`, and so on,
-and registers them as `SchemaVersion` values. Its `serve schema <file>`
+Tasks app registers `schema/0001.json` and `schema/0002.json` as
+`SchemaVersion` values. Its `tasks-serve schema <file>`
 command writes the description for the build. The history check compares
 the newest description with the app's schema and requires a Rust
 `Step` for each adjacent change the additive rule refuses.
 
 A `Step` names its `from` and `to` schema versions and supplies a function.
-The forum's Mailing step maps each row by field name.
+The Tasks step orders tasks by identity and hashes stored session tokens.
+It maps session rows by field name.
 
 ```rust
-fn mail_delivery(m: &mut Migration<'_>) -> Result<()> {
-    m.rows("Mailing.Messages", |old, new| {
-        new.copy(old, ["key", "recipient", "subject", "text", "html", "createdAt"])?;
-        new.set("generation", 1)?;
-        new.set("attempts", 0)?;
-        match old.get("sentAt") {
-            Some(at) => new.stage("stage", "Sent", [("sentAt", at)]),
-            None => new.stage("stage", "Queued", []),
-        }
+fn order_tasks_and_hash_sessions(m: &mut Migration<'_>) -> Result<()> {
+    m.order_by_identity("Tasking.Tasks")?;
+    m.rows("Sessioning.Sessions", |old, new| {
+        let token = old
+            .get("token")
+            .ok_or_else(|| LoadError::Migration("Missing token".into()))?;
+        let Value::String(token) = &*token else {
+            return Err(LoadError::Migration("Expected token text".into()));
+        };
+        new.copy(old, ["user", "expiresAt"])?;
+        new.set("tokenHash", TokenHash::of(token).encode(&WireCx::default()))?;
+        old.drop("token")
     })
 }
 ```
@@ -42,8 +46,9 @@ types and the app's promise check run on the result of the chain.
 `rows` preserves identities, counters, membership, and order. The engine
 carries forward unchanged and additive blocks. A changed block needs an
 applicable mapping. The author makes the step pure using the supplied
-rows and `m.now()`, the last committed time. The forum tests that
-registered steps give the same result on retry.
+rows and `m.now()`, the last committed time. The Tasks tests reopen a
+fixture journal and check the migrated rows, task order, and identity
+counters. [Migration test](../../example-apps/tasks/tests/file_server/migrations.rs)
 
 ## Moving rows into a parameter's set
 
@@ -95,10 +100,10 @@ rollback, stop the upgraded app and open the saved copy with the binary
 that accepts the source schema. Its state ends at the sequence before
 migration.
 
-The forum's `serve verify --migrate <directory>` replays and checks the
-upgrade without publishing it or running startup. It prints before and
-after row counts by block and stage. Use a stopped store or a copy. The
-command takes a shared lock when the lock file exists.
+The Tasks command `tasks-serve verify --migrate <directory>` replays and
+checks the upgrade without publishing it or running startup. It prints
+before and after row counts by block and stage. Use a stopped store or a
+copy. The command takes a shared lock when the lock file exists.
 
 ## Not chosen
 

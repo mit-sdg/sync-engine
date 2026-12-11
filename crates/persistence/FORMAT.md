@@ -72,7 +72,7 @@ The header's `schema` object contains these arrays in declaration order.
 | Key | Entries |
 | --- | --- |
 | `concepts` | `[instanceName, conceptName]` |
-| `normalizations` | `[instanceValueTypePath, version]`, such as `["Topics.Name",1]` |
+| `normalizations` | `[instanceValueTypePath, version]`, such as `["Tagging.Name",1]` in [Tasks](../../example-apps/tasks/schema/0002.json) |
 | `parameters` | `[instanceParameterPath, [allowedOriginPath, …]]` |
 | `blocks` | Block objects |
 

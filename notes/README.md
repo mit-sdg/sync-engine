@@ -13,7 +13,7 @@ app code. Handwritten Rust implements each concept's actions and queries.
 | [compositions/](compositions/) | The `.app` file and the requests, reactions, views, and computations in `.composition` files. |
 | [engine/](engine/) | How the engine builds and runs an app. The [roadmap](engine/roadmap.md) lists what exists and what comes next. |
 | [open-questions.md](open-questions.md) | Questions still open about the language, the client protocol, and the engine. |
-| [Forum app](../example-apps/forum/README.md) | An end-to-end example with HTTP, a file journal, and drivers. |
+| [Tasks app](../example-apps/tasks/README.md) | An end-to-end example with HTTP, a file journal, migrations, and drivers. |
 
 ## Conventions
 

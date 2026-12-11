@@ -251,10 +251,10 @@ must give the same shape. Give a missing field explicitly as
 Request decoding checks identity syntax and allowed origins. A malformed
 or wrong-kind identity answers `BadInput`. Identities have sequential
 numbers on the wire and are guessable. Use authorization checks to decide
-who may act on a member. For example, the forum reads an active user
-from a session token before checking access to a post. Its Sessioning
-concept uses entropy for the token and returns a missing user for an
-unknown or expired token.
+who may act on a member. In Tasks, `assignTask` requires an active user
+and checks that the proposed assignee belongs to `Authenticating.Users`.
+`Sessioning` generates the token with entropy and answers no user for an
+unknown or expired token. [Task requests](../../example-apps/tasks/app/compositions/tasks.composition)
 
 Generated calls check inputs whose type belongs to a set or seq the
 called concept owns. The call checks membership before running concept
@@ -396,7 +396,7 @@ state belong in views.
 When the signature contains an identity, including in a collection, the
 generated method receives a `WireCx`. It can encode or decode the app's
 identity text. A composition can use a membership test to filter decoded
-identities before it uses them, as the forum does for links in posts.
+identities before it uses them.
 
 Constants name literals or lists of literals.
 

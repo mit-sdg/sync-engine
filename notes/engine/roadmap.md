@@ -1,8 +1,8 @@
 # Engine roadmap
 
 The Rust engine builds apps from SSF concept specifications and compositions.
-The forum exercises the whole stack and provides the benchmark. Language and
-engine work applies across apps.
+The Tasks example app exercises the whole stack. Language and engine work
+applies across apps.
 
 ## What exists
 
@@ -32,7 +32,7 @@ engine work applies across apps.
 - **Persistence.** The file journal records change sets, including edits to
   sequence order by member. Recovery uses a snapshot and replays the
   journal. The app can declare migrations for stored schema changes.
-  The forum builds snapshots in the background from the log, and tests
+  Tasks builds snapshots in the background from the log, and tests
   compare replayed state with live state. See [persistence](08-persistence.md),
   [migrations](12-migrations.md), and [snapshots](13-background-snapshots.md).
 - **Effects and retries.** Drivers act on durable concept state and report
@@ -40,24 +40,22 @@ engine work applies across apps.
   Request keys let a client retry a writing request for its recorded outcome.
   See [drivers](10-effects-and-drivers.md) and
   [request keys](11-request-keys.md).
-- **Forum.** The forum exercises in-process requests, HTTP, recovery,
-  migrations, timed session expiry, and concurrent mail delivery to a file
-  provider. Its latest feed and inbox page with `limit` and an `after` cursor,
-  and its activity feed with `limit`. See [the forum](forum-port.md) and [the
-  comparison with Commons](forum-comparison.md).
+- **Tasks.** The example app exercises in-process requests, HTTP, recovery,
+  migrations, scheduled task reminders, and concurrent mail delivery to a
+  file provider. The task list pages in board order with `limit` and an
+  `after` task ID. See [Tasks](../../example-apps/tasks/README.md).
 
 ## Next
 
 - Design app-wide rules for policies such as sign-in, which a request can
   express in its own body.
 - Settle what `Rule:` lines are for ([SSF discussion](../ssf/discussion.md),
-  item 2), then rewrite the forum's remaining ones to match.
+  item 2), then apply it to the example concepts and to Commons.
 - Set up CI: a GitHub workflow using `cargo-nextest` (test binaries run in
   parallel), a fast job on every push (fmt, clippy with `-D warnings`, docs,
-  tests, about 40 s here) and a slow job nightly or before merging (the
-  ignored tests: the 30- and 300-kill crash runs and the full four-way
-  replays, plus the million-row tests in release mode), with the build
-  directory cached.
+  and default tests), and a slow job nightly or before merging (the
+  30- and 300-kill crash runs and the million-row tests in release mode).
+  Cache the build directory.
 
 ## Ideas for later
 
@@ -65,12 +63,12 @@ engine work applies across apps.
   position first (the tags make "after this member" cheap), sorted value
   indexes only if that isn't enough. A view's `limit` and `offset` shrink the
   answer but still compute every row.
-- A benchmark on the engine's own example app, once the forum and its
-  benchmark have moved out.
-- One performance comparison with the TypeScript Commons, once Commons on
-  the engine replaces it: its `main` becomes a `legacy-typescript` branch,
-  and the forum benchmark harness (`example-apps/forum/bench`, in this
-  repository's history) runs against both. No comparisons after that.
+- A benchmark on the engine's own example app, Tasks.
+- One performance comparison with the TypeScript Commons, once
+  [Commons on the engine](https://github.com/mit-sdg/commons/tree/rust)
+  replaces it: its `main` becomes a `legacy-typescript` branch, and the
+  benchmark harness in `example-apps/forum/bench` at commit `8ab0211a` of this
+  repository runs against both. No comparisons after that.
 - Add temporary references when an offline client needs to refer to a member
   before the server creates it.
 - Decide retention policies for growing history. A collection field is part

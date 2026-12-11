@@ -86,8 +86,9 @@ the journal while the live state is available for snapshot repair.
 ## Durability tests
 
 The transport tests pause or fail sync after a reader observes an unsynced
-deletion. The forum's paused-sync kill test holds back the unsynced change
-from the file journal so it can check what the reader sees after restart.
+deletion. The Tasks paused-sync test kills the process while a task
+addition is held back from the file journal. It checks that any reads
+that completed during the pause match the recovered task list.
 An ordinary process kill leaves the operating system's page cache intact.
 
 ## Open question

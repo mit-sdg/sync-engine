@@ -3,7 +3,7 @@
 A concept records work for the outside world as rows. Those rows commit
 or roll back with the flow that records them. A driver runs outside the
 app's flows, performs the work, and reports the outcome through ordinary
-requests. The forum uses drivers to deliver mail and expire sessions.
+requests. Tasks uses drivers to deliver task reminders and send mail.
 
 ## Which transport serves which request
 
@@ -19,7 +19,7 @@ cannot also be exposed. An unexposed HTTP path returns 404.
 A driver finds work with read-only requests and changes state with write
 requests. It sends through the same bounded queues as HTTP and waits
 for the reply to become durable. A full queue makes the driver wait.
-The durable rows hold the backlog, and the forum reads candidates in
+The durable rows hold the backlog, and Tasks reads candidates in
 limited pages.
 
 A driver samples the durable sequence before looking for work. It then
@@ -28,7 +28,7 @@ local notification, or shutdown. This catches a change that lands
 between the query and the wait. The wait uses the app's clock for
 deadlines. Mail sender completions can notify the mail driver directly.
 
-The forum logs a request fault with its trace id and logs unexpected
+Tasks logs a request fault with its trace id and logs unexpected
 reply codes. It backs off after failures and can keep processing other
 items when one item keeps failing. A driver panic stops the server.
 
@@ -40,10 +40,11 @@ after its lease.
 
 ## Delivery guarantees
 
-The forum's Mailing concept holds rendered mail. Its stages are
-Queued, Attempting, Sent, and Failed. The `NotificationQueuesEmail`
-reaction records rendered mail through `Mailing.enqueue`. A read of
-eligible messages finds candidates. The `mail claim` write moves an
+The Tasks Mailing concept holds rendered mail. Its stages are
+Queued, Attempting, Sent, and Failed. The `MailReminder` reaction calls
+`Mailing.enqueue` when a task's reminder is due, the task is open, and its
+assignee has an email address. A read of eligible messages finds
+candidates. The `mail claim` write moves an
 eligible row to Attempting and returns the rendered message and attempt
 details. A sender waits for that claim to become durable before calling
 the provider. A claim
@@ -55,7 +56,7 @@ The provider key contains the store id, message identity, and enqueue
 generation. Attempts within one generation use the same key, so a
 provider that deduplicates absorbs a resend. A provider without
 deduplication can deliver a duplicate, for example if it accepts a
-send and the app stops before recording success. The forum's file
+send and the app stops before recording success. The Tasks file
 provider publishes one file per key and logs each attempt.
 
 Enqueuing the same key while its row is Queued updates that generation's
@@ -68,7 +69,7 @@ attempt of it is in flight. A failure report must match both the
 generation and the attempt. Repeated or stale reports can answer
 success without changing state.
 
-The forum uses eight mail senders by default. Each claims, sends, and
+Tasks uses eight mail senders by default. Each claims, sends, and
 reports through ordinary requests. Group commit can batch concurrent
 claims and reports. The provider receives a 10-second deadline and is
 responsible for enforcing it. A blocking call holds its sender until
@@ -85,11 +86,10 @@ or `JobNotDue`.
 
 `nextDue()` gives the earliest scheduled time. `dueBy(limit, after)`
 returns a page of jobs due at the flow's time, earliest first. Ties
-follow the Jobs seq. The forum's driver delivers each job through
+follow the Jobs seq. The Tasks timing driver delivers each job through
 `timing due`, whose reactions perform the work in the same flow.
-Jobs that become due during downtime remain eligible on restart. The
-forum also checks session expiry on access, so an expired session is
-invalid while its job is still pending.
+Jobs that become due during downtime remain eligible on restart. Tasks
+checks session expiry on access and removes expired sessions at startup.
 
 ## Restoring a backup
 
@@ -104,5 +104,5 @@ provider scope and account for sends made since the backup.
 
 - A provider where duplicate delivery is unacceptable may need a concept
   stage for a send whose outcome is unknown.
-- A second app with drivers may justify sharing Timing and the forum's
-  loop and retry machinery.
+- Consider sharing Timing and the Tasks driver loop and retry machinery
+  when several apps need them.
