@@ -1,7 +1,6 @@
 //! The includable file shared by the build helper and print command.
 
 use std::{
-    fmt::Write as _,
     fs,
     io::Write as _,
     path::{Path, PathBuf},
@@ -59,13 +58,8 @@ pub(crate) fn render_concept(
     schema: &Schema,
     purpose: &str,
 ) -> Result<(String, Interface), String> {
-    let mut output = String::new();
-    for line in purpose.lines() {
-        let _ = writeln!(output, "{}", format!("// {line}").trim_end());
-    }
-    let (source, interface) = render::render(schema);
-    output.push_str(&source);
-    Ok((format_rust(path, output)?, interface))
+    let (source, interface) = render::render(schema, purpose);
+    Ok((format_rust(path, source)?, interface))
 }
 
 pub(crate) fn format_rust(path: &Path, source: String) -> Result<String, String> {

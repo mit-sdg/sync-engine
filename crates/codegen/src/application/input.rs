@@ -82,20 +82,22 @@ struct Checked {
 
 impl Checked {
     fn flow_tree(self) -> String {
-        let mut tree = String::from("wire origins\n");
+        let mut origins = String::from("wire origins\n");
         for instance in &self.app.instances {
             for set in &self.schemas[&instance.concept.text].sets {
                 if set.owner == concept::schema::Owner::Concept {
                     let _ = writeln!(
-                        tree,
+                        origins,
                         "  {}.{} ({})",
                         instance.name.text, set.name, instance.concept.text
                     );
                 }
             }
         }
-        tree.push('\n');
-        tree.push_str(&self.program.flow_tree);
+        origins.push('\n');
+        let mut tree = self.program.flow_tree;
+        let after_header = tree.find("\n\n").map_or(0, |end| end + 2);
+        tree.insert_str(after_header, &origins);
         tree
     }
 }

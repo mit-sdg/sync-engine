@@ -5,7 +5,7 @@ use std::fmt::Write;
 use concept::schema::{Owner, Schema};
 
 use crate::{
-    access, classifications,
+    GENERATED_HEADER, access, classifications,
     model::{BlockKind, Model, member},
     names::{Names, identifier},
     signatures, wire,
@@ -25,7 +25,7 @@ pub(crate) struct Interface {
     pub queries: Vec<signatures::CallNames>,
 }
 
-pub(crate) fn render(schema: &Schema) -> (String, Interface) {
+pub(crate) fn render(schema: &Schema, purpose: &str) -> (String, Interface) {
     let mut names = Names::default();
     for name in [
         "State", "Tx", "ReadTx", "Actions", "Queries", "Result", "Some", "None", "Ok", "Iterator",
@@ -196,7 +196,10 @@ pub(crate) fn render(schema: &Schema) -> (String, Interface) {
         actions,
         queries,
     };
-    let mut output = String::new();
+    let mut output = String::from(GENERATED_HEADER);
+    for line in purpose.lines() {
+        let _ = writeln!(output, "{}", format!("// {line}").trim_end());
+    }
     for rule in &schema.rules {
         let _ = writeln!(output, "// Rule: {rule}");
     }

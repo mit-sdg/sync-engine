@@ -4,7 +4,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use crate::{errors, file, names};
+use crate::{GENERATED_HEADER, errors, file, names};
 
 /// Generates includable Rust files from a tree of `.concept` files.
 pub fn build(concepts_dir: &Path, out_dir: &Path) -> Result<(), String> {
@@ -87,7 +87,8 @@ pub(crate) fn write_outputs(
         }
     }
     let names = written.into_iter().collect::<Vec<_>>().join("\n");
-    fs::write(&manifest, names).map_err(|error| errors::io(&manifest, error))
+    fs::write(&manifest, format!("{GENERATED_HEADER}{names}"))
+        .map_err(|error| errors::io(&manifest, error))
 }
 
 pub(crate) fn concept_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), String> {

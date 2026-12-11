@@ -20,6 +20,7 @@ use composition::checked as c;
 use concept::schema::Schema;
 
 use crate::{
+    GENERATED_HEADER,
     names::{Names, identifier, module, snake, title},
     render::{self, Interface},
 };
@@ -85,7 +86,7 @@ pub fn generate_app(
         let name = &instance.concept.text;
         interfaces
             .entry(name.clone())
-            .or_insert_with(|| render::render(&schemas[name]).1);
+            .or_insert_with(|| render::render(&schemas[name], "").1);
     }
     render_app(schemas, &interfaces, app, program)
 }
@@ -205,7 +206,7 @@ fn render_app(
     app.render_requests(&mut out);
     app.render_entries(&mut out);
     app.render_after(&mut out);
-    format!("// Generated application.\nmod generated_app {{
+    format!("{GENERATED_HEADER}mod generated_app {{
         #[allow(unused_imports)]
         use ::engine::{{application as runtime, Call, Code, EntropyUnavailable, Failure, Fault, Flow, Ref, Reply, RequestEnd, Store, TraceId, wire::{{BadInput, Value, Wire, WireCx}}}};
         #[allow(unused_imports)]
