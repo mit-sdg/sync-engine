@@ -1,161 +1,79 @@
 # Parsing `.concept` files
 
-## Decision
+`concept::read` takes text and returns the written concept, its checked
+schema, and diagnostics. A hand-written layout reader finds sections and
+indentation. A pest grammar describes the line forms. This division keeps
+indentation decisions out of the grammar and keeps the line forms in one
+readable file. [Checking a concept](02-checking.md) explains how the reader
+resolves names after parsing.
 
-A small hand-written **layout reader**, plus a **pest grammar** for the SSF
-line forms.
+## Layout
 
-```text
-.concept text
-   │
-   ▼  core/layout.rs    lines, indentation characters, comments, the header line, the sections
-   ▼  core/grammar.rs   each line with concept.pest; the only module that sees pest
-   ▼  core/wrap.rs      wrapped classifications
-   ▼  core/tree.rs      the blocks of state lines
-   ▼  core/check/       names, plurals, subsets, stages, fields, uniqueness, containment, warnings
-   ▼  schema.rs         the checked result
+The layout reader skips one leading byte-order mark and finds the header and
+sections. The first nonblank, noncomment line is read at the left margin.
+If it is indented, the reader reports it at that line. A section heading
+there, even one the reader can repair, is read as a section in a file
+missing its header.
 
-recover/ repairs a broken line (line.rs) and chooses the block structure when
-indentation is wrong (structure.rs); report/ decides which problems to show
-and holds every message's wording.
-```
+The sections are `purpose`, `principle`, `state`, `actions`, and optional
+`queries`, in that order. A heading one edit from a known heading is reported
+and read as that section. An unknown heading's body is skipped. Some
+left-margin lines, such as a state declaration or an action signature,
+are recognized as body lines with missing indentation. Repeated prose
+sections share a body. State and behavior sections are read occurrence by
+occurrence, so a block ends at a heading.
 
-## The layout reader
+The indentation unit is two or four ASCII spaces throughout the file.
+Normally the first significant indented line sets the unit. The reader can
+infer it from a following line when the first indent is invalid or a state
+line is missing its indent. Blank and comment-only state lines do not affect
+indentation. Purpose and principle are prose. The reader joins their lines
+into paragraphs and preserves paragraph breaks.
 
-The reader owns everything that grammar tools handle badly:
+`--` starts a comment in parsed text. Inside a purpose or principle paragraph,
+an indented behavior prose line, or text after `Rule:`, it can be part of the
+prose. A standalone comment at the left margin is skipped.
 
-- the indentation unit: two or four spaces, set by the file's first indented
-  line and the same throughout;
-- rejecting indentation that is not ASCII spaces (a tab, a no-break space, an
-  ideographic space), indentation that is not a whole number of levels, and
-  jumps of more than one level, once per line;
-- reading the first non-blank line at the left margin whatever its
-  indentation, with one message if it is indented, so an indented header is
-  still parsed and the concept still checked;
-- skipping one leading byte-order mark;
-- keeping blank lines from changing the indentation. `--` comments are
-  removed only where text is parsed (the header, section keywords, state
-  lines, actions, queries); purpose, principle, and the text after `Rule:`
-  are prose and keep `--` as written. A comment-only line in state counts as
-  blank;
-- splitting the file into the header and the five sections. Every
-  left-margin line ends the current section; the body of an unknown heading
-  is skipped, unless the heading is one edit from a section name (`State`),
-  in which case it is read as that section. The first line is the header
-  only if it is neither a section keyword nor one edit from one, so a
-  header-less file starting with `purpse` reads that line as `purpose`.
-  Indented lines before the first section get one message per run (and no
-  indentation message). A repeated section is reported and its lines are
-  appended to the first one, so nothing in it is hidden. Section order is
-  checked against the section just before, so one moved section gives one
-  message;
-- keeping purpose and principle as prose with paragraph breaks, and actions and
-  queries as raw text with locations;
-- keeping each line's original text and location.
+## Line forms and blocks
 
-`core/tree.rs` builds the tree of state lines from indentation alone, starting at
-depth 0, so a jump on the first line never hides the lines after it. Only a
-declaration or a set field takes a block (a line ending in `with`); lines
-indented under anything else are reported as unexpected indentation.
+`core/concept.pest` covers the header, state declarations, fields,
+classifications, uniqueness lines, rules, signatures, and behavior lines.
+`core/grammar.rs` converts pest's parse tree into the reader's own types.
+The grammar matches whole keywords and accepts the field modifiers once each
+in the order `optional unique`. Lists of two or more names end with `or` in a
+classification and `and` in a uniqueness line.
 
-A line is parsed on its own first. Only when it fails **and** ends in ` is` or
-`,` are the lines under it joined as a wrapped classification
-(`a Stage is` / `  Draft or Published`). Each name on a continuation line keeps
-its own line and column, and anything indented under a continuation line is
-unexpected indentation.
+A classification can continue onto indented lines. The reader takes the
+longest prefix that parses as a classification, stopping before a separate
+member line. Each name keeps its original position. The reader can recover a
+misaligned continuation and reports its indentation where needed.
 
-A line that matches no form is kept in "what was written" as unrecognized,
-and the lines under it are still read for their own syntax errors. The
-checker treats its words as names that failed (no "unknown name" errors for
-them). A failed line with lines under it is joined with them and tried as a
-classification, so a classification may wrap at any word; if the join fails
-too, it gives one message, at its first line. Lines indented under a line
-that takes no block are reported once (not again if their indentation was
-already reported); under a field or `unique` line they are then read as
-members of the enclosing block. Under a `seq` field (one message:
-`SeqFieldBlock` with `with`, unexpected indentation without) and under an
-unrecognized line (no indentation message, since the broken line may have been
-meant to take a block), they are read for syntax only.
+The state reader uses line forms and indentation together to build blocks.
+A declaration or set field takes a block with `with`. A broken line can be
+read provisionally with one small edit when the repair is unambiguous.
+Unrecognized lines retain their text and children. The behavior reader
+groups each action or query signature with its indented prose and refusal
+lines. [Error recovery](03-recovery.md) describes line repair and block
+placement.
 
-A line that jumps more than one level is read one level below the previous
-line. If the next line is at the jumped line's written depth, only the jumped
-line was shifted. Otherwise the whole block was shifted, and every line is
-read relative to it until one is shallower than the jumped line, so a shifted
-block gives one message and keeps its shape. Words of every line under an
-unrecognized line count as failed names too.
-Indentation messages are not given in purpose and principle, which are prose. A repeated section's state is read occurrence by
-occurrence, so no block crosses a heading. `Rule:` needs text after it.
-
-A malformed header does not stop reading: the sections and state lines are
-still read and their syntax errors reported. Only checking needs a valid
-header.
-
-## The grammar
-
-`concept.pest` has a rule for the header and one rule per SSF line form: top-level declarations, fields,
-collection fields, classifications, uniqueness lines, containment sentences,
-and `Rule:` lines. Each state line is parsed on its own, so one bad line never
-hides another, and all errors come back together.
-
-The grammar fixes two details of the forms: the modifiers come in one order,
-each at most once (`an optional unique Phone`; `unique optional` gets a hint),
-and a list of two or more names needs its final `or` or `and`
-(`Draft, Published, or Archived`; `Draft, Published` is rejected).
-
-Why pest:
-
-- the grammar is a readable file of its own, which the lead designer preferred
-  over a hand-written parser;
-- it is the most used option (about 99 million downloads in the 90 days before
-  December 2026, updated November 2026);
-- its built-in uppercase and lowercase letter rules give the case rule in any
-  cased script with no extra code;
-- actions, queries, and the composition language will bring nested
-  expressions, which is where a grammar earns its keep.
-
-How its weak points are handled:
-
-| Weak point | Handling |
-| --- | --- |
-| Walking pest's untyped parse tree is long and can hide panics | Confined to `grammar.rs`, which converts the tree into typed data. A broken assumption reads as a line that does not parse (or a malformed header), never a panic. A no-panic test feeds random text through the entry point. |
-| Keywords and field names are both lowercase words | The grammar's keyword rule requires a word boundary after each keyword. |
-| pest's raw errors list expected rules | Never shown to users. Common mistakes get specific messages, with suggestions, in `report/messages`. |
-| Indentation in pest is hard to read | Not done in pest; the layout reader does it. |
-
-## Build cost
-
-pest 2.9 needs a C compiler at build time. Its standard-library feature pulls
-in a stack-overflow guard (`psm` and `stacker`) that compiles a little native
-code through `cc`, and pest's own helper crate enables that feature, so it
-cannot be switched off from here. Rust already needs a C toolchain's linker on
-every major platform, so in practice this adds little. The reader's dependency
-tree is about two dozen crates (December 2026).
+The reader continues through the sections when the header is missing or
+unreadable. It checks the partial reading for diagnostics, then returns
+neither a written concept nor a schema. Diagnostics use stable kinds and
+the wording in `report/messages`.
 
 ## Unicode
 
-- **Normalization.** Each name is normalized (NFC) when it is read, so "É"
-  written as one character and as "E" plus an accent are the same name. The
-  file itself is not normalized, so columns in messages always count the
-  characters as written. Names may contain combining marks. This needs the
-  `unicode-normalization` crate.
-- **Field names derived from types.** `an Item` gives the field `item` by
-  lowercasing the first letter with Unicode's standard, locale-independent
-  lowercasing. Azerbaijani expects "I" to lowercase to "ı", which this does
-  not do; authors write the field name explicitly when it matters.
+Names are normalized to NFC as they are read. Combining marks are allowed,
+so `É` written as one character and `E` with a combining accent name the same
+thing. Positions count characters in the source as written.
+
+Derived names use Unicode's locale-independent lowercasing for the first
+letter of the first word. An author can write a name explicitly when this
+differs from their language's casing rules, as with `I` and `ı` in
+Azerbaijani.
 
 ## Editor support
 
-tree-sitter is for the editor, later, not the engine: it needs a C scanner for
-indentation and a JavaScript grammar. When highlighting is added, its grammar
-runs over the same `concepts/` test files in CI, so the two grammars cannot
-drift apart unnoticed. Live checking calls the `concept` crate directly.
-
-## How this was decided
-
-The first proposal was a hand-written parser; the lead designer asked for a
-grammar-based option instead. Advisor round 08
-(`../advisors/08-code-guidelines-and-parser/`): GPT-6.2 Astra recommended pest
-for line forms with a hand-written layout reader; Fable 5.2 recommended
-hand-written matching for now, and pest once nested expressions arrive. Both
-agreed the layout must be hand-written. The lead designer accepted pest plus
-the layout reader on 2026-12-06.
+An editor can call `concept::read` for live checking. A tree-sitter grammar for
+highlighting is a separate possibility. It would need to recognize
+indentation and should be checked against the same concept examples.

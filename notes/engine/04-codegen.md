@@ -1,114 +1,70 @@
 # Generating Rust from a concept
 
-Roadmap decisions 6 and 9. **Decided with the lead designer on 2026-12-06**
-except where marked *proposed*.
+The `.concept` file specifies the Rust interface a concept implements.
+The generator emits types and traits from the checked schema, so Rust checks
+that the implementation has the specified action and query signatures. The
+behavior prose describes what the implementation must do.
 
-## The idea
+## Build inputs and outputs
 
-The `.concept` file is the source of truth. At build time, the engine reads
-it and generates the Rust interface the concept's implementation must use. If
-the implementation disagrees with the specification, the build fails: the two
-cannot drift apart.
+An application's `build.rs` calls `codegen::build` for a tree of concepts or
+`codegen::build_app` to include the application and its compositions.
+The build helpers track the input paths for Cargo, read the concept files
+directly, and write one Rust file per concept into the build output.
+`build_app` also writes `app.rs`. There is no intermediate schema file.
 
-## Decided
+The reader's errors fail the build with file, line, and column. Warnings
+are reported separately. The filename stem must match the concept name, and
+generated module filenames must be distinct. The application includes each
+file in its concept module. It defines its handwritten value types in that
+module's `values` module.
 
-| Question | Decision |
+`codegen::generate` takes a checked concept schema and returns Rust text.
+The build helpers handle files and format the generated Rust when the
+workspace toolchain's `rustfmt` is available.
+`cargo run -p codegen -- <file.concept>` prints the includable concept module.
+
+## State and identities
+
+An owned set gets a generated identity type such as `PostId`. A parameter
+gets its own type, such as `Author`. Both wrap an opaque `engine::Ref`.
+Composition bindings convert identities between these types at the
+application boundary. A parameter set with fields gets a row type named
+apart from its identity, such as `UserFields` and `User`.
+
+Each concept has generated `State`, `Tx`, and `ReadTx` types. Actions
+receive mutable access to their concept's state. Queries receive shared read
+access. Reads of rows with fields return views with getters. Mutations go
+through generated methods so the store can track the changes.
+
+| State form | Generated interface |
 | --- | --- |
-| Mechanism | **A build script.** The app's `build.rs` calls `concept::read` on every `concepts/**/*.concept`, and writes one Rust file into the build output, which the app includes. Specification errors fail the build with the reader's messages (`Publishing.concept:12:5: …`). Rebuilds when a `.concept` file changes. A command prints the generated module for any concept, so it can be read. |
-| The generator | A small `codegen` crate: schema in, Rust text out. No input or output of its own; the build script does the files. Tested by snapshots of the generated Rust for the example concepts. The same generator could serve a procedural macro or committed files later. |
-| Saved schema (decision 9) | **None.** The build script reads the `.concept` files directly. |
-| Stage fields | **Enum variants that carry their fields:** `Status::Published { published_at: Time }`. A member cannot be in a stage without that stage's fields, and loses them on leaving: a missing field is a compile error. A classification declared inside a stage becomes a field of that variant (a nested enum). |
-| Where concepts live | **One app crate, one module per concept.** Each concept's code gets a transaction on its own state only (`Tx<publishing::State>`), so the type system keeps concepts independent. |
-| Actions | Milestone 1: plain Rust functions written against the generated state interface. Once the action syntax is designed, the `actions` section also generates a trait; the implementation's `impl publishing::Actions for Publishing` must then match it exactly (missing, extra, or mistyped actions are compile errors). |
+| Owned set or seq | `add` for a set or `append` for a seq allocates a member. Both support `reserve` and `fill`. A seq adds ordered traversal and `move_before`. |
+| Stored parameter set or seq | `set(identity, …)` uses an existing outside identity. A parameter seq also supports `move_before`. |
+| Singleton | `get` returns a view for a singleton with fields. Optional singletons return an `Option` and have `clear`. A required singleton with a required scalar field takes its initial row through `Initial` at state creation. |
+| Plain subset | `add` or `append` takes a base member identity and the subset fields, if any. The subset has its own membership access. |
+| Singleton subset | `set` selects a base member, with subset fields when present. The optional form has `clear` and returns an `Option`. The required form has `is_set` and returns an identity from `get`. |
+| Set or seq field | Access is scoped to its owner. A set field with a `with` block stores and exposes fields per owner–element pair. A seq field exposes positional edits. |
+| `unique` | A lookup scoped to the set, subset, stage, or owner of the key, such as `find_by_slug`. |
+| Identity field on a table | A reverse lookup, such as `posts.by_author(author)`. |
+| `Rule:` | A comment in the generated file. |
 
-## Decided after advisor review (Astra, `../advisors/12-codegen/`)
+A classification has a fieldless value enum such as `Status` for signatures
+and keys. The field that defines stages gets a separate enum with the stage
+fields on its variants, such as `PostStatus::Published { published_at }`.
+This requires the fields when constructing a stage and keeps them with that
+stage. `kind()` returns the fieldless value. Each stage has an iterator on
+the set or seq accessor.
 
-- **Value types are per concept**, as SSF already says (one name is one type
-  within a concept; values crossing concepts are matched by representation).
-  The build script writes one file per concept; the app's module for a
-  concept holds `pub mod values;` (its value types, written by hand) and
-  includes its generated file, which refers to `values::Title`.
-- **One identity representation.** Owned identities and parameters both wrap
-  `engine::Ref`, because an action may receive an identity from another
-  instance of the same concept: `PostId(engine::Ref)`, `Author(engine::Ref)`.
-  `Ref` is private to the engine (planned: an origin namespace and a number,
-  16 bytes). Compositions convert identities at a binding, never through a
-  blanket conversion, since two instances of one concept share Rust types.
-- **Classifications: a value enum and a stage enum.** One fieldless enum per
-  classification type (`Status { Draft, Published, Archived }`) for values,
-  signatures, and keys; for the block that defines the stages, an
-  owner-specific enum with stage fields
-  (`PostStatus { Draft, Published { published_at }, Archived }`) with
-  `kind() -> Status`. Two sets sharing `Status` do not share stage fields, and
-  a client choosing `"published"` has not supplied a time. The schema must
-  record which field defines a set's stages (two fields can share a type);
-  added to the spec crate's next task.
-- **Parameter data is named apart from the identity:** `User` is the
-  identity, `UserFields` its data.
+## Actions, queries, and encoding
 
-## Proposed: parameters
+The `Actions` and `Queries` traits use the checked inputs and outputs.
+An action with refusal codes returns a `Result` whose error is the generated
+refusal enum. An action without outputs returns `()` on success. A single
+output part keeps its type. Multiple parts produce a struct. Query shape
+wraps the result in `Option` or `Vec` for optional or many results.
 
-`concept Publishing [Author]`: `Author` is an identity that comes from outside
-the concept. Generated as **a newtype over one engine-wide opaque reference**:
-
-```rust
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Author(engine::Ref);
-```
-
-- Zero cost at run time (a newtype).
-- Concept code cannot make one up or look inside it; only compositions convert
-  between one concept's identity and another concept's parameter (for
-  example a Posting `PostId` becoming a Publishing `Author`). How they do that
-  belongs to the composition design.
-- The alternative, Rust generics (`Publishing<A>`), would spread a type
-  parameter through every signature and every generated type.
-
-## What each SSF form becomes (*proposed*, the shape to review)
-
-Using:
-
-```text
-concept Publishing [Author]
-
-state
-  a set of Posts with
-    an Author
-    a unique Slug
-    a Title
-    a Status is Draft, Published, or Archived
-
-  a set of Published Posts with
-    a publishedAt Time
-
-  a Settings with
-    a maxTitleLength Count
-```
-
-| SSF | Generated Rust |
-| --- | --- |
-| a set the concept owns (`a set of Posts`) | `PostId` (opaque, allocated by the engine, never reused); a row struct `Post`; `tx.posts()` with `add(Post) -> PostId`, `get`, one setter per field, `remove`, unordered iteration |
-| a parameter (`[Author]`) | `Author(engine::Ref)`; a parameter's set with fields (`a set of Users with` beside `[User]`) is keyed by the outside identity: `tx.users().set(user, User { … })` |
-| a top-level `seq` | the same, plus order: `append`, `move_before`, `remove`, ordered iteration |
-| a singleton (`a Settings with`) | a struct `Settings`; `tx.settings().get() -> &Settings` and `set`; an optional singleton returns `Option` and has `clear`; `try_get()` during startup only |
-| a singleton subset (`an optional Featured Item`) | `tx.featured_item().get() -> Option<ItemId>`, `set(item, fields)`, `clear` |
-| a plain subset (`a set of Flagged Notes with`) | membership with its fields: `tx.flagged_notes().add(note, FlaggedNote { … })`, `remove`, `contains`, `get` |
-| a classification | an enum, its stage fields in its variants; a stage is a subset you can iterate: `tx.posts().published()` |
-| a value type (`a Title`) | used as `crate::values::Title`; the implementation must define every value type the concept uses (a missing one is a compile error) |
-| `optional` | `Option<…>` |
-| a field holding a member (`an Author`, `a Resolved Note`) | that identity type (`Author`, `NoteId`); subset membership is checked at commit |
-| a set field (`a set of Tags`) | a set of elements per owner; with `with`, a map from element to its pair fields: `tx.recipe_ingredients(bread).set(flour, Ingredient { … })` |
-| a seq field | an ordered list per owner |
-| `unique` | a lookup per unique key, scoped: `find_by_slug(&Slug) -> Option<PostId>`, `find_published_by_…` for a stage |
-| containment | no API: checked at commit |
-| `Rule:` lines | doc comments on the generated module |
-
-## Depends on decision 8 (storage and transactions)
-
-The accessor methods above assume rows live in memory as structs, so
-`get(id) -> Option<&Post>` can borrow. That and the transaction model (one
-writer at a time, or parallel flows with snapshots and optimistic
-concurrency) affect performance and later design, so they are decided with
-the lead designer as decision 8. The type-level part of the generated code
-(identities, enums, row structs, value-type imports, the build script) does
-not depend on it and can be built first.
+The generated code includes wire and persistence support. Handwritten
+value types implement `engine::wire::Wire`. The store also relies on those
+types behaving as plain data. [The store and transactions](05-store.md)
+explains the mutation and indexing rules.

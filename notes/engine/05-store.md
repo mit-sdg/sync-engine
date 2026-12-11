@@ -1,97 +1,78 @@
-# The store and transactions (first milestone)
+# The store and transactions
 
-Roadmap decision 8. **Decided with the lead designer on 2026-12-06** for the
-first milestone: the state engine. Advice from GPT-6.2 Astra
-(`../advisors/12-codegen/`).
+One application flow is one transaction across concept instances. Concept
+code uses its own generated transaction view. The store applies writes in
+memory and records undo entries for rows, indexes, and sequence edits.
+A refusal or an execution fault before commit rolls those entries back.
+If the action and its reactions succeed, the store checks the affected
+state promises before committing.
 
-## Decided
+The store serializes write flows. A read flow borrows committed state with
+its own time and fault record. The HTTP server can run eligible readers in
+parallel. [Group commit and parallel reads](09-group-commit-and-parallel-reads.md)
+describes how it coordinates readers and the writer.
 
-- **One writer at a time.** A flow's state changes run one after another, in
-  memory, with an undo log: a flow that fails (a refusal, a fault, or a broken
-  promise at commit) leaves no trace. Fast per flow, no retries. External
-  input and output happen outside the transaction.
-- **Parallel flows later, without changing concept code.** Actions are
-  deterministic and replayable: the current time and randomness come from
-  the transaction (`tx.now()`, `tx.random()`), and actions have no side
-  effects. When measurements call for parallel writes, optimistic flows can
-  replace the single writer. They must then check what each flow read,
-  including lookups that found nothing and scans, not only what it wrote.
-- **Concept code reads through views.** Rows are stored as structs, but
-  `get(id)` returns a small read view with field getters, and writes are
-  explicit setters. The engine can change how rows are stored, or start
-  tracking reads, with no change to concept code. Concept code never holds a
-  `&mut` row: stage changes, unique keys, and references must all be seen.
-- **Identities** are 16 bytes: an origin (which concept instance and set
-  allocated it, stable across renames and restores) and a number from that
-  origin's counter, never reused. Origins are recorded durably when storage
-  is persisted.
-- **A flow is one transaction across concepts.** Each concept's code gets a
-  view of the flow restricted to its own state.
+Actions use `tx.now()` for the flow's time and `tx.random()` for the flow's
+seeded random stream. Secure entropy is a separate capability supplied by
+the application. Effects that need external input or output run through
+drivers. [Effects and drivers](10-effects-and-drivers.md) describes that
+boundary.
 
-## Engine details (no designer input needed)
+## Rows and identities
 
-- Iteration is deterministic within a run (so a flow can be replayed); sets
-  are still unordered by contract, and tests shuffle them.
-- Unique keys: an index per key, scoped as declared, on the stored values.
-  During a flow, a lookup that finds two members (only possible in the
-  middle of a swap) is a **fault** naming the constraint, which fails the
-  flow; the lookup itself returns `Option`.
-- Stages and plain subsets: membership indexes. `seq` order: spaced tags.
-- The five promises are checked at commit, only for what the flow touched.
-- A flow can reserve an identity before filling its row (for a row that
-  refers to itself, or two rows that refer to each other); a reserved row
-  must be filled before commit.
-- Value types must be `Clone + Eq + Hash + Debug` (they are compared and
-  indexed by their stored, normalized form), and **plain data**: nothing in
-  them may change through a shared reference (no `Cell`, `RefCell`, or shared
-  mutable pointers), or a read could change committed state behind the undo
-  log and the indexes. Stable Rust cannot enforce this without copying every
-  read, so it is a rule for the concept author, like `Eq` agreeing with
-  `Hash` (decided 2026-12-06, after review). Wire encoding comes with the
-  server.
-- **Removing a member removes its own subset memberships** (and a
-  singleton-subset role), for owned and parameter sets alike: they are the
-  member's own data, like its stage fields. References to it from other rows
-  are not cleaned up; they break Promise 1 at commit.
-- A collection edit currently clones the whole row; fine for the first
-  milestone, to revisit with storage.
-- **No fault makes concept code produce a value** (decided 2026-12-07; see
-  [Faults never reach concept code](../spec/02-actions-and-queries.md#faults-never-reach-concept-code)):
-  `add` and `reserve` return the identity (on exhaustion, a recorded fault
-  and an identity never issued); required singletons get their first values
-  when the state is created, so reads return the value and there is no
-  startup-only read.
+A row is a generated Rust struct when it has fields. Its read view borrows
+the row. Setters and collection handles record edits so the store can update
+indexes and undo changes. A collection edit clones its containing row.
+Handwritten value types are plain data. They must stay unchanged through
+shared references so that reads cannot bypass the undo log or invalidate an
+index. Stored values implement `Wire` and provide the traits used by their
+generated rows and collections. Unique key parts use `Clone + Eq + Hash +
+Debug + Send + Sync + 'static`.
 
-## Storage and indexes for the first version (decided 2026-12-07)
+An identity is a 16-byte reference with a store namespace, an origin, and a
+number allocated by that origin. Each owned set or seq has its own origin
+and counter. A rollback leaves the counter advanced because an identity
+from the failed flow may have escaped. Persistence identifies origins by
+name and restores the counters. [Persistence](08-persistence.md) describes
+the stored representation.
 
-The lead designer's bar: a reasonable first in-memory store, done well and
-correct; no attempt to rebuild what databases do.
+Tables store rows by identity in lazily allocated pages of 1,024 slots.
+Outside identities are grouped by namespace and origin. Distant or
+unindexable numbers use a sparse map, which avoids allocating a large page
+directory for a single row. Empty pages are freed. Sets are unordered by
+contract. Debug builds shuffle set iteration using the flow's seed.
 
-- **Rows in dense vectors.** An identity is an origin and a number from that
-  origin's counter, so a table keeps its rows in a vector indexed by number
-  (one vector per origin for a set keyed by outside identities). Lookups are
-  array indexing; iteration stays deterministic (origin, then number).
-- **Every field that holds an identity is indexed,** automatically, with no
-  declaration in SSF: the reverse index the engine already keeps for its
-  promise checks is exposed to concept code as generated lookups
-  (`reviews.by_item(item)`), so the common queries ("reviews of this item",
-  "tasks in this list") cost the number of matches, not the table. Unique
-  keys and subset memberships stay indexed as today.
-- **Not now:** indexes on plain values (ranges, sorting), query planning, or
-  anything a measurement has not asked for. Commons' measured slow paths are
-  the benchmarks.
-- **Persistence, when it comes,** writes the committed changes down simply
-  (an append-only log of committed flows, replayed at start, with an
-  occasional snapshot); designed as its own piece.
-- **Crates** (decided 2026-12-07): persistence is its own crate (it does
-  file input and output, which stays out of the engine's core), and is the
-  part expected to change (a file now, perhaps a database-backed log later).
-  The in-memory store stays inside `engine` behind a clean `store` module
-  boundary, not as a swappable backend: a real database would change reads
-  (owned rows, input and output, perhaps async, pushed-down queries), so an
-  interface designed now would not fit it. Concept code is shielded either
-  way (read views and generated setters).
+## Indexes and promises
 
-## Later
+The store keeps indexes for membership, unique keys, and references.
+Generated reverse lookups such as `posts.by_author(author)` use the
+reference index. They retrieve matches without scanning the table. Stage
+membership is indexed. A stage of a seq follows its base seq's order.
+Ordered tables use spaced tags in memory. Sequence edits name the member
+being changed and, for a move, its new successor. Persistence records the
+edit without writing the entire sequence. [Persistence](08-persistence.md)
+also describes sequence edits.
 
-Persistence (above), the wire encoding of identities, and parallel flows.
+The promise checks cover set and subset references, required state, and
+uniqueness. Commit checks touched rows and references into memberships that
+may have been removed, so an unchanged row can still prevent a deletion.
+Removing a base member removes its own subset memberships and singleton
+subset roles. Other rows that reference the deleted member keep their
+references and cause a promise fault if those references remain at commit.
+
+A flow can reserve an owned identity and fill its row later. This lets rows
+refer to themselves or to each other. An unfilled reservation fails the
+required-state check. Required top-level singletons get their first values
+at state creation. Required singleton subsets select a member during startup.
+
+A unique key may temporarily have two matches during a flow, such as during
+a swap. A write-side lookup records an ambiguity fault and returns one of
+the matches. The fault prevents the flow from committing. Allocation
+failure also records a fault and returns an unissued identity.
+[Actions and queries](../spec/02-actions-and-queries.md) describes how faults
+are reported.
+
+## Open question
+
+Would parallel writes improve measured workloads? Optimistic writes would
+need to validate reads, including scans and lookups with no match.
