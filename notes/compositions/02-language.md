@@ -1,722 +1,439 @@
 # The composition language
 
-**Decided with the lead designer on 2026-12-07,** after eight rounds of the
-advisory board (`../advisors/20-composition-language/`, all three HAPPY with
-this text), the 32 commons compositions rewritten in it
-(`drafts/language-v12-examples.md`), a sweep of all of commons, two fresh
-weirdness and ergonomics checks, and reading and writing tests
-(`drafts/reading-test/results.md`). Earlier drafts and reports are in
-`drafts/`.
-
-**Files** (decided 2026-12-07): concepts are `.concept` files; the app's
-header and concepts list is one `.app` file (`Blog.app`, read by the `app`
-crate: see [01-application-file.md](01-application-file.md)); reactions,
-requests, views, computations, and constants are `.composition` files, read by
-the `composition` crate. The `.app` file is kept separate so an app can be
-built and read without compositions (for example, by a visual tool).
-
 ## 1. What it is for
 
-An application is built from concepts that never call each other. The
-composition language connects them, in `.composition` files compiled to Rust
-**(decided)**:
+Concepts implement their own actions and queries. Compositions connect them.
 
-- **reactions:** when an action succeeds in one concept, act in others;
-- **requests:** what the outside world may ask (through HTTP, a command line,
-  a WebSocket, or any other transport), the checks, the actions, the answer;
-- **views:** named reads over several concepts: conditions, rows, response
-  shapes;
-- **computations:** pure functions written in code, called by name.
+- A reaction runs steps in response to a successful action or at startup.
+- A request names what a caller can ask for and gives the steps and answer.
+- A view reads and shapes data from concepts.
+- A computation calls a value function implemented in Rust.
+- A constant names a literal or list of literals.
 
-The bar: everything the course-forum app (commons) does, functionally,
-written so a student new to concept design can read it and say what happens.
-One deliberate difference **(decided)**: every flow is one transaction, so a
-request that fails leaves nothing half done (commons, which has no
-transactions, sometimes kept earlier writes after a later failure).
-
-**Principles.**
-
-1. A request reads top to bottom: every exit is on the line that causes it.
-2. *When* something applies is declarative ("the `where` section decides,
-   looking at the state right after the action"); *what to do* is a list of
-   steps.
-3. `=` only names a value, once, on the line that gives it its value. `is`
-   compares. There is no implicit equality.
-4. A missing value never makes a condition true by accident.
-5. One way to write each thing; calls and view headers look like the
-   `.concept` signatures. A name and its parentheses are written together
-   (`Posting.post(post).author`); keywords keep their space (`answer (post)`,
-   `: many (…)`).
-6. The language stays small and closed: no `while`, no mutable variables, no
-   recursion. Anything that needs real code is a computation or a view
-   written in code.
+A request reads top to bottom. A reaction separates the facts that select
+its cases from the steps that act on them. The flow sets the transaction
+boundary for writes.
 
 ## 2. Files, names, and lines
 
-```text
-Blog.app          app Blog / concepts ...           (the application file)
-*.composition     reaction, request, view, computation, constant
-```
+The [application file](01-application-file.md) supplies the concept instances
+and parameter bindings. Put composition declarations in `.composition`
+files. The build checks the declarations together and generates Rust.
+Changing a composition requires a rebuild.
 
-- Indentation is two or four spaces per level, as in `.concept` files; `--`
-  starts a comment. A line continues while a parenthesis or bracket is open,
-  onto a next line that starts with `and` or `or`, onto a next line that is a
-  suffix of the step above (`otherwise <Code | none>`, or a handler `on
-  <Code>: <step>`), and onto `at "address"` in a request header, onto the `: …` result part of a
-  long view or computation header (indentation
-  of continued lines is free). Form decides, not position: `on = c.createdAt`
-  and `answer = x` are naming lines; `answer (…)` ends a request.
-- Reaction names are `UpperCamel`; requests, views, computations, constants,
-  and variables are `lowerCamel`. Requests have a namespace of their own
-  (nothing calls a request, so a request named `grant` does not clash with
-  `grant = Roling.grant(…)`); views, computations, constants, and variables
-  share one, and a name cannot be bound twice in one body. Names bound
-  inside a `for each` block or a nested field are local to it. Error codes
-  are `UpperCamel`, like refusal codes (`Forbidden`, `NotADraft`).
-- Words of the language are words only where they act: `count`, `sum`, `min`,
-  `max`, `distinct`, `first` only when called on a list; `answer`, `fail`,
-  `check`, `commit` only at the start of a step; `at` only in a request
-  header, after the inputs. Anywhere else a lowerCamel
-  word may name an input, field, column, or part (commons answers fields
-  named `count` and `answer`).
-- `as` uses a concept a second time, with entirely separate state
-  **(decided)**.
+Use two or four spaces per indentation level within a file. `--` starts a
+comment outside a string. A line can continue within open parentheses or
+brackets, or on a line that begins with `and`, `or`, or an `otherwise`
+suffix. A request's `at "address"` and a view's or computation's result
+signature can start on continuation lines. These continuations do not
+set indentation. A refusal handler is a separate line attached to the
+preceding step.
 
-The examples use this application file:
+Reaction names start with an uppercase letter. Requests, views, computations,
+constants, and variables start with a lowercase letter. Error codes start
+with an uppercase letter. Requests have their own namespace and their
+addresses must be unique. Views, computations, and constants share a
+namespace. A binding must have a name distinct from these declarations
+and from the names already in scope. A block or nested field can introduce
+local names. The grammar reads words in context, so `answer = x` binds a
+name and `answer (x)` ends a request.
 
-```text
-app Blog
-
-concepts
-  Accounting
-  Sessioning [Subject = Accounting.User]
-  Posting [Author = Accounting.User]
-  Commenting [Author = Accounting.User, Target = Posting.Post]
-  Publishing [Item = Posting.Post]
-  Reviewing [Reviewer = Accounting.User, Item = Posting.Post]
-  Subscribing [Subscriber = Accounting.User, Target = Posting.Post]
-  Flagging [Reporter = Accounting.User, Target = Posting.Post or Commenting.Comment]
-  Notifying [Recipient = Accounting.User, Subject = Posting.Post or Commenting.Comment]
-  Mailing [Recipient = Accounting.User]
-```
+The examples use the [Blog fixtures](../../fixtures/compositions/examples/blog/)
+and their [app file](../../fixtures/apps/examples/Blog.app).
 
 ## 3. Values, lookups, and missing values
 
-**Calls.** A call to a concept query, a view, or a computation is written
-like a signature: `Posting.post(post)`, `signedInUser(session)`. Arguments
-are by part name, as the `.concept` signatures name parts (a part's name is
-its type's name unless written, **decided**): `(item: post)`. A bare name, or
-a field `c.item`, passes to the part of the same name. A call with exactly one
-part may leave out the label: `isReadable(question)`. If the concept later
-adds a part, every such call stops compiling.
+### Calls and results
 
-**Results.** In an expression, a one-column result is the value and a
-several-column result is a row (`p.author`; a row's fields are the query's
-part names, so `reviews(Item) : many (Review, Reviewer, Rating)` gives
-`r.review`, `r.reviewer`, `r.rating`), which may also be taken apart:
-`(conversation, node) = Conversing.start(item: post, at: now)`. A many-row
-query or view is a list. The same holds for an action's outputs
-(`Inviting.verify(code).address`). A several-column **action output** can be
-named, but not answered or passed whole (a query's or view's row can): pick a column (`linked.seat`) or take it apart,
-so a column an action adds for its reactions never changes what a client
-receives. Adding a column to a query changes the other uses; the type checker
-points to each. Taking a row apart works on lookups too: `(username, email) =
-Authenticating.getById(user) otherwise UserNotFound`. On the wire, shapes keep their names:
-a view's declared rows keep their column names, whether the view is answered
-whole or as a nested field, so `view theSubscribersOf(conversation) : many
-(user)` answered as `subscribers` and a field declared `present : many
-(user)` both answer `[{"user": …}]` **(decided 2026-12-07, found by the
-forum's fixture replay)**; a field bound to a several-column query answers
-rows named by its columns; a field bound to a one-column query answers bare
-values. In expressions a one-column result is still the value.
+Call parts by name, as in `Publishing.status(item: post)`. A bare name
+or a field supplies the part with that name, so `Posting.create(author,
+body)` supplies `author` and `body`. A call with one input can omit its
+label, as in `Posting.postDetails(post)`. Omitting an optional argument
+supplies a missing value.
 
-**Value types.** A concept's value types are known by name across the app:
-`Posting.Content` and `Linking.Content` are one type, so a post's content
-passes to Linking as it is; two different names need a computation
-(`formattingSource(content: Posting.Content) : (source: Formatting.Source)`).
-There are no built-in value types **(decided 2026-12-10,
-[task](../engine/tasks/no-builtin-value-types.md); before, `Boolean`, `Count`,
-`Text`, and `Time` were built-ins)**: every value type is defined by a
-concept's implementation. Literals and the results of predicates have no type
-of their own. Where a named type is expected, a literal or `count` converts
-into it through that type (`engine::FromLiteral`, `engine::FromNumber`), `sum`
-answers its elements' type, and `limit` and `offset` take any type that
-implements `engine::PageBound`. A value used as a condition implements
-`engine::Condition`, and `now` (for a composition that needs the request's
-time) converts through `engine::FromClock`. A type's declared range for
-unsigned literals is checked at build time; other conversions when they run. A
-missing capability is a compile error naming the type and what the composition
-asked of it ("`Status` cannot be used as a composition condition").
+An expression uses a one-column result as the value and a result with
+several columns as a row. A row's fields come from the signature's part
+names. `details.author` selects one field and
+`(author, body) = Posting.postDetails(post) otherwise PostMissing`
+takes the row apart in signature order. A `many` result is a list.
+Select fields from a multi-part action output before passing or answering
+them, so adding a part for a reaction leaves the client's shape alone.
 
-**Lookups.** A lookup is a call whose result may be missing (an `optional`
-query or view, or a field reached through one), or an optional column. What
-happens when it finds nothing depends on where it stands:
+On the wire, answering a view directly or using its call as a named answer
+field preserves the view's declared field names. For a one-column `many`
+view declaring `(user)`, the result is a list of objects with a `user` field.
+Nested fields declared as rows also keep their field names. Query results
+use objects for several columns and bare values for a single column.
 
-- named in a `where` section or a view body: the case is left out;
-- named in a step: the line says (`otherwise Code` in a request,
-  `otherwise none`, or `if name = ...`);
-- anywhere else (a condition, an answer field): it is a missing value;
-- as an argument, by what the called part accepts: an **optional part**
-  receives the missing value and the call runs (`Rostering.students(section:
-  none)`); a **required part** in a `where` section or a view body: the call
-  is skipped and finds nothing (no row, or an empty list), even for a
-  `: (…)` query, so the build treats such a call as a lookup; a required part in a step needs a present value, so bind it
-  first (`otherwise none` does not make it present). A call that is never
-  missing, such as a computation, may be an argument.
+### Value types
 
-**Missing values.** `otherwise none` keeps a missing value, and `none` writes
-one (`Tasking.create(title, assignee: none)`). A field of a missing row is
-missing. `include` follows the same rule as `=`. In a view, the header
-decides whether a field may be `null` (section 7). A value that may be
-missing:
+Value types are defined by concepts and shared by name across the app.
+`Posting.Content` and `Linking.Content` name the same value type when both
+concepts declare it. Use a computation to convert between different named
+types.
 
-- may be answered (the client sees `null`, typed `T | null`), passed to an
-  optional part, or tested with `exists x` / `no x`;
-- in `is`, `in`, or used as a condition, makes it false (a missing value is
-  nothing, not even another missing value; `x is none` and `x is not none`
-  are rejected, with a message pointing to `no x` and `exists x`);
-- may not be used with `is not`, `<`, `<=`, `>`, `>=`, or `not`: those would
-  turn "missing" into "true", so the build asks the author to say what
-  missing means. A comparison with a maybe-missing operand counts as
-  maybe-missing itself, so `not (Posting.post(post).author is user)` needs
-  the same care:
+The language has no built-in named value types. Rust implementations supply
+capabilities for composition operations. Text and flag literals use
+`engine::FromLiteral` when converted to a named value type. Numeric literals
+and `count` use `engine::FromNumber`. A declared unsigned literal range can
+be checked at build time. Other conversions can fail when they run.
+`sum` uses the element type's `engine::Sum`. `limit` and `offset` use
+`engine::PageBound`. Conditions over named value types use
+`engine::Condition`. `now` gives the flow's instant and converts to a named
+type through `engine::FromClock`. An absent Rust capability fails the build.
 
-  ```text
-  no owner or watcher is not owner
-  ```
+### Lookups
 
-  `and` and `or` narrow from left to right: the right side of
-  `no owner or …` runs only when `owner` is present, so `is not` is allowed
-  there; likewise `exists x and x > 3`, `target is a Posting.Post and
-  f(target)`, and `seat in Rostering.Seats and Rostering.isActive(seat)`
-  (the membership test keeps the second call from answering
-  `SeatNotFound`). `not (x in list)` is rejected when `x` may be missing, like
-  `is not`. A build hint marks each condition line that can raise a generated
-  `NotFound`, naming the call. An identity a concept answers from one of its
-  own sets (`node = Conversing.nodeOf(item: post)`) counts as a member of
-  that set until the flow writes to the concept; a concept that answers a
-  non-member of its own set has a bug, and the run-time check faults
-  **(decided 2026-12-07)**.
+A lookup may find nothing. Examples include an optional query result, an
+optional field, and a field reached through a missing row.
 
-**Other expressions:** literals (`"text"`, `3`, `true`, `none`), lists
-(`[Grade, Roster]`), classification values (`Draft`, resolved by the expected
-type), constants, `now` (one instant per flow); `and`, `or`, `not`,
-parentheses; `x is y`, `x is not y`; `<`, `<=`, `>`, `>=` (the build checks
-the type can be ordered); `x in <list>`; `x in Concept.Set` tests whether an
-identity is a member of a top-level set or seq that concept owns
-(`seat in Rostering.Seats`), with no query needed (`x` must have that set's
-member type, so a concept's set names are part of what compositions depend
-on); `exists <lookup or list>` and `no <lookup or list>` (a present `false`
-exists; an empty list has none), on calls that may find nothing (`optional`
-or `many`), never on a `: (…)` query, where they would always hold: test
-membership with `x in Concept.Set`, and a true/false query directly; `x is a Concept.Type` (or `is an`) narrows a
-parameter filled by several types **(decided)**.
+- A naming fact or `include` in a `where` section or view body keeps only
+  cases where the value exists. In a view, a declared optional field or
+  `otherwise none` keeps the case with the field missing.
+- A naming step uses `otherwise Code` in a request, `otherwise none` to
+  retain the missing value, or `if name = …` to branch on presence.
+- An optional argument receives a missing value and the call runs. In a
+  fact or filter, a missing value for a required argument skips the call
+  and gives a missing result or an empty list for a `many` call. The
+  checker warns about a `many` call that can be skipped. In a step or answer
+  expression a required argument needs a present value outside such a
+  filter. Test for presence or bind it before making the call.
+- `none` writes a missing value explicitly. An optional answer field with
+  a missing value is `null` on the wire.
 
-**Lists.** `(each x in <list> where <condition> select <expression>)` is
-a list (without `select`, the elements themselves); `count`, `sum`, `min`,
-`max`, `distinct`, `first` take a list. `min`, `max`, and `first` of an empty
-list are missing; `distinct` keeps first occurrences. Rows keep the order of
-the list they come from unless sorted.
+### Conditions and lists
+
+`=` binds a name. `is` and `is not` compare values. Ordered comparisons
+use `<`, `<=`, `>`, and `>=` and require an ordered type. A missing value
+makes `is`, `in`, and a bare condition false. Use `exists x` or `no x` to
+test presence. A present `false` exists and an empty list has no items.
+Use a required one-row query's result as a value or condition. A presence
+test needs a possibly missing value or a list.
+
+`is not`, ordered comparisons, and `not` require present operands.
+`and` and `or` evaluate from left to right and use what earlier tests
+establish. In `no owner or watcher is not owner`, the second test runs only
+when `owner` is present.
+
+`x in list` tests list membership. `x in Concept.Set` tests membership of
+a top-level set or seq the concept owns. `x is a Concept.Type` and
+`x is an Concept.Type` test an identity's kind and narrow its type on the
+matching path.
+
+Use brackets for list literals. A comprehension
+`(each x in items where condition select expression)` builds a list.
+`where` and `select` are optional. Without `select`, it keeps the elements
+themselves. `count`, `sum`, `min`, `max`, `distinct`, and `first` take a
+list. `min`, `max`, and `first` find nothing on an empty list. `distinct`
+keeps first occurrences.
 
 ## 4. Reactions
 
-A reaction has three sections: **`when`** the trigger, **`where`** what
-decides whether and for which cases it applies, **`then`** what it does.
-Each takes one line, or an indented block.
-
 ```text
-reaction UnpinReviewsOfArchived
-  when Publishing.archive(item)
-  where each review in Reviewing.pinned(item)
-  then Reviewing.unpin(review)
-
-reaction ArchiveUpheldPosts
+reaction ArchiveFlaggedPosts
   when Flagging.uphold(flag)
   where
     target = Flagging.flagDetails(flag).target
     target is a Posting.Post
-  then Publishing.archive(item: target)
-
-reaction ReplyNotifiesWatchers
-  when Commenting.add(target: post, author) : (comment)
-  where
-    owner = Posting.post(post).author
-    each watcher in Subscribing.subscribers(target: post)
-    watcher is not author and watcher is not owner
-  then Notifying.notify(recipient: watcher, kind: NewComment, subject: comment)
-
-reaction PurgeClearsPost
-  when Trashing.purge(item)
   then
-    Formatting.clear(target: item)
-    Linking.clearLinks(source: item)
-    if Locking.isLocked(target: item)
-      Locking.unlock(target: item)
-    if post = Posting.post(item)
-      Posting.delete(post)
-    else if node = Conversing.nodeOf(item) where no Conversing.children(node)
-      Conversing.remove(node)
+    Publishing.archive(item: target)
+      on NotPublished: fail NotPublished
+
+reaction EnsureAuthor
+  when Posting.create(author) or Announcements.create(author)
+  where author in Accounting.Users
+  then Sessioning.start(subject: author)
 ```
 
-**`when`** names one action, written like its signature, and matches every
-successful call of it (from a request or from another reaction). Inputs are
-bound by name; outputs after the colon; `part: name` renames, as in
-arguments; only the parts used are written; `()` uses none. Several triggers
-that bind the same names, with the same types, may share one body:
-`when Accounting.register(user) or Accounting.signIn(user)`.
+**`when`** matches a successful action call from a request or reaction.
+Write the action and bind the parts the reaction uses. Inputs go inside
+the first parentheses and outputs follow the colon. `part: local` renames
+a part and `()` binds no parts. Triggers joined by `or` must bind the same
+names with the same types.
 
-**`where`** lists facts, read top to bottom; each sees the names above it. A
-case must satisfy all of them:
+**`where`** lists facts, read top to bottom. Each can use the names above
+it. A naming fact binds a value needed by the case. `include` binds fields
+from a row. `each x in list`
+produces a case for each element. A bare condition filters the cases.
+`and` and `or` join conditions. Keep naming facts and `each` on their own
+lines. Omit `where` if the reaction applies to every matching call.
 
-- `name = <lookup>`: names something that must exist; if it finds nothing,
-  the case is left out;
-- `each x in <list>`: one case per row;
-- anything else is a condition the case must meet (`and` / `or` join
-  conditions; a naming fact or an `each` stands on its own line). A call with
-  a one-column true/false result is a condition (`Reviewing.isPinned(r.review)`).
+**`then`** runs its steps once per selected case. With no selected cases
+the reaction does nothing. See [Steps](#6-steps-request-bodies-and-reaction-then-sections).
 
-Two independent per-row jobs on one trigger are two reactions, or `for each`
-blocks in one `then`. Passing a row where an identity is expected gets the
-hint "did you mean `r.review`?".
-
-It reads like a description of a set ("each watcher of the post who is not
-the author or the owner"), not like a loop. If no case remains, the reaction
-does not run; that is not an error. A reaction with nothing to decide has no
-`where`.
-
-**`then`** runs once per case: steps (section 6).
-
-**After commit.** A reaction written with `after` instead of `when` runs in
-its own flow once the triggering flow has committed, so its failure cannot
-undo what triggered it:
+### After commit
 
 ```text
-reaction NotificationQueuesEmail
-  after Notifying.notify(recipient, kind, subject, at) : (notification)
-  where address = Accounting.email(user: recipient)
-  then Mailing.enqueue(to: address, text: notificationMail(kind, subject), key: notification, at)
+reaction LabelPublishedPosts
+  after Publishing.publish(item: post) : (publishedAt)
+  where
+    each topic in Topics.categories()
+    details = Posting.postDetails(post)
+    topic.name is labelFor(details.body, at: publishedAt)
+  then Topics.add(topic.category, item: post)
 ```
 
-- **Delivery:** each pending `after` run is recorded in the triggering commit.
-  Its own flow ends it in one of two final states: **done** (its writes commit
-  with the mark) or **failed**, with a trace id (its writes are discarded and
-  the failure is committed). So its writes take effect at most once; after a
-  crash, a run whose outcome never committed runs again, and a failed run is
-  never retried and never blocks the next. Outside effects (sending the mail)
-  belong to a concept that performs them after its own commit (the
-  outside-world piece).
-- Its `where` reads the committed state; `now` is its own flow's instant (pass
-  the trigger's time explicitly, as `at` above). It runs once per triggering
-  call; several run in the order of their triggering calls, then of their
-  names; each is independent of the others' failures, and sees what earlier
-  ones committed. A failure never reaches the original request's answer.
+An `after` reaction runs in a separate flow. The triggering flow queues it
+with the bound inputs and outputs. A durable commit saves the pending run.
+Calls queue their matching reactions in name order. The runner drains
+pending runs in queue order. A run selects its cases from
+the committed state it sees when it starts. `now` is the run's instant.
+Bind the trigger's time as a part if the reaction needs it.
 
-**At startup.** `when started` triggers in the startup flow, which runs on
-every start before any request, after the concepts' starting values are set:
-an application uses it to create what must exist from the beginning
-(`when started` / `then Hosting.ensureForum()`). It cannot share a body with
-other triggers; several run in name order; there is no `after started`. A
-fault in the startup flow stops the application from starting.
+A successful run removes its pending entry in the same commit as its writes.
+A failed run rolls back its writes. A separate flow archives the failure
+and removes the pending entry. The runner then proceeds to the next run.
+If failure recording cannot finish, draining can stop with the entry still
+pending. After recovery, a durable pending entry is eligible to run again.
+The triggering flow stays committed. A run that blocks draining can affect
+the transport's response. See [HTTP transport](../engine/07-http-transport.md).
+
+For effects such as sending mail, a flow records the work and a driver
+performs it after commit. See [Effects and drivers](../engine/10-effects-and-drivers.md).
+
+### Startup
+
+```text
+reaction StartBlog
+  when started
+  then
+    Topics.create("Featured")
+      on DuplicateName: ignore
+```
+
+The startup flow runs on each start, after state installation and any
+journal recovery, before the app serves requests. Startup reactions run in
+name order. `when started` stands alone as a trigger. A failure in startup
+prevents the app from starting.
 
 ## 5. Requests
 
 ```text
-request publishPost(session, post)
-  user = signedInUser(session) otherwise NotSignedIn
-  check Posting.post(post).author is user otherwise Forbidden
-  publishedAt = Publishing.publish(item: post)          -- NotADraft answers NotADraft
+request publish(token, post) at "/posts/publish"
+  user = signedInUser(token) otherwise NotSignedIn
+  details = Posting.postDetails(post) otherwise PostMissing
+  check details.author is user otherwise Forbidden
+  publishedAt = Publishing.publish(item: post)
+    on NotADraft: fail AlreadyPublished
   answer (publishedAt)
 
-request deletePost(session, post) at "/posts/delete"
-  user = signedInUser(session) otherwise NotSignedIn
-  existing = Posting.post(post) otherwise PostNotFound
-  check not Trashing.isTrashed(item: post) otherwise NotFound
-  check existing.author is user otherwise Forbidden
-  node = Conversing.nodeOf(item: post) otherwise NotFound
-  check no Conversing.children(node) otherwise PostHasReplies
-  Posting.delete(post)
-  answer (post)
-
-request recentPosts(session, size: Count = 20)
-  user = signedInUser(session) otherwise NotSignedIn
-  answer feedFor(user, size)
+request feed(size: Count = 20)
+  answer recentPosts(size)
 ```
 
-- **Inputs** are named in the header. A type is inferred from use or written
-  (`size: Count`); an input whose type cannot be found is an error. `user as
-  target` gives an input a local name while the client still sends `user`, so
-  a habit such as `check mayManageRoster(user)` cannot check the wrong person
-  when the input is someone other than the caller. `optional
-  note` may be left out or sent as `null`; `size: Count = 20` has a default.
-  An identity input is checked for its **kind** when the request is decoded,
-  not for membership; a malformed or wrong-kind identity answers `BadInput` (a
-  client bug). Identities are sequential on the wire, so a client can guess
-  them: no permission may depend on an identity being unguessable.
-- **Requests do not know where they come from.** A request is shorthand for
-  a reaction to the built-in Requesting concept: a request arrives with its
-  inputs, and `answer`, `fail`, or `commit error` respond. Transports (HTTP, a
-  command line, WebSockets, others) deliver requests and carry the answers
-  back; they are configured outside the language. **`at "address"`** gives a
-  request the address transports use (an HTTP path such as `"/posts/delete"`,
-  a command such as `"posts delete"`, a message name); without it, the
-  request's name. Error codes are transport-neutral; each transport maps
-  them (to HTTP statuses, exit codes, and so on).
-- **The body is steps** (section 6). Every path ends in exactly one of:
-  - `answer (fields)` (bare names, fields answered under their own name as
-    `account.username` answers `username`, or `name: expression`) or
-    `answer <view or query call>` (its shape, field names kept; a call that
-    may find nothing is named first, with `otherwise`): commit, answer. All
-    answers of one request have one type; where one answer has a field the
-    other lacks, the other writes it as missing (`email: none`), and takes its
-    type from the first.
-  - `fail Code`: roll everything back, answer the error;
-  - `commit error Code`: keep the writes so far, answer the error (for
-    example, ending an expired session and answering `Unauthorized`).
-  The checker rejects a request with a path that ends without one.
-- **Members, checked at the call** (decided as a boundary check; v10 states
-  what it gives). An action that takes a member of one of **its own concept's
-  sets** refuses with a generated `<Part>NotFound`, named after the part
-  (`post: Post` gives `PostNotFound`, `parent: Node` gives `ParentNotFound`),
-  when that identity is not a member; concept code never sees a non-member.
-  Like any refusal, it is let through in a request, after the checks written
-  above the call, and is a fault in a reaction unless handled; `on
-  PostNotFound: fail Forbidden` hides existence where needed. A concept may
-  also refuse a member with that same code on purpose, to hide it. A **query**
-  given a non-member of its own concept's sets: an `optional` or `many` query
-  finds nothing; a `: (…)` query, which promises a row, fails the request
-  with `<Part>NotFound` at that line (in its steps and the views they call),
-  before any `otherwise` of the line, so checks written above it still come
-  first; in a reaction (any section, and the views it calls) it is a fault,
-  since the `where` section saw a member right after its trigger. A view
-  takes its caller's context. A **parameter** (an identity from another
-  concept, such as Bookmarking's `Target`) is checked for kind only, never for
-  membership, so cleaning up after a deleted post works. A concept needs no
-  "not found" refusal of its own for its own identities; if it declares one
-  on purpose (to hide a member), the build checks that its name is the
-  generated one, and one handler catches both origins. A request that wants
-  the answer at a point of its choosing writes `check seat in Rostering.Seats
-  otherwise SeatNotFound` or a lookup with `otherwise`.
-- **Sessions** are token values, not identities: an unknown or expired token
-  reads as none in `signedInUser(session) otherwise NotSignedIn`. A token is
-  a credential, so it comes from a secure random source (an engine call
-  separate from the replayable `random`).
-- **Generated for clients:** the answer type, and every error code the request
-  can answer (its own, and the refusals it lets through), with where each
-  comes from.
+Inputs are named in the header. Write a type or let the checker infer it
+from use. A fixed default such as `size: Count = 20` applies when the key is
+absent. An `optional` input accepts omission or `null`. `user as target`
+uses `target` in the body while the client sends `user`.
+
+The generated request registry exposes the address, input and answer
+shapes, and possible error codes. A transport delivers inputs and returns
+the result. `at "address"` supplies the address, which defaults to the
+request name. HTTP uses it as a path. The transport maps error codes to
+its own response conventions. See [HTTP transport](../engine/07-http-transport.md).
+
+Every path through the steps must end with one of these forms.
+
+| Ending | Result |
+| --- | --- |
+| `answer (fields)` or `answer queryOrView(args)` | Answer successfully. For a write request, commit its writes. |
+| `fail Code` | Answer with the error and roll back writes. |
+| `commit error Code` | Answer with the error and keep the writes so far, for example to invalidate a session and answer `Unauthorized`. |
+
+Fields in `answer (fields)` can be names, projections such as
+`details.author` (which answers `author`), or `name: expression`. Bind a
+lookup that may miss before answering it as a whole. Every success path
+must give the same shape. Give a missing field explicitly as
+`email: none` when another path supplies the value.
+
+### Members checked at the call
+
+Request decoding checks identity syntax and allowed origins. A malformed
+or wrong-kind identity answers `BadInput`. Identities have sequential
+numbers on the wire and are guessable. Use authorization checks to decide
+who may act on a member. For example, the forum reads an active user
+from a session token before checking access to a post. Its Sessioning
+concept uses entropy for the token and returns a missing user for an
+unknown or expired token.
+
+Generated calls check inputs whose type belongs to a set or seq the
+called concept owns. The call checks membership before running concept
+code.
+
+| Call with a missing owned member | Result |
+| --- | --- |
+| Action | Refuses with `<Part>NotFound`, for example `ParentNotFound` for `parent: Node`. A request can handle it with `on ParentNotFound: …`. |
+| Optional or many query | Returns no row or an empty list. |
+| Required one-row query | Raises `<Part>NotFound` in the caller's context, before any `otherwise` on that line. It answers the code in a request and faults in a reaction. |
+
+A concept can also declare the same action refusal code on purpose, for
+example to hide a member. One handler catches either origin. An
+unhandled action refusal in a reaction faults. A view uses the context of
+its caller. Parameter identities from other concepts retain their kinds
+and can still be passed after their source member has been removed.
+
+A request can test membership earlier with
+`check seat in Rostering.Seats otherwise SeatNotFound`. A concept call that
+returns an identity from one of its own sets checks that it is a member.
+The flow analysis can use this check as proof of membership until a write
+may invalidate it. The checker warns when a condition can raise a generated
+`NotFound`.
 
 ## 6. Steps (request bodies and reaction `then` sections)
 
 | Step | Meaning |
 | --- | --- |
-| `Concept.action(args)` | call an action; its `when` reactions run before the next step |
-| `name = expression` | name a value (for an action: its output or output row) |
-| `name = <lookup> otherwise Code` | request only: fail with `Code` if nothing is found |
-| `name = <lookup> otherwise none` | keep a possibly missing value |
-| `check condition otherwise Code` | request only: fail with `Code` unless it holds |
-| `if condition` / `else if` / `else` | blocks |
-| `if name = <lookup> [where condition]` | a block that runs when the lookup finds something (and the condition holds), with `name` named inside it |
-| `for each x in <list> [where condition]` | a block run once per row; the list is read and filtered once, when the loop starts (check something again at each row with an `if` inside) |
-| `answer ...`, `fail Code`, `commit error Code` | request endings (section 5) |
+| `Concept.action(args)` | Call an action. Its `when` reactions finish before the next step. |
+| `name = expression` | Name a value, including an action output. |
+| `name = lookup otherwise Code` | In a request, fail with the code if the lookup misses. |
+| `name = lookup otherwise none` | Keep the value even when missing. |
+| `check condition otherwise Code` | In a request, fail with the code unless the condition holds. |
+| `if condition`, `else if`, `else` | Select a block of steps. |
+| `if name = lookup where condition` | Run the block when the lookup finds a value and the optional condition holds. The name is local to the block. |
+| `for each x in list where condition` | Read the list and apply the optional filter when entering the loop. Run the block once for each selected element. |
+| `answer …`, `fail Code`, `commit error Code` | End the request. In a reaction, `fail Code` ends the containing flow with that code. |
 
-**`each` describes items; `for each` loops over a block.** `each` appears in
-`where` sections, view bodies, and lists inside expressions, and never opens
-a block; `for each` appears only in steps and always does. `where` after
-`if name = …` or `for each …`, and inside a list, means what it means in a
-`where` section: keep the cases where it holds. A handler (`on Code: …`)
-sits under a step that calls exactly one action; split the step otherwise.
+`each` selects cases in facts and comprehensions. `for each` runs a block
+of steps. Use a condition inside the block when each iteration needs to
+read state that a preceding iteration may have changed.
 
-**Refusals.** Every action declares its refusal codes.
+An unhandled action refusal fails a request with the refusal code. In a
+reaction, it faults the flow. Attach `on Code: …` under a standalone action
+call or a naming step containing exactly one action call. The handler
+matches that action's own refusal, including inside an expression.
+Refusal rolls back the action's writes before the handler runs.
+A failure arising from an action's reactions bypasses the handler.
 
-- **In a request,** a refusal fails the request with its own code (everything
-  rolls back): the call is in plain sight on its line.
-- **In a reaction,** a refusal that is not handled is a **fault**: a broken
-  assumption, rolled back, reported with a trace id, never an answer code. In
-  an `after` flow or the startup flow there is no request to answer, so a
-  `fail` (a handler's or a fault) marks the `after` run failed or stops the
-  start.
-  The flow tree lists each such refusal and where it could come from. To make
-  a reaction's refusal the request's answer on purpose, handle it: `on
-  NotPublished: fail NotPublished`.
-- **Under a call,** `on Code: <one step>` handles that call's own refusal
-  (never one raised by a reaction it sets off), also when the call sits inside
-  an expression. The call's writes are undone first. The step is `ignore`
-  (carry on), `fail Code2`, `commit error Code2` (requests), or a naming step
-  that supplies the call's output another way. A call whose output is used
-  later may not simply `ignore`:
+A handler can `ignore`, `fail Code`, `commit error Code` in a request, or
+name replacement values for the step's outputs. If a handler ignores a
+refusal, the step's outputs must be unused on the continuing path.
 
-  ```text
-  role = Roling.ensureRole(name, scope)
-    on RoleExists: role = Roling.roleNamed(name, scope)
-  ```
+```text
+user = Accounting.register(name)
+  on DuplicateName: user = Accounting.user(name) otherwise RegistrationFailed
+```
 
 ## 7. Views
 
-A view is a named read, with a header like a concept query's signature.
-Views never call actions. Its body is a `where` section without the keyword.
+A view is a named read. The header gives its inputs and result. A
+declarative view evaluates facts in order, as in a reaction's `where`.
+Names established by inputs and facts fill the declared fields.
+`include body from details` binds a field from a row or call.
 
 ```text
-view signedInUser(session) : optional (user)
-  user = Sessioning.current(session)
+view signedInUser(token) : optional (user)
+  user = Sessioning.current(token)
 
-view mayModerate(user)
-  Roling.has(user, capability: Moderate) or Roling.isAdmin(user)
-
-view feedFor(user, size: Count) : many (post, author, title)
-  each post in Publishing.published()
-  p = Posting.post(post)
-  include author, title from p
-  order by p.pinned descending, p.createdAt descending
+view recentPosts(size: Count) : many (post, body, optional status, topics)
+  each published in Publishing.published()
+  post = published.item
+  details = Posting.postDetails(post)
+  include body from details
+  status = Publishing.status(item: post)
+  topics : many (category)
+    each category in categoriesFor(post)
+  order by published.publishedAt descending, body
   limit size
-
-view threadStats(conversation) : (replies, optional lastActivity, participants)
-  posts = publicPosts(conversation)
-  replies = count(each p in posts where exists Conversing.parent(p.node))
-  lastActivity = max(each p in posts select p.createdAt)
-  participants = distinct(each p in posts select p.author)
-
-view homeFeed() : many (conversation, optional category, tags, locked, post,
-                         replies, optional lastActivity, participants)
-  each c in Conversing.byLastActivity()
-  intact(c.item)
-  conversation = c.conversation
-  category = Categorizing.home(item: c.item)
-  tags = Tagging.tags(target: c.item)
-  locked = Locking.isLocked(target: c.conversation)
-  p = Posting.post(post: c.item)                       -- no post: the row is left out
-  post : (author, content, createdAt)                  -- a nested row
-    include author, content, createdAt from p
-  include replies, lastActivity, participants from threadStats(conversation)
-
-view gradebook(course) : many (student, cells)
-  each student in Rostering.students(course)
-  cells : many (item, optional score, optional status)
-    each item in Grading.items(course)
-    include score, status from Grading.grade(student, item)   -- null if there is no grade
-  order by student.name
+  offset 0
 ```
 
-- **The header** is a signature: no colon is a condition (true when the body
-  yields a case); `: (fields)` exactly one row; `: optional (fields)`;
-  `: many (fields)` (a body with no `each` yields zero or one row). **A field
-  that may be `null` is marked `optional` in the header**: `view inbox(user) :
-  many (notification, kind, optional post)`. A lookup or `include` that fills
-  only `optional` fields keeps the row when it finds nothing, with those
-  fields `null`; any other lookup that finds nothing leaves the row out; the
-  build requires `optional` on every field that can be `null`, and needs no
-  `otherwise none` on such a line. Names that are not header fields keep the
-  rules of section 3. Inputs
-  take types as request inputs do and are checked for kind only.
-- **A `: (fields)` view is total:** its top level may not use `each`, a
-  condition, `limit`, `offset`, or a lookup that could drop its row
-  (including `min`, `max`, `first`); a lookup that fills only `optional`
-  header fields, or has `otherwise none`, cannot. Otherwise declare the view
-  `optional`. Its nested fields may. An `optional` view that yields a second row is a fault; to take the
-  first matching row, write `limit 1`.
-- **The body** lists facts like a reaction's `where`: every line is a fact
-  (names, `each`, conditions), never an action. A bare line must be true or
-  false; a bare call that returns a row gets the hint "did you mean `exists
-  …`, `x in Concept.Set`, or `p = …`?". Name condition views and true/false queries as predicates
-  (`isIntact`, `hasChildren`, `mayModerate`). Then `order by` (keys separated by commas, each ascending
-  unless `descending`; ties keep the list's order), and `limit` / `offset`.
-  It must name every field the header names; an input or an `each` variable
-  of the same name counts. `include author, title from p` names the listed
-  fields from a row or a call. `order by`, `limit`, and `offset` come last,
-  after every fact, and apply to the rows of the body they end (a nested
-  field's own body included).
-- **A nested field** is declared like a small view, `cells : many (item,
-  optional score, optional status)` or `post : (author, content, createdAt)`, with an indented
-  body of the same kind. A nested `: (fields)` field must be total, like a
-  `: (fields)` view; `: optional (fields)` gives `null` when it finds nothing.
-  To leave the outer case out instead, name the lookup in the outer body.
-- **A view written in code** (specified now; built when an application first
-  needs one): in place of a body, it says which concepts it reads, and its
-  header gives full types:
+| Header result | Meaning |
+| --- | --- |
+| No result annotation | A condition. True if the body yields a case. |
+| `: (fields)` | Exactly one row. The body at this level must preserve its case. |
+| `: optional (fields)` | Zero or one row. A second row after ordering and bounds faults. |
+| `: many (fields)` | Zero or more rows. |
 
-  ```text
-  view relayLegs(relay: Relaying.Relay)
-      : many (leg: Relaying.Leg, runner: Rostering.Runner, distance: Relaying.Distance)
-    reads Relaying, Rostering
-  ```
+A one-row body cannot use `each`, a condition, `limit`, `offset`, or a
+lookup that could omit its case. A lookup keeps the case if all its
+possibly missing bindings are declared optional fields or the line has
+`otherwise none`. A field that can be missing needs `optional` in the
+header and answers `null` when missing.
 
-  The build generates a function for the application to implement, with
-  read-only access to exactly those concepts' queries and membership tests
-  (never their state, never actions), on the caller's flow. Callers see an
-  ordinary view. It must be deterministic (no clock, no input or output) and
-  bound its own walks. On the handle, a `: (…)` query returns `Result<Row,
-  NotFound>` and the code passes it on with `?`; `optional` and `many`
-  queries return `Option` and `Vec`; the function returns `Result<…,
-  NotFound>`, and the caller turns a `NotFound` into the request's code or a
-  fault in a reaction, as for any view. The flow tree lists the codes it can
-  produce. The build
-  treats it as reading all the listed concepts. A computation works on values
-  you give it; a view can look things up.
+A nested row or list field has its own indented body and result shape.
+Apply the same cardinality rules at that level. An optional nested row
+needs an optional outer field. To omit the outer case when a lookup
+misses, do that lookup in the outer body.
+
+Place `order by`, `limit`, and `offset` at the end of their body. Give sort
+keys in priority order. A key sorts ascending unless it says
+`descending`. Ties preserve the original order. The result skips
+`offset` rows, then takes up to `limit` rows. Use `limit 1` to select the
+first row of an optional view when several cases may match.
+
+### Views written in Rust
+
+```text
+view categoryPosts(category: Topics.Category) : many (post: Posting.Post)
+  reads Topics, Posting
+```
+
+A view whose body is `reads` declares all input and field types. The app
+implements its generated `CodeViews` method. The read handle exposes the
+listed concept instances' queries and membership tests on the caller's
+flow. Keep the method deterministic and bound its own walks.
+
+On a handle, one-row queries return `Result<Row, NotFound>`. Propagate the
+error with `?`. Optional and many queries return `Option` and `Vec`.
+The view method returns `Result<…, NotFound>`. The program treats it as
+reading all listed instances and includes the possible codes from their
+one-row queries in its flow analysis.
 
 ## 8. Computations and constants
 
 ```text
-computation notificationMail(kind: Notifying.Kind, subject: Notifying.Subject) : (text: Mailing.Text)
-computation taskListKey(members: set of Accounting.User) : (key: Categorizing.Name)
+computation labelFor(body: Posting.Body, at: Time) : (label: Topics.Name)
 
-constant staffCapabilities = [Grade, ManageRoster, Moderate]
+constant publicStates = [Published, Archived]
 ```
 
-A computation is declared with its full signature and written in code: the
-build generates a `Computations` trait that the application implements.
-Computations are pure: no state, no actions, never missing. They may use
-fixed configuration the application gives them at startup (a public URL, the
-check of a setup secret). Constants are literals or lists of literals.
+A computation declares a full signature with required output parts.
+The app implements its generated `Computations` trait. A computation works
+from its arguments and can use fixed configuration. Reads of concept
+state belong in views.
+When the signature contains an identity, including in a collection, the
+generated method receives a `WireCx`. It can encode or decode the app's
+identity text. A composition can use a membership test to filter decoded
+identities before it uses them, as the forum does for links in posts.
+
+Constants name literals or lists of literals.
 
 ## 9. How a flow runs
 
-- A request starts one flow, one transaction **(decided)**. Answers are sent
-  after commit.
-- When an action succeeds, its `when` reactions run at once, before the
-  caller's next step. **All their `where` sections are read first,** against
-  the state right after the action, and their cases are fixed; then their
-  `then` sections run, one reaction after another, depth first. So a
-  reaction's `where` never sees what a sibling did: "when a post is purged,
-  find its conversation" finds it even if a sibling deletes the post.
-- Sibling `then` sections run in the order of the reactions' names. The order
-  is a tie-breaker, not a promise, so the build points to where it could
-  matter:
-  - a reaction's `then` reads (a lookup in a step) a concept that a sibling,
-    or what the sibling sets off, writes;
-  - a reaction's `where` reads a concept that a sibling writes, and its `then`
-    acts on that concept;
-  - within a `then` or a request, a step reads a concept written by the
-    reactions that an earlier step on the same path set off (a step's own
-    call is in plain sight and does not count).
-  In tests and debug builds, the engine also checks one case the build cannot
-  see: two siblings (with what each sets off) setting the same field of the
-  same member to different values, or one adding and the other removing the
-  same set member. That is a fault there. Adding or removing different
-  members, and writes of equal values, do not count. Release builds simply
-  use the name order.
-- The build knows statically what every action can set off. A cycle of
-  reactions, through `when` or `after` edges, is an error. For every request,
-  the build writes its **flow tree**: each reaction and action it can set off,
-  in order; the concepts each writes and each view written in code reads; each
-  refusal that would fault; each error code it can answer, including generated
-  `NotFound`s that replace a concept's own code; duplicate calls on two paths;
-  each client identity that reaches another concept's action without a
-  membership test on its path; and its `after` reactions, apart. A change to
-  the tree (a rename that reorders siblings) shows in review.
-- A fault (a bug) is never handled: the flow rolls back and the client gets an
-  internal error with a trace id **(decided)**.
+A request that can call an action runs in a write flow. Its writes and
+queued `after` runs are part of one transaction. A read-only request
+reads committed state without a write transaction. The transport sends
+the result after the flow returns.
 
-## 10. What the earlier language had that this one drops
+When an action succeeds, the engine selects cases for all sibling `when`
+reactions from the state right after the action. It then runs their
+`then` sections in name order. Calls made by a reaction run their own
+`when` reactions before it continues. This order lets a reaction select
+cases before a sibling changes the state it reads.
 
-- A name written twice meaning "equal" (unification): write `is`.
-- A request as sibling rules with labels and opposite conditions.
-- Visible request plumbing (request IDs, step rules, `earlier`).
-- Reactions to faults.
-- Triggers before an action runs, on refusals, on any action's outcome, and
-  after a flow settles: none is used by commons; they can be added later.
-- A trigger on every request: commons' session guard becomes a line each
-  request already has (`signedInUser(session) otherwise NotSignedIn`); an
-  expired session reads as none. Where an expired session must also be ended
-  at once, the request does it explicitly and answers with `commit error`;
-  otherwise a timer ends stale sessions (the outside-world piece).
-- Writes kept after a later failure: flows are transactions **(decided)**;
-  where keeping writes is the point, `after` and `on Code: commit error Code`
-  say so.
-- Requests that never answer: every path answers.
+The checker warns about reads in a `then` that depend on writes from a
+sibling or its descendants. It also warns when a `where` reads a concept
+written by a sibling and the reaction acts on that concept, and when a
+later step reads a concept written by reactions from an earlier call on
+the same path. Debug builds check conflicting writes by sibling reactions
+and their descendants, such as assigning different values to the same
+field or adding and removing the same member.
 
-## 11. Known gaps
+The checker rejects cycles through `when` and `after` triggers and
+recursive declarative views. The build's flow tree shows the calls and
+reactions each request can reach,
+with separate entries for case selection, steps, and `after` flows. It
+lists concept writes, reads by code views, possible client error codes
+and their sources, and refusals that would fault a reaction. It also
+shows repeated calls on distinct paths and client identities passed into
+other concepts' actions without a membership proof.
 
-- A required request input whose value may be `null` (commons' note follow-up
-  date requires the key but accepts `null`) is written `optional` here, which
-  also accepts a missing key.
-- Turning an identity into text and back is not possible (identities are
-  opaque); commons' task-list keys are redesigned to store members as
-  identities instead (see `concept-changes-before-after.md`). Reading
-  identities out of text (links in content) is a computation that gets the
-  app's `WireCx` (decided 2026-12-07, round 23).
-- A lookup that falls back to another lookup (a role by id, otherwise by
-  name, in the forum's `revokeRole`) takes two branches that repeat the
-  rest of the body. Candidate if more cases appear: a lookup's `otherwise`
-  naming a second lookup.
+A fault during execution rolls back the flow. A refusal handler cannot
+recover a fault. A fault in a request is reported with a trace ID.
 
-## 12. Changes
+## Known gaps
 
-**From v11 to v12** (two fresh weirdness and ergonomics checks on commons'
-oddest cases, and the board's seventh round, judged by "as small as possible,
-very comfortable"):
-
-- `optional` on view header fields decides whether a row survives a missing
-  lookup; no `otherwise none` needed there (all three).
-- A several-column action output cannot be answered or passed whole (all three).
-- `exists` / `no` only on calls that may find nothing; membership through
-  `x in Concept.Set`, which narrows the rest of an `and`; a hint on condition
-  lines that can raise a generated `NotFound`; `not (x in list)` follows the
-  missing-value rule (Astra, Neon; Opus preferred probes that never fail).
-- `for each … where` filters once when the loop starts; `fail` in `after` and
-  startup flows; `order by` / `limit` / `offset` last (all three).
-- Requests have their own namespace; one-part calls may leave out the label;
-  taking a row apart works with `otherwise`; `answer` of a call that may find
-  nothing names it first (all three).
-- A missing answer field is written `email: none` and takes its type from the
-  other answer (Astra; Neon wanted a subset rule; Opus implicit unification).
-- `user as target` for a request input (Opus, Astra; Neon dropped it).
-- Line continuation by grammar, not by a word at the start of a line (Opus,
-  Neon).
-- A concept may declare its own `<X>NotFound` only with the generated name.
-- Not added: `include all` (all three).
-- Requests are transport-neutral: shorthand for the built-in Requesting
-  concept; `at "address"` is whatever address transports use (an HTTP path, a
-  command, a message name); error codes are mapped by each transport (the
-  lead designer).
-- Tooling, in the first build: the flow tree in two phases (decide, then
-  act), warnings naming the sibling, the write, and the read; a hint when a
-  missing argument skips a `many` call; every refusal traced to its action.
-
-**From v10 to v11** (the board's fifth round):
-
-- `each` describes items (in `where`, view bodies, and lists in
-  expressions); `for each` only loops over a block in steps (all three
-  advisors).
-- A missing argument follows the called part: optional parts receive `none`;
-  required parts skip the call in declarative sections and need a present
-  value in steps (Astra).
-- `include … from <lookup>` leaves the case out like `=`, unless `otherwise
-  none` (Neon).
-- View conditions stay bare: every line is a fact, a hint for a bare
-  row-valued call, predicate names (all three).
-- A view written in code returns `Result<…, NotFound>`; its handle's `: (…)`
-  queries return `Result` (Opus); its codes appear in the flow tree (Astra).
-- A handler sits under a step with exactly one action call (Astra); the
-  `homeFeed` example fixed (Astra, Neon); `where` as a guard explained.
-- Style, not a rule: put in `where` only what decides (Opus).
-- From the writing test: row field names come from the query's part names;
-  a one-column true/false call is a condition; two independent per-row jobs
-  are two reactions or two loops; `answer` may give a query's row directly; a
-  hint for a row passed where an identity is expected. Generated
-  `NotFound` codes are shown with their types in client error lists (Opus).
-
-**From v9 to v10:**
-
-- **Syntax** (the lead designer): a reaction has `when`, `where`, and `then`
-  sections; everything that decides whether and for which cases it applies is
-  in `where` (names that must exist, `each`, conditions); view bodies are
-  `where` sections without the keyword; `each` describes cases, `for each` is
-  a loop in steps and always opens a block; `is` / `is not` compare, `is a` /
-  `is an` checks a kind; `=` only names, so `if let post = …` is `if post =
-  …`.
-- **Views written in code** with `reads`, specified now (round 21).
-- **From the v9 examples:** generated not-found codes are named after the part;
-  the flow tree lists client identities reaching another concept's action
-  unchecked; a handler binds to its call even inside an expression; a
-  generated `NotFound` comes before the line's `otherwise`; `x in
-  Concept.Set` covers top-level sets and seqs.
-- **From the v10 examples:** `and` / `or` join conditions only (naming facts
-  on their own lines); `x is none` is rejected in favour of `no x`; nested
-  one-row fields are total or `optional`; `at` is a word only in a request
-  header.
-- **From the commons sweep:** a call with a missing argument finds nothing in
-  a `where` section or a view body; words of the language are words only
-  where they act; a concept may refuse with the generated not-found code to
-  hide a member; computations may use fixed startup configuration; optional
-  inputs may be `null`; `include` never leaves a case out; nested one-row
-  fields; a `: many` view without `each` yields at most one row; `is a`
-  narrows in `and` / `or`; request names are unique; flows stay transactions
-  (commons' partial writes after failures are dropped on purpose).
+- An optional request input accepts both omission and `null`. There is no
+  form for a required key whose value may be `null`.
+- A lookup with a fallback lookup uses branches. Allowing a lookup after
+  `otherwise` is open.
