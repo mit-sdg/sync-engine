@@ -497,19 +497,29 @@ impl Queries for Tasking {
             .collect()
     }
 
-    fn get_done_at(&self, tx: &ReadTx<'_>, task: TaskId) -> Option<values::Time> {
-        match tx.tasks().get(task)?.stage() {
+    fn get_task(&self, _: &ReadTx<'_>, task: TaskView<'_>) -> GetTaskRow {
+        GetTaskRow {
+            title: task.title().clone(),
+            assignee: *task.assignee(),
+            due_at: *task.due_at(),
+            stage: task.stage().kind(),
+        }
+    }
+
+    fn get_done_at(&self, _: &ReadTx<'_>, task: TaskView<'_>) -> Option<values::Time> {
+        match task.stage() {
             TaskStage::Done { done_at } => Some(*done_at),
             _ => None,
         }
     }
-    // get_task
 }
 ```
 
 Since a done task's `doneAt` lives inside the `Done { done_at }` enum variant,
 finishing a task is a single `set_stage` call, with the current time from
-`tx.now()`. Queries receive read-only access, so a query that tries to write
-won't compile. An action can refuse only with the codes its spec lists, and
+`tx.now()`. A query that's given a task receives the task's row: generated code
+looks it up first, and a task that doesn't exist gets `TaskNotFound` without
+the query running. Queries receive read-only access, so a query that tries to
+write won't compile. An action can refuse only with the codes its spec lists, and
 actions and queries reach only their own concept's state: anything about another
 concept comes in through their inputs.

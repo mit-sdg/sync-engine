@@ -984,6 +984,34 @@ mod generated_app {
                 crate::posting::PostId::from_ref(post.into()),
             ))
         }
+        pub fn body_or_empty(
+            &self,
+            post: Option<PostingPostId>,
+        ) -> Option<crate::posting::values::Body> {
+            runtime::query_value(
+                &self.flow.borrow(),
+                posting_query_body_or_empty(
+                    self.cx,
+                    &self.flow.borrow(),
+                    (post).map(|id| crate::posting::PostId::from_ref(id.into())),
+                ),
+            )
+        }
+        pub fn bodies(
+            &self,
+            first: PostingPostId,
+            second: PostingPostId,
+        ) -> Option<crate::posting::BodiesRow> {
+            runtime::query_value(
+                &self.flow.borrow(),
+                posting_query_bodies(
+                    self.cx,
+                    &self.flow.borrow(),
+                    crate::posting::PostId::from_ref(first.into()),
+                    crate::posting::PostId::from_ref(second.into()),
+                ),
+            )
+        }
         pub fn broken_optional(&self, post: PostingPostId) -> Option<PostingPostId> {
             runtime::query_value(
                 &self.flow.borrow(),
@@ -1344,6 +1372,34 @@ mod generated_app {
                 &self.flow.borrow(),
                 crate::posting::PostId::from_ref(post.into()),
             ))
+        }
+        pub fn body_or_empty(
+            &self,
+            post: Option<AnnouncementsPostId>,
+        ) -> Option<crate::posting::values::Body> {
+            runtime::query_value(
+                &self.flow.borrow(),
+                announcements_query_body_or_empty(
+                    self.cx,
+                    &self.flow.borrow(),
+                    (post).map(|id| crate::posting::PostId::from_ref(id.into())),
+                ),
+            )
+        }
+        pub fn bodies(
+            &self,
+            first: AnnouncementsPostId,
+            second: AnnouncementsPostId,
+        ) -> Option<crate::posting::BodiesRow> {
+            runtime::query_value(
+                &self.flow.borrow(),
+                announcements_query_bodies(
+                    self.cx,
+                    &self.flow.borrow(),
+                    crate::posting::PostId::from_ref(first.into()),
+                    crate::posting::PostId::from_ref(second.into()),
+                ),
+            )
         }
         pub fn broken_optional(&self, post: AnnouncementsPostId) -> Option<AnnouncementsPostId> {
             runtime::query_value(
@@ -1744,9 +1800,10 @@ mod generated_app {
         post: crate::posting::PostId,
     ) -> Result<Option<crate::posting::PostDetailsRow>, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.posting.read_tx(flow))?;
-        if !(read.posts().contains(post)) {
+        let members = read.posts();
+        let Some(post) = members.get(post) else {
             return Ok(None);
-        }
+        };
         runtime::read_result(
             flow,
             crate::posting::Queries::post_details(&cx.concepts.posting, &read, post),
@@ -1758,15 +1815,57 @@ mod generated_app {
         post: crate::posting::PostId,
     ) -> Result<crate::posting::values::Body, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.posting.read_tx(flow))?;
-        if !(read.posts().contains(post)) {
+        let members = read.posts();
+        let Some(post) = members.get(post) else {
             return Err(NotFound::Member {
                 call: "Posting.bodyOf",
                 code: "PostNotFound",
             });
-        }
+        };
         runtime::read_result(
             flow,
             crate::posting::Queries::body_of(&cx.concepts.posting, &read, post),
+        )
+    }
+    fn posting_query_body_or_empty(
+        cx: &Cx<'_>,
+        flow: &Flow,
+        post: Option<crate::posting::PostId>,
+    ) -> Result<Option<crate::posting::values::Body>, NotFound> {
+        let read = runtime::checked_read(flow, || cx.states.posting.read_tx(flow))?;
+        let members = read.posts();
+        let post = match post {
+            Some(id) => {
+                let Some(view) = members.get(id) else {
+                    return Ok(None);
+                };
+                Some(view)
+            }
+            None => None,
+        };
+        runtime::read_result(
+            flow,
+            crate::posting::Queries::body_or_empty(&cx.concepts.posting, &read, post),
+        )
+    }
+    fn posting_query_bodies(
+        cx: &Cx<'_>,
+        flow: &Flow,
+        first: crate::posting::PostId,
+        second: crate::posting::PostId,
+    ) -> Result<Option<crate::posting::BodiesRow>, NotFound> {
+        let read = runtime::checked_read(flow, || cx.states.posting.read_tx(flow))?;
+        let members = read.posts();
+        let Some(first) = members.get(first) else {
+            return Ok(None);
+        };
+        let members = read.posts();
+        let Some(second) = members.get(second) else {
+            return Ok(None);
+        };
+        runtime::read_result(
+            flow,
+            crate::posting::Queries::bodies(&cx.concepts.posting, &read, first, second),
         )
     }
     fn posting_query_broken_optional(
@@ -1775,9 +1874,10 @@ mod generated_app {
         post: crate::posting::PostId,
     ) -> Result<Option<crate::posting::PostId>, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.posting.read_tx(flow))?;
-        if !(read.posts().contains(post)) {
+        let members = read.posts();
+        let Some(post) = members.get(post) else {
             return Ok(None);
-        }
+        };
         let output = runtime::read_result(
             flow,
             crate::posting::Queries::broken_optional(&cx.concepts.posting, &read, post),
@@ -2023,9 +2123,10 @@ mod generated_app {
         flag: crate::flagging::FlagId,
     ) -> Result<Option<crate::flagging::FlagDetailsRow>, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.flagging.read_tx(flow))?;
-        if !(read.flags().contains(flag)) {
+        let members = read.flags();
+        let Some(flag) = members.get(flag) else {
             return Ok(None);
-        }
+        };
         runtime::read_result(
             flow,
             crate::flagging::Queries::flag_details(&cx.concepts.flagging, &read, flag),
@@ -2224,9 +2325,10 @@ mod generated_app {
         category: crate::categorizing::CategoryId,
     ) -> Result<Vec<crate::categorizing::Item>, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.topics.read_tx(flow))?;
-        if !(read.categories().contains(category)) {
+        let members = read.categories();
+        let Some(category) = members.get(category) else {
             return Ok(Vec::new());
-        }
+        };
         runtime::read_result(
             flow,
             crate::categorizing::Queries::items(&cx.concepts.topics, &read, category),
@@ -2374,9 +2476,10 @@ mod generated_app {
         post: crate::posting::PostId,
     ) -> Result<Option<crate::posting::PostDetailsRow>, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.announcements.read_tx(flow))?;
-        if !(read.posts().contains(post)) {
+        let members = read.posts();
+        let Some(post) = members.get(post) else {
             return Ok(None);
-        }
+        };
         runtime::read_result(
             flow,
             crate::posting::Queries::post_details(&cx.concepts.announcements, &read, post),
@@ -2388,15 +2491,57 @@ mod generated_app {
         post: crate::posting::PostId,
     ) -> Result<crate::posting::values::Body, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.announcements.read_tx(flow))?;
-        if !(read.posts().contains(post)) {
+        let members = read.posts();
+        let Some(post) = members.get(post) else {
             return Err(NotFound::Member {
                 call: "Announcements.bodyOf",
                 code: "PostNotFound",
             });
-        }
+        };
         runtime::read_result(
             flow,
             crate::posting::Queries::body_of(&cx.concepts.announcements, &read, post),
+        )
+    }
+    fn announcements_query_body_or_empty(
+        cx: &Cx<'_>,
+        flow: &Flow,
+        post: Option<crate::posting::PostId>,
+    ) -> Result<Option<crate::posting::values::Body>, NotFound> {
+        let read = runtime::checked_read(flow, || cx.states.announcements.read_tx(flow))?;
+        let members = read.posts();
+        let post = match post {
+            Some(id) => {
+                let Some(view) = members.get(id) else {
+                    return Ok(None);
+                };
+                Some(view)
+            }
+            None => None,
+        };
+        runtime::read_result(
+            flow,
+            crate::posting::Queries::body_or_empty(&cx.concepts.announcements, &read, post),
+        )
+    }
+    fn announcements_query_bodies(
+        cx: &Cx<'_>,
+        flow: &Flow,
+        first: crate::posting::PostId,
+        second: crate::posting::PostId,
+    ) -> Result<Option<crate::posting::BodiesRow>, NotFound> {
+        let read = runtime::checked_read(flow, || cx.states.announcements.read_tx(flow))?;
+        let members = read.posts();
+        let Some(first) = members.get(first) else {
+            return Ok(None);
+        };
+        let members = read.posts();
+        let Some(second) = members.get(second) else {
+            return Ok(None);
+        };
+        runtime::read_result(
+            flow,
+            crate::posting::Queries::bodies(&cx.concepts.announcements, &read, first, second),
         )
     }
     fn announcements_query_broken_optional(
@@ -2405,9 +2550,10 @@ mod generated_app {
         post: crate::posting::PostId,
     ) -> Result<Option<crate::posting::PostId>, NotFound> {
         let read = runtime::checked_read(flow, || cx.states.announcements.read_tx(flow))?;
-        if !(read.posts().contains(post)) {
+        let members = read.posts();
+        let Some(post) = members.get(post) else {
             return Ok(None);
-        }
+        };
         let output = runtime::read_result(
             flow,
             crate::posting::Queries::broken_optional(&cx.concepts.announcements, &read, post),
@@ -3421,6 +3567,25 @@ mod generated_app {
         ) -> Result<crate::posting::values::Body, NotFound> {
             posting_query_body_of(self.cx, self.flow, post)
         }
+        pub fn body_or_empty(
+            &self,
+            post: Option<crate::posting::PostId>,
+        ) -> Option<crate::posting::values::Body> {
+            runtime::query_value(
+                self.flow,
+                posting_query_body_or_empty(self.cx, self.flow, post),
+            )
+        }
+        pub fn bodies(
+            &self,
+            first: crate::posting::PostId,
+            second: crate::posting::PostId,
+        ) -> Option<crate::posting::BodiesRow> {
+            runtime::query_value(
+                self.flow,
+                posting_query_bodies(self.cx, self.flow, first, second),
+            )
+        }
         pub fn broken_optional(
             &self,
             post: crate::posting::PostId,
@@ -3668,6 +3833,25 @@ mod generated_app {
         ) -> Result<crate::posting::values::Body, NotFound> {
             posting_query_body_of(self.cx, self.flow, post)
         }
+        pub fn body_or_empty(
+            &self,
+            post: Option<crate::posting::PostId>,
+        ) -> Option<crate::posting::values::Body> {
+            runtime::query_value(
+                self.flow,
+                posting_query_body_or_empty(self.cx, self.flow, post),
+            )
+        }
+        pub fn bodies(
+            &self,
+            first: crate::posting::PostId,
+            second: crate::posting::PostId,
+        ) -> Option<crate::posting::BodiesRow> {
+            runtime::query_value(
+                self.flow,
+                posting_query_bodies(self.cx, self.flow, first, second),
+            )
+        }
         pub fn broken_optional(
             &self,
             post: crate::posting::PostId,
@@ -3858,6 +4042,25 @@ mod generated_app {
             post: crate::posting::PostId,
         ) -> Result<crate::posting::values::Body, NotFound> {
             posting_query_body_of(self.cx, self.flow, post)
+        }
+        pub fn body_or_empty(
+            &self,
+            post: Option<crate::posting::PostId>,
+        ) -> Option<crate::posting::values::Body> {
+            runtime::query_value(
+                self.flow,
+                posting_query_body_or_empty(self.cx, self.flow, post),
+            )
+        }
+        pub fn bodies(
+            &self,
+            first: crate::posting::PostId,
+            second: crate::posting::PostId,
+        ) -> Option<crate::posting::BodiesRow> {
+            runtime::query_value(
+                self.flow,
+                posting_query_bodies(self.cx, self.flow, first, second),
+            )
         }
         pub fn broken_optional(
             &self,

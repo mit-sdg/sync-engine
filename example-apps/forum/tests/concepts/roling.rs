@@ -82,10 +82,14 @@ fn define_and_ensure_keep_existing_capabilities_and_definition_order() {
                 .get_role_by_name(&read, name("opaque-role"))
                 .is_none()
         );
-        let detail = Roling.get_role_detail(&read, first).unwrap();
+        let detail = Roling
+            .get_role_detail(&read, read.roles().get(first).unwrap())
+            .unwrap();
         assert_eq!(detail.name, name("instructor"));
         assert_eq!(detail.capabilities, capabilities(["grade"]));
-        let detail = Roling.get_role_detail(&read, next).unwrap();
+        let detail = Roling
+            .get_role_detail(&read, read.roles().get(next).unwrap())
+            .unwrap();
         assert_eq!(detail.name, name("assistant"));
         assert_eq!(
             detail.capabilities,
@@ -172,7 +176,7 @@ fn unknown_role_inputs_cannot_commit_a_grant() {
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         assert!(Roling.get_roles(&read, maya, forum).is_empty());
-        assert!(Roling.get_role_detail(&read, unknown).is_none());
+        assert!(read.roles().get(unknown).is_none());
     });
 }
 
@@ -216,7 +220,10 @@ fn capabilities_follow_grants_and_revoking_removes_the_grant() {
                 .has_capability(&read, maya, other, capability("grade"))
                 .0
         );
-        assert_eq!(Roling.get_grant(&read, maya, forum, role), Some(grant));
+        assert_eq!(
+            Roling.get_grant(&read, maya, forum, read.roles().get(role).unwrap()),
+            Some(grant)
+        );
         assert!(
             Roling
                 .has_capability_holder(&read, forum, capability("grade"))
@@ -249,7 +256,11 @@ fn capabilities_follow_grants_and_revoking_removes_the_grant() {
                 .has_capability(&read, maya, forum, capability("grade"))
                 .0
         );
-        assert!(Roling.get_grant(&read, maya, forum, role).is_none());
+        assert!(
+            Roling
+                .get_grant(&read, maya, forum, read.roles().get(role).unwrap())
+                .is_none()
+        );
         assert!(
             !Roling
                 .has_capability_holder(&read, forum, capability("grade"))

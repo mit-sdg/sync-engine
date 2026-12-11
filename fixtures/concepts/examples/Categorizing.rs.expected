@@ -156,14 +156,20 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct CategoryView<'a>(&'a Category);
+    pub struct CategoryView<'a> {
+        id: CategoryId,
+        row: &'a Category,
+    }
 
     impl<'a> CategoryView<'a> {
+        pub fn id(&self) -> CategoryId {
+            self.id
+        }
         pub fn name(&self) -> &'a values::Name {
-            &self.0.name
+            &self.row.name
         }
         pub fn items(&self) -> &'a engine::Set<Item> {
-            &self.0.items
+            &self.row.items
         }
     }
 
@@ -180,7 +186,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: CategoryId) -> ::std::option::Option<CategoryView<'_>> {
-            self.0.get(id.0).map(CategoryView)
+            self.0.get(id.0).map(|row| CategoryView { id, row })
         }
         pub fn contains(&self, id: CategoryId) -> bool {
             self.0.contains(id.0)
@@ -215,7 +221,7 @@ mod state_access {
 
     impl CategoriesRead<'_> {
         pub fn get(&self, id: CategoryId) -> ::std::option::Option<CategoryView<'_>> {
-            self.0.get(id.0).map(CategoryView)
+            self.0.get(id.0).map(|row| CategoryView { id, row })
         }
         pub fn contains(&self, id: CategoryId) -> bool {
             self.0.contains(id.0)
@@ -315,7 +321,7 @@ mod state_access {
     }
     pub trait Queries {
         fn categories(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<CategoriesRow>;
-        fn items(&self, tx: &ReadTx<'_>, category: CategoryId) -> ::std::vec::Vec<Item>;
+        fn items(&self, tx: &ReadTx<'_>, category: CategoryView<'_>) -> ::std::vec::Vec<Item>;
     }
 }
 

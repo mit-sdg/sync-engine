@@ -81,7 +81,17 @@ supplies the order of rows in a `many` result.
 A query needs at least one output part and has no declared refusals.
 `optional (Status)` describes a row that may be missing.
 `(status: optional Status)` describes a required row with an optional
-field. The application checks owned identities at the call boundary. See
+field. Exactly one row is right when every output follows from the inputs'
+rows and required state; anything that may be missing is an optional field,
+or the query is `optional`.
+
+An input that names a member of the concept's own set or seq arrives as that
+member's row, a view with `id()`. Generated code looks the member up before
+the call, in parameter order; one that doesn't exist answers `<Part>NotFound`
+for an exactly-one query, or no rows for an `optional` or `many` query,
+without the query running. An optional member input arrives as an `Option` of
+the view. Another concept's identities, collections of members, and action
+inputs stay identities: an action can remove the member it was given. See
 [Members checked at the call](../compositions/02-language.md#5-requests).
 
 ## Behavior text

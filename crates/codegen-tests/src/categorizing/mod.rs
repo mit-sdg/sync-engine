@@ -44,7 +44,7 @@ impl Queries for Categorizing {
             .collect()
     }
 
-    fn items(&self, tx: &ReadTx<'_>, category: CategoryId) -> Vec<Item> {
-        tx.category_items(category).iter().copied().collect()
+    fn items(&self, _: &ReadTx<'_>, category: CategoryView<'_>) -> Vec<Item> {
+        category.items().iter().copied().collect()
     }
 }

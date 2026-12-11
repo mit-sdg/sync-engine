@@ -162,17 +162,23 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct ListView<'a>(&'a List);
+    pub struct ListView<'a> {
+        id: ListId,
+        row: &'a List,
+    }
 
     impl<'a> ListView<'a> {
+        pub fn id(&self) -> ListId {
+            self.id
+        }
         pub fn owner(&self) -> &'a Owner {
-            &self.0.owner
+            &self.row.owner
         }
         pub fn name(&self) -> &'a values::Name {
-            &self.0.name
+            &self.row.name
         }
         pub fn items(&self) -> &'a engine::Sequence<Item> {
-            &self.0.items
+            &self.row.items
         }
     }
 
@@ -189,7 +195,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: ListId) -> ::std::option::Option<ListView<'_>> {
-            self.0.get(id.0).map(ListView)
+            self.0.get(id.0).map(|row| ListView { id, row })
         }
         pub fn contains(&self, id: ListId) -> bool {
             self.0.contains(id.0)
@@ -228,7 +234,7 @@ mod state_access {
 
     impl ListsRead<'_> {
         pub fn get(&self, id: ListId) -> ::std::option::Option<ListView<'_>> {
-            self.0.get(id.0).map(ListView)
+            self.0.get(id.0).map(|row| ListView { id, row })
         }
         pub fn contains(&self, id: ListId) -> bool {
             self.0.contains(id.0)
@@ -332,7 +338,7 @@ mod state_access {
 
     pub trait Queries {
         /// in list order
-        fn items(&self, tx: &ReadTx<'_>, list: ListId) -> ::std::vec::Vec<Item>;
+        fn items(&self, tx: &ReadTx<'_>, list: ListView<'_>) -> ::std::vec::Vec<Item>;
     }
 }
 

@@ -173,14 +173,20 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct ShareView<'a>(&'a Share);
+    pub struct ShareView<'a> {
+        id: ShareId,
+        row: &'a Share,
+    }
 
     impl<'a> ShareView<'a> {
+        pub fn id(&self) -> ShareId {
+            self.id
+        }
         pub fn item(&self) -> &'a Item {
-            &self.0.item
+            &self.row.item
         }
         pub fn kind(&self) -> &'a ShareKind {
-            &self.0.kind
+            &self.row.kind
         }
     }
 
@@ -197,7 +203,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: ShareId) -> ::std::option::Option<ShareView<'_>> {
-            self.0.get(id.0).map(ShareView)
+            self.0.get(id.0).map(|row| ShareView { id, row })
         }
         pub fn contains(&self, id: ShareId) -> bool {
             self.0.contains(id.0)
@@ -244,7 +250,7 @@ mod state_access {
 
     impl SharesRead<'_> {
         pub fn get(&self, id: ShareId) -> ::std::option::Option<ShareView<'_>> {
-            self.0.get(id.0).map(ShareView)
+            self.0.get(id.0).map(|row| ShareView { id, row })
         }
         pub fn contains(&self, id: ShareId) -> bool {
             self.0.contains(id.0)

@@ -9,7 +9,8 @@ engine work applies across apps.
 - **Concepts.** The `concept` crate reads `.concept` files and returns what
   was written, a checked schema when it can recover one, and diagnostics.
   Build scripts use `codegen` to generate typed state access, action and query
-  traits, and wire codecs. See [parsing](01-parsing.md),
+  traits, and wire codecs. A query given one of its concept's members receives
+  that member's row. See [parsing](01-parsing.md),
   [checking](02-checking.md), and [code generation](04-codegen.md).
 - **State.** The engine checks SSF's promises at commit. Sets have no
   defined order. Lookups by field or stage on a `seq` return members in its

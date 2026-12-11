@@ -141,7 +141,9 @@ fn only_one_open_flag_per_reporter_and_target() {
     store
         .flow(4, 0, |flow| {
             let read = state.read_tx(flow)?;
-            let details = app.flag_details(&read, first).unwrap();
+            let details = app
+                .flag_details(&read, read.flags().get(first).unwrap())
+                .unwrap();
             assert_eq!(details.target, target);
             assert_eq!(details.stage, Stage::Dismissed);
             assert_eq!(
@@ -154,7 +156,12 @@ fn only_one_open_flag_per_reporter_and_target() {
 
             app.uphold(&mut state.tx(flow)?, next).unwrap();
             let read = state.read_tx(flow)?;
-            assert_eq!(app.flag_details(&read, next).unwrap().stage, Stage::Upheld);
+            assert_eq!(
+                app.flag_details(&read, read.flags().get(next).unwrap())
+                    .unwrap()
+                    .stage,
+                Stage::Upheld
+            );
             assert!(app.open(&read).is_empty());
             Ok::<_, Fault>(())
         })

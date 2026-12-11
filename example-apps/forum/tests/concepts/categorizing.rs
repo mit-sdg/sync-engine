@@ -93,8 +93,15 @@ fn assignment_replaces_the_only_home_and_preserves_membership_order() {
     });
     let home = run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Categorizing.get_items(&read, homework).is_empty());
-        assert_eq!(Categorizing.get_items(&read, exams), [quiz, test]);
+        assert!(
+            Categorizing
+                .get_items(&read, read.categories().get(homework).unwrap())
+                .is_empty()
+        );
+        assert_eq!(
+            Categorizing.get_items(&read, read.categories().get(exams).unwrap()),
+            [quiz, test]
+        );
         Categorizing.get_home(&read, quiz).unwrap()
     });
     assert_eq!(
@@ -147,7 +154,7 @@ fn a_category_from_another_instance_cannot_be_assigned_or_renamed_here() {
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         assert!(Categorizing.get_category(&read, quiz).is_none());
-        assert!(Categorizing.get_category_detail(&read, unknown).is_none());
+        assert!(read.categories().get(unknown).is_none());
     });
 }
 
@@ -191,8 +198,9 @@ fn ensure_preserves_existing_details_and_creates_only_when_the_name_is_new() {
     assert_eq!(same, first);
     assert_ne!(new, first);
     run(&mut store, 0, |flow| {
+        let read = state.read_tx(flow).unwrap();
         let detail = Categorizing
-            .get_category_detail(&state.read_tx(flow).unwrap(), first)
+            .get_category_detail(&read, read.categories().get(first).unwrap())
             .unwrap();
         assert_eq!(
             (detail.name, detail.description),
@@ -231,12 +239,17 @@ fn rename_keeps_items_and_refuses_a_name_another_category_holds() {
     );
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        let detail = Categorizing.get_category_detail(&read, homework).unwrap();
+        let detail = Categorizing
+            .get_category_detail(&read, read.categories().get(homework).unwrap())
+            .unwrap();
         assert_eq!(
             (detail.name, detail.description),
             (name("Practice"), description("original"))
         );
-        assert_eq!(Categorizing.get_items(&read, homework), [quiz]);
+        assert_eq!(
+            Categorizing.get_items(&read, read.categories().get(homework).unwrap()),
+            [quiz]
+        );
     });
 }
 
@@ -273,8 +286,7 @@ fn deleting_a_category_removes_every_membership_it_holds() {
     assert!(catalog(&mut store, &state).is_empty());
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(!read.categories().contains(exams));
-        assert!(Categorizing.get_category_detail(&read, exams).is_none());
+        assert!(read.categories().get(exams).is_none());
         for item in items {
             assert!(Categorizing.get_category(&read, item).is_none());
         }

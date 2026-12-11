@@ -19,8 +19,9 @@ fn create_edit_and_delete_keep_the_authored_fields() {
         )
     });
     run(&mut store, 101, |flow| {
+        let read = state.read_tx(flow).unwrap();
         let row = Posting
-            .get_post(&state.read_tx(flow).unwrap(), post)
+            .get_post(&read, read.posts().get(post).unwrap())
             .unwrap();
         assert_eq!(row.author, author);
         assert_eq!(row.content.0, "Hello all");
@@ -29,8 +30,9 @@ fn create_edit_and_delete_keep_the_authored_fields() {
     });
     run(&mut store, 102, |flow| {
         Posting.edit(&mut state.tx(flow).unwrap(), post, Content("second".into()));
+        let read = state.read_tx(flow).unwrap();
         let row = Posting
-            .get_post(&state.read_tx(flow).unwrap(), post)
+            .get_post(&read, read.posts().get(post).unwrap())
             .unwrap();
         assert_eq!(row.author, author);
         assert_eq!(row.content.0, "second");
@@ -39,11 +41,7 @@ fn create_edit_and_delete_keep_the_authored_fields() {
     });
     run(&mut store, 103, |flow| {
         Posting.delete(&mut state.tx(flow).unwrap(), post);
-        assert!(
-            Posting
-                .get_post(&state.read_tx(flow).unwrap(), post)
-                .is_none()
-        );
+        assert!(state.read_tx(flow).unwrap().posts().get(post).is_none());
     });
     let edit = store.flow(104, 0, |flow| {
         Posting.edit(&mut state.tx(flow).unwrap(), post, Content("x".into()));
@@ -101,6 +99,8 @@ fn mentions_are_distinct_case_sensitive_handles_in_first_appearance_order() {
             Content("@Maya; x@noah_2 @Maya @_ @é @".into()),
         );
         let read = state.read_tx(flow).unwrap();
+        let posts = read.posts();
+        let post = posts.get(post).unwrap();
         assert_eq!(
             Posting.get_mentions(&read, post),
             ["Maya", "noah_2", "_"].map(|handle| Handle(handle.into()))

@@ -165,20 +165,26 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct ReviewView<'a>(&'a Review);
+    pub struct ReviewView<'a> {
+        id: ReviewId,
+        row: &'a Review,
+    }
 
     impl<'a> ReviewView<'a> {
+        pub fn id(&self) -> ReviewId {
+            self.id
+        }
         pub fn item(&self) -> &'a Item {
-            &self.0.item
+            &self.row.item
         }
         pub fn reviewer(&self) -> &'a Reviewer {
-            &self.0.reviewer
+            &self.row.reviewer
         }
         pub fn rating(&self) -> &'a values::Rating {
-            &self.0.rating
+            &self.row.rating
         }
         pub fn note(&self) -> &'a ::std::option::Option<values::Note> {
-            &self.0.note
+            &self.row.note
         }
     }
 
@@ -195,7 +201,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: ReviewId) -> ::std::option::Option<ReviewView<'_>> {
-            self.0.get(id.0).map(ReviewView)
+            self.0.get(id.0).map(|row| ReviewView { id, row })
         }
         pub fn contains(&self, id: ReviewId) -> bool {
             self.0.contains(id.0)
@@ -255,7 +261,7 @@ mod state_access {
 
     impl ReviewsRead<'_> {
         pub fn get(&self, id: ReviewId) -> ::std::option::Option<ReviewView<'_>> {
-            self.0.get(id.0).map(ReviewView)
+            self.0.get(id.0).map(|row| ReviewView { id, row })
         }
         pub fn contains(&self, id: ReviewId) -> bool {
             self.0.contains(id.0)

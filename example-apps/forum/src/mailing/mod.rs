@@ -132,18 +132,11 @@ impl Queries for Mailing {
         &self,
         tx: &ReadTx<'_>,
         limit: Count,
-        after: Option<MessageId>,
+        after: Option<MessageView<'_>>,
     ) -> Vec<MessageId> {
         let messages = tx.messages();
-        let cursor = match after {
-            Some(id) => {
-                let Some(row) = messages.get(id) else {
-                    return Vec::new();
-                };
-                Some((id, *row.created_at()))
-            }
-            None => None,
-        };
+        let cursor = after.map(|message| (message.id(), *message.created_at()));
+        let after = after.map(|message| message.id());
         if limit.0 == 0 {
             return Vec::new();
         }
@@ -180,9 +173,8 @@ impl Queries for Mailing {
             .min()
     }
 
-    fn get_status(&self, tx: &ReadTx<'_>, message: MessageId) -> Option<Option<Time>> {
-        let messages = tx.messages();
-        Some(match messages.get(message)?.stage() {
+    fn get_status(&self, _: &ReadTx<'_>, message: MessageView<'_>) -> Option<Option<Time>> {
+        Some(match message.stage() {
             MessageStage::Sent { sent_at } => Some(*sent_at),
             _ => None,
         })

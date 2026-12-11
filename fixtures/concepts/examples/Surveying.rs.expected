@@ -180,17 +180,23 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct ResponseView<'a>(&'a Response);
+    pub struct ResponseView<'a> {
+        id: ResponseId,
+        row: &'a Response,
+    }
 
     impl<'a> ResponseView<'a> {
+        pub fn id(&self) -> ResponseId {
+            self.id
+        }
         pub fn respondent(&self) -> &'a Respondent {
-            &self.0.respondent
+            &self.row.respondent
         }
         pub fn question(&self) -> &'a Question {
-            &self.0.question
+            &self.row.question
         }
         pub fn chosen(&self) -> &'a engine::Set<Option> {
-            &self.0.chosen
+            &self.row.chosen
         }
     }
 
@@ -207,7 +213,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: ResponseId) -> ::std::option::Option<ResponseView<'_>> {
-            self.0.get(id.0).map(ResponseView)
+            self.0.get(id.0).map(|row| ResponseView { id, row })
         }
         pub fn contains(&self, id: ResponseId) -> bool {
             self.0.contains(id.0)
@@ -267,7 +273,7 @@ mod state_access {
 
     impl ResponsesRead<'_> {
         pub fn get(&self, id: ResponseId) -> ::std::option::Option<ResponseView<'_>> {
-            self.0.get(id.0).map(ResponseView)
+            self.0.get(id.0).map(|row| ResponseView { id, row })
         }
         pub fn contains(&self, id: ResponseId) -> bool {
             self.0.contains(id.0)

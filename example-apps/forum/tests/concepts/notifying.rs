@@ -64,15 +64,21 @@ fn get_notification_answers_subject_and_link_only_to_the_recipient() {
             Some(link),
         );
         let read = state.read_tx(flow).unwrap();
-        let row = Notifying.get_notification(&read, id, mara).unwrap();
+        let row = Notifying
+            .get_notification(&read, read.notifications().get(id).unwrap(), mara)
+            .unwrap();
         assert_eq!((row.subject, row.link), (post, Some(link)));
-        assert!(Notifying.get_notification(&read, id, noah).is_none());
+        assert!(
+            Notifying
+                .get_notification(&read, read.notifications().get(id).unwrap(), noah)
+                .is_none()
+        );
 
         Notifying
             .dismiss(&mut state.tx(flow).unwrap(), id, mara)
             .unwrap();
         let read = state.read_tx(flow).unwrap();
-        assert!(Notifying.get_notification(&read, id, mara).is_none());
+        assert!(read.notifications().get(id).is_none());
     });
 }
 

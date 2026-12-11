@@ -149,20 +149,54 @@ pub(crate) fn render(model: &mut Model<'_>, kinds: &[crate::classifications::Kin
 fn view(model: &Model<'_>, id: BlockId, view: &str, out: &mut String) {
     let block = &model.blocks[id];
     let row = block.row_type();
-    let _ = writeln!(
-        out,
-        "#[derive(Clone, Copy)]\npub struct {view}<'a>(&'a {row});\n"
-    );
-    let _ = writeln!(out, "impl<'a> {view}<'a> {{");
+    let identity = match block.kind {
+        BlockKind::OwnedSet(_) => block.base.map(|base| &model.identities[base]),
+        _ => None,
+    };
+    let row_field = member_view_row(block);
+    let row_access = if let Some(identity) = identity {
+        let _ = writeln!(
+            out,
+            "#[derive(Clone, Copy)]\npub struct {view}<'a> {{ id: {identity}, {row_field}: &'a {row} }}\n"
+        );
+        row_field
+    } else {
+        let _ = writeln!(
+            out,
+            "#[derive(Clone, Copy)]\npub struct {view}<'a>(&'a {row});\n"
+        );
+        "0"
+    };
+    let lifetime = if block.fields.is_empty() { "'_" } else { "'a" };
+    let generics = if block.fields.is_empty() { "" } else { "<'a>" };
+    let _ = writeln!(out, "impl{generics} {view}<{lifetime}> {{");
+    let mut names = Names::default();
+    if let Some(identity) = identity {
+        names.claim("id");
+        method(out, &format!("id(&self) -> {identity}"), "self.id");
+    }
     for field in &block.fields {
         let name = &field.name;
+        let getter = if identity.is_some() {
+            names.claim(&snake(&field.ssf.name))
+        } else {
+            name.clone()
+        };
         method(
             out,
-            &format!("{name}(&self) -> &'a {}", field.ty),
-            &format!("&self.0.{name}"),
+            &format!("{getter}(&self) -> &'a {}", field.ty),
+            &format!("&self.{row_access}.{name}"),
         );
     }
     out.push_str("}\n\n");
+}
+
+fn member_view_row(block: &crate::model::Block<'_>) -> &'static str {
+    if block.fields.is_empty() {
+        "_row"
+    } else {
+        "row"
+    }
 }
 
 fn ordered_table(kind: BlockKind<'_>) -> bool {
@@ -190,10 +224,16 @@ fn table(model: &Model<'_>, id: BlockId, mode: Mode, out: &mut String) {
         );
     }
     if let Some(view) = &block.view {
+        let map = if matches!(block.kind, BlockKind::OwnedSet(_)) {
+            let field = member_view_row(block);
+            format!("|{field}| {view} {{ id, {field} }}")
+        } else {
+            view.clone()
+        };
         method(
             out,
             &format!("get(&self, id: {identity}) -> {OPTION}<{view}<'_>>"),
-            &format!("self.0.get(id.0).map({view})"),
+            &format!("self.0.get(id.0).map({map})"),
         );
     }
     method(

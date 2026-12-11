@@ -65,7 +65,9 @@ pub(crate) fn render(
             returns
         };
         let name = names.claim(&snake(&action.name));
-        let params = parameters(model, kinds, &action.inputs, "&mut Tx<'_>");
+        let params = parameters(&action.inputs, "&mut Tx<'_>", |part| {
+            part_type(model, kinds, part)
+        });
         action_names.push(CallNames {
             method: name.clone(),
             result: output,
@@ -90,7 +92,12 @@ pub(crate) fn render(
             QueryShape::Many => format!("{VEC}<{row}>"),
         };
         let name = names.claim(&snake(&query.name));
-        let params = parameters(model, kinds, &query.inputs, "&ReadTx<'_>");
+        let params = parameters(&query.inputs, "&ReadTx<'_>", |part| {
+            match model.query_input_view(part) {
+                Some(view) => counted_type(part.count, format!("{view}<'_>")),
+                None => part_type(model, kinds, part),
+            }
+        });
         query_names.push(CallNames {
             method: name.clone(),
             result: row,
@@ -123,13 +130,16 @@ fn doc(out: &mut String, text: Option<&str>) {
     }
 }
 
-fn parameters(model: &Model<'_>, kinds: &[Kind<'_>], parts: &[Part], tx: &str) -> String {
+fn parameters(parts: &[Part], tx: &str, ty: impl Fn(&Part) -> String) -> String {
     let mut names = Names::default();
-    let parts = fields(model, kinds, parts, &mut names);
+    let part_names: Vec<_> = parts
+        .iter()
+        .map(|part| names.claim(&snake(&part.name)))
+        .collect();
     let tx_name = names.claim("tx");
     let mut params = format!("{tx_name}: {tx}");
-    for (name, ty) in parts {
-        let _ = write!(params, ", {name}: {ty}");
+    for (name, part) in part_names.into_iter().zip(parts) {
+        let _ = write!(params, ", {name}: {}", ty(part));
     }
     params
 }
@@ -187,8 +197,11 @@ fn fields(
 }
 
 fn part_type(model: &Model<'_>, kinds: &[Kind<'_>], part: &Part) -> String {
-    let ty = model.atom(&part.ty, kinds);
-    match part.count {
+    counted_type(part.count, model.atom(&part.ty, kinds))
+}
+
+fn counted_type(count: Count, ty: String) -> String {
+    match count {
         Count::One => ty,
         Count::Optional => format!("{OPTION}<{ty}>"),
         Count::Set | Count::Seq => format!("{VEC}<{ty}>"),

@@ -92,32 +92,31 @@ impl Queries for Categorizing {
 
     fn get_category_detail(
         &self,
-        tx: &ReadTx<'_>,
-        category: CategoryId,
+        _: &ReadTx<'_>,
+        category: CategoryView<'_>,
     ) -> Option<GetCategoryDetailRow> {
-        let categories = tx.categories();
-        let row = categories.get(category)?;
         Some(GetCategoryDetailRow {
-            name: row.name().clone(),
-            description: row.description().clone(),
+            name: category.name().clone(),
+            description: category.description().clone(),
         })
     }
 
     fn get_home(&self, tx: &ReadTx<'_>, item: Item) -> Option<Home> {
         let memberships = tx.memberships();
         let category = *memberships.get(memberships.find_by_item(&item)?)?.home();
-        let GetCategoryDetailRow { name, description } = self.get_category_detail(tx, category)?;
+        let categories = tx.categories();
+        let row = categories.get(category)?;
         Some(Home {
             category,
-            name,
-            description,
+            name: row.name().clone(),
+            description: row.description().clone(),
         })
     }
 
-    fn get_items(&self, tx: &ReadTx<'_>, category: CategoryId) -> Vec<Item> {
+    fn get_items(&self, tx: &ReadTx<'_>, category: CategoryView<'_>) -> Vec<Item> {
         let memberships = tx.memberships();
         memberships
-            .by_home(category)
+            .by_home(category.id())
             .filter_map(|id| memberships.get(id).map(|row| *row.item()))
             .collect()
     }

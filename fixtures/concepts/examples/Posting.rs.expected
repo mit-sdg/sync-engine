@@ -126,14 +126,20 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct PostView<'a>(&'a Post);
+    pub struct PostView<'a> {
+        id: PostId,
+        row: &'a Post,
+    }
 
     impl<'a> PostView<'a> {
+        pub fn id(&self) -> PostId {
+            self.id
+        }
         pub fn body(&self) -> &'a values::Body {
-            &self.0.body
+            &self.row.body
         }
         pub fn author(&self) -> &'a Author {
-            &self.0.author
+            &self.row.author
         }
     }
 
@@ -150,7 +156,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: PostId) -> ::std::option::Option<PostView<'_>> {
-            self.0.get(id.0).map(PostView)
+            self.0.get(id.0).map(|row| PostView { id, row })
         }
         pub fn contains(&self, id: PostId) -> bool {
             self.0.contains(id.0)
@@ -181,7 +187,7 @@ mod state_access {
 
     impl PostsRead<'_> {
         pub fn get(&self, id: PostId) -> ::std::option::Option<PostView<'_>> {
-            self.0.get(id.0).map(PostView)
+            self.0.get(id.0).map(|row| PostView { id, row })
         }
         pub fn contains(&self, id: PostId) -> bool {
             self.0.contains(id.0)
@@ -271,6 +277,12 @@ mod state_access {
         }
     }
     ::engine::wire_fields! {
+        pub struct BodiesRow {
+            first_body: values::Body => required("firstBody"),
+            second_body: values::Body => required("secondBody"),
+        }
+    }
+    ::engine::wire_fields! {
         pub struct PostsRow {
             post: PostId => required("post"),
             author: Author => required("author"),
@@ -281,10 +293,25 @@ mod state_access {
         fn post_details(
             &self,
             tx: &ReadTx<'_>,
-            post: PostId,
+            post: PostView<'_>,
         ) -> ::std::option::Option<PostDetailsRow>;
-        fn body_of(&self, tx: &ReadTx<'_>, post: PostId) -> values::Body;
-        fn broken_optional(&self, tx: &ReadTx<'_>, post: PostId) -> ::std::option::Option<PostId>;
+        fn body_of(&self, tx: &ReadTx<'_>, post: PostView<'_>) -> values::Body;
+        fn body_or_empty(
+            &self,
+            tx: &ReadTx<'_>,
+            post: ::std::option::Option<PostView<'_>>,
+        ) -> ::std::option::Option<values::Body>;
+        fn bodies(
+            &self,
+            tx: &ReadTx<'_>,
+            first: PostView<'_>,
+            second: PostView<'_>,
+        ) -> ::std::option::Option<BodiesRow>;
+        fn broken_optional(
+            &self,
+            tx: &ReadTx<'_>,
+            post: PostView<'_>,
+        ) -> ::std::option::Option<PostId>;
         fn posts(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PostsRow>;
     }
 }

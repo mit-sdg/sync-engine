@@ -73,12 +73,10 @@ impl Queries for Flagging {
             .collect()
     }
 
-    fn flag_details(&self, tx: &ReadTx<'_>, flag: FlagId) -> Option<FlagDetailsRow> {
-        let flags = tx.flags();
-        let row = flags.get(flag)?;
+    fn flag_details(&self, _: &ReadTx<'_>, flag: FlagView<'_>) -> Option<FlagDetailsRow> {
         Some(FlagDetailsRow {
-            target: *row.target(),
-            stage: row.stage().kind(),
+            target: *flag.target(),
+            stage: flag.stage().kind(),
         })
     }
 }

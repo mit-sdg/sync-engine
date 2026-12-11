@@ -37,14 +37,12 @@ impl Actions for Posting {
 }
 
 impl Queries for Posting {
-    fn get_post(&self, tx: &ReadTx<'_>, post: PostId) -> Option<GetPostRow> {
-        let posts = tx.posts();
-        let row = posts.get(post)?;
+    fn get_post(&self, _: &ReadTx<'_>, post: PostView<'_>) -> Option<GetPostRow> {
         Some(GetPostRow {
-            author: *row.author(),
-            content: row.content().clone(),
-            created_at: *row.created_at(),
-            edited_at: *row.edited_at(),
+            author: *post.author(),
+            content: post.content().clone(),
+            created_at: *post.created_at(),
+            edited_at: *post.edited_at(),
         })
     }
 
@@ -59,24 +57,16 @@ impl Queries for Posting {
         rows.into_iter().map(|(id, _)| id).collect()
     }
 
-    fn get_mentions(&self, tx: &ReadTx<'_>, post: PostId) -> Vec<Handle> {
-        let posts = tx.posts();
-        let Some(row) = posts.get(post) else {
-            return Vec::new();
-        };
+    fn get_mentions(&self, _: &ReadTx<'_>, post: PostView<'_>) -> Vec<Handle> {
         let mut seen = HashSet::new();
-        mentions(&row.content().0)
+        mentions(&post.content().0)
             .filter(|&handle| seen.insert(handle))
             .map(|handle| Handle(handle.into()))
             .collect()
     }
 
-    fn is_mentioned(&self, tx: &ReadTx<'_>, post: PostId, handle: Handle) -> Boolean {
-        Boolean(
-            tx.posts()
-                .get(post)
-                .is_some_and(|row| mentions(&row.content().0).any(|name| name == handle.0)),
-        )
+    fn is_mentioned(&self, _: &ReadTx<'_>, post: PostView<'_>, handle: Handle) -> Boolean {
+        Boolean(mentions(&post.content().0).any(|name| name == handle.0))
     }
 }
 

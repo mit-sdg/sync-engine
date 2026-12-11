@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use concept::{
-    schema::{Declared, Field, Owner, Schema, SingletonCount, SubsetKind, Type, Unique},
-    written::Collection,
+    schema::{Declared, Field, Owner, Part, Schema, SingletonCount, SubsetKind, Type, Unique},
+    written::{Collection, Count},
 };
 
 use crate::{
@@ -388,9 +388,11 @@ impl<'a> Model<'a> {
         uniques: &'a [Unique],
         method_name: &str,
     ) {
-        let view = row
-            .as_ref()
-            .map(|row| self.names.claim(&format!("{}View", bare(row))));
+        let view = match (&row, kind) {
+            (Some(row), _) => Some(self.names.claim(&format!("{}View", bare(row)))),
+            (None, BlockKind::OwnedSet(_)) => Some(self.names.claim(&format!("{owner}View"))),
+            _ => None,
+        };
         let access = kind.storage().map(|_| Accessor {
             stem: method_name.into(),
             ty: self.names.claim(&format!("{method_name}Tx")),
@@ -449,6 +451,17 @@ impl<'a> Model<'a> {
             member_key: (!matches!(block.kind, BlockKind::ImplicitSet)).then_some(&block.key),
             subset_key: subset.map(|id| self.blocks[id].key.as_str()),
         })
+    }
+
+    pub fn query_input_view(&self, part: &Part) -> Option<&str> {
+        if !matches!(part.count, Count::One | Count::Optional) {
+            return None;
+        }
+        let block = &self.blocks[self.identity_target(&part.ty)?.set];
+        match block.kind {
+            BlockKind::OwnedSet(_) => block.view.as_deref(),
+            _ => None,
+        }
     }
 
     pub fn subset(&self, set: &str, qualifier: &str) -> Option<BlockId> {

@@ -162,20 +162,26 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct SessionView<'a>(&'a Session);
+    pub struct SessionView<'a> {
+        id: SessionId,
+        row: &'a Session,
+    }
 
     impl<'a> SessionView<'a> {
+        pub fn id(&self) -> SessionId {
+            self.id
+        }
         pub fn subject(&self) -> &'a Subject {
-            &self.0.subject
+            &self.row.subject
         }
         pub fn token(&self) -> &'a values::Token {
-            &self.0.token
+            &self.row.token
         }
         pub fn started_at(&self) -> &'a values::Time {
-            &self.0.started_at
+            &self.row.started_at
         }
         pub fn expires_at(&self) -> &'a values::Time {
-            &self.0.expires_at
+            &self.row.expires_at
         }
     }
 
@@ -192,7 +198,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: SessionId) -> ::std::option::Option<SessionView<'_>> {
-            self.0.get(id.0).map(SessionView)
+            self.0.get(id.0).map(|row| SessionView { id, row })
         }
         pub fn contains(&self, id: SessionId) -> bool {
             self.0.contains(id.0)
@@ -238,7 +244,7 @@ mod state_access {
 
     impl SessionsRead<'_> {
         pub fn get(&self, id: SessionId) -> ::std::option::Option<SessionView<'_>> {
-            self.0.get(id.0).map(SessionView)
+            self.0.get(id.0).map(|row| SessionView { id, row })
         }
         pub fn contains(&self, id: SessionId) -> bool {
             self.0.contains(id.0)

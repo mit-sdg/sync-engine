@@ -74,7 +74,10 @@ fn adding_tags_preserves_application_order_and_refuses_repeats() {
             applied,
             [(urgent, name("urgent")), (review, name("review"))]
         );
-        assert_eq!(Tagging.get_targets(&read, urgent), [report]);
+        assert_eq!(
+            Tagging.get_targets(&read, read.tags().get(urgent).unwrap()),
+            [report]
+        );
     });
     assert_eq!(
         store.flow(0, 0, |flow| Tagging.add_tag(
@@ -148,7 +151,8 @@ fn deleting_a_tag_withdraws_all_its_applications_but_preserves_other_tags() {
             .unwrap();
     }
     run(&mut store, 0, |flow| {
-        let mut targets = Tagging.get_targets(&state.read_tx(flow).unwrap(), tag);
+        let read = state.read_tx(flow).unwrap();
+        let mut targets = Tagging.get_targets(&read, read.tags().get(tag).unwrap());
         targets.sort_unstable_by_key(|&id| engine::Ref::from(id));
         assert_eq!(targets, [report, memo]);
     });
@@ -168,8 +172,11 @@ fn deleting_a_tag_withdraws_all_its_applications_but_preserves_other_tags() {
             [other]
         );
         assert!(Tagging.get_tags(&read, report).is_empty());
-        assert!(Tagging.get_targets(&read, tag).is_empty());
-        assert_eq!(Tagging.get_targets(&read, other), [memo]);
+        assert!(read.targets().by_applied(tag).next().is_none());
+        assert_eq!(
+            Tagging.get_targets(&read, read.tags().get(other).unwrap()),
+            [memo]
+        );
     });
 }
 
@@ -190,7 +197,10 @@ fn clearing_a_target_removes_its_tags_and_is_idempotent() {
             Tagging.clear_target(&mut state.tx(flow).unwrap(), report);
             let read = state.read_tx(flow).unwrap();
             assert!(Tagging.get_tags(&read, report).is_empty());
-            assert_eq!(Tagging.get_targets(&read, urgent), [memo]);
+            assert_eq!(
+                Tagging.get_targets(&read, read.tags().get(urgent).unwrap()),
+                [memo]
+            );
         });
     }
 }

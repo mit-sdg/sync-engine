@@ -185,20 +185,26 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct FlagView<'a>(&'a Flag);
+    pub struct FlagView<'a> {
+        id: FlagId,
+        row: &'a Flag,
+    }
 
     impl<'a> FlagView<'a> {
+        pub fn id(&self) -> FlagId {
+            self.id
+        }
         pub fn reporter(&self) -> &'a Reporter {
-            &self.0.reporter
+            &self.row.reporter
         }
         pub fn target(&self) -> &'a Target {
-            &self.0.target
+            &self.row.target
         }
         pub fn reason(&self) -> &'a values::Reason {
-            &self.0.reason
+            &self.row.reason
         }
         pub fn stage(&self) -> &'a FlagStage {
-            &self.0.stage
+            &self.row.stage
         }
     }
 
@@ -215,7 +221,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: FlagId) -> ::std::option::Option<FlagView<'_>> {
-            self.0.get(id.0).map(FlagView)
+            self.0.get(id.0).map(|row| FlagView { id, row })
         }
         pub fn contains(&self, id: FlagId) -> bool {
             self.0.contains(id.0)
@@ -280,7 +286,7 @@ mod state_access {
 
     impl FlagsRead<'_> {
         pub fn get(&self, id: FlagId) -> ::std::option::Option<FlagView<'_>> {
-            self.0.get(id.0).map(FlagView)
+            self.0.get(id.0).map(|row| FlagView { id, row })
         }
         pub fn contains(&self, id: FlagId) -> bool {
             self.0.contains(id.0)
@@ -514,7 +520,7 @@ mod state_access {
         fn flag_details(
             &self,
             tx: &ReadTx<'_>,
-            flag: FlagId,
+            flag: FlagView<'_>,
         ) -> ::std::option::Option<FlagDetailsRow>;
     }
     mod wire_impls {

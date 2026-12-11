@@ -78,8 +78,8 @@ impl Queries for Tagging {
             .collect()
     }
 
-    fn get_targets(&self, tx: &ReadTx<'_>, tag: TagId) -> Vec<Target> {
-        tx.targets().by_applied(tag).collect()
+    fn get_targets(&self, tx: &ReadTx<'_>, tag: TagView<'_>) -> Vec<Target> {
+        tx.targets().by_applied(tag.id()).collect()
     }
 
     fn get_by_name(&self, tx: &ReadTx<'_>, name: Name) -> Option<TagId> {

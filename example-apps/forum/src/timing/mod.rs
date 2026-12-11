@@ -50,17 +50,9 @@ impl Queries for Timing {
             .min()
     }
 
-    fn due_by(&self, tx: &ReadTx<'_>, limit: Count, after: Option<JobId>) -> Vec<JobId> {
+    fn due_by(&self, tx: &ReadTx<'_>, limit: Count, after: Option<JobView<'_>>) -> Vec<JobId> {
         let jobs = tx.jobs();
-        let cursor = match after {
-            Some(id) => {
-                let Some(row) = jobs.get(id) else {
-                    return Vec::new();
-                };
-                Some((id, *row.scheduled_for()))
-            }
-            None => None,
-        };
+        let cursor = after.map(|job| (job.id(), *job.scheduled_for()));
         let now = tx.now();
         crate::earliest(limit.0, jobs.iter(), cursor, |id| {
             let at = *jobs.get(id)?.scheduled_for();

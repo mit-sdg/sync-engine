@@ -114,10 +114,10 @@ impl Queries for Roling {
         tx: &ReadTx<'_>,
         user: User,
         context: Context,
-        role: RoleId,
+        role: RoleView<'_>,
     ) -> Option<GrantId> {
         tx.grants()
-            .find_by_user_and_context_and_role(&user, &context, &role)
+            .find_by_user_and_context_and_role(&user, &context, &role.id())
     }
 
     fn has_capability(
@@ -213,12 +213,10 @@ impl Queries for Roling {
         tx.roles().find_by_name(&name)
     }
 
-    fn get_role_detail(&self, tx: &ReadTx<'_>, role: RoleId) -> Option<GetRoleDetailRow> {
-        let roles = tx.roles();
-        let row = roles.get(role)?;
+    fn get_role_detail(&self, _: &ReadTx<'_>, role: RoleView<'_>) -> Option<GetRoleDetailRow> {
         Some(GetRoleDetailRow {
-            name: row.name().clone(),
-            capabilities: row.capabilities().iter().cloned().collect(),
+            name: role.name().clone(),
+            capabilities: role.capabilities().iter().cloned().collect(),
         })
     }
 

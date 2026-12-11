@@ -176,6 +176,8 @@ principle
 state
   a set of Posts with
     a Status that is Draft or Published
+    an id Stamp
+  a set of Tokens
   a MoveOutput with
     a Status
   a SearchRow with
@@ -195,6 +197,7 @@ queries
   exact () : (status: optional Status)
   maybe () : optional (status: optional Status)
   all () : many (Post)
+  inspect (Post, Token, actor: optional Actor, posts: set of Post) : (Status)
 "#,
     );
     for line in [
@@ -213,6 +216,10 @@ queries
         "fn exact(&self, tx: &ReadTx<'_>) -> ::std::option::Option<Status>;",
         "fn maybe(&self, tx: &ReadTx<'_>) -> ::std::option::Option<::std::option::Option<Status>>;",
         "fn all(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PostId>;",
+        "fn inspect(&self, tx: &ReadTx<'_>, post: PostView<'_>, token: TokenView<'_>, actor: ::std::option::Option<Actor>, posts: ::std::vec::Vec<PostId>) -> Status;",
+        "pub fn id(&self) -> PostId",
+        "pub fn id_field(&self) -> &'a values::Stamp",
+        "pub fn id(&self) -> TokenId",
     ] {
         assert!(rust.contains(line), "missing {line:?} in {rust}");
     }

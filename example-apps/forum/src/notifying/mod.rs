@@ -98,15 +98,13 @@ impl Queries for Notifying {
 
     fn get_notification(
         &self,
-        tx: &ReadTx<'_>,
-        notification: NotificationId,
+        _: &ReadTx<'_>,
+        notification: NotificationView<'_>,
         recipient: Person,
     ) -> Option<GetNotificationRow> {
-        let notifications = tx.notifications();
-        let row = notifications.get(notification)?;
-        (*row.recipient() == recipient).then(|| GetNotificationRow {
-            subject: *row.subject(),
-            link: *row.link(),
+        (*notification.recipient() == recipient).then(|| GetNotificationRow {
+            subject: *notification.subject(),
+            link: *notification.link(),
         })
     }
 

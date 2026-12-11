@@ -33,24 +33,35 @@ impl Actions for Posting {
 }
 
 impl Queries for Posting {
-    fn post_details(&self, tx: &ReadTx<'_>, post: PostId) -> Option<PostDetailsRow> {
-        let posts = tx.posts();
-        let row = posts.get(post)?;
+    fn post_details(&self, _: &ReadTx<'_>, post: PostView<'_>) -> Option<PostDetailsRow> {
         Some(PostDetailsRow {
-            author: *row.author(),
-            body: row.body().clone(),
+            author: *post.author(),
+            body: post.body().clone(),
         })
     }
 
-    fn body_of(&self, tx: &ReadTx<'_>, post: PostId) -> values::Body {
-        tx.posts()
-            .get(post)
-            .map_or_else(|| values::Body(String::new()), |row| row.body().clone())
+    fn body_of(&self, _: &ReadTx<'_>, post: PostView<'_>) -> values::Body {
+        post.body().clone()
     }
 
-    fn broken_optional(&self, tx: &ReadTx<'_>, post: PostId) -> Option<PostId> {
-        let posts = tx.posts();
-        Some(PostId::from_ref((*posts.get(post)?.author()).into()))
+    fn body_or_empty(&self, _: &ReadTx<'_>, post: Option<PostView<'_>>) -> Option<values::Body> {
+        Some(post.map_or_else(|| values::Body(String::new()), |post| post.body().clone()))
+    }
+
+    fn bodies(
+        &self,
+        _: &ReadTx<'_>,
+        first: PostView<'_>,
+        second: PostView<'_>,
+    ) -> Option<BodiesRow> {
+        Some(BodiesRow {
+            first_body: first.body().clone(),
+            second_body: second.body().clone(),
+        })
+    }
+
+    fn broken_optional(&self, _: &ReadTx<'_>, post: PostView<'_>) -> Option<PostId> {
+        Some(PostId::from_ref((*post.author()).into()))
     }
 
     fn posts(&self, tx: &ReadTx<'_>) -> Vec<PostsRow> {

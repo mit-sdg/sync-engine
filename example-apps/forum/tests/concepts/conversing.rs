@@ -18,14 +18,15 @@ fn start_and_reply_place_items_with_their_parent_and_depth() {
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        let rows = Conversing.get_thread(&read, root.conversation);
+        let rows =
+            Conversing.get_thread(&read, read.conversations().get(root.conversation).unwrap());
         assert_eq!(rows.len(), 1);
         assert_eq!(
             (rows[0].node, rows[0].item, rows[0].parent, rows[0].depth),
             (root.node, question, None, 0)
         );
         assert_eq!(
-            Conversing.get_conversation(&read, root.node),
+            Conversing.get_conversation(&read, read.nodes().get(root.node).unwrap()),
             Some(root.conversation)
         );
         assert_eq!(
@@ -33,8 +34,14 @@ fn start_and_reply_place_items_with_their_parent_and_depth() {
             Some(root.node)
         );
         assert_eq!(Conversing.get_node_by_item(&read, unplaced), None);
-        assert_eq!(Conversing.get_item(&read, root.node), Some(question));
-        assert_eq!(Conversing.parent_of(&read, root.node), None);
+        assert_eq!(
+            Conversing.get_item(&read, read.nodes().get(root.node).unwrap()),
+            Some(question)
+        );
+        assert_eq!(
+            Conversing.parent_of(&read, read.nodes().get(root.node).unwrap()),
+            None
+        );
     });
 
     let (reply, nested) = run(&mut store, 0, |flow| {
@@ -47,7 +54,7 @@ fn start_and_reply_place_items_with_their_parent_and_depth() {
         let read = state.read_tx(flow).unwrap();
         assert_eq!(
             Conversing
-                .get_thread(&read, root.conversation)
+                .get_thread(&read, read.conversations().get(root.conversation).unwrap())
                 .into_iter()
                 .map(|row| (row.node, row.item, row.parent, row.depth))
                 .collect::<Vec<_>>(),
@@ -57,9 +64,20 @@ fn start_and_reply_place_items_with_their_parent_and_depth() {
                 (nested, follow_up, Some(reply), 2)
             ]
         );
-        assert_eq!(Conversing.parent_of(&read, reply), Some(root.node));
-        assert!(Conversing.has_children(&read, reply).0);
-        assert!(!Conversing.has_children(&read, nested).0);
+        assert_eq!(
+            Conversing.parent_of(&read, read.nodes().get(reply).unwrap()),
+            Some(root.node)
+        );
+        assert!(
+            Conversing
+                .has_children(&read, read.nodes().get(reply).unwrap())
+                .0
+        );
+        assert!(
+            !Conversing
+                .has_children(&read, read.nodes().get(nested).unwrap())
+                .0
+        );
     });
 }
 
@@ -120,7 +138,12 @@ fn removal_keeps_the_conversation_until_the_last_node_and_missing_nodes_fault() 
             Ok(())
         );
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(Conversing.get_thread(&read, root.conversation).len(), 1);
+        assert_eq!(
+            Conversing
+                .get_thread(&read, read.conversations().get(root.conversation).unwrap())
+                .len(),
+            1
+        );
         let rows = Conversing.get_conversations(&read);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].last_activity_at, Time(10));
@@ -131,10 +154,9 @@ fn removal_keeps_the_conversation_until_the_last_node_and_missing_nodes_fault() 
             Ok(())
         );
         let read = state.read_tx(flow).unwrap();
-        assert!(Conversing.get_thread(&read, root.conversation).is_empty());
+        assert!(read.conversations().get(root.conversation).is_none());
         assert!(Conversing.get_conversations(&read).is_empty());
-        assert!(Conversing.get_conversation(&read, root.node).is_none());
-        assert!(Conversing.get_item(&read, root.node).is_none());
+        assert!(read.nodes().get(root.node).is_none());
     });
 
     let unknown_parent = store.flow(0, 0, |flow| {
@@ -202,7 +224,8 @@ fn thread_and_conversation_lists_break_time_ties_by_seq_order() {
         let later = Conversing.reply(&mut tx, follow_up, first.node).unwrap();
 
         let read = state.read_tx(flow).unwrap();
-        let thread = Conversing.get_thread(&read, first.conversation);
+        let thread =
+            Conversing.get_thread(&read, read.conversations().get(first.conversation).unwrap());
         assert_eq!(
             thread.iter().map(|r| r.node).collect::<Vec<_>>(),
             [first.node, tied, later]
@@ -221,7 +244,8 @@ fn thread_and_conversation_lists_break_time_ties_by_seq_order() {
         );
 
         let read = state.read_tx(flow).unwrap();
-        let thread = Conversing.get_thread(&read, first.conversation);
+        let thread =
+            Conversing.get_thread(&read, read.conversations().get(first.conversation).unwrap());
         assert_eq!(
             thread.iter().map(|row| row.node).collect::<Vec<_>>(),
             [first.node, later, tied]

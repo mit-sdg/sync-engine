@@ -413,7 +413,7 @@ fn replays_commons_account_resolution_through_the_registry() {
 }
 
 #[test]
-fn total_queries_report_nonmembers_before_any_lookup_fallback() {
+fn exactly_one_queries_report_nonmembers() {
     let mut app = app();
     let ghost = Value::String("Posting.Posts~999".into());
     let post = PostingPostId::decode(&ghost, app.wire()).unwrap();
@@ -772,6 +772,33 @@ fn direct_parameter_calls_allow_a_deleted_member_of_the_right_kind() {
     })
     .unwrap();
     assert!(app.is_draft(13, post).unwrap());
+}
+
+#[test]
+fn query_member_views_distinguish_absent_inputs_from_deleted_members() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let first = create(&mut app, author, "first");
+    let second = create(&mut app, author, "second");
+
+    app.without_reactions(12, 0, |d| {
+        assert_eq!(d.posting.body_of(first)?.0, "first");
+        assert_eq!(d.posting.body_or_empty(None).unwrap().0, "");
+        assert_eq!(d.posting.body_or_empty(Some(second)).unwrap().0, "second");
+        let bodies = d.posting.bodies(first, second).unwrap();
+        assert_eq!(
+            (bodies.first_body.0.as_str(), bodies.second_body.0.as_str()),
+            ("first", "second")
+        );
+
+        d.posting.delete(second)?;
+        assert!(d.posting.body_or_empty(Some(second)).is_none());
+        assert!(d.posting.bodies(first, second).is_none());
+        d.posting.delete(first)?;
+        assert!(d.posting.bodies(first, second).is_none());
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]

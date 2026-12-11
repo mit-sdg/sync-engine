@@ -118,11 +118,17 @@ mod state_access {
     }
 
     #[derive(Clone, Copy)]
-    pub struct UserView<'a>(&'a User);
+    pub struct UserView<'a> {
+        id: UserId,
+        row: &'a User,
+    }
 
     impl<'a> UserView<'a> {
+        pub fn id(&self) -> UserId {
+            self.id
+        }
         pub fn name(&self) -> &'a values::Name {
-            &self.0.name
+            &self.row.name
         }
     }
 
@@ -139,7 +145,7 @@ mod state_access {
             self.0.fill(id.0, row);
         }
         pub fn get(&self, id: UserId) -> ::std::option::Option<UserView<'_>> {
-            self.0.get(id.0).map(UserView)
+            self.0.get(id.0).map(|row| UserView { id, row })
         }
         pub fn contains(&self, id: UserId) -> bool {
             self.0.contains(id.0)
@@ -166,7 +172,7 @@ mod state_access {
 
     impl UsersRead<'_> {
         pub fn get(&self, id: UserId) -> ::std::option::Option<UserView<'_>> {
-            self.0.get(id.0).map(UserView)
+            self.0.get(id.0).map(|row| UserView { id, row })
         }
         pub fn contains(&self, id: UserId) -> bool {
             self.0.contains(id.0)

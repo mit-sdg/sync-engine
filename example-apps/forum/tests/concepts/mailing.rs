@@ -79,7 +79,10 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
             read.messages().get(pending[0]).unwrap().recipient(),
             &Recipient("member@example.edu".into())
         );
-        assert_eq!(Mailing.get_status(&read, first), Some(None));
+        assert_eq!(
+            Mailing.get_status(&read, read.messages().get(first).unwrap()),
+            Some(None)
+        );
         first
     });
     run(&mut store, 8, |flow| {
@@ -92,7 +95,10 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
                 .get_pending(&read, forum::mailing::values::Count(100), None)
                 .is_empty()
         );
-        assert_eq!(Mailing.get_status(&read, first), Some(Some(Time(8))));
+        assert_eq!(
+            Mailing.get_status(&read, read.messages().get(first).unwrap()),
+            Some(Some(Time(8)))
+        );
     });
     run(&mut store, 9, |flow| {
         assert_eq!(
@@ -116,7 +122,10 @@ fn keyed_enqueue_coalesces_and_requeues_after_mark_sent() {
         assert_eq!(row.subject(), &Subject("Subject: latest".into()));
         assert_eq!(row.text(), "latest");
         assert_eq!(row.html(), &Html("<p>latest</p>".into()));
-        assert_eq!(Mailing.get_status(&read, first), Some(None));
+        assert_eq!(
+            Mailing.get_status(&read, read.messages().get(first).unwrap()),
+            Some(None)
+        );
     });
 }
 
@@ -161,16 +170,28 @@ fn pending_orders_by_enqueue_time_then_seq_order_across_pages() {
             [third, first]
         );
         assert_eq!(
-            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(third)),
+            Mailing.get_pending(
+                &read,
+                forum::mailing::values::Count(2),
+                read.messages().get(third)
+            ),
             [first, second]
         );
         assert_eq!(
-            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(first)),
+            Mailing.get_pending(
+                &read,
+                forum::mailing::values::Count(2),
+                read.messages().get(first)
+            ),
             [second]
         );
         assert!(
             Mailing
-                .get_pending(&read, forum::mailing::values::Count(2), Some(second))
+                .get_pending(
+                    &read,
+                    forum::mailing::values::Count(2),
+                    read.messages().get(second)
+                )
                 .is_empty()
         );
 
@@ -178,11 +199,19 @@ fn pending_orders_by_enqueue_time_then_seq_order_across_pages() {
         assert!(tx.messages().move_before(second, first));
         let read = state.read_tx(flow).unwrap();
         assert_eq!(
-            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(third)),
+            Mailing.get_pending(
+                &read,
+                forum::mailing::values::Count(2),
+                read.messages().get(third)
+            ),
             [second, first]
         );
         assert_eq!(
-            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(second)),
+            Mailing.get_pending(
+                &read,
+                forum::mailing::values::Count(2),
+                read.messages().get(second)
+            ),
             [first]
         );
 
@@ -190,9 +219,16 @@ fn pending_orders_by_enqueue_time_then_seq_order_across_pages() {
         let claim = Mailing.claim(&mut tx, second).unwrap();
         Mailing.mark_sent(&mut tx, second, claim.generation);
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(Mailing.get_status(&read, second), Some(Some(Time(10))));
         assert_eq!(
-            Mailing.get_pending(&read, forum::mailing::values::Count(2), Some(second)),
+            Mailing.get_status(&read, read.messages().get(second).unwrap()),
+            Some(Some(Time(10)))
+        );
+        assert_eq!(
+            Mailing.get_pending(
+                &read,
+                forum::mailing::values::Count(2),
+                read.messages().get(second)
+            ),
             [first]
         );
     });
@@ -228,7 +264,10 @@ fn invalid_enqueue_does_not_replace_a_message() {
                 .is_empty()
         );
         let first = read.messages().find_by_key(&key).unwrap();
-        assert_eq!(Mailing.get_status(&read, first), Some(Some(Time(8))));
+        assert_eq!(
+            Mailing.get_status(&read, read.messages().get(first).unwrap()),
+            Some(Some(Time(8)))
+        );
     });
 }
 
@@ -243,7 +282,7 @@ fn a_report_for_a_missing_message_succeeds() {
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert_eq!(Mailing.get_status(&read, id), None);
+        assert!(read.messages().get(id).is_none());
         Mailing.mark_sent(&mut state.tx(flow).unwrap(), id, 1);
     });
 }
@@ -318,8 +357,9 @@ fn acceptance_from_an_earlier_attempt_finishes_the_current_attempt() {
             newer.attempts,
             FailureReason("late".into()),
         );
+        let read = state.read_tx(flow).unwrap();
         assert_eq!(
-            Mailing.get_status(&state.read_tx(flow).unwrap(), message),
+            Mailing.get_status(&read, read.messages().get(message).unwrap()),
             Some(Some(Time(60_010)))
         );
     });

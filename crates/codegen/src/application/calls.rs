@@ -8,6 +8,7 @@ use concept::{
 
 use super::{App, Instance, types};
 use crate::{
+    model::bare,
     names::{Names, title},
     signatures::CallNames,
 };
@@ -415,6 +416,11 @@ fn member_checks(
             "let Ok(read) = runtime::checked_read(flow, || cx.states.{state}.read_tx(flow)) else {{ return Call::Faulted; }};"
         );
     }
+    let mut names = Names::default();
+    for (name, _) in params {
+        names.claim(bare(name));
+    }
+    let members = names.claim("members");
     for (part, (name, _)) in call.inputs.iter().zip(params) {
         let Some((_, set, method)) = i.identity_part(part) else {
             continue;
@@ -435,7 +441,29 @@ fn member_checks(
             } else {
                 format!("Ok({})", empty(call.shape))
             };
-            let _ = writeln!(out, "if !({contains}) {{ return {miss}; }}");
+            match part.count {
+                Count::One => {
+                    let _ = writeln!(
+                        out,
+                        "let {members} = read.{method}();\nlet Some({name}) = {members}.get({name}) else {{ return {miss}; }};"
+                    );
+                }
+                Count::Optional => {
+                    let _ = writeln!(
+                        out,
+                        "let {members} = read.{method}();\nlet {name} = match {name} {{
+                            Some(id) => {{
+                                let Some(view) = {members}.get(id) else {{ return {miss}; }};
+                                Some(view)
+                            }}
+                            None => None,
+                        }};"
+                    );
+                }
+                Count::Set | Count::Seq => {
+                    let _ = writeln!(out, "if !({contains}) {{ return {miss}; }}");
+                }
+            }
         }
     }
 }

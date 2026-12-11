@@ -74,10 +74,10 @@ impl Actions for Conversing {
 }
 
 impl Queries for Conversing {
-    fn get_thread(&self, tx: &ReadTx<'_>, conversation: ConversationId) -> Vec<GetThreadRow> {
+    fn get_thread(&self, tx: &ReadTx<'_>, conversation: ConversationView<'_>) -> Vec<GetThreadRow> {
         let nodes = tx.nodes();
         let mut rows: Vec<_> = nodes
-            .by_conversation(conversation)
+            .by_conversation(conversation.id())
             .filter_map(|node| {
                 let row = nodes.get(node)?;
                 Some((
@@ -95,29 +95,28 @@ impl Queries for Conversing {
         rows.into_iter().map(|(_, row)| row).collect()
     }
 
-    fn get_root(&self, tx: &ReadTx<'_>, conversation: ConversationId) -> Option<Item> {
-        let root = *tx.conversations().get(conversation)?.root();
-        self.get_item(tx, root)
+    fn get_root(&self, tx: &ReadTx<'_>, conversation: ConversationView<'_>) -> Option<Item> {
+        Some(*tx.nodes().get(*conversation.root())?.item())
     }
 
-    fn get_conversation(&self, tx: &ReadTx<'_>, node: NodeId) -> Option<ConversationId> {
-        Some(*tx.nodes().get(node)?.conversation())
+    fn get_conversation(&self, _: &ReadTx<'_>, node: NodeView<'_>) -> Option<ConversationId> {
+        Some(*node.conversation())
     }
 
     fn get_node_by_item(&self, tx: &ReadTx<'_>, item: Item) -> Option<NodeId> {
         tx.nodes().find_by_item(&item)
     }
 
-    fn parent_of(&self, tx: &ReadTx<'_>, node: NodeId) -> Option<NodeId> {
-        *tx.nodes().get(node)?.parent()
+    fn parent_of(&self, _: &ReadTx<'_>, node: NodeView<'_>) -> Option<NodeId> {
+        *node.parent()
     }
 
-    fn get_item(&self, tx: &ReadTx<'_>, node: NodeId) -> Option<Item> {
-        Some(*tx.nodes().get(node)?.item())
+    fn get_item(&self, _: &ReadTx<'_>, node: NodeView<'_>) -> Option<Item> {
+        Some(*node.item())
     }
 
-    fn has_children(&self, tx: &ReadTx<'_>, node: NodeId) -> Boolean {
-        Boolean(tx.nodes().by_parent(node).next().is_some())
+    fn has_children(&self, tx: &ReadTx<'_>, node: NodeView<'_>) -> Boolean {
+        Boolean(tx.nodes().by_parent(node.id()).next().is_some())
     }
 
     fn get_conversations(&self, tx: &ReadTx<'_>) -> Vec<GetConversationsRow> {
