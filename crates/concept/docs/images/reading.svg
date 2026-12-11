@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="260" viewBox="0 0 864 260" role="img" aria-labelledby="title desc">
+  <title id="title">From .concept text to a Reading</title>
+  <desc id="desc">The section readers turn the layout into a written concept, which the checker uses to build the schema. All three stages send problems to the report.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 16px; fill: #232e39 }
+    .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+    .stage { fill: #f4f6f8; stroke: #acb6c1; stroke-width: 1.5 }
+    .flow { fill: none; stroke: #556270; stroke-width: 1.6; marker-end: url(#arrow) }
+    .details { fill: #465769; font-size: 15px }
+    .output { fill: #075e61 }
+  </style>
+  <defs>
+    <marker id="arrow" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3.5">
+      <path d="M0 0 L6 3.5 L0 7Z" fill="#556270"/>
+    </marker>
+  </defs>
+
+  <rect width="864" height="260" fill="#fff"/>
+  <rect x="680" y="18" width="164" height="224" rx="6" fill="#eaf6f5" stroke="#79afae" stroke-width="1.5"/>
+  <path d="M680 58H844" stroke="#b4d7d5" stroke-width="1.5"/>
+  <g class="code">
+    <text x="701" y="44" class="code output" font-weight="bold">Reading</text>
+    <text x="701" y="89" class="code output">concept</text>
+    <text x="701" y="145" class="code output">schema</text>
+    <text x="701" y="217" class="code output">diagnostics</text>
+  </g>
+
+  <g class="stage">
+    <rect x="134" y="112" width="112" height="54" rx="5"/>
+    <rect x="288" y="112" width="178" height="54" rx="5"/>
+    <rect x="508" y="112" width="124" height="54" rx="5"/>
+    <rect x="508" y="191" width="124" height="40" rx="5"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="57" y="135" class="code">.concept</text>
+    <text x="57" y="155" class="details">text</text>
+    <text x="190" y="145" font-weight="bold">Layout</text>
+    <text x="377" y="145" font-weight="bold">Section readers</text>
+    <text x="570" y="145" font-weight="bold">Checker</text>
+    <text x="570" y="217" font-weight="bold">Report</text>
+    <text x="503" y="69" class="details">Written concept</text>
+    <text x="282" y="201" class="details">Problems</text>
+  </g>
+  <g class="flow">
+    <path d="M99 139H131"/>
+    <path d="M246 139H285"/>
+    <path d="M466 139H505"/>
+    <path d="M377 112V83H677"/>
+    <path d="M632 139H677"/>
+    <path d="M190 166V211H505"/>
+    <path d="M570 166V188"/>
+    <path d="M632 211H677"/>
+  </g>
+  <path d="M377 166V211" stroke="#556270" stroke-width="1.6"/>
+  <circle cx="377" cy="211" r="3.2" fill="#556270"/>
+</svg>

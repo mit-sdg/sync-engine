@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="286" viewBox="0 0 864 286" role="img" aria-labelledby="title desc">
+  <title id="title">Two placements of a Title in Notes</title>
+  <desc id="desc">Leaving line 9 at depth 1 costs three. Moving it to depth 2 costs one and makes the unique line a key on Notes.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 16px; fill: #232e39 }
+    .code text, .numbers text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+    .keyword { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+    .numbers text, .muted { font-size: 15px; fill: #536172 }
+    .accent { fill: #075e61; font-weight: bold }
+    .rule { fill: none; stroke: #cbd3db; stroke-width: 1.5 }
+  </style>
+  <rect width="864" height="286" fill="#fff"/>
+  <path class="rule" d="M432 22V264 M24 54H408 M456 54H840 M24 205H408 M456 205H840"/>
+  <text x="24" y="38" font-weight="bold">As written</text>
+  <text x="456" y="38" font-weight="bold">Chosen placement</text>
+  <g class="muted" text-anchor="middle">
+    <text x="378" y="38" class="muted">Depth</text>
+    <text x="810" y="38" class="muted">Depth</text>
+  </g>
+
+  <rect x="24" y="131" width="384" height="32" rx="4" fill="#edf0f3"/>
+  <rect x="456" y="131" width="384" height="32" rx="4" fill="#dff3f1"/>
+  <g class="numbers" text-anchor="end">
+    <text x="48" y="84">7</text>
+    <text x="48" y="118">8</text>
+    <text x="48" y="152">9</text>
+    <text x="48" y="186">10</text>
+    <text x="480" y="84">7</text>
+    <text x="480" y="118">8</text>
+    <text x="480" y="152">9</text>
+    <text x="480" y="186">10</text>
+  </g>
+  <g class="code">
+    <text x="84" y="84">a set of Notes with</text>
+    <text x="104" y="118">an Author</text>
+    <text x="84" y="152" font-weight="bold">a Title</text>
+    <text x="104" y="186">unique author and title</text>
+    <text x="516" y="84">a set of Notes with</text>
+    <text x="536" y="118">an Author</text>
+    <text x="536" y="152" class="accent">a Title</text>
+    <text x="536" y="186">unique author and title</text>
+  </g>
+  <g class="code" text-anchor="middle">
+    <text x="378" y="84">1</text>
+    <text x="378" y="118">2</text>
+    <text x="378" y="152" font-weight="bold">1</text>
+    <text x="378" y="186">2</text>
+    <text x="810" y="84">1</text>
+    <text x="810" y="118">2</text>
+    <text x="810" y="152" class="accent">2</text>
+    <text x="810" y="186">2</text>
+  </g>
+  <path d="M511 147H527 M522 142L527 147L522 152" fill="none" stroke="#075e61" stroke-width="1.6"/>
+  <text x="24" y="233" font-weight="bold">Cost 3</text>
+  <text x="24" y="258" class="muted">Missing <tspan class="keyword">with</tspan> (1) and a key on a singleton (2)</text>
+  <text x="456" y="233" class="accent">Cost 1</text>
+  <text x="456" y="258" class="muted">One move keeps the key on Notes.</text>
+</svg>
