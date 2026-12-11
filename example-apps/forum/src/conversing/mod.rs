@@ -119,11 +119,18 @@ impl Queries for Conversing {
         Boolean(tx.nodes().by_parent(node.id()).next().is_some())
     }
 
-    fn get_conversations(&self, tx: &ReadTx<'_>) -> Vec<GetConversationsRow> {
-        let mut rows = conversation_rows(tx);
-        rows.reverse();
-        rows.sort_by_key(|(row, _)| Reverse(row.created_at));
-        rows.into_iter().map(|(row, _)| row).collect()
+    fn get_conversations(
+        &self,
+        tx: &ReadTx<'_>,
+        after: Option<ConversationView<'_>>,
+    ) -> Vec<GetConversationsRow> {
+        crate::newest_after(
+            conversation_rows(tx).into_iter(),
+            after.map(|row| row.id()),
+            |(row, _)| row.conversation,
+        )
+        .map(|(row, _)| row)
+        .collect()
     }
 
     fn get_conversations_by_last_activity(

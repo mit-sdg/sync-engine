@@ -52,6 +52,8 @@ fn notification_requests_check_both_the_subject_and_link() {
     };
     let inbox = ReadInboxInput {
         session: session.clone(),
+        limit: None,
+        after: None,
     };
     let count = UnreadNotificationCountInput {
         session: session.clone(),

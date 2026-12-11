@@ -9,7 +9,7 @@ import { accounts } from "./accounts.ts";
 import { concurrencies, kinds, measure, percentiles, signIn } from "./measure.ts";
 import { type Dataset, populate, seed } from "./populate.ts";
 
-const scratch = "/mnt/dev-temporary/sync-engine/scratch/bench";
+const scratch = process.env.BENCH_SCRATCH ?? "/mnt/dev-temporary/sync-engine/scratch/bench";
 const repo = resolve(import.meta.dir, "../../..");
 const commonsMain = process.env.BENCH_COMMONS_MAIN === "1";
 const commons = join(scratch, commonsMain ? "commons-main" : "commons");
@@ -27,7 +27,13 @@ const serverCpus = configuration === "commons-multi" ? "0-3" : "0";
 const clientCpus = "4-7";
 const diagnostic = process.env.BENCH_DIAGNOSTIC;
 const diagnostics = side === "commons" ? ["feed-profile"] : ["sync-trace", "no-sync", "sync-control"];
-const levelsToRun = diagnostic === "feed-profile" ? [1] : diagnostic ? [100] : concurrencies;
+const paging = process.env.BENCH_PAGING;
+if (paging !== undefined &&
+    (side !== "rust" || diagnostic || (paging !== "paged" && paging !== "unpaged"))) {
+  throw new Error("BENCH_PAGING must be paged or unpaged and requires a regular Rust run");
+}
+const pageLimit = paging === "paged" ? 20 : paging ? null : undefined;
+const levelsToRun = paging ? [1, 100] : diagnostic === "feed-profile" ? [1] : diagnostic ? [100] : concurrencies;
 if (diagnostic && (!baselineArg || !diagnostics.includes(diagnostic))) {
   throw new Error("diagnostics require an existing seed and a matching server configuration");
 }
@@ -235,7 +241,7 @@ const result = {
   finalLoadAverage: null as number[] | null,
   valid: false,
   error: null as string | null,
-  workload: { seed, concurrencies: levelsToRun, seconds, warmSeconds, feedInFlightLimit: serialFeed ? 1 : null, profile: "own", loopback: origin },
+  workload: { seed, ...(paging ? { paging, pageLimit } : {}), concurrencies: levelsToRun, seconds, warmSeconds, feedInFlightLimit: serialFeed ? 1 : null, profile: "own", loopback: origin },
   machine: {
     cpuModel: readFileSync("/proc/cpuinfo", "utf8").match(/^model name\s*:\s*(.*)$/m)?.[1],
     logicalCpus: Number(command(["nproc", "--all"]).trim()),
@@ -250,14 +256,16 @@ const result = {
     rustc: command([join(homedir(), ".cargo/bin/rustc"), "--version"]).trim(),
     cargo: command([cargo, "--version"]).trim(),
     rustCommit: command(["git", "rev-parse", "HEAD"]).trim(),
-    commonsCommit: command(["git", "rev-parse", "HEAD"], commonsSource).trim(),
-    commonsSourceDiffSha256: new Bun.CryptoHasher("sha256")
-      .update(command(["git", "diff", "HEAD", "--", "src", "generated", "package.json", "bun.lock"], commonsSource))
-      .digest("hex"),
+    ...(paging ? {} : {
+      commonsCommit: command(["git", "rev-parse", "HEAD"], commonsSource).trim(),
+      commonsSourceDiffSha256: new Bun.CryptoHasher("sha256")
+        .update(command(["git", "diff", "HEAD", "--", "src", "generated", "package.json", "bun.lock"], commonsSource))
+        .digest("hex"),
+    }),
   } as Record<string, string>,
   config: side === "commons"
     ? { mode: "production", mongo: "standalone, default journaling and write concern", logLevel: "error" }
-    : { profile: "release", storeFormat: 4, createStore: 1, queueSize: 128, connectionLimit: 128 },
+    : { profile: "release", storeFormat: 6, createStore: 1, queueSize: 128, connectionLimit: 128 },
   baseline: { label: baselineArg ?? null, inventory: null as Dataset["inventory"] | null,
     disk: null as ReturnType<typeof disk> | null },
   levels: [] as Record<string, unknown>[],
@@ -293,6 +301,9 @@ try {
   result.baseline.disk = disk(join(baseline, dataName));
   result.initialIdleCheck = await idleCheck();
   console.log("Reserved CPU activity before launch", result.initialIdleCheck);
+  if (paging && !result.initialIdleCheck.quiet) {
+    throw new Error("reserved CPUs were busy before the paging run");
+  }
   const invalidLevels: string[] = [];
   for (const concurrency of levelsToRun) {
     const directory = join(root, `c${concurrency}`);
@@ -312,7 +323,7 @@ try {
     const latenciesMs = sessions.map((sample) => sample.ms);
     const login = { latenciesMs, ...percentiles(latenciesMs), errors: 0 };
     console.log(`${configuration} c${concurrency} ready in ${stackReadyMs.toFixed(1)} ms; warming up`);
-    const warmup = await measure(api, data, sessions, processes, warmSeconds, false, serialFeed);
+    const warmup = await measure(api, data, sessions, processes, warmSeconds, false, serialFeed, pageLimit);
     const level = { concurrency, httpReadyMs, stackReadyMs, processes, login, warmup,
       measurement: null as Awaited<ReturnType<typeof measure>> | null,
       diskAfter: null as ReturnType<typeof disk> | null,
@@ -329,7 +340,7 @@ try {
       continue;
     }
     const measurementStart = Date.now();
-    level.measurement = await measure(api, data, sessions, processes, seconds, true, serialFeed);
+    level.measurement = await measure(api, data, sessions, processes, seconds, true, serialFeed, pageLimit);
     const measurementEnd = Date.now();
     await stop();
     if (diagnostic === "sync-trace") {

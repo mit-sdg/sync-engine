@@ -61,9 +61,9 @@ queries
   hasChildren(Node) : (present: Boolean)
     Answers whether another node has this node as its parent.
 
-  getConversations() : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)
-    Answers conversations newest first by creation time. Among conversations created
-    at the same time, answers those later in Conversations first.
+  getConversations(after: optional Conversation) : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)
+    Answers conversations in reverse creation order, starting past after if supplied.
+    An unknown after answers no rows.
 
   getConversationsByLastActivity() : many (Conversation, root: Node, Item, createdAt: Time, lastActivityAt: Time)
     Answers conversations newest first by the greatest creation time of their

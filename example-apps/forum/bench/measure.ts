@@ -15,7 +15,7 @@ type Kind = typeof mix[number];
 export const kinds = [...new Set(mix)];
 export const concurrencies = [1, 10, 50, 100];
 
-type Entry = { startMs: number } & ({ ms: number } | { error: string });
+type Entry = { startMs: number } & ({ ms: number; rows?: number } | { error: string });
 type Process = { name: string; pid: number };
 
 export function percentiles(samples: number[]) {
@@ -49,9 +49,11 @@ function sample(processes: Process[], start: number) {
 
 export async function measure(
   api: Api, data: Dataset, sessions: { cookie: string }[], processes: Process[],
-  seconds: number, warmed: boolean, serialFeed: boolean,
+  seconds: number, warmed: boolean, serialFeed: boolean, pageLimit?: number | null,
 ) {
   const samples = Object.fromEntries(kinds.map((kind) => [kind, [] as Entry[]])) as Record<Kind, Entry[]>;
+  const page = pageLimit == null ? {} : { limit: pageLimit };
+  const feedRows = Math.min(data.threads.length, pageLimit ?? Infinity);
   const loadAtStart = loadavg();
   const start = performance.now();
   const resources = [sample(processes, start)];
@@ -107,8 +109,8 @@ export async function measure(
         let result;
         switch (kind) {
           case "latest": {
-            const requestFeed = () => call("/threads/latest", {}, cookie, (v) =>
-              Array.isArray(v.conversations) && v.conversations.length === data.threads.length &&
+            const requestFeed = () => call("/threads/latest", page, cookie, (v) =>
+              Array.isArray(v.conversations) && v.conversations.length === feedRows &&
               api.adapter.date(v.conversations[0]?.createdAt));
             if (!serialFeed) {
               result = await requestFeed();
@@ -141,8 +143,8 @@ export async function measure(
               Number.isSafeInteger(v.count) && v.count >= 0);
             break;
           case "inbox":
-            result = await call("/notifications/inbox", {}, cookie, (v) =>
-              Array.isArray(v.notifications) &&
+            result = await call("/notifications/inbox", page, cookie, (v) =>
+              Array.isArray(v.notifications) && v.notifications.length <= (pageLimit ?? Infinity) &&
               (v.notifications.length === 0 || api.adapter.date(v.notifications[0].createdAt)));
             break;
           case "profile":
@@ -174,7 +176,12 @@ export async function measure(
             break;
           }
         }
-        samples[kind].push({ startMs: result.startedAt - start, ms: result.ms });
+        const entry: Entry = { startMs: result.startedAt - start, ms: result.ms };
+        if (pageLimit !== undefined) {
+          if (kind === "latest") entry.rows = result.value.conversations.length;
+          if (kind === "inbox") entry.rows = result.value.notifications.length;
+        }
+        samples[kind].push(entry);
       } catch (failure) {
         samples[kind].push({ startMs: startedAt - start, error: String(failure) });
         console.error(`VU ${vu + 1} ${kind}: ${failure}`);

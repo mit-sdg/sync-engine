@@ -8,7 +8,7 @@ use crate::{
     notifying::values::Kind,
     posting::values::{Content, Handle},
     profiling::values::{DisplayName, Email},
-    values::Boolean,
+    values::{Boolean, Count},
 };
 
 /// Configuration and pure computations for the forum.
@@ -27,6 +27,10 @@ impl Computing {
 }
 
 impl crate::generated::Computations for Computing {
+    fn page_limit(&self, requested: Option<Count>) -> Count {
+        requested.unwrap_or(Count(usize::MAX))
+    }
+
     fn setup_secret_matches(&self, secret: String) -> Boolean {
         Boolean(Password(secret).matches(self.setup_secret.as_ref()))
     }

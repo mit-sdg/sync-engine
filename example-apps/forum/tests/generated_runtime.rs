@@ -171,7 +171,7 @@ fn thread_creation_stamps_the_post_conversation_and_revision_with_request_time()
             let post = direct.posting.get_post(thread.post).unwrap();
             let conversation = direct
                 .conversing
-                .get_conversations()
+                .get_conversations(None)
                 .into_iter()
                 .find(|row| {
                     engine::Ref::from(row.conversation) == engine::Ref::from(thread.conversation)

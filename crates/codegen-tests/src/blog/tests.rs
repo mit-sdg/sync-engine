@@ -1372,3 +1372,22 @@ fn failed_after_history_survives_a_retired_reaction_and_reused_trace() {
     assert_eq!(app.trace(trace).unwrap().replay().unwrap().now, 30);
     assert_eq!(app.failed_after().unwrap(), [expected]);
 }
+
+#[test]
+fn a_view_page_leaves_later_cases_in_all_each_loops_unevaluated() {
+    let mut app = app();
+    let author = register(&mut app, "ari");
+    let first = create(&mut app, author, "first");
+    let second = create(&mut app, author, "second");
+    let missing =
+        PostingPostId::decode(&Value::String("Posting.Posts~999".into()), app.wire()).unwrap();
+    let posts = vec![first, second, missing];
+
+    let page = app.body_page(13, posts.clone(), 1, 1).unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].post, second);
+    assert_eq!(page[0].details.body.0, "second");
+    assert!(app.body_page(13, posts.clone(), 1, 2).is_err());
+    assert!(app.has_body_page(13, posts, 1, 1).unwrap());
+    assert!(!app.has_body_page(13, vec![first], usize::MAX, 1).unwrap());
+}

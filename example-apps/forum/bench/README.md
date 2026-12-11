@@ -128,6 +128,26 @@ Intents still waiting when the admission window closes go unsent. The raw
 output records those intents and the wait before each dispatched feed call.
 Other routes keep their usual concurrency.
 
+## Measure forum paging on Rust
+
+Run from the repository root with a worktree-specific Cargo target and scratch
+directory. The two modes run at 1 and 100 clients with the same mixed workload
+and stopped seed. Paged requests send `limit: 20` for the first page of
+`/threads/latest` and `/notifications/inbox`.
+
+```sh
+export BENCH_SCRATCH=/mnt/dev-temporary/sync-engine/scratch/forum-paging
+export CARGO_TARGET_DIR=/mnt/dev-temporary/sync-engine/targets/forum-paging
+export TMPDIR="$BENCH_SCRATCH"
+export BENCH_SERIAL_FEED=1 BENCH_SECONDS=15 BENCH_WARMUP_SECONDS=5
+BENCH_PAGING=unpaged ./example-apps/forum/bench/run.sh rust paging-unpaged-1
+BENCH_PAGING=paged ./example-apps/forum/bench/run.sh rust paging-paged-1 paging-unpaged-1-rust/baseline
+```
+
+Use a new label for each repeat and pass the same baseline path. Paging runs
+check for quiet reserved CPUs before measurement. The JSON reports benchmark
+mode and route latency and throughput at each concurrency.
+
 ## Workload
 
 The fixed PRNG seed is `0x5eedface`. The two seeders create 500 students and

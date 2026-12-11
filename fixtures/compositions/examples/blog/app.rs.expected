@@ -347,6 +347,14 @@ mod generated_app {
             size: crate::posting::values::Count => required("size"),
         }
     }
+    ::engine::wire_fields! {
+        @stored;
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        pub struct BodyPageRowType {
+            post: PostingPostId => required("post"),
+            details: ReadBodyUsingCodeAnswerRow => required("details"),
+        }
+    }
     #[doc = "crate::accounting::values::Name must be the app's Name type (crate::accounting::values::Name)."]
     const _: fn(crate::accounting::values::Name) -> crate::accounting::values::Name = |value| value;
     const _: fn() = || {
@@ -3952,6 +3960,104 @@ mod generated_app {
     ) -> Result<AuthorBodyRow, NotFound> {
         let size = runtime::owned(&n);
         Ok(AuthorBodyRowTypeType { size })
+    }
+    pub type BodyPageRow = BodyPageRowType;
+    impl App {
+        pub fn body_page(
+            &self,
+            now: u64,
+            posts: Vec<PostingPostId>,
+            start: crate::posting::values::Count,
+            size: crate::posting::values::Count,
+        ) -> Result<Vec<BodyPageRow>, NotFound> {
+            self.read_view(now, |cx, flow| view_body_page(cx, flow, posts, start, size))
+        }
+    }
+    fn view_body_page(
+        cx: &Cx<'_>,
+        flow: &Flow,
+        posts: Vec<PostingPostId>,
+        start: crate::posting::values::Count,
+        size: crate::posting::values::Count,
+    ) -> Result<Vec<BodyPageRow>, NotFound> {
+        let mut rows_0 = Vec::new();
+        let mut bounds_1 = None;
+        'page_3: {
+            for leading in (posts).clone() {
+                let _lead_body = posting_query_body_of(
+                    cx,
+                    flow,
+                    crate::posting::PostId::from_ref(leading.into()),
+                )?;
+                for post in (posts).clone() {
+                    let details = {
+                        let body = posting_query_body_of(
+                            cx,
+                            flow,
+                            crate::posting::PostId::from_ref(post.into()),
+                        )?;
+                        ReadBodyUsingCodeAnswerRow { body }
+                    };
+                    if bounds_1.is_none() {
+                        bounds_1 = Some((
+                            runtime::page_bound(&(start))?,
+                            runtime::page_bound(&(size))?,
+                        ));
+                    }
+                    rows_0.push(BodyPageRowType { post, details });
+                    if let Some((offset, limit)) = bounds_1
+                        && rows_0.len() >= usize::saturating_add(offset, limit)
+                    {
+                        break 'page_3;
+                    }
+                }
+            }
+        }
+        let (offset, limit) = bounds_1.unwrap_or((0, usize::MAX));
+        Ok(rows_0.into_iter().skip(offset).take(limit).collect())
+    }
+    impl App {
+        pub fn has_body_page(
+            &self,
+            now: u64,
+            posts: Vec<PostingPostId>,
+            start: crate::posting::values::Count,
+            size: crate::posting::values::Count,
+        ) -> Result<bool, NotFound> {
+            self.read_view(now, |cx, flow| {
+                view_has_body_page(cx, flow, posts, start, size)
+            })
+        }
+    }
+    fn view_has_body_page(
+        cx: &Cx<'_>,
+        flow: &Flow,
+        posts: Vec<PostingPostId>,
+        start: crate::posting::values::Count,
+        size: crate::posting::values::Count,
+    ) -> Result<bool, NotFound> {
+        let mut rows_0 = Vec::new();
+        let mut bounds_1 = None;
+        'page_3: {
+            for post in (posts).clone() {
+                let _body =
+                    posting_query_body_of(cx, flow, crate::posting::PostId::from_ref(post.into()))?;
+                if bounds_1.is_none() {
+                    bounds_1 = Some((
+                        runtime::page_bound(&(start))?,
+                        runtime::page_bound(&(size))?,
+                    ));
+                }
+                rows_0.push(());
+                if let Some((offset, limit)) = bounds_1
+                    && rows_0.len() >= usize::saturating_add(offset, limit)
+                {
+                    break 'page_3;
+                }
+            }
+        }
+        let (offset, limit) = bounds_1.unwrap_or((0, 0));
+        Ok(limit != 0 && rows_0.len() > offset)
     }
     pub type AllAnnouncementsRow = AnnouncementsAnswerRow;
     impl App {

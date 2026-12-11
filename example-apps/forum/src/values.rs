@@ -1,5 +1,5 @@
 use engine::{
-    Condition, FromNumber, Number,
+    Condition, FromNumber, Number, PageBound,
     wire::{BadInput, Shape, Value, Wire, WireCx},
 };
 
@@ -37,6 +37,12 @@ impl FromNumber for Count {
 
     fn from_number(number: Number) -> Option<Self> {
         usize::from_number(number).map(Self)
+    }
+}
+
+impl PageBound for Count {
+    fn page_bound(&self) -> Option<usize> {
+        Some(self.0)
     }
 }
 

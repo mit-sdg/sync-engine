@@ -311,6 +311,21 @@ impl Body<'_, '_> {
                 let _ = writeln!(out, "let mut {bounds} = None;");
             }
         }
+        let page_exit = (rows.limit.is_some()
+            && rows.order_by.is_empty()
+            && rows.lines.iter().any(|line| {
+                matches!(
+                    line,
+                    c::ViewLine::Fact(c::Fact {
+                        form: c::FactForm::Each(_),
+                        ..
+                    })
+                )
+            }))
+        .then(|| self.temp("page"));
+        if let Some(label) = &page_exit {
+            let _ = writeln!(out, "'{label}: {{");
+        }
         let mut selection = super::selection::Selection::new(
             case,
             rows.lines.iter().filter_map(|line| match line {
@@ -428,7 +443,19 @@ impl Body<'_, '_> {
         } else {
             out.push_str("return Ok(true);\n");
         }
+        if let Some(label) = &page_exit {
+            let _ = writeln!(
+                out,
+                "if let Some((offset, limit)) = {bounds}
+                && {selected}.len() >= usize::saturating_add(offset, limit) {{
+                    break '{label};
+                }}"
+            );
+        }
         selection.close(out);
+        if page_exit.is_some() {
+            out.push_str("}\n");
+        }
         if predicate {
             if has_bounds {
                 let _ = writeln!(

@@ -43,9 +43,10 @@ actions
     Deletes every notification about the subject.
 
 queries
-  getInbox(recipient: Person) : many (Notification, Kind, Subject, link: optional Link, createdAt: Time, read: Boolean)
-    Answers the recipient's notifications newest first by creation time. Among notifications
-    created at the same time, answers those later in Notifications first.
+  getInbox(recipient: Person, after: optional Notification) : many (Notification, Kind, Subject, link: optional Link, createdAt: Time, read: Boolean)
+    Answers the recipient's notifications in reverse creation order, starting past after
+    if supplied.
+    An after outside the recipient's inbox answers no rows.
 
   getNotification(Notification, recipient: Person) : optional (Subject, link: optional Link)
     Answers the subject and link when the notification belongs to the recipient.

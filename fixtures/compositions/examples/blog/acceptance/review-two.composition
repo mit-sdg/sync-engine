@@ -84,3 +84,18 @@ reaction RecordChoicesLater
 request listAsChoices()
   result = wrappedChoices([3, 3])
   answer (size: result.size)
+
+view bodyPage(posts: seq of Posting.Post, start: Count, size: Count) : many (post, details)
+  each leading in posts
+  leadBody = Posting.bodyOf(leading)
+  each post in posts
+  details : (body)
+    body = Posting.bodyOf(post)
+  offset start
+  limit size
+
+view hasBodyPage(posts: seq of Posting.Post, start: Count, size: Count)
+  each post in posts
+  body = Posting.bodyOf(post)
+  offset start
+  limit size

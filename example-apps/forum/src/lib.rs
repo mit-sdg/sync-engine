@@ -179,6 +179,18 @@ pub fn verify_migration(
     )?)
 }
 
+fn newest_after<T, Id: Eq>(
+    members: impl DoubleEndedIterator<Item = T>,
+    after: Option<Id>,
+    id: impl Fn(&T) -> Id,
+) -> impl Iterator<Item = T> {
+    let mut members = members.rev();
+    if let Some(after) = after {
+        members.find(|member| id(member) == after);
+    }
+    members
+}
+
 fn earliest<T: Copy + Eq>(
     limit: usize,
     members: impl Iterator<Item = T>,

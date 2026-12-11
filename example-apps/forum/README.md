@@ -420,8 +420,12 @@ Keep the upstream connection open for the answer. With Hyper's default
 half-close behavior, a client that half-closes its write side after
 sending gets no answer.
 
-Feed and thread response sizes are currently unbounded. Bounding their size
-requires changes to the forum compositions.
+Send an optional `limit` to `/threads/latest`, `/threads/activity`, or
+`/notifications/inbox` to bound the number of rows returned. To continue a
+latest feed or inbox, send the last row's `conversation` or `notification`
+as `after`. A short page ends the list. An unknown cursor or a zero limit
+returns an empty list. The activity feed returns the most recently active
+threads and accepts only `limit`. Omit both inputs to read the full list.
 
 ## TypeScript client
 

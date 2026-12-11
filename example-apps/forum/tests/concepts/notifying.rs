@@ -33,7 +33,7 @@ fn notify_lands_unread_in_the_recipients_inbox() {
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        let inbox = Notifying.get_inbox(&read, mara);
+        let inbox = Notifying.get_inbox(&read, mara, None);
         assert_eq!(inbox.len(), 1);
         let row = &inbox[0];
         assert_eq!(
@@ -48,7 +48,7 @@ fn notify_lands_unread_in_the_recipients_inbox() {
             (id, &kind("reply"), post, Some(link), Time(10), false)
         );
         assert_eq!(Notifying.get_unread_count(&read, mara).0, 1);
-        assert!(Notifying.get_inbox(&read, noah).is_empty());
+        assert!(Notifying.get_inbox(&read, noah, None).is_empty());
     });
 }
 
@@ -93,7 +93,7 @@ fn mark_read_keeps_the_notification_and_drops_the_unread_count() {
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        let inbox = Notifying.get_inbox(&read, mara);
+        let inbox = Notifying.get_inbox(&read, mara, None);
         assert_eq!(inbox.len(), 1);
         assert!(inbox[0].read.0);
         assert!(inbox[0].link.is_none());
@@ -132,7 +132,7 @@ fn another_recipients_notification_is_hidden_as_not_found() {
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
         assert_eq!(Notifying.get_unread_count(&read, mara).0, 1);
-        assert_eq!(Notifying.get_inbox(&read, mara)[0].notification, id);
+        assert_eq!(Notifying.get_inbox(&read, mara, None)[0].notification, id);
     });
 }
 
@@ -151,7 +151,7 @@ fn mark_all_read_only_affects_the_recipient_and_is_idempotent() {
             let read = state.read_tx(flow).unwrap();
             assert_eq!(Notifying.get_unread_count(&read, mara).0, 0);
             assert_eq!(Notifying.get_unread_count(&read, noah).0, 1);
-            assert_eq!(Notifying.get_inbox(&read, mara).len(), 2);
+            assert_eq!(Notifying.get_inbox(&read, mara, None).len(), 2);
         });
     }
 }
@@ -167,7 +167,7 @@ fn dismiss_removes_the_notification_and_a_second_dismissal_finds_nothing() {
     });
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        assert!(Notifying.get_inbox(&read, mara).is_empty());
+        assert!(Notifying.get_inbox(&read, mara, None).is_empty());
         assert!(!read.notifications().contains(id));
         assert!(!read.unread_notifications().contains(id));
     });
@@ -204,7 +204,7 @@ fn inbox_is_newest_first_then_latest_arrival_first() {
     run(&mut store, 20, |flow| {
         let read = state.read_tx(flow).unwrap();
         let ids: Vec<_> = Notifying
-            .get_inbox(&read, mara)
+            .get_inbox(&read, mara, None)
             .into_iter()
             .map(|row| row.notification)
             .collect();

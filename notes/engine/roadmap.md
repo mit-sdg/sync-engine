@@ -42,16 +42,14 @@ engine work applies across apps.
   [request keys](11-request-keys.md).
 - **Forum.** The forum exercises in-process requests, HTTP, recovery,
   migrations, timed session expiry, and concurrent mail delivery to a file
-  provider. See [the forum](forum-port.md) and
-  [the comparison with Commons](forum-comparison.md).
+  provider. Its latest feed and inbox page with `limit` and an `after` cursor,
+  and its activity feed with `limit`. See [the forum](forum-port.md) and [the
+  comparison with Commons](forum-comparison.md).
 
 ## Next
 
 - Design app-wide rules for policies such as sign-in, which a request can
   express in its own body.
-- Page the forum's feeds and inbox in its concept queries (`limit` and an
-  `after` cursor, as the drivers do), with no engine or language change
-  ([task](tasks/forum-paging.md)).
 - Settle what `Rule:` lines are for ([SSF discussion](../ssf/discussion.md),
   item 2), then rewrite the forum's remaining ones to match.
 

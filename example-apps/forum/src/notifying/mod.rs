@@ -2,8 +2,6 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/notifying.rs"));
 
-use std::cmp::Reverse;
-
 use values::{Boolean, Count, Kind};
 
 /// An inbox of notifications for each recipient.
@@ -74,26 +72,37 @@ impl Actions for Notifying {
 }
 
 impl Queries for Notifying {
-    fn get_inbox(&self, tx: &ReadTx<'_>, recipient: Person) -> Vec<GetInboxRow> {
+    fn get_inbox(
+        &self,
+        tx: &ReadTx<'_>,
+        recipient: Person,
+        after: Option<NotificationView<'_>>,
+    ) -> Vec<GetInboxRow> {
+        if after.is_some_and(|row| *row.recipient() != recipient) {
+            return Vec::new();
+        }
         let notifications = tx.notifications();
         let unread = tx.unread_notifications();
-        let mut rows: Vec<_> = notifications
-            .by_recipient(recipient)
-            .filter_map(|notification| {
-                let row = notifications.get(notification)?;
-                Some(GetInboxRow {
-                    notification,
-                    kind: row.kind().clone(),
-                    subject: *row.subject(),
-                    link: *row.link(),
-                    created_at: *row.created_at(),
-                    read: Boolean(!unread.contains(notification)),
-                })
+        crate::newest_after(
+            notifications
+                .by_recipient(recipient)
+                .collect::<Vec<_>>()
+                .into_iter(),
+            after.map(|row| row.id()),
+            |id| *id,
+        )
+        .filter_map(|notification| {
+            let row = notifications.get(notification)?;
+            Some(GetInboxRow {
+                notification,
+                kind: row.kind().clone(),
+                subject: *row.subject(),
+                link: *row.link(),
+                created_at: *row.created_at(),
+                read: Boolean(!unread.contains(notification)),
             })
-            .collect();
-        rows.reverse();
-        rows.sort_by_key(|row| Reverse(row.created_at));
-        rows
+        })
+        .collect()
     }
 
     fn get_notification(

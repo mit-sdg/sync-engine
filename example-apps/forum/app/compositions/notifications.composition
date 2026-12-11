@@ -125,19 +125,23 @@ view theNotificationPresentationOf(item) : optional (post, actor)
     user = post.author
     include displayName, avatar from Profiling.getProfileFields(user) otherwise none
 
-view theInboxOf(user) : many (notification, kind, optional link, createdAt, read, optional post, optional actor)
-  each entry in Notifying.getInbox(recipient: user)
+view theInboxOf(user, optional limit: Count, optional after: Notifying.Notification)
+    : many (notification, kind, optional link, createdAt, read, optional post, optional actor)
+  size = pageLimit(limit)
+  size > 0
+  each entry in Notifying.getInbox(recipient: user, after)
   readableNotificationEntry(entry.subject, entry.link)
   include notification, kind, link, createdAt, read from entry
   include post, actor from theNotificationPresentationOf(entry.link) otherwise none
+  limit size
 
 request listNotifications(session) at "/notifications/list"
   user = activeUser(session) otherwise Unauthorized
   answer (notifications: theNotificationsOf(user))
 
-request readInbox(session) at "/notifications/inbox"
+request readInbox(session, optional limit: Count, optional after: Notifying.Notification) at "/notifications/inbox"
   user = activeUser(session) otherwise Unauthorized
-  answer (notifications: theInboxOf(user))
+  answer (notifications: theInboxOf(user, limit, after))
 
 request unreadNotificationCount(session) at "/notifications/unreadCount"
   user = activeUser(session) otherwise Unauthorized

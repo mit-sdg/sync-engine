@@ -1,5 +1,9 @@
-view theHomeFeedByActivity() : many (conversation, root, item, createdAt,
+computation pageLimit(optional requested: Count) : (size: Count)
+
+view theHomeFeedByActivity(optional limit: Count) : many (conversation, root, item, createdAt,
     optional category, tags, locked, resolved, post, replyCount, optional lastActivityAt, participants)
+  size = pageLimit(limit)
+  size > 0
   each entry in Conversing.getConversationsByLastActivity()
   include conversation, root, item, createdAt from entry
   intact(item)
@@ -9,10 +13,13 @@ view theHomeFeedByActivity() : many (conversation, root, item, createdAt,
   resolved = Resolving.isResolved(item)
   post = thePostSummaryOf(item)
   include replyCount, lastActivityAt, participants from theThreadStatsOf(conversation)
+  limit size
 
-view theHomeFeedByCreation() : many (conversation, root, item, createdAt,
+view theHomeFeedByCreation(optional limit: Count, optional after: Conversing.Conversation) : many (conversation, root, item, createdAt,
     optional category, tags, locked, resolved, post, replyCount, optional lastActivityAt, participants)
-  each entry in Conversing.getConversations()
+  size = pageLimit(limit)
+  size > 0
+  each entry in Conversing.getConversations(after)
   include conversation, root, item, createdAt from entry
   intact(item)
   category = Categorizing.getHome(item) otherwise none
@@ -21,6 +28,7 @@ view theHomeFeedByCreation() : many (conversation, root, item, createdAt,
   resolved = Resolving.isResolved(item)
   post = thePostSummaryOf(item)
   include replyCount, lastActivityAt, participants from theThreadStatsOf(conversation)
+  limit size
 
 view theThreadContext(conversation) : many (item, optional category, tags, locked,
     optional acceptedAnswer, replyCount, optional lastActivityAt, participants)
@@ -37,8 +45,8 @@ view theThreadContext(conversation) : many (item, optional category, tags, locke
 request getThread(conversation) at "/threads/get"
   answer (thread: theThread(conversation), context: theThreadContext(conversation))
 
-request listLatest() at "/threads/latest"
-  answer (conversations: theHomeFeedByCreation())
+request listLatest(optional limit: Count, optional after: Conversing.Conversation) at "/threads/latest"
+  answer (conversations: theHomeFeedByCreation(limit, after))
 
-request listActivity() at "/threads/activity"
-  answer (conversations: theHomeFeedByActivity())
+request listActivity(optional limit: Count) at "/threads/activity"
+  answer (conversations: theHomeFeedByActivity(limit))

@@ -144,7 +144,7 @@ fn removal_keeps_the_conversation_until_the_last_node_and_missing_nodes_fault() 
                 .len(),
             1
         );
-        let rows = Conversing.get_conversations(&read);
+        let rows = Conversing.get_conversations(&read, None);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].last_activity_at, Time(10));
     });
@@ -155,7 +155,7 @@ fn removal_keeps_the_conversation_until_the_last_node_and_missing_nodes_fault() 
         );
         let read = state.read_tx(flow).unwrap();
         assert!(read.conversations().get(root.conversation).is_none());
-        assert!(Conversing.get_conversations(&read).is_empty());
+        assert!(Conversing.get_conversations(&read, None).is_empty());
         assert!(read.nodes().get(root.node).is_none());
     });
 
@@ -193,7 +193,7 @@ fn conversation_lists_order_by_creation_or_last_activity() {
 
     run(&mut store, 0, |flow| {
         let read = state.read_tx(flow).unwrap();
-        let created = Conversing.get_conversations(&read);
+        let created = Conversing.get_conversations(&read, None);
         assert_eq!(
             created
                 .iter()
@@ -230,7 +230,7 @@ fn thread_and_conversation_lists_break_time_ties_by_seq_order() {
             thread.iter().map(|r| r.node).collect::<Vec<_>>(),
             [first.node, tied, later]
         );
-        let created = Conversing.get_conversations(&read);
+        let created = Conversing.get_conversations(&read, None);
         assert_eq!(created[0].conversation, second.conversation);
         let active = Conversing.get_conversations_by_last_activity(&read);
         assert_eq!(active[0].conversation, first.conversation);
@@ -251,7 +251,7 @@ fn thread_and_conversation_lists_break_time_ties_by_seq_order() {
             [first.node, later, tied]
         );
         assert_eq!(
-            Conversing.get_conversations(&read)[0].conversation,
+            Conversing.get_conversations(&read, None)[0].conversation,
             first.conversation
         );
         assert_eq!(

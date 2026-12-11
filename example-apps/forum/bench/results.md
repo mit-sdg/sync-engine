@@ -870,3 +870,57 @@ versions were verified against the journal headers.
 - Optimized Rust v6 · 1 core. [Run 1](seq-speed-after-1-rust.json.gz) · [Run 2](seq-speed-after-2-rust.json.gz) · [Run 3](seq-speed-after-3-rust.json.gz)
 - Rust v5 · 50/100-user recheck. [Run 1](seq-speed-repeat-before-1-rust.json.gz) · [Run 2](seq-speed-repeat-before-2-rust.json.gz) · [Run 3](seq-speed-repeat-before-3-rust.json.gz) · [Run 4](seq-speed-repeat-before-4-rust.json.gz) · [Run 5](seq-speed-repeat-before-5-rust.json.gz)
 - Optimized Rust v6 · 50/100-user recheck. [Run 1](seq-speed-repeat-after-1-rust.json.gz) · [Run 2](seq-speed-repeat-after-2-rust.json.gz) · [Run 3](seq-speed-repeat-after-3-rust.json.gz) · [Run 4](seq-speed-repeat-after-4-rust.json.gz) · [Run 5](seq-speed-repeat-after-5-rust.json.gz)
+
+## 2026-12-11 · Feed and inbox paging
+
+This rerun uses composition filters and early exit in generated views.
+The concept queries supply candidates in order. The views stop evaluating
+cases once they have enough rows.
+
+Both modes ran the same Rust release binary on CPU 0 of an Intel Xeon
+E5-2699 v4 host, with the Bun client on CPUs 4–7 and the format-6 file
+journal on ext4. Each trial reused the original stopped seed with 100
+threads and 3,000 replies. The mixed workload ran at 1 and 100 clients
+with 5 s of warm-up, 15 s of request admission, and at most one latest
+feed request in flight. Paged requests sent `limit: 20` for the first
+page of `/threads/latest` and `/notifications/inbox`.
+
+Three trials per mode passed the reserved-core idle check and completed
+with zero warm-up or measurement errors. The idle check rejected 11
+attempts before measurement. A trial was also excluded if activity outside
+the server and client averaged at least one core during either measured
+level. That excluded 1 trial. In the accepted trials, the busiest
+reserved core was at 2.50–4.10% before launch. During measurement,
+CPU activity outside the measured server and client ranged from
+0.20 to 0.50 cores across CPUs 0–7.
+
+Cells show the median of three trials with the trial minimum–maximum in
+parentheses. Latency includes response decoding and excludes any wait
+for the feed slot. Throughput includes in-flight drain.
+
+| Clients | Route | Mode | Req/s | p50 (ms) | p99 (ms) |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 1 | Latest | Unpaged | 24.19 (24.06–25.66) | 11.43 (11.40–11.66) | 20.21 (20.11–23.57) |
+| 1 | Latest | Paged | 29.40 (28.17–29.73) | 3.58 (3.56–3.76) | 15.55 (15.28–18.19) |
+| 1 | Inbox | Unpaged | 24.26 (24.06–25.79) | 1.59 (1.55–1.86) | 14.40 (14.00–16.54) |
+| 1 | Inbox | Paged | 29.47 (28.17–29.80) | 1.40 (1.40–1.50) | 13.12 (12.49–17.92) |
+| 100 | Latest | Unpaged | 63.56 (60.77–67.10) | 14.66 (13.82–15.40) | 32.45 (31.63–34.49) |
+| 100 | Latest | Paged | 76.00 (72.16–76.14) | 11.61 (11.28–11.99) | 33.16 (30.23–35.73) |
+| 100 | Inbox | Unpaged | 67.49 (65.10–70.03) | 14.50 (13.63–15.29) | 42.68 (32.51–48.56) |
+| 100 | Inbox | Paged | 77.26 (74.49–77.88) | 12.14 (11.61–12.37) | 47.61 (39.10–49.29) |
+
+| Clients | Unpaged mixed req/s | Paged mixed req/s |
+| ---: | ---: | ---: |
+| 1 | 161.69 (160.46–171.68) | 196.46 (188.15–198.44) |
+| 100 | 446.99 (428.92–465.56) | 516.74 (496.80–517.95) |
+
+Latest feed responses went from 100 rows to 20. Median mixed throughput
+increased by 21.5% at one client and 15.6% at 100 clients.
+The single-client inbox went from 21 rows to 20. At 100 clients it
+averaged 41.45 rows unpaged and reached 318 rows. Paged inboxes
+returned 20 rows at 100 clients.
+
+### Raw data
+
+- Unpaged. [Trial 1](paging-unpaged-1-rust.json.gz) · [Trial 2](paging-unpaged-2-rust.json.gz) · [Trial 3](paging-unpaged-3-rust.json.gz)
+- Paged. [Trial 1](paging-paged-1-rust.json.gz) · [Trial 2](paging-paged-2-rust.json.gz) · [Trial 3](paging-paged-3-rust.json.gz)

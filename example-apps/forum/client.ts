@@ -238,7 +238,10 @@ export type Requests = {
     error: keyof (typeof routes)["/threads/get"]["errors"] | "InternalError";
   };
   "/threads/latest": {
-    input: Record<string, never>;
+    input: {
+      "limit"?: number | null;
+      "after"?: ConversingConversationsId | null;
+    };
     answer: {
       "conversations": Array<{
         "conversation": ConversingConversationsId;
@@ -270,7 +273,9 @@ export type Requests = {
     error: keyof (typeof routes)["/threads/latest"]["errors"] | "InternalError";
   };
   "/threads/activity": {
-    input: Record<string, never>;
+    input: {
+      "limit"?: number | null;
+    };
     answer: {
       "conversations": Array<{
         "conversation": ConversingConversationsId;
@@ -497,7 +502,10 @@ export type Requests = {
     error: keyof (typeof routes)["/notifications/list"]["errors"] | "InternalError";
   };
   "/notifications/inbox": {
-    input: Record<string, never>;
+    input: {
+      "limit"?: number | null;
+      "after"?: NotifyingNotificationsId | null;
+    };
     answer: {
       "notifications": Array<{
         "notification": NotifyingNotificationsId;

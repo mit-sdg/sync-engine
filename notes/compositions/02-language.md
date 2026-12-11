@@ -355,11 +355,13 @@ Apply the same cardinality rules at that level. An optional nested row
 needs an optional outer field. To omit the outer case when a lookup
 misses, do that lookup in the outer body.
 
-Place `order by`, `limit`, and `offset` at the end of their body. Give sort
-keys in priority order. A key sorts ascending unless it says
+Place `order by`, `limit`, and `offset` at the end of their body. Give
+sort keys in priority order. A key sorts ascending unless it says
 `descending`. Ties preserve the original order. The result skips
-`offset` rows, then takes up to `limit` rows. Use `limit 1` to select the
-first row of an optional view when several cases may match.
+`offset` rows, then takes up to `limit` rows; without `order by`, it
+stops once it has that many, so later cases aren't evaluated. Use `limit
+1` to select the first row of an optional view when several cases may
+match.
 
 ### Views written in Rust
 
