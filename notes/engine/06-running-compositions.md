@@ -1,202 +1,135 @@
 # Running compositions
 
-How a checked app (`.app`) and its compositions (`.composition`) become Rust
-and run on the engine. The language is decided
-(`../compositions/02-language.md`). **Decided 2026-12-07** after advisor round 22
-(`../advisors/22-running-compositions/`: Opus 5.5, GPT-6.2 Astra, Gemini 4
-Neon, all HAPPY with this revision).
+Codegen turns a checked app and its compositions into Rust. The generated
+app calls the concept implementations directly and gives transports a
+registry of requests. [Composition language](../compositions/02-language.md)
 
 ## What the build produces
 
-The build script reads every `.concept`, the `.app` file, and every
-`.composition`, and writes, besides each concept's module (as today), an
-`app.rs` included into the application crate:
+The build script reads the `.concept`, `.app`, and `.composition` files
+and writes the concept modules and an includable `app.rs`. Each concept
+module supplies the struct named after its concept, such as
+`posting::Posting`, implementing the generated `Actions` and `Queries`.
+`crate::Computing` implements the generated `Computations` and `CodeViews`.
+Each app instance has its own state and call wrappers, so two instances of
+one concept can set off different reactions.
 
-- **Concept implementations by convention.** Each concept module defines the
-  struct named after the concept (`posting::Posting`), implementing the
-  generated `posting::Actions` and `posting::Queries`; a generated
-  compile-time assertion names the convention when it is missing. The
-  application's computations are `crate::Computing`, implementing the
-  generated `Computations` trait (views written in code likewise). These may
-  hold configuration; tests construct them with test values.
-- **Instances.** Every instance in the `.app` file gets its own `State` and
-  its own generated action-call functions (an `as` instance of the same
-  concept can set off different reactions).
-- **`App`.** `App::start(initial, Concepts, now, seed, entropy) -> Result<App,
-  Fault>` builds the state and runs the startup flow (`when started`
-  reactions); there is no `App` before startup has committed. One method per
-  request, `app.delete_post(now, seed, input) -> Reply<Answer, Error>`, runs one
-  flow; one function per view; a registry of requests for transports.
-- **Entropy.** Secure randomness (session tokens) comes from an entropy source
-  given to `App::start`: fixed bytes in tests, the operating system in
-  production. It is separate from the flow's replayable `random()`. The core
-  still does no input or output itself.
-- **The flow tree** comes from the same checked model as the Rust, through
-  `cargo run -p codegen -- flow-tree <app dir>`, into a tracked
-  `flow-tree.txt`; a test fails when it is stale (`UPDATE_EXPECTED=1`
-  refreshes it), as with the code snapshots. Deterministic: declaration and
-  name order; selection and execution phases; `after` runs apart.
+`App::start(initial, concepts, now, seed, entropy, options)` installs the
+instances and opens the journal when one is supplied in `StartOptions`.
+It runs `when started` in a startup flow before returning the app. The
+caller supplies the entropy source for secrets. The flow's `random()` uses
+its own replayable seed.
 
-Static dispatch throughout: generated code calls the concept structs directly.
-Names are looked up only in the transport registry.
+The app exposes typed request methods and view methods. A write request
+runs a flow with exclusive access to the app. A read-only request uses
+shared access. The registry carries the request's address, input and answer
+shapes, error codes, and whether the request can write. Common operations
+live in the engine, and `wire_fields!` declares a row's or input's wire
+fields with its Rust struct.
 
-**The shape of generated code** (decided 2026-12-07, after the third review
-round of the generated app): the generator emits from the checked model and
-never edits its own output. What every request, row, or call repeats lives
-in the engine as plain functions; a row's or an input's wire fields are
-declared once next to its struct with a narrow `macro_rules!` from the
-engine. No proc-macro crate. The typed request methods and
-`without_reactions` stay. Open, each a separate decision after measuring:
-a wire-only build without typed request methods, pruning direct calls, and
-compiling an app's concepts as their own crate (faster rebuilds after a
-composition edit).
+`cargo run -p codegen -- flow-tree <app dir>` prints the wire origins and
+the checked flow tree. The tree shows reaction selection and execution
+apart. The forum checks the composition tree against `app/Forum.flow`.
+Its snapshot test refreshes that file with `UPDATE_EXPECTED=1`.
 
 ## Calling an action
 
-One generated function per action and instance:
+The generated wrapper checks input membership for the action's own sets.
+A missing member returns the generated `<Part>NotFound` refusal.
+The wrapper takes a savepoint if the implementation can refuse, then calls
+it with the instance's `Tx`. A refusal undoes rows and indexes to the
+savepoint. Allocated identities stay consumed. A recorded fault takes
+precedence over a refusal. The wrapper also checks membership of outputs
+from the concept's own sets. An invalid output faults the flow.
 
-```rust
-fn posting_delete(cx: &Cx, flow: &mut Flow, post: PostId) -> Call<(), DeleteRefusal>;
-// Cx: & to every instance's State and the Concepts; Call::{Done(T), Refused(R), Aborted(Code), Faulted}
-```
+A successful call first records its `after` runs, then dispatches its
+`when` reactions. Siblings gather owned cases from their `where` sections
+before any sibling runs its `then` section. The `then` sections run in
+name order, depth first. The checker rejects cycles in the reaction graph
+and `each` runs as a loop. Debug builds check for conflicting sibling
+writes using the surviving undo-log entries.
 
-1. Inputs that are members of the action's own concept's sets are checked;
-   a non-member refuses with the generated `<Part>NotFound`. Generated
-   wrappers for `: (…)` queries check their inputs the same way.
-2. `flow.savepoint()` marks the undo log.
-3. The implementation runs on the instance's `Tx`; the borrow ends there.
-4. If the flow has recorded a fault (`flow.faulted()`), the result is
-   `Faulted`, even if the call also refused; the first fault stops the flow.
-5. A refusal: `flow.undo_to(mark)` restores rows and indexes (allocated
-   identities and a recorded fault are never rewound; touched rows may stay
-   touched, since checking them again is harmless) and the result is
-   `Refused(code)`. A refused action sets off nothing.
-6. Success: the action's `after` runs are recorded first, in the order of
-   successful calls; then its `when` reactions run. Every sibling's `where`
-   section reads through `&*flow` and gathers owned cases (identities are
-   `Copy`; values are cloned); with the read borrows dropped, their `then`
-   sections run in name order, depth first. A reaction's `fail` returns
-   `Aborted(code)` up the stack; an unhandled refusal inside a reaction
-   becomes a fault that the dispatcher records with the refusing action, its
-code, and the reaction path, for the trace. Recursion depth is bounded by the acyclic reaction graph
-   checked at build time; `each` is a loop.
+An `on Code:` handler catches the action's own refusal. A reaction's
+`fail` propagates as an abort. An unhandled action refusal in a reaction
+faults the flow, with the action, refusal code, and reaction path in the
+trace. At the request boundary, `fail` undoes the flow. Both `answer` and
+`commit error` keep the flow's writes and queued `after` runs when the
+commit checks pass. A broken promise faults the flow and undoes its writes.
 
-The four results keep the language's three exits apart: an `on Code:`
-handler catches only `Refused` (this call's own refusal), never an `Aborted`
-code from a reaction below, even when the codes are equal.
-
-**Views** return owned rows and can fail: `Result<Rows, NotFound>`, since a
-`: (…)` query inside them can meet a non-member; the caller decides (a
-request's error code, or a fault in a reaction).
-
-**Ending a request.** `answer` and `commit error` both commit: the flow
-returns success to the engine carrying the reply, so the commit-time promise
-checks still run and a broken promise turns the reply into a fault.
-`commit error` also keeps the `after` runs its writes recorded. `fail`
-rolls back.
-
-**Engine additions** the generated code needs: `flow.savepoint() -> Mark`,
-`flow.undo_to(Mark)`, `flow.faulted() -> bool`, and `State::tx(&self, …)`
-(shared, not `&mut self`, so the generated context does not fight the
-borrow checker when reactions reach into other concepts). In tests and debug
-builds, each sibling's writes are attributed by undo-log ranges (excluding
-undone ones) for the sibling-write check.
+Generated query wrappers also check membership. On a missing input
+member, a `: (…)` query returns `NotFound`, an optional query returns
+`None`, and a many query returns an empty list. Query outputs from a
+concept's own sets must also be members. A view returns an owned result
+and can propagate a missing member or an engine fault.
 
 ## Calling concepts without reactions
 
-Setup steps, seeding, admin tools, and tests sometimes call concepts
-directly, as commons' fixtures do (`register-user` registers and creates a
-profile; other steps call `Trashing.trash` or `Tracking.getUnread`).
-`app.without_reactions(now, seed, |d| …)` runs one flow in which
-`d.<instance>.<action>(…)` and `d.<instance>.<query>(…)` call the concepts'
-code with the generated member checks and savepoints, and set off no
-reactions. The closure returns `Result<T, Code>`; an `Err`, a refusal it
-passes on, or a fault rolls the whole flow back, and commit checks run as
-usual. Each per-instance action function is split in two, the checked call
-and the dispatch of its `when` reactions; compositions call both, this flow
-only the first. The name says what it skips: cross-concept consistency that
-reactions keep is the caller's job here. It is an in-process API, never in
-the transport registry. If you want reactions, write a request (decided
-2026-12-07 after advisor round 23, unanimous).
+`app.without_reactions(now, seed, |d| …)` runs one flow. Use
+`d.<instance>.<action>(…)` and `d.<instance>.<query>(…)` to call concepts
+with the generated checks and action savepoints. The closure returns
+`Result<T, Code>`. An error it returns or a recorded engine fault rolls
+back the flow. Commit checks still run. The caller is responsible for the
+cross-concept state that reactions ordinarily maintain. This API is
+in-process. Requests in the registry run with reactions.
 
 ## `after` runs
 
-Pending `after` runs are app state, so they commit or roll back with the flow
-that recorded them. Their payload differs per reaction, so the build
-generates it per app:
+The generated `AfterRun` enum holds each reaction's payload. The engine
+stores pending runs in a seq, with the reaction name and payload version.
+Enqueuing a run commits or rolls back with the flow that records it.
 
-```rust
-pub enum AfterRun { NotificationQueuesEmail { recipient: UserId, kind: Kind, subject: Subject, at: Time, notification: NotificationId }, … }
-```
+`app.run_after(now, seed)` drains the pending seq in order and returns
+`Vec<AfterOutcome>`. Each run selects its cases in a separate flow. A
+successful run commits its writes and removes itself in that flow. A run
+that fails rolls back its writes. A separate flow removes it from the
+pending seq and archives its reaction, payload, error, time, and seed.
+The outcome carries a trace id, and the archive retains the 256 most
+recent failed runs. If a failure cannot be archived, the run stays
+pending and draining stops.
 
-stored in a generated seq of pending runs (`a seq of AfterRuns with an
-AfterRun value`, with failed runs kept apart with their trace ids). Stored
-runs name their reaction by a stable identifier and payload version, never
-by enum position. `app.run_after(now, seed) -> Vec<AfterOutcome>` runs
-pending runs in order, each in its own flow: on success its writes and the
-removal of the run commit together; on failure its writes are discarded and
-the failure, with its trace id, is committed and the run leaves the pending
-seq. Effects therefore happen at most
-once; after a crash, a run whose outcome never committed runs again. A
-transport calls `run_after` after sending its answer; the fixture harness
-calls it explicitly, so tests stay deterministic.
-
-There is no stored Requesting concept (all three advisors): requests are the
-generated methods and the registry; Requesting is the model, not state.
+After recovery, any run whose removal did not become durable is still
+pending. The HTTP writer drains pending runs at startup and after fresh
+writes, before handing off the write's reply. See
+[The server and the one writer](07-http-transport.md#the-server-and-the-one-writer).
 
 ## Wire
 
-- `engine::wire::Value`: null, bool, integer, decimal (held as text, never
-  a float), string, list, object (an ordered list of pairs, never a hash
-  map). A request input distinguishes an absent key from `null`.
-- `trait Wire { fn encode(&self, cx: &WireCx) -> Value; fn decode(&Value, cx:
-  &WireCx) -> Result<Self, BadInput>; }`. Value types implement it (most
-  ignore `cx`; decoding normalizes, as SSF requires; a decimal accepts an
-  integer). Generated code implements it for identities, classifications,
-  rows, answers, and inputs.
-- **Identities** encode with a stable origin name and their number
-  (`"Topics.Categories/17"`); `WireCx` maps stable origin names to the
-  store's origins and back. The process-local namespace never reaches the
-  wire. The name an origin has when first used stays its wire name: renaming
-  an `as` instance keeps the old name as an alias (the flow-tree diff lists
-  the rename), so identities clients have stored keep working. Decoding checks the kind (the allowed origins of a type or an `or`
-  list) and rejects malformed or reserved identities, never membership.
-- JSON text to `Value` and back lives in transports; the test harness may use
-  `serde_json`.
-- **Decision 7 (value types), first version:** `Clone + Eq + Hash + Debug +
-  Wire`, plus `Ord` where the language orders them. Value types with
-  one name in several concepts must be one Rust type, and a value type named
-  like a built-in must be its Rust type (`Boolean` is `bool`, `Count` is
-  `usize`, `Text` is `String`, `Time` is `engine::Time`); the generated app
-  asserts both at compile time, naming the concepts **(decided 2026-12-07)**.
+`engine::wire::Value` represents null, booleans, integers, decimals as
+text, strings, lists, and objects as ordered pairs. An omitted input key
+and a key with `null` are distinct. The `Wire` trait describes the shape
+and encodes and decodes values with a `WireCx`. Generated implementations
+cover identities, classifications, and request rows.
 
-**Text into identities** (decided 2026-12-07 after advisor round 23,
-unanimous). Concept code never decodes identity text: how an app spells
-identities belongs to the app. Where text names identities (links in a
-post's content, a user given by id or by name), a computation reads them,
-and a computation whose outputs hold identities receives the app's `WireCx`
-(fixed startup configuration) from the generated code; decoding through the
-generated identity type checks the origin. A computation has no state, so
-the composition keeps only current members before passing them on (a link
-to a deleted post is dropped, not a fault). Concepts never hold a `WireCx`.
-The other direction too (decided 2026-12-08, for links in notification
-emails): a computation whose inputs hold identities also receives the
-`WireCx`, so it can spell an identity as text.
+An identity uses its registered origin name and number, for example
+`Posting.Posts~17`. `WireCx` maps those names to process-local origins.
+Decoding checks the spelling and allowed origins. Membership is checked
+when the identity is used. To preserve an origin's spelling across a
+rename, supply its alias at startup. The first registered name is the
+canonical spelling, so the alias is registered before the current name.
+
+The generated app checks that shared value type names denote the same
+Rust type and that built-in names use their Rust types. Value types
+implement `Clone + Eq + Hash + Debug + Wire`, with `Ord` where the
+composition orders them.
+
+### Text into identities
+
+A computation with identity inputs or outputs receives `&WireCx`.
+The forum uses it to read post links and to spell identities in
+notification links. For parsed links, the composition checks current
+membership before calling a concept, so a link to a deleted post is
+dropped.
 
 ## The fixture harness
 
-Replays commons' wire fixtures through the registry: a fixed clock and
-seed, fixed entropy, and identities mapped to placeholders by order of first
-appearance (commons' Mongo ids and the port's identities both become
-`uuid#1`, `uuid#2`, …) before comparing answers field by field. Times match
-the fixtures' own placeholders (`<date>`). A list whose order the port does
-not promise (no `order by`, a set) is compared as a multiset.
+The forum replays commons' wire fixtures through the registry with a
+controlled clock, seed, and entropy. The comparison binds identity
+placeholders such as `uuid#1` as it encounters them and checks answer
+fields and `<date>` values. Lists at fixture paths marked unordered are
+compared as multisets. [Forum fixture replay](../../example-apps/forum/README.md#test)
 
-## First acceptance slice
+## Open questions
 
-Before the forum: a generated app with two instances of one concept; one
-commons request replayed through the registry against its real fixture; a
-handled refusal after writes; a commit-time fault overriding `commit error`;
-parent and child `after` runs in order; and a reaction that refuses (no engine
-fault) under an outer handler for the same code, which must not catch it: the
-whole flow rolls back, with the trace naming the action, code, and path.
+Measure whether a wire-only build, pruning generated direct calls, or
+putting the concept implementations in a separate crate improves app
+rebuilds enough to justify the change.

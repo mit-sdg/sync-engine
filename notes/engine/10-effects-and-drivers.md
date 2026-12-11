@@ -1,195 +1,108 @@
 # Effects and timers: drivers
 
-Decided 2026-12-09 with the advisory board (rounds 29 and 30), for the lead
-designer to comment on. Nothing here adds SSF or composition syntax.
-
-## The model
-
-An app talks to the outside world (sends mail, calls a provider, acts at a
-time) through **concepts with drivers.** An action records the intent as a
-row in the concept's state, inside the flow that decided it, so a flow that
-rolls back leaves nothing to send. A **driver** is Rust code outside the
-writer that performs the effect and reports the outcome.
-
-A driver is an **in-process transport**: it delivers ordinary requests,
-declared in the app's compositions like any other, through the same writer
-path HTTP uses. It finds work with a read-only request (whose answer, by the
-release rule, waits until everything it saw is durable) and changes state
-only with write requests:
-
-```text
-request pendingMail(limit: Count) at "mail pending"
-  answer Mailing.getPending(limit)
-
-request claimMail(message) at "mail claim"
-  attempt = Mailing.claim(message)                 -- NotClaimable answers NotClaimable
-  answer attempt
-
-request mailSent(message, generation) at "mail sent"
-  Mailing.markSent(message, generation)
-  answer (message)
-
-request timerDue(job) at "timing due"
-  Timing.due(job)                                  -- reactions do the rest
-  answer (job)
-```
-
-**A driver claims before it acts.** A durable read only finds candidates;
-the driver sends only after a claim request (Queued to Attempting) has been
-answered, so two polls can never both send. Reports may be delivered twice
-after a crash or timeout, so a repeated report answers success, never a
-refusal.
+A concept records work for the outside world as rows. Those rows commit
+or roll back with the flow that records them. A driver runs outside the
+app's flows, performs the work, and reports the outcome through ordinary
+requests. The forum uses drivers to deliver mail and expire sessions.
 
 ## Which transport serves which request
 
-Each transport serves only the requests its configuration lists (default
-deny), configured in Rust next to the app, never in the language and never
-by a naming rule. HTTP serves only the requests its contract lists, and the
-generated `client.ts` contains only those. Each driver registers the requests
-it delivers. Startup refuses, as error values, a request served by both HTTP
-and a driver, and a request served by nothing unless it is marked test-only.
-A request a client can't reach answers HTTP 404.
+HTTP and drivers each list the requests they serve. The Rust HTTP
+contract exposes routes and determines which requests appear in the
+generated client. Each driver registers the addresses it can deliver.
+Startup rejects unknown addresses, overlapping exposure, and any request
+with no transport unless it is marked test-only. A test-only request
+cannot also be exposed. An unexposed HTTP path returns 404.
+
+## Running drivers
+
+A driver finds work with read-only requests and changes state with write
+requests. It sends through the same bounded queues as HTTP and waits
+for the reply to become durable. A full queue makes the driver wait.
+The durable rows hold the backlog, and the forum reads candidates in
+limited pages.
+
+A driver samples the durable sequence before looking for work. It then
+waits for a later durable change to a concept it watches, a deadline, a
+local notification, or shutdown. This catches a change that lands
+between the query and the wait. The wait uses the app's clock for
+deadlines. Mail sender completions can notify the mail driver directly.
+
+The forum logs a request fault with its trace id and logs unexpected
+reply codes. It backs off after failures and can keep processing other
+items when one item keeps failing. A driver panic stops the server.
+
+During shutdown, drivers stop admitting new work. In-flight sends may
+still report through the writer during the bounded join. The server
+then drains the queues and finishes the journal, even if a provider
+call is still blocked. A claim left in Attempting can be reclaimed
+after its lease.
 
 ## Delivery guarantees
 
-The engine has no delivery setting. Each concept's stages and principle say
-what a crash leaves:
+The forum's Mailing concept holds rendered mail. Its stages are
+Queued, Attempting, Sent, and Failed. The `NotificationQueuesEmail`
+reaction records rendered mail through `Mailing.enqueue`. A read of
+eligible messages finds candidates. The `mail claim` write moves an
+eligible row to Attempting and returns the rendered message and attempt
+details. A sender waits for that claim to become durable before calling
+the provider. A claim
+competing with an unexpired lease is refused. An Attempting row can be
+claimed again after 60 seconds and a failed send is eligible for retry
+after 60 seconds.
 
-- **Mailing ships at least once.** Stages Queued, Attempting (attemptedAt,
-  attempts), Sent (sentAt), Failed (reason, retryAt). An Attempting row older
-  than a lease can be claimed again, which is how a send interrupted by a
-  crash is retried. Retry, backoff, and giving up are the concept's state and
-  actions, not engine policy.
-- **The idempotency key** passed to the provider is the store's id, the
-  message's identity, and the message's enqueue generation. Enqueuing again
-  after delivery starts a new generation, so it is sent again; the store id
-  keeps a new store's reused `~17` from colliding with an old one. A provider
-  that deduplicates by key absorbs a resend; plain SMTP may deliver a resend
-  twice, bounded by the sends in flight, and Mailing's principle says so.
-- An Unknown outcome (for providers where a duplicate is unacceptable, such
-  as payments) is added with the first concept that needs it.
-- **Re-enqueuing coalesces.** Enqueuing a key whose generation is still
-  undelivered (Attempting or Failed) replaces it with a new generation: one
-  key is one logical message, and the newest content is what is delivered.
-  A late report for the replaced generation changes nothing.
-- **A success report is authoritative for its generation,** even if a newer
-  attempt of it is in flight: every attempt uses the same key, so the
-  provider accepted the message.
-- **Every journal states its store id;** only the in-memory journal picks a
-  random one. A defaulted id would change the key after a restart.
+The provider key contains the store id, message identity, and enqueue
+generation. Attempts within one generation use the same key, so a
+provider that deduplicates absorbs a resend. A provider without
+deduplication can deliver a duplicate, for example if it accepts a
+send and the app stops before recording success. The forum's file
+provider publishes one file per key and logs each attempt.
+
+Enqueuing the same key while its row is Queued updates that generation's
+content. Enqueuing while it is Attempting, Failed, or Sent starts a new
+generation. The action refuses with `MailGenerationExhausted` if it
+cannot increment the generation. An in-flight sender can still deliver
+the earlier generation, but its report cannot change the replacement.
+A success report applies to the current generation even if a later
+attempt of it is in flight. A failure report must match both the
+generation and the attempt. Repeated or stale reports can answer
+success without changing state.
+
+The forum uses eight mail senders by default. Each claims, sends, and
+reports through ordinary requests. Group commit can batch concurrent
+claims and reports. The provider receives a 10-second deadline and is
+responsible for enforcing it. A blocking call holds its sender until
+it returns. Other senders can continue.
 
 ## Time
 
-Time is a concept with a driver, `Timing [Subject]`, not an engine feature:
+`Timing [Subject]` keeps a seq of jobs, unique by subject and topic.
+`schedule` appends a job or replaces its scheduled time in place.
+`cancel` removes it. `due` checks the flow's time, then removes a due
+job and answers its subject and topic. If a stale wakeup targets a
+cancelled or rescheduled job, the request can answer `JobNotFound`
+or `JobNotDue`.
 
-- Jobs with a Subject, a Topic (a value), and `scheduledFor`, unique
-  subject and topic, so scheduling again replaces the time.
-- `schedule(Subject, Topic, at: Time) : (Job)`, `cancel(Job)` (refuses
-  JobNotFound), `due(Job) : (Subject, Topic)`, which removes the job and
-  refuses JobNotDue when the flow's `now` is before `scheduledFor` (so a stale
-  wakeup after rescheduling or cancelling does nothing).
-- Queries `nextDue() : optional (scheduledFor)` and `dueBy(limit) : many
-  (Job)`, ordered by `scheduledFor`; jobs due at the same moment come in a
-  fixed order that means nothing (the engine's internal identity order),
-  so delivery stays deterministic without giving identities an order.
+`nextDue()` gives the earliest scheduled time. `dueBy(limit, after)`
+returns a page of jobs due at the flow's time, earliest first. Ties
+follow the Jobs seq. The forum's driver delivers each job through
+`timing due`, whose reactions perform the work in the same flow.
+Jobs that become due during downtime remain eligible on restart. The
+forum also checks session expiry on access, so an expired session is
+invalid while its job is still pending.
 
-A due flow gets the writer's clamped `now`. Jobs missed while the app was
-down fire once, late, in that order. A concept that must not act late still
-checks validity on access (a session past its expiry is invalid even before
-its job fires).
+## Restoring a backup
 
-## The engine
+The restored journal retains the store id and allocator state at the
+backup point. Later identities can be issued again. A provider can
+deduplicate a new message against a delivery already made under that
+key. A restored pending message can also be sent again. Restore the
+journal and provider state from the same stopped point, or use a fresh
+provider scope and account for sends made since the backup.
 
-- **One wakeup facility:** a wait on the durable sequence,
-  `wait_past(sequence, deadline) -> Advanced(sequence) | Deadline | Stopping`.
-  A driver samples the durable sequence before its work query, then waits
-  past it, so a commit between the query and the wait is never missed. No
-  fixed-interval polling.
-- Drivers read the app's clock source, never the system clock directly.
-  Tests inject the clock and step drivers explicitly; no test sleeps.
-- **Backpressure:** each driver bounds its sends in flight; claims and
-  reports are blocking sends into the writer's bounded queue and are never
-  dropped; the backlog is the durable rows themselves. Pending reads take a
-  limit, oldest first.
-- **Shutdown:** Stopping wakes every driver; they stop claiming; sends in
-  flight get a deadline and report; drivers are joined; then the writer
-  drains and syncs. Rows left Attempting are reclaimed after the lease.
-- **A driver wakes only for its own concepts** (decided after the first
-  build, 2026-12-09). A driver names the concept instances it watches, and
-  a durable commit wakes it only if it changed one of them; otherwise every
-  write would cost each driver a few read requests.
-- **One bad item never stops the app.** A driver request that faults or
-  answers an unexpected code is logged with its trace id, and the driver
-  goes back to waiting, as HTTP keeps serving after a fault. A driver ends
-  only when the writer stops; a driver that panics stops the app. After a
-  fault a driver retries on a capped backoff (a quiet app would otherwise
-  never wake it), keeps going with the rest of its batch, and steps past an
-  item that keeps faulting.
-- **Shutdown never waits on a stuck provider.** Drivers are joined with a
-  deadline; past it the writer drains and syncs anyway, and the unresolved
-  claim stays Attempting until its lease expires.
+## Open questions
 
-## First build (2026-12-09)
-
-The forum expires sessions through Timing jobs and delivers mail through a
-file provider (one delivery per key, every raw attempt logged). Choices made
-in the build: one send in flight, a 60-second claim lease, a 10-second
-provider deadline, failure reports scoped to the generation and the attempt,
-and `MailGenerationExhausted` when a key's generation counter runs out.
-
-Single-core forum benchmark, requests per second (median of three 10-second
-runs; drivers off means no mail is delivered):
-
-| Clients | Before | Drivers off | Drivers on |
-| ---: | ---: | ---: | ---: |
-| 1 | 247 | 269 | 188 |
-| 10 | 562 | 527 | 554 |
-| 50 | 580 | 533 | 541 |
-| 100 | 533 | 567 | 495 |
-
-Drivers off matches before, so the request path pays nothing. Drivers on
-pays for delivering mail: each message costs a claim and a report commit and
-the provider's three file syncs, on the same core. **Next:** delivery (about
-20 messages per second) falls behind what the benchmark produces (over 100
-per second at 10 clients or more). Claim several messages in one request,
-send them concurrently up to the in-flight bound, and report them together.
-
-**Concurrent delivery** ([task](tasks/mail-concurrency.md), 2026-12-09): the
-mail driver runs eight senders by default, each claiming, sending, and
-reporting through ordinary requests; group commit batches their syncs
-(journal writes per sync rose from 1.8 to 4.8 at 100 clients). Single core,
-median of three runs, per second:
-
-| Clients | Requests before → after | Mail produced | Mail delivered before → after |
-| ---: | ---: | ---: | ---: |
-| 1 | 166 → 176 | 44 | 23 → 44 |
-| 10 | 492 → 474 | 113 | 15 → 113 |
-| 50 | 511 → 445 | 110 | 16 → 113 |
-| 100 | 504 → 473 | 119 | 17 → 122 |
-
-Delivery now keeps up with what the benchmark produces; the request rate
-pays for delivering about seven times more mail on the same core.
-
-Limits, stated rather than coded around: a provider enforces its own
-deadline (the driver can't interrupt a blocking call, so a stuck provider
-stops delivery until it returns). Restoring an older backup reuses the
-identities handed out after the backup point, so a deduplicating provider
-can drop a new message whose key it saw before, and mail sent after the
-backup point may go out again; restore the journal and the provider's state
-from the same stopped point, or start against a fresh provider account.
-
-The driver loop, per-item backoff, and reply parsing are generic but live in
-the forum's `drivers` module, next to `Timing`; they move into the driver
-runtime, and `Timing` into a library, when a second app needs them.
-
-## Not chosen
-
-- **Engine-level `at` lines and an `outside` section in SSF** (Opus, round
-  29): clearer specs, but new syntax; revisit if specs hide which actions the
-  outside world asks.
-- **Drivers calling actions directly:** would duplicate what requests already
-  give (one flow with reactions, the release rule).
-- **Exposure by a naming rule** (for example, addresses without `/`): one
-  typo would expose a timer to the internet.
-- **Timing jobs with Fired and Cancelled stages** (Astra): keeps history that
-  grows; replacing the time and removing fired jobs gives the same safety.
+- A provider where duplicate delivery is unacceptable may need a concept
+  stage for a send whose outcome is unknown.
+- A second app with drivers may justify sharing Timing and the forum's
+  loop and retry machinery.
