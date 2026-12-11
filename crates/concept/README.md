@@ -96,9 +96,44 @@ The reader keeps going after a mistake, for example, repairing a one-edit misspe
 
 ## How it fits
 
-[`codegen`](../codegen/README.md) uses the checked schema to generate Rust
-interfaces. [`examples`](../examples/README.md) compiles those interfaces and
-runs flows with them.
+[`codegen`](../codegen/README.md) turns the checked schema into Rust.
+[`app`](../app/README.md) and [`composition`](../composition/README.md) read
+an application's concepts through it before checking what binds and connects
+them.
+
+## How a file is read
+
+```text
+.concept text
+     │
+     ▼
+Layout                header line, sections, indentation, comments
+     │
+     ▼
+Section readers
+  Header              concept name and parameters
+  Purpose, principle  prose
+  State               join wrapped classifications
+                      parse each line as a declaration and as a member
+                      repair an unreadable line by one edit
+                      choose depths with the fewest corrections
+  Actions, queries    signatures, refusals, behavior prose
+     │
+     ▼
+Written concept       what was written, with positions
+     │
+     ▼
+Check                 names, classifications, fields, uniqueness, signatures
+     │
+     ▼
+Schema                the checked meaning
+
+
+Every step adds to one list of problems.
+
+Problems ──▶ Report ──▶ Diagnostics
+             first error on each line, sorted, worded
+```
 
 ## Module map
 
