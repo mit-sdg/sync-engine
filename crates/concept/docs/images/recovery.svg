@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="410" viewBox="0 0 820 410" role="img" aria-labelledby="title desc">
+  <title id="title">Two errors in Publishing.concept</title>
+  <desc id="desc">The reader treats wiht as with on line 10 and aligns Status with Title on line 13. It reports both errors and keeps the author, title and status fields on Notes, along with the Draft Notes and Published Notes stages.</desc>
+  <style>
+    .paper { fill: #f6f6f6 }
+    text { font: 17px "DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace; fill: #222222 }
+    .heading { font: bold 20px system-ui, sans-serif }
+    .label { font: 16px system-ui, sans-serif; fill: #565656 }
+    .number { fill: #656565 }
+    .error { fill: #a6340a; font-weight: bold }
+    .mark { stroke: #a6340a; stroke-width: 2.5 }
+    .rule { stroke: #cccccc }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #1c1c1c }
+      text { fill: #f1f1f1 }
+      .label, .number { fill: #bababa }
+      .error { fill: #ffab80 }
+      .mark { stroke: #ffab80 }
+      .rule { stroke: #494949 }
+    }
+  </style>
+
+  <rect class="paper" width="820" height="410"/>
+  <path class="rule" d="M490 22V187 M26 209.5H794"/>
+  <text class="heading" x="26" y="39">Publishing.concept</text>
+  <g text-anchor="end">
+    <text class="number" x="49" y="74">9</text>
+    <text class="error" x="49" y="101">10</text>
+    <text class="number" x="49" y="128">11</text>
+    <text class="number" x="49" y="155">12</text>
+    <text class="error" x="49" y="182">13</text>
+  </g>
+  <g xml:space="preserve">
+    <text x="68" y="74">state</text>
+    <text x="68" y="101">  a set of Notes <tspan class="error">wiht</tspan></text>
+    <text x="68" y="128">    an Author</text>
+    <text x="68" y="155">    a Title</text>
+    <text x="68" y="182">  a Status that is Draft or Published</text>
+  </g>
+  <path class="mark" d="M242 106H283 M68 186H88"/>
+
+  <text class="heading" x="520" y="39">Recovered schema</text>
+  <text class="label" x="520" y="74">Fields on Notes</text>
+  <text x="520" y="101">author, title, status</text>
+  <text class="label" x="520" y="131">Stages of Notes</text>
+  <text x="520" y="157">Draft Notes</text>
+  <text x="520" y="182">Published Notes</text>
+
+  <text class="heading" x="26" y="248">Diagnostics</text>
+  <g xml:space="preserve">
+    <text x="26" y="283"><tspan class="error">10:3:</tspan> error: This line is not a declaration or a `Rule:` line.</text>
+    <text x="26" y="309">  Did you mean `with` instead of `wiht`?</text>
+    <text x="26" y="354"><tspan class="error">13:1:</tspan> error: This line is indented 1 level too little.</text>
+    <text x="26" y="380">  Move the indentation 1 level to the right.</text>
+  </g>
+</svg>
