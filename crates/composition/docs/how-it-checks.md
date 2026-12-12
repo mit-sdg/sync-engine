@@ -164,8 +164,9 @@ whether to continue.
 A *case* holds the bindings for one possible row of a view or one
 run of a reaction's steps. A *fact* selects or extends cases.
 In `authorFor`, one case starts with `name`. The fact on line 13
-adds `author` if `Accounting.user` finds a user. Otherwise the view
-drops the case and returns no row.
+adds `author` if `Accounting.user` finds a user. On a miss, the
+view drops the case because the header requires the `author` field.
+The `optional` before the parentheses lets the view return no row.
 
 In *Optional field*, replace lines 12 and 13 with these lines.
 
@@ -174,20 +175,24 @@ view authorFor(name) : (optional author)            -- 12
   author = Accounting.user(name)                    -- 13
 ```
 
-Moving `optional` inside the parentheses makes the field optional
-and the row required. In *Required author*, remove `optional` from
-line 12 altogether. These are the outcomes when the query finds no user.
+Moving `optional` inside the parentheses makes the row required
+and the field optional. When the name on the left of `=` matches
+an optional output field, the view keeps the case on a miss.
+Here that name is `author` on line 13.
 
-| Variant | Result in the header | Outcome |
+Both variants pass checking. They differ in what the view returns
+when `Accounting.user` finds no user.
+
+| Variant | Result in the header | View result on a miss |
 | --- | --- | --- |
 | Original | `optional (author)` | No row. |
-| *Optional field* | `(optional author)` | One row with a missing field. |
-| *Required author* | `(author)` | The body can drop its only case despite the promise of one row. |
+| *Optional field* | `(optional author)` | One row with `author` missing. |
 
-In *Required author*, the checker uses the header at the call site.
-The header promises an author, so the checker reports
-`UnexpectedOtherwise` on line 2. It reports `TotalView` on line 13
-because the body can break that promise.
+In *Required author*, change the result on line 12 to `(author)`.
+The checker rejects this variant. At the call on line 2, the header
+promises a row with an author, so the checker reports
+`UnexpectedOtherwise`. On line 13 it reports `TotalView` because
+the fact can drop the only case.
 
 ```text
 2:28: error: This value cannot be missing.
@@ -254,10 +259,11 @@ reaction PrepareDraft                               --  6
     Publishing.draft(item: post)                    --  9
 ```
 
-An unhandled refusal in a reaction causes a *fault*. The app rolls
-back the flow and reports a fault with a trace ID to the caller.
-The tree marks the fault under the action. The request loses
-`DraftExists` from its list of error codes.
+An unhandled refusal in a reaction causes a *fault*. Here the
+`when` reaction shares the request's flow, so the app rolls back
+the request and reports the fault to the caller with a trace ID.
+The tree marks the fault under the action and drops `DraftExists`
+from the request's error codes.
 
 ```text
           Publishing.draft writes Publishing [1:9:5]
@@ -299,19 +305,30 @@ In *Deferred draft*, replace line 7 with this trigger.
 
 The request commits the new post and a queued run of `PrepareDraft`
 together. The app runs the reaction in a separate flow after commit.
-If the reaction fails with `DraftExists`, the engine rolls back only
-the reaction's writes. The post stays committed and the caller's
-answer stays the same.
+With the handler on line 10, `AlreadyKnown` ends that run with
+`DraftExists`. Without the handler, the refusal faults the run.
+In either case the engine rolls back only the reaction's writes.
+The post stays committed and the request's answer remains `(post)`.
 
 The [engine](../../engine/src/application/after.rs) records a trace
-and uses another flow to archive the failure and remove the queued
-run. If recording the failure cannot finish, the run can stay pending.
+for the failed run and uses another flow to archive the failure and
+remove the queued run. If recording the failure cannot finish, the
+run can stay pending.
+
+For a fresh write, the
+[HTTP writer](../../../notes/engine/07-http-transport.md#the-server-and-the-one-writer)
+drains the queue before registering the reply for release. A run
+that blocks the queue can prevent delivery of the reply.
 
 The picture compares what an `AlreadyKnown` refusal rolls back.
-Each box is one flow. The hollow circle marks the queued run.
-The orange bracket marks the work the engine rolls back.
+Each box is one flow. The gray vertical line marks the commit of the
+request's flow. The hollow circle marks the queued run, which starts
+only after that commit. The orange bracket marks the work the engine
+rolls back. The right column gives the request's result, not the time
+the caller receives it. The lower part shows the case in which
+recording the failure finishes.
 
-![With when, one flow holds Posting.create, Publishing.draft and answer, so a refusal rolls back the post and the caller receives DraftExists. With after, the request's flow commits the post and the queued run, and a refusal rolls back only the later reaction flow; a further flow archives the failed run and removes it from the queue.](images/when-and-after.svg)
+![With when, one flow holds Posting.create, Publishing.draft and answer. It commits with the result post, or a refusal rolls back the whole flow, including the post, and the result is DraftExists. With after, the request's flow commits the post and the queued run with the result post. The queued run then calls Publishing.draft in its own flow. A refusal rolls back only that flow and ends the run with DraftExists, and a further flow archives the failure and removes the queued run.](images/when-and-after.svg)
 
 Both kinds of trigger count when checking for cycles. In *Repeated
 creation*, this reaction replaces lines 6 through 10.
@@ -379,14 +396,32 @@ reaction ReviewDraft                                       -- 12
     Publishing.resetDraft(item: post)                      -- 18
 ```
 
-The `where` on lines 14 and 15 tests the state just after
-`Posting.create`. The app then runs the selected `then` sections in
-reaction name order. `PrepareDraft` runs before `ReviewDraft`, so the
-read on line 17 can find a status even though line 15 found none.
+Suppose the new post has no status just after `Posting.create`.
+`PrepareDraft` selects every new post, and the test on line 15
+selects this one for `ReviewDraft`. Once selection ends, the app
+runs the `then` sections in reaction name order. `PrepareDraft`
+sets the status to `Draft` on line 9. `ReviewDraft` reads `Draft`
+on line 17 and calls `resetDraft` on line 18.
 
-The checker reports `SiblingWhereRead` for the read in `where` and
-`SiblingThenRead` for the read in `then`. It [compares instances](reference.md#warnings)
-even when actions change different items.
+The checker [compares instances](reference.md#warnings) even when
+actions change different items. It reports `SiblingWhereRead`
+only if both siblings can write directly to the instance that
+`where` reads. Line 15 reads Publishing. `PrepareDraft` writes to
+Publishing on line 9 and `ReviewDraft` writes to it on line 18.
+
+For a read in `then`, the checker reports `SiblingThenRead` if a
+sibling or one of its `when` descendants can write to the same
+instance. Removing line 18 would clear the warning on line 15
+and leave the one on line 17.
+
+The picture shows *Second read* with time running down, one track
+for each sibling. The right column shows the post's status. A blue
+arrow writes it and an orange arrow reads it. Line 15 reads before
+selection ends, and line 17 reads after line 9 writes.
+
+![Both reactions are triggered by Posting.create on lines 7 and 13. Before selection ends, line 15 finds no status and selects the post for ReviewDraft, with the warning SiblingWhereRead. After selection ends, line 9 in PrepareDraft writes the status Draft. Line 17 in ReviewDraft then reads Draft, with the warning SiblingThenRead, and line 18 calls resetDraft, which writes Draft again.](images/sibling-order.svg)
+
+With line 18 in place, the checker reports both warnings.
 
 ```text
 15:8: warning: `Publishing.status` reads `Publishing` in `where` before its sibling `PrepareDraft` can write it with `Publishing.draft`.

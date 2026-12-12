@@ -121,10 +121,9 @@ pub fn check(
 
 `Checking.diagnostics` holds a `Vec<CheckDiagnostic>` in file and
 position order. Each `CheckDiagnostic` pairs a diagnostic with its
-zero-based `file` index. The checker takes no file names. Keep your own
-list in the order of `files` to map each index back to a name. The
-[flow tree](#triggergraph-and-flow_tree) prints `file:line:column`
-with all three numbers starting at 1.
+[`file` index](#diagnostics-and-file-numbers). The checker takes no
+file names. Keep your own list in the order of `files` to map each
+index back to a name.
 
 `Checking.composition` is `None` on any checking error, including
 a recursive view or a reaction cycle. With no errors it holds
@@ -161,11 +160,19 @@ Use these identifiers only within the program that produced them.
 
 ## `Value` and `Type`
 
-The `checked::Value` struct records the type (`ty`) and presence
-(`presence`) of an expression or binding at a particular use.
-`Present` means the value must exist. `MaybeMissing` allows it to
-be absent. A `Field` pairs a name with a `checked::Value`.
-A *row* is one record of named fields.
+A `checked::Value` describes an expression or binding. Its `ty`
+is a `TypeId` that points to a `checked::Type` in `program.types`.
+The variant `Type::Value(String)` stores a type name such as `Name`
+or `Body`.
+
+`checked::Value.presence` is `Present` if the value must exist or
+`MaybeMissing` if it can be absent. A *row* is one record of named
+fields. Each `Field` pairs a name with a `checked::Value`. Look up a
+field's type through `Field.value.ty` and a local binding's type
+through `Local.value.ty`.
+
+`Request.answer` is an `Option<checked::Value>`. In Notebook, line 4
+gives `Some` with the type and presence of the answer row.
 
 A sequence (`seq`) is an ordered collection. An *identity* refers
 to a member of a set or sequence. The picture shows all six entries in
@@ -175,7 +182,7 @@ Entries 0 and 1 describe the inputs `Name` and `Body`. Entry 3 is
 the answer row, 4 is `Accounting.User` and 5 is `Unit` because
 `Publishing.draft` has no output.
 
-![The answer of declarations[0] has TypeId(3), a row whose field post has TypeId(2). The post locals BindingId(3) in draft and BindingId(4) in PrepareDraft also have TypeId(2), the identity with instance Posting, member Post and set Posts.](images/type-links.svg)
+![The answer of declarations[0] has ty TypeId(3), a row whose field post has value.ty TypeId(2) and value.presence Present. The post locals BindingId(3) in draft and BindingId(4) in PrepareDraft also have value.ty TypeId(2). All three lead to entry 2, the identity with instance Posting, member Post and set Posts.](images/type-links.svg)
 
 A *classification* is a field type with a fixed list of possible
 values. Use the `checked::Type` variant at `program.types[value.ty.0]`
@@ -303,8 +310,8 @@ reaction's `post` binding to `item` on line 9.
 | `Publishing.draft((post))` | `Unlabelled` | `item` |
 
 For several inputs, shorthand uses the name or the last field of
-a field selection. A multi-part action result must be split into
-fields before passing it or returning it in an answer.
+a field selection. Select fields from a multi-part action result
+before passing them to a call or returning them in an answer.
 
 ### Result shape
 
@@ -324,10 +331,14 @@ request find(name)                                  --  1
   answer (result: authorFor(name))                  --  2
 ```
 
-Here `result` holds a possibly missing row with a required `author`
-field. In the original request on line 2, the same call gives a
-possibly missing `Accounting.User`. The checker uses the position
-of the call to choose between these shapes.
+The answer row is `Present`. Its field `result` holds the row from
+`authorFor` and is `MaybeMissing`. Within that row, `author` is
+`Present`. If the lookup misses, the caller still gets the outer
+row with `result` missing.
+
+In the original request on line 2, the same call gives a possibly
+missing `Accounting.User`. The checker uses the position of the
+call to choose between these shapes.
 
 - In an ordinary expression, one result field gives its value.
   Several fields give a row. `Many` wraps the result in a list.
@@ -335,16 +346,16 @@ of the call to choose between these shapes.
   keeps the row's field names, even with one field. A query in those
   positions still gives the value for one field.
 
-The whole answer must be present. In *Direct answer*, replace lines
-1 through 4 with this request.
+In *Direct answer*, replace lines 1 through 4 with this request.
+It omits the outer row and its `result` field from *Find author*.
 
 ```text
 request find(name)                                  --  1
   answer authorFor(name)                            --  2
 ```
 
-The checker reports `AnswerLookup` because `authorFor` can return
-no row.
+The view's `MaybeMissing` row now supplies the whole answer.
+The checker requires a `Present` answer and reports `AnswerLookup`.
 
 ```text
 2:3: error: A possibly missing call cannot be answered directly.
@@ -368,10 +379,10 @@ condition.
 
 ### `Bind` and `Projection`
 
-A naming step or fact assigns a name with `=`. The checker stores
-the expression in `Bind.value`. `Bind.pattern` lists the projections
-that supply local bindings. `Projection.field` is `None` for the whole value.
-A row pattern selects fields in signature order.
+A naming step or fact assigns a name with `=`. The `Bind` struct
+stores the expression in `Bind.value`. `Bind.pattern` lists the
+projections that supply local bindings. `Projection.field` is `None`
+for the whole value. A row pattern selects fields in signature order.
 
 Inspect both `Bind.missing` and `Projection.missing`. The first
 applies to the expression as a whole, the second to one binding.
@@ -547,10 +558,12 @@ step's action from the response to its refusal.
 | `code` | `AlreadyKnown` |
 | `action` | `HandlerAction::Fail("DraftExists")` |
 
-`HandlerAction::Ignore` requires that the continuing path leave
-the step's outputs unused. `Bind` supplies replacements with the
-same names and types and reuses the output identifiers.
-`CommitError` is available only in a request.
+With `HandlerAction::Ignore`, the continuing path must leave the
+step's outputs unused. `HandlerAction::Bind` carries a
+[`Bind`](#bind-and-projection) that supplies replacement values
+with the same names and types.
+The checker reuses the original output binding identifiers.
+Only requests allow `HandlerAction::CommitError`.
 
 ## Error sources
 
@@ -614,9 +627,20 @@ lists preserve different orders.
 | `actions` | One `ActionTriggers` per instance action in app and schema order, including unused actions. Its `when` and `after` lists hold reaction identifiers in name order. |
 | `started` | Startup reaction identifiers in name order. |
 
-In Notebook, `bodies[0].calls` contains only `Posting.create`.
-Find that action in `actions` and follow its `when` entry to
-`DeclarationId(1)`. That reaction calls `Publishing.draft`.
+A `DeclarationId` indexes `program.declarations`. The `bodies` list
+omits views, computations and constants. To follow the call on
+line 3 in Notebook, start with the request's identifier.
+
+1. In `bodies`, find the entry where `BodyCalls.declaration` equals
+   `DeclarationId(0)` for `draft`. Its `calls` list has one `ActionSite`
+   for `Posting.create`.
+2. In `actions`, match `ActionTriggers.action` to `ActionSite.action`
+   by instance and action name. The `when` list contains
+   `DeclarationId(1)`, which identifies `PrepareDraft` in
+   `program.declarations`.
+3. Return to `bodies` and find the entry where
+   `BodyCalls.declaration` equals `DeclarationId(1)`.
+   Its `calls` list contains the call to `Publishing.draft` on line 9.
 
 `program.flow_tree` is deterministic text for review. It starts
 with a generated header and lists requests in declaration order.

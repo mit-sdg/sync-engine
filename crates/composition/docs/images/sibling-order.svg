@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="372" viewBox="0 0 900 372" role="img" aria-labelledby="title desc">
+  <title id="title">Selection and execution of the sibling reactions PrepareDraft and ReviewDraft</title>
+  <desc id="desc">Time runs down. Both reactions are triggered by Posting.create, on lines 7 and 13. Before selection ends, line 15 reads the post's status, finds none and selects the post for ReviewDraft; the checker warns SiblingWhereRead. After selection ends, the then sections run in name order. Line 9 in PrepareDraft writes the status Draft. Line 17 in ReviewDraft reads Draft; the checker warns SiblingThenRead. Line 18 calls resetDraft, which writes Draft again.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .warn { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #bc4c00 }
+    .muted { fill: #59636e }
+    .kept { fill: #0969da }
+    .slip { fill: #bc4c00 }
+    .lane { fill: none; stroke: #d1d9e0; stroke-width: 1.5 }
+    .rule { fill: none; stroke: #d1d9e0 }
+    .bound { fill: none; stroke: #59636e; stroke-width: 2 }
+    .none { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .set { fill: #0969da }
+    .gap { fill: none; stroke: #f6f8fa; stroke-width: 3 }
+    .write { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .read { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .warn, .slip { fill: #f0883e }
+      .kept, .set { fill: #4493f8 }
+      .lane, .rule { stroke: #3d444d }
+      .bound { stroke: #9198a1 }
+      .none { fill: #0d1117; stroke: #656c76 }
+      .gap { stroke: #161b22 }
+      .write { stroke: #4493f8 }
+      .read { stroke: #f0883e }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="371" rx="6"/>
+
+  <g class="code">
+    <text x="182" y="36">PrepareDraft</text>
+    <text x="452" y="36">ReviewDraft</text>
+  </g>
+  <text class="label" x="740" y="36">status of post</text>
+  <path class="rule" d="M24 52.5H876"/>
+
+  <!-- One track per sibling; time runs down. -->
+  <path class="lane" d="M190 64V352M460 64V352"/>
+
+  <!-- Selection: both triggers match, and line 15 reads the status. -->
+  <g class="code">
+    <text y="88"><tspan class="muted" x="204">7</tspan><tspan x="232">when Posting.create()</tspan></text>
+    <text y="88"><tspan class="muted" x="474">13</tspan><tspan x="502">when Posting.create()</tspan></text>
+    <text y="128"><tspan class="muted" x="474">15</tspan><tspan x="502">no Publishing.status</tspan></text>
+  </g>
+  <text class="warn" x="502" y="150">SiblingWhereRead</text>
+  <path class="read" d="M754 123H702"/>
+  <path class="slip" d="M694 123L703 118.5V127.5Z"/>
+
+  <!-- Selection ends for every sibling before any then section runs. -->
+  <path class="bound" d="M170 184H876"/>
+  <text class="label" x="24" y="189">selection ends</text>
+
+  <!-- Execution, in reaction name order. -->
+  <g class="code">
+    <text y="224"><tspan class="muted" x="204">9</tspan><tspan x="232">Publishing.draft</tspan></text>
+    <text y="268"><tspan class="muted" x="474">17</tspan><tspan x="502">Publishing.status</tspan></text>
+    <text y="324"><tspan class="muted" x="474">18</tspan><tspan x="502">Publishing.resetDraft</tspan></text>
+  </g>
+  <text class="warn" x="502" y="290">SiblingThenRead</text>
+  <path class="write" d="M384 219H746"/>
+  <path class="kept" d="M754 219L745 214.5V223.5Z"/>
+  <path class="read" d="M754 263H670"/>
+  <path class="slip" d="M662 263L671 258.5V267.5Z"/>
+  <path class="write" d="M706 319H746"/>
+  <path class="kept" d="M754 319L745 314.5V323.5Z"/>
+
+  <g class="kept">
+    <circle cx="190" cy="83" r="5"/>
+    <circle cx="460" cy="83" r="5"/>
+    <circle cx="460" cy="123" r="5"/>
+    <circle cx="190" cy="219" r="5"/>
+    <circle cx="460" cy="263" r="5"/>
+    <circle cx="460" cy="319" r="5"/>
+  </g>
+
+  <!-- The post's status over time. -->
+  <rect class="none" x="756.75" y="64.75" width="8.5" height="153.5" rx="2"/>
+  <rect class="set" x="756" y="219" width="10" height="133" rx="2"/>
+  <path class="gap" d="M755 319H767"/>
+  <g class="code">
+    <text class="muted" x="780" y="128">none</text>
+    <text class="kept" x="780" y="224">Draft</text>
+    <text class="kept" x="780" y="324">Draft</text>
+  </g>
+</svg>

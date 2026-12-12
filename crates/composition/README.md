@@ -45,14 +45,19 @@ The view's `optional (author)` on line 12 means zero or one row
 with one required field, `author`. If the query finds no user, the
 view returns no row and `otherwise UnknownAuthor` ends the request.
 
-An *action* can change data. On line 3 the
+An *action* can change data. Line 3 calls the
 [Posting](../../fixtures/concepts/examples/Posting.concept) action
-`create` returns a value that identifies the new post.
+`create` with `author` and `body`. It returns a value that identifies
+the new post.
 
-A *reaction* runs in response to an event. Line 7 says `when`, so
-as soon as `Posting.create` succeeds, the app runs `PrepareDraft`
-before the request continues to line 4. The reaction takes the
-action's output `post` and passes it to
+A *reaction* runs in response to an event. Its *trigger* on line 7
+matches a successful call to `Posting.create`. In
+`when Posting.create() : (post)`, the empty `()` means the reaction
+ignores both inputs. The `(post)` after the colon binds the output
+to the local name `post` in the reaction.
+
+The app runs `PrepareDraft` before the request continues to line 4.
+On line 9 the reaction passes `post` to
 [Publishing](../../fixtures/concepts/examples/Publishing.concept)
 as the `item` to mark as a draft.
 
@@ -66,11 +71,15 @@ contains the item, `Publishing.draft` can return the refusal code
 with the error code `DraftExists`. The app rolls back the whole flow,
 including the new post.
 
-The picture traces the request on the left, the reaction in the middle
-and the result sent to the caller on the right. Follow blue for success
-or orange for an error. Line 8 (`then`) introduces the step on line 9.
+Before line 2, the app decodes the caller's inputs. If decoding
+fails, the app returns `BadInput` without running any request steps.
 
-![Line 2 can end the request with UnknownAuthor. After line 3, the path runs the reaction's lines 7 and 9. An AlreadyKnown refusal on line 10 ends it with DraftExists. Otherwise the path returns to answer on line 4 and the caller receives post.](docs/images/request-paths.svg)
+The picture starts after decoding succeeds. It traces the request on
+the left, the reaction in the middle and the result on the right.
+Follow blue for success or orange for an error. Line 8 (`then`)
+introduces the step on line 9.
+
+![Line 2 can end the request with UnknownAuthor. After line 3, the path runs the reaction's lines 7 and 9. If the call on line 9 refuses with AlreadyKnown, the handler on line 10 ends the request with DraftExists. Otherwise the request returns to line 4 and answers with post.](docs/images/request-paths.svg)
 
 ## What the checker needs
 
@@ -88,12 +97,17 @@ concepts
 
 An *instance* is one use of a concept in the app. Notebook gives each
 instance the same name as its concept. A *parameter* names a type the
-app supplies to an instance. The brackets show why two calls in
-`draft.composition` type-check.
+app supplies to an instance. The brackets assign those types.
 
-- `Author = Accounting.User` lets line 3 pass the user from `authorFor`
-  to `Posting.create`.
-- `Item = Posting.Post` lets line 9 pass the new post to `Publishing.draft`.
+An operation's *signature* in its concept file lists its inputs and
+any outputs. The checker uses the assignments in `Notebook.app` to
+match the types across calls.
+
+| Concept | Signature | Use in `draft.composition` |
+| --- | --- | --- |
+| Accounting | `user(Name) : optional (User)` | Line 13 takes a `Name` and returns an `Accounting.User` if it finds one. |
+| Posting | `create(Author, Body) : (Post)` | With `Author = Accounting.User`, line 3 takes the user from `authorFor` and a `Body`. It returns a `Posting.Post`. |
+| Publishing | `draft(Item)` | With `Item = Posting.Post`, line 9 accepts the new post. The action has no output. |
 
 ## What you get back
 
@@ -295,9 +309,9 @@ The tree prints `file:line:column` with all three numbers starting at
   maps `AlreadyKnown` to `DraftExists`. On success, follow the indentation
   back to `answer` in the request.
 - `answers with errors` lists possible error codes and their sources.
-  The checker includes `BadInput` for every request in case the app
-  cannot decode the caller's inputs. The two `written at` locations
-  point to `UnknownAuthor` on line 2 and `DraftExists` on line 10.
+  The checker includes `BadInput` for every request. The two
+  `written at` locations point to `UnknownAuthor` on line 2 and
+  `DraftExists` on line 10.
 
 ## Further reading
 
