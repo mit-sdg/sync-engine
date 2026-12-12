@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="340" viewBox="0 0 860 340" role="img" aria-labelledby="title desc">
+  <title id="title">Part of the placement search for Shifted key</title>
+  <desc id="desc">Rows are lines 11 to 13; columns are the stack of enclosing blocks: [Collection] under Notes, [] directly under state, and [Other] under the singleton a Title. Each circle gives the lowest total cost for that stack at that line. Line 11 starts under Notes at 0. Line 12 can be a singleton at 0 or a field at 1. On line 13 both ways to put the key directly under state reach the same stack []; the reader keeps total 2 through the singleton and drops total 3 through the field. The key under the singleton costs 4, and the key under Notes costs 1. The winning path runs down the [Collection] column through the field.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .head { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
+    .muted { fill: #59636e }
+    .cost { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .cost-win { fill: #0969da }
+    .dropped { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #8c959f }
+    .node { fill: #ffffff; stroke: #6e7781; stroke-width: 1.5 }
+    .win { fill: #ffffff; stroke: #0969da; stroke-width: 2 }
+    .edge { fill: none; stroke: #6e7781; stroke-width: 1.5 }
+    .edge-win { fill: none; stroke: #0969da; stroke-width: 2 }
+    .edge-dropped { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 4 4 }
+    .strike { stroke: #8c959f; stroke-width: 1.5 }
+    .rule { stroke: #d1d9e0 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code, .cost, .head { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .cost-win { fill: #4493f8 }
+      .dropped { fill: #768390 }
+      .node { fill: #0d1117; stroke: #9198a1 }
+      .win { fill: #0d1117; stroke: #4493f8 }
+      .edge { stroke: #9198a1 }
+      .edge-win { stroke: #4493f8 }
+      .edge-dropped { stroke: #768390 }
+      .strike { stroke: #768390 }
+      .rule { stroke: #3d444d }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="339" rx="6"/>
+
+  <text class="head" x="72" y="38">Shifted key</text>
+
+  <!-- Stacks. -->
+  <g class="code" text-anchor="middle">
+    <text x="440" y="38">[Collection]</text>
+    <text x="600" y="38">[]</text>
+    <text x="760" y="38">[Other]</text>
+  </g>
+  <g class="label" text-anchor="middle">
+    <text x="440" y="60">under Notes</text>
+    <text x="600" y="60">under state</text>
+    <text x="760" y="60">under a Title</text>
+  </g>
+  <path class="rule" d="M24 80.5H836"/>
+
+  <!-- Lines 11 to 13 as written. -->
+  <g class="code">
+    <text class="muted" x="52" y="129" text-anchor="end">11</text>
+    <text x="108" y="129">an Author</text>
+    <text class="muted" x="52" y="209" text-anchor="end">12</text>
+    <text x="90" y="209">a Title</text>
+    <text class="muted" x="52" y="289" text-anchor="end">13</text>
+    <text x="90" y="289">unique author and title</text>
+  </g>
+
+  <!-- Placements; the dashed one reaches a stack that already has a cheaper total. -->
+  <path class="edge-win" d="M440.0 142.0L440.0 186.0"/>
+  <path class="edge" d="M456.1 132.0L583.9 196.0"/>
+  <path class="edge" d="M600.0 222.0L600.0 266.0"/>
+  <path class="edge" d="M616.1 212.0L743.9 276.0"/>
+  <path class="edge-dropped" d="M456.1 212.0L583.9 276.0"/>
+  <path class="edge-win" d="M440.0 222.0L440.0 266.0"/>
+  <text class="dropped" x="576" y="310" text-anchor="middle">3</text>
+  <path class="strike" d="M569 305.0H583"/>
+  <circle class="win" cx="440" cy="124" r="15"/>
+  <text class="cost cost-win" x="440" y="129" text-anchor="middle">0</text>
+  <circle class="node" cx="600" cy="204" r="15"/>
+  <text class="cost" x="600" y="209" text-anchor="middle">0</text>
+  <circle class="win" cx="440" cy="204" r="15"/>
+  <text class="cost cost-win" x="440" y="209" text-anchor="middle">1</text>
+  <circle class="node" cx="600" cy="284" r="15"/>
+  <text class="cost" x="600" y="289" text-anchor="middle">2</text>
+  <circle class="node" cx="760" cy="284" r="15"/>
+  <text class="cost" x="760" y="289" text-anchor="middle">4</text>
+  <circle class="win" cx="440" cy="284" r="15"/>
+  <text class="cost cost-win" x="440" y="289" text-anchor="middle">1</text>
+</svg>

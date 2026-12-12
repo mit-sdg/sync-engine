@@ -9,7 +9,7 @@ Rust types.
 ## Publishing
 
 This file describes how authors publish notes. The reader (`concept::read`)
-accepts it without errors or warnings.
+accepts it without errors or warnings. Line numbers count blank lines.
 
 ```text
 concept Publishing [Author]
@@ -44,7 +44,7 @@ Here the app identifies each `Author`.
 The `purpose` explains the goal. The `principle` gives an example.
 The reader keeps the `--` on line 7 as part of that prose.
 
-The `state` section describes the data in
+The `state` section starts on line 9. It describes the data in
 [Simple State Form (SSF)](../../notes/ssf/). Line 10 is a *declaration*.
 It introduces a set called `Notes`. Each member is a `Note`. The word
 `with` starts a block of indented lines that describe each note.
@@ -72,7 +72,8 @@ one note per row.
 ## Two mistakes
 
 The reader can keep checking after an error. This variant replaces
-lines 9 through 14 of Publishing.
+Publishing's `state` section, from the heading on line 9 through
+`unique author and title` on line 14.
 
 ```text
 state
@@ -95,10 +96,16 @@ If you store the result in `reading`, look in `reading.diagnostics`
 for errors and warnings. Each *diagnostic* describes a problem and
 its position in the input.
 
+Use the diagnostic's `kind` field to identify the problem in code.
+Its value is a stable `Kind` such as `UnrecognizedLine` or
+`IndentedTooLittle`. Rust's `Display` prints the position, severity,
+message and any hint. It omits the `Kind` name.
+
 If the reader recognizes the header as written or after a repair, it
 also returns two structures. The *written concept* records the structure
 after repairs and keeps the original source positions. The *schema*
-records what the names and types mean.
+records what the names and types mean. Keep the input string if you
+need the original spelling or indentation.
 
 The table shows which structure to use for two questions about line 13
 of *Two mistakes*.
@@ -106,16 +113,21 @@ of *Two mistakes*.
 | Question | Where to look | Answer |
 | --- | --- | --- |
 | Where should an editor highlight `Published`? | Written concept (`reading.concept`) | Line 13, column 29, before the indentation repair |
-| Which notes belong to `Published Notes`? | Schema (`reading.schema`) | Notes with `status` equal to `Published` |
+| What determines membership in `Published Notes`? | Schema (`reading.schema`) | The note's `status` must be `Published`. |
 
-The picture traces names from the input to the schema after both
-repairs. The left column shows the original spelling and indentation.
-The orange arrow on line 13 marks the indentation repair. On the right,
-the `Notes` box lists the set's fields. The link from `author` points to
-`Authors`, the set of authors the app supplies. The boxes below `Notes`
-are its stages. The labels at the bottom identify the two errors.
+To list the notes that meet the schema's membership rule, use the
+app's data.
 
-![Two mistakes. The reader reports UnrecognizedLine at 10:3 and IndentedTooLittle at 13:1. It keeps author, title and status as fields of Notes and derives the stages Draft Notes and Published Notes.](docs/images/two-views.svg)
+The picture traces names from your input on the left to the schema on
+the right. Below the input, `reading.concept` shows the `Notes`
+declaration after both repairs. Its `with` is `true`, and `Status` sits
+in the block with `Author` and `Title`. `Published` keeps its position,
+13:29. In the schema, the `Notes` box lists the set's fields. The link
+from `author` points to `Authors`, the set of authors the app supplies.
+The boxes below `Notes` are its stages. The labels at the bottom give
+the two errors by `Kind`.
+
+![Two mistakes. The input has wiht on line 10 and a Status two spaces too far left on line 13. Below it, reading.concept holds Notes with with set to true, and Author, Title and Status in its block, with Published at 13:29. The schema keeps author, title and status as fields of Notes and derives the stages Draft Notes and Published Notes. The reader reports UnrecognizedLine at 10:3 and IndentedTooLittle at 13:1.](docs/images/two-views.svg)
 
 With errors, treat the schema as partial. For example, the reader can
 omit a field whose type it cannot resolve. An editor can still offer

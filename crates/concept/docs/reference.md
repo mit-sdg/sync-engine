@@ -102,26 +102,28 @@ despite the indentation repair.
 Name { text: "Published", at: Position { line: 13, column: 29 } }
 ```
 
-`Text` stores prose or unrecognized text with a position. For `purpose`
-and `principle`, `Text.at` gives the position of the heading. If either
-section is missing, the reader supplies empty text at column 1 of the
-header line. A rule starts with `Rule:`. Its `Text.at` locates `Rule:`
-and its `Text.text` holds the prose after it.
+`Text` stores prose or unrecognized text with a position. For a rule,
+`Text.at` locates the opening `Rule:` and `Text.text` holds the prose
+after it.
 
 ### Sections
 
-A declaration introduces data directly under `state`. The lines indented
-beneath it form a block. A signature names an action or query and lists
-its inputs and any outputs. Only `queries` may be absent without an
-error. The table shows where the reader stores each entry and how it
-records absent sections.
+`Concept.name` holds the concept's `Name`. `Concept.parameters` holds a
+`Vec<Name>` in header order. A declaration introduces data directly
+under `state`. The lines indented beneath it form a block. A signature
+names an action or query and lists its inputs and any outputs.
 
-| `Concept` field | Written representation |
-| --- | --- |
-| `name` and `parameters` | A `Name` for the concept and a `Vec<Name>` for its parameters in header order. |
-| `state` | A `Vec<TopLevel>` of declarations, rules and unrecognized lines in source order. Empty if absent. |
-| `actions` | A `Vec<Signature>`. An empty section and an absent section both give an empty vector. Only absence causes `MissingSection`. |
-| `queries` | `None` for an absent section. `Some` holds a `Vec<Signature>` for a present section, even when empty. |
+The reader reports `MissingSection` for each absent section except
+`queries`. A heading with no entries gives an empty string for prose
+or an empty vector for a list. The table shows which fields distinguish
+an empty section from an absent one.
+
+| `Concept` field | Present section | Absent section |
+| --- | --- | --- |
+| `purpose` and `principle` | Each holds a `Text`. `Text.at` points to the heading. `Text.text` holds the prose or an empty string. | Empty string in `Text.text`. `Text.at` points to column 1 of the header line. |
+| `state` | A `Vec<TopLevel>` of declarations, rules and unrecognized lines in source order. | Empty vector. |
+| `actions` | A `Vec<Signature>`. | Empty vector. |
+| `queries` | `Some` holding a `Vec<Signature>`, even when empty. | `None`. |
 
 ### Declarations and fields
 
@@ -448,12 +450,16 @@ For *Optional title* it prints the warning on the key.
 14:23: warning: The field `title` is optional. Members without it never collide under this `unique` line.
 ```
 
-The reader returns diagnostics in position order. It keeps the first
-error it finds on each input line and suppresses warnings only on that
-line. It reports each `Kind::MissingSection` separately. That kind
-neither displaces another error nor suppresses warnings. See
-[diagnostic selection](how-it-reads.md#which-diagnostics-appear-and-in-what-order)
-for examples.
+For each input line the reader keeps the first indentation error and
+the first content error it finds. Either suppresses all warnings on that
+line. The reader keeps all warnings on other lines. It reports each
+`Kind::MissingSection` separately at the header. These errors neither
+count toward the limit nor suppress warnings.
+
+The reader sorts the diagnostics by line and column after selection.
+In [Mixed author](how-it-reads.md#which-diagnostics-appear-and-in-what-order),
+line 11 begins with two tabs followed by `an author`. The reader returns
+`MixedIndentation` at 11:1 and `UnrecognizedLine` at 11:3.
 
 ### Positions
 

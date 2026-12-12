@@ -137,6 +137,10 @@ or a key.
 
 ### Which repair wins
 
+In `a set of Notes with`, the reader derives the member type `Note`
+by dropping the final `s` from `Notes`. You can give the singular
+explicitly in parentheses, as in `a set of Notes (Note) with`.
+
 The reader tries three groups of repairs in order, one change at a time.
 A keyword is a word with a role in the syntax, such as `with`.
 
@@ -144,12 +148,13 @@ A keyword is a word with a role in the syntax, such as `with`.
    one character, swap adjacent characters or change case. For a name it
    can change the case of the first letter.
 2. Insertion. The reader can supply a missing keyword or a missing
-   parenthesis around a member type, as in `Notes (Note)`.
+   parenthesis around a member type.
 3. Removal. The reader can remove one word.
 
-The reader stops at the first group with a successful repair. It compares
-all successful repairs in that group, ignoring source positions. They
-must agree on the structure and names.
+An attempt succeeds if the reader can parse the edited line. The reader
+finishes the first group with a success and skips all later groups.
+It accepts a repair only if all successes in that group agree on the
+structure and names. It ignores source positions in this comparison.
 
 Each row shows a separate variant of line 10. The hint identifies the
 repair that gives `a set of Notes with`.
@@ -170,8 +175,7 @@ In *Extra of*, removing either `of` gives the same declaration.
 The reader accepts that repair.
 
 These variants show the difference between case repairs and inserting
-a missing parenthesis. The name in parentheses gives the type of one
-member of the set.
+a missing parenthesis.
 
 | Variant | Input | After repair |
 | --- | --- | --- |
@@ -197,16 +201,32 @@ Removing `unique` allows missing and shared titles. Removing `optional`
 requires every note to have a distinct title. The reader keeps the line
 and any lines nested under it as `Unrecognized` in the written concept.
 
+### Counting attempts
+
+Each attempt applies one edit to the original line. Even a correctly
+spelled keyword can be one edit away from another, such as `set` and
+`seq` (sequence). For a name, the reader tries changing the first
+letter's case only if no keyword replacement makes the line parse.
+
+In *Missing of* the reader tries three spelling or case edits. It changes
+`a` to `an`, `set` to `seq` or `Notes` to `notes`. In *Extra of* it also
+tries changing each `of` to `or`, for five attempts. In *Reversed modifiers*
+it tries only `a` to `an` and `Title` to `title`.
+
+For these lines the reader tries inserting `a` before the first word
+and five keywords (`of`, `that`, `is`, `or`, `and`) before each later word.
+That gives 16 attempts for four words and 26 for six. In *Missing of*
+the seventh attempt inserts `of` before `Notes`. The reader finishes
+all 16 attempts and skips removal. In the other two variants it tries
+removing each word in turn.
+
 The picture compares *Missing of*, *Extra of* and *Reversed modifiers*
-to show when the reader stops. Read down each column. Each dot represents
-one attempt. Filled dots mark successes. The `=` and `≠` compare the
-two removals in the column immediately to their right.
+to show when the reader stops. Read down each column. Each group shows
+how many of its edits parse, followed by those edits. A bracket joins
+the two removals in a column. Its `=` or `≠` says whether they agree.
+The last row shows what the written concept holds.
 
-![Missing of succeeds on insertion. In Extra of both removals agree. In Reversed modifiers the two removals disagree.](images/line-repair.svg)
-
-The insertion counts differ because the reader tries `a` before the first
-word and five keywords (`of`, `that`, `is`, `or`, `and`) before each later
-word. That gives 16 attempts for four words and 26 for six.
+![Missing of: 1 of 16 insertions parses, adding of, so the reader tries no removals and keeps a set of Notes with. Extra of: 2 of 6 removals parse and agree, so the reader keeps a set of Notes with. Reversed modifiers: 2 of 4 removals parse but disagree, so the line stays Unrecognized.](images/line-repair.svg)
 
 For *Reversed modifiers* the reader suggests the legal order.
 
@@ -234,19 +254,24 @@ state
   unique author and title
 ```
 
-A key requires a collection, such as a set, because it compares members.
-Here only `Notes` can contain a key. The reader chooses the placement
-by [cost](#placement-costs) before it checks the field names. The picture
-shows how moving both lines under `Notes` lets the key refer to both
-`author` and `title`.
-
-![In Shifted key, only an Author starts under Notes. The reader also places a Title and unique author and title under Notes.](images/indentation.svg)
+The reader chooses the placement by [cost](#placement-costs) before
+it checks the field names. A key compares members of a collection, so
+leaving the key directly under `state` costs 2. Here only `Notes` can
+contain a key.
 
 A *run* consists of consecutive state lines that move the same number
 of levels in the same direction. The reader skips blanks and comments
-when counting a run. It reports the run at its first line unless it
-already reported invalid indentation there. In *Shifted key* both lines
-move right one level, so the reader reports one error.
+when counting a run. Moving lines 12 and 13 one level right puts both
+under `Notes` in a single run that costs 1. The reader reports a run
+at its first line, here line 12, unless it already reported invalid
+indentation there.
+
+The picture shows how moving both lines under `Notes` lets the key
+refer to both `author` and `title`.
+
+![In Shifted key, only an Author starts under Notes. The reader also places a Title and unique author and title under Notes.](images/indentation.svg)
+
+The reader reports one error for the two lines.
 
 ```text
 12:1: error: This line is indented 1 level too little.
@@ -311,10 +336,11 @@ Each input or output takes one *type word*, a capitalized name such as
   publish(Draft Note)
 ```
 
-Publishing takes `Note` and expresses the restriction as a refusal on
-line 18. The reader checks that each refusal code starts with an
-uppercase letter and occurs only once per action. It keeps the condition
-as text. The action implementation decides when to refuse.
+In Publishing, the `publish` action takes a `Note`. Line 18 specifies the
+`NotADraft` refusal for a note that is already published. The reader
+checks that each refusal code starts with an uppercase letter and
+occurs only once per action. It keeps the condition as text. The action
+implementation decides when to refuse.
 
 The reader also tries a repair on malformed signatures and refusals.
 If it cannot read a signature, it still checks the refusals beneath it.
@@ -323,10 +349,10 @@ It then omits that signature and its behavior from the written concept.
 ## Which diagnostics appear, and in what order?
 
 The reader selects diagnostics by input line, then sorts them by line
-and column. Errors come in two families: indentation errors about a
-line's leading whitespace or depth, and content errors about the rest of
-the line. For each line the reader keeps the first error of each family
-and drops warnings on that line only. Without an error it keeps all warnings.
+and column. Indentation errors concern a line's leading whitespace or
+depth. Content errors concern the rest of the line. The reader keeps
+the first error of each family on a line and drops warnings on that
+line only. Without an error it keeps all warnings.
 Each missing required section gets a separate `MissingSection` at the
 header. These errors neither displace other errors nor suppress warnings.
 
@@ -447,9 +473,27 @@ deeper, even in a file with errors.
 | `seq` field | Only when the line ends in `with` (`SeqFieldBlock`). |
 | Unrecognized line | Only if the next line starts deeper in the input. |
 
-The search tries levels within two of the written level. If no placement
-fits that range, it extends the best arrangement so far at the deepest
-legal level.
+The search tries only levels within two of the written level. If no
+arrangement allows a placement in that range, the reader drops the
+range limit for that line. It extends only the best arrangement so far,
+using the deepest level the rules above allow.
+
+In *Overindented author*, line 11 starts with ten spaces instead of four.
+
+```text
+  a set of Notes with
+          an Author
+```
+
+Ten spaces put `an Author` at level 5, so the search would try levels
+3 through 7. After the level 1 declaration, the only choices are level 1
+under `state` and level 2 under `Notes`. Both fall outside the range.
+The reader places `an Author` at level 2 and reports the difference.
+
+```text
+11:1: error: This line is indented 3 levels too far.
+  Move the indentation 3 levels to the left.
+```
 
 ### How the search keeps alternatives
 
@@ -458,20 +502,31 @@ arrangement. For each line it records a stack of enclosing blocks, from
 outermost to innermost. Each entry says whether the block counts as a
 collection for a key.
 
-This trace shows which alternatives the reader keeps for the key in
-*Shifted key*. An empty stack puts the key directly under `state`.
-`Other` represents the singleton and `Collection` represents the set.
-
-| Parent of the key | Stack | Total cost |
-| --- | --- | ---: |
-| No parent | `[]` | 2 |
-| `a Title` | `[Other]` | 4 |
-| `a set of Notes with` | `[Collection]` | 1 |
-
 At a given line, arrangements with the same stack offer the same choices
 and costs for the remaining lines. The reader keeps only the best
 arrangement for each stack. After the last line it retraces the best
 arrangement to build the written concept.
+
+In *Shifted key*, an empty stack `[]` puts the current line directly
+under `state`. The stack `[Collection]` puts it under the set `Notes`
+and `[Other]` puts it under a singleton.
+
+Start with `an Author` under `Notes` on line 11. If the key goes directly
+under `state` on line 13, both placements of `a Title` lead to `[]`.
+The misplaced key costs 2 either way. Moving `a Title` into `Notes`
+adds 1, so the reader discards the path to `[]` that costs 3.
+
+The other two paths end at different stacks. Putting the key under the
+singleton gives `[Other]` at cost 4. Putting it under `Notes` gives
+`[Collection]` at cost 1. Retracing that path takes the reader back to
+`a Title` as a field on line 12.
+
+The picture shows this part of the search. Each column is a stack and
+each circle gives the best total for that stack on that line. The dashed
+path reaches `[]` at 3 and loses to 2. The blue path is the one the
+reader retraces.
+
+![Shifted key, lines 11 to 13. Line 11 starts under Notes at 0. Line 12 goes to the singleton at 0 or the field at 1. On line 13 both paths to the empty stack meet; the reader keeps 2 and drops 3. The key under the singleton costs 4. The key under Notes costs 1, and that path runs back through the field.](images/placement-search.svg)
 
 The [placement tests](../tests/state_structure.rs) check the written
 concept through `concept::read`. The [search tests](../src/recover/structure/tests.rs)

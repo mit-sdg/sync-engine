@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="452" viewBox="0 0 860 452" role="img" aria-labelledby="title desc">
-  <title id="title">The two views of Publishing, read with two slips</title>
-  <desc id="desc">Each name in the source connects to what it became in the schema: the parameter Author to the set Authors, Notes to the set Notes, Author, Title and Status to the fields author, title and status, and Draft and Published to the stages Draft Notes and Published Notes. The slips wiht on line 10 and the indentation of line 13 appear as two errors in the diagnostics.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="564" viewBox="0 0 860 564" role="img" aria-labelledby="title desc">
+  <title id="title">Two mistakes: the input, the written concept and the schema</title>
+  <desc id="desc">Each name in the source connects to what it became in the schema: the parameter Author to the set Authors, Notes to the set Notes, Author, Title and Status to the fields author, title and status, and Draft and Published to the stages Draft Notes and Published Notes. Below the input, the written concept holds the Notes declaration with with set to true and Author, Title and Status in its block; Published keeps line 13, column 29. The slips wiht on line 10 and the indentation of line 13 appear as two errors in the diagnostics.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -29,9 +29,9 @@
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="859" height="451" rx="6"/>
+  <rect class="panel" x="0.5" y="0.5" width="859" height="563" rx="6"/>
 
-  <text class="label" x="80" y="32">reading.concept</text>
+  <text class="label" x="80" y="32">input</text>
   <text class="label" x="500" y="32">reading.schema</text>
 
   <!-- Source, one word per tspan on a 9 px grid. -->
@@ -96,9 +96,19 @@
   <rect class="card" x="652.5" y="316.5" width="168" height="35" rx="4"/>
   <text class="code" x="736" y="339" text-anchor="middle">Published Notes</text>
 
+  <!-- The written concept after both repairs. -->
+  <text class="label" x="80" y="344">reading.concept</text>
+  <path class="ref" d="M103 381V452.5M103 396.5H116M103 424.5H116M103 452.5H116"/>
+  <g class="code">
+    <text y="374"><tspan class="name" x="98">Notes</tspan><tspan class="muted" x="170">with:</tspan><tspan x="224">true</tspan></text>
+    <text class="name" x="124" y="402">Author</text>
+    <text class="name" x="124" y="430">Title</text>
+    <text y="458"><tspan class="name" x="124">Status</tspan><tspan class="name" x="251">Draft</tspan><tspan class="name" x="332">Published</tspan><tspan class="muted" x="422">at</tspan><tspan x="449">13:29</tspan></text>
+  </g>
+
   <!-- Diagnostics. -->
-  <path class="rule" d="M24 380.5H836"/>
-  <text class="label" x="80" y="412">reading.diagnostics</text>
-  <text class="code" y="412"><tspan class="slip" x="260">10:3</tspan><tspan class="muted" x="314">error</tspan><tspan x="377">UnrecognizedLine</tspan></text>
-  <text class="code" y="436"><tspan class="slip" x="260">13:1</tspan><tspan class="muted" x="314">error</tspan><tspan x="377">IndentedTooLittle</tspan></text>
+  <path class="rule" d="M24 492.5H836"/>
+  <text class="label" x="80" y="524">reading.diagnostics</text>
+  <text class="code" y="524"><tspan class="slip" x="260">10:3</tspan><tspan class="muted" x="314">error</tspan><tspan x="377">UnrecognizedLine</tspan></text>
+  <text class="code" y="548"><tspan class="slip" x="260">13:1</tspan><tspan class="muted" x="314">error</tspan><tspan x="377">IndentedTooLittle</tspan></text>
 </svg>
