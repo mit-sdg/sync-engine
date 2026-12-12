@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="396" viewBox="0 0 880 396" role="img" aria-labelledby="title desc">
+  <title id="title">The Publishing principle test, flow by flow, with two implementations of published()</title>
+  <desc id="desc">Columns for startup (flow 0) and flows 41 to 46. Each column shows the starting status, what published() returns, and the action the flow then tries. The item has no status at startup, where draft succeeds. It is a Draft in flows 41 and 42, Published with published_at 42 in flows 43 and 44, and Archived in flows 45 and 46. Flow 42 publishes and gets 42; flow 44 archives. Gray actions are refusals: draft in 41 with AlreadyKnown, publish in 43 with NotADraft, archive in 45 with NotPublished. The test calls published() in flows 42, 44 and 46; other cells are blank. The implementation that copies the stored *published_at returns no rows, then (item, 42), then no rows. The implementation that uses tx.now() returns no rows, then (item, 44), where the test fails; its empty result in flow 46 is hypothetical.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .accent { fill: #0969da }
+    .region { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .stage { fill: #ffffff; stroke: #0969da; stroke-width: 2 }
+    .grid { fill: none; stroke: #d1d9e0; stroke-width: 1 }
+    .fail { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .guess { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .flow { fill: none; stroke: #0969da; stroke-width: 2 }
+    .accenthead { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .accent { fill: #4493f8 }
+      .region { fill: #0d1117; stroke: #656c76 }
+      .stage { fill: #0d1117; stroke: #4493f8 }
+      .grid { stroke: #3d444d }
+      .fail, .guess { stroke: #656c76 }
+      .flow { stroke: #4493f8 }
+      .accenthead { fill: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="879" height="395" rx="6"/>
+
+  <!-- Columns: startup, then one per flow. -->
+  <path class="grid" d="M194.5 24V376M290.5 24V376M386.5 24V376M482.5 24V376M578.5 24V376M674.5 24V376M770.5 24V376"/>
+  <text class="label" x="24" y="46">flow</text>
+  <g class="code" text-anchor="middle">
+    <text x="242" y="46">0</text>
+    <text x="338" y="46">41</text>
+    <text x="434" y="46">42</text>
+    <text x="530" y="46">43</text>
+    <text x="626" y="46">44</text>
+    <text x="722" y="46">45</text>
+    <text x="818" y="46">46</text>
+  </g>
+  <text class="label" x="242" y="64" text-anchor="middle">startup</text>
+
+  <!-- The status at the start of each flow. -->
+  <text class="label" x="24" y="109">status</text>
+  <text class="label" x="242" y="109" text-anchor="middle">no status</text>
+  <rect class="region" x="296.5" y="78.5" width="180" height="54" rx="6"/>
+  <text class="code" x="386" y="110" text-anchor="middle">Draft</text>
+  <rect class="stage" x="488.5" y="78.5" width="180" height="54" rx="6"/>
+  <text class="code" x="578" y="100" text-anchor="middle">Published</text>
+  <text class="code accent" x="578" y="122" text-anchor="middle">published_at: 42</text>
+  <rect class="region" x="680.5" y="78.5" width="180" height="54" rx="6"/>
+  <text class="code" x="770" y="110" text-anchor="middle">Archived</text>
+
+  <!-- What each implementation of published() returns. -->
+  <text class="code" x="24" y="170">published()</text>
+  <text class="label" x="24" y="189">blank: not called</text>
+
+  <text class="code" x="24" y="222">*published_at</text>
+  <text class="label" x="24" y="241">stored time</text>
+  <g class="code" text-anchor="middle">
+    <text x="434" y="227">[]</text>
+    <text x="818" y="227">[]</text>
+  </g>
+  <path class="flow" d="M626 134V200"/>
+  <path class="accenthead" d="M626 208L621 199H631Z"/>
+  <text class="code accent" x="626" y="227" text-anchor="middle">(item, 42)</text>
+
+  <text class="code" x="24" y="282">tx.now()</text>
+  <text class="label" x="24" y="301">time of the flow</text>
+  <text class="code" x="434" y="287" text-anchor="middle">[]</text>
+  <rect class="fail" x="574.5" y="266.5" width="103" height="30" rx="4"/>
+  <text class="code" x="626" y="287" text-anchor="middle">(item, 44)</text>
+  <text class="label" x="626" y="316" text-anchor="middle">test fails</text>
+  <rect class="guess" x="796.5" y="266.5" width="43" height="30" rx="4"/>
+  <text class="code muted" x="818" y="287" text-anchor="middle">[]</text>
+  <text class="label" x="818" y="316" text-anchor="middle">hypothetical</text>
+
+  <!-- The action each flow then tries. -->
+  <text class="label" x="24" y="350">action</text>
+  <text class="label" x="24" y="369">gray: refused</text>
+  <g class="code" text-anchor="middle">
+    <text x="242" y="350">draft</text>
+    <text class="muted" x="338" y="350">draft</text>
+    <text x="434" y="350">publish</text>
+    <text class="muted" x="530" y="350">publish</text>
+    <text x="626" y="350">archive</text>
+    <text class="muted" x="722" y="350">archive</text>
+  </g>
+  <g class="label" text-anchor="middle">
+    <text x="338" y="372">AlreadyKnown</text>
+    <text x="530" y="372">NotADraft</text>
+    <text x="722" y="372">NotPublished</text>
+  </g>
+  <text class="code accent" x="434" y="373" text-anchor="middle">42</text>
+</svg>
