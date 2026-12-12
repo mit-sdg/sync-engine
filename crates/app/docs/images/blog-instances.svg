@@ -1,94 +1,96 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="444" viewBox="0 0 860 444" role="img" aria-labelledby="title desc">
-  <title id="title">The four instances of Blog and the sets that fill their parameters</title>
-  <desc id="desc">Accounting owns the set Users. Posting and Announcements are two instances of the concept Posting, and each owns its own set Posts. The Author parameter of Posting, the Author parameter of Announcements and the Reporter parameter of Flagging all point to Accounting's Users. Flagging's Target parameter splits at an or into two branches, one to the Posts of Posting and one to the Posts of Announcements. Flagging owns the set Flags.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="452" viewBox="0 0 860 452" role="img" aria-labelledby="title desc">
+  <title id="title">The four instances of Blog and the member types that fill their parameters</title>
+  <desc id="desc">Accounting owns the set Users, whose member type is User. Posting and Announcements are two instances of the concept Posting, and each owns its own set Posts with member type Post. Flagging owns the set Flags with member type Flag. The Author parameter of Posting, the Author parameter of Announcements and the Reporter parameter of Flagging all point to Accounting's User. Flagging's Target parameter splits at an or into two branches, one to the Post of Posting and one to the Post of Announcements. A key names the set, the member type and the binding.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
     .muted { fill: #59636e }
     .card { fill: #ffffff; stroke: #8c959f }
     .region { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.5 }
-    .member { fill: #59636e }
+    .type { fill: #ffffff; stroke: #59636e; stroke-width: 1.5 }
     .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
     .dot, .head { fill: #0969da }
     @media (prefers-color-scheme: dark) {
       .panel { fill: #161b22; stroke: #3d444d }
       .code { fill: #e6edf3 }
-      .muted, .member { fill: #9198a1 }
+      .label, .muted { fill: #9198a1 }
       .card { fill: #0d1117; stroke: #656c76 }
       .region { fill: #161b22; stroke: #656c76 }
+      .type { fill: #0d1117; stroke: #9198a1 }
       .link { stroke: #4493f8 }
       .dot, .head { fill: #4493f8 }
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="859" height="443" rx="6"/>
+  <rect class="panel" x="0.5" y="0.5" width="859" height="451" rx="6"/>
 
   <!-- Accounting, line 4. -->
-  <rect class="card" x="24.5" y="196.5" width="210" height="100" rx="4"/>
-  <text class="code" x="40" y="222">Accounting</text>
-  <rect class="region" x="40.5" y="236.5" width="178" height="44" rx="8"/>
+  <rect class="card" x="24.5" y="192.5" width="210" height="108" rx="4"/>
+  <text class="code" x="40" y="218">Accounting</text>
+  <rect class="region" x="40.5" y="232.5" width="178" height="52" rx="8"/>
   <text class="code" x="54" y="264">Users</text>
-  <g class="member">
-    <circle cx="116" cy="259" r="6"/>
-    <circle cx="144" cy="262" r="6"/>
-    <circle cx="172" cy="256" r="6"/>
-  </g>
+  <rect class="type" x="140.5" y="240.5" width="60" height="36" rx="6"/>
+  <text class="code" x="170.5" y="264" text-anchor="middle">User</text>
 
   <!-- Posting, line 5. -->
-  <rect class="card" x="300.5" y="72.5" width="250" height="128" rx="4"/>
+  <rect class="card" x="300.5" y="72.5" width="250" height="140" rx="4"/>
   <text class="code" x="316" y="98">Posting</text>
   <text class="code muted" x="316" y="130">Author</text>
-  <rect class="region" x="316.5" y="144.5" width="218" height="40" rx="8"/>
-  <text class="code" x="330" y="170">Posts</text>
-  <g class="member">
-    <circle cx="420" cy="166" r="6"/>
-    <circle cx="456" cy="162" r="6"/>
-    <circle cx="492" cy="166" r="6"/>
-  </g>
+  <rect class="region" x="316.5" y="144.5" width="218" height="52" rx="8"/>
+  <text class="code" x="330" y="176">Posts</text>
+  <rect class="type" x="458.5" y="152.5" width="60" height="36" rx="6"/>
+  <text class="code" x="488.5" y="176" text-anchor="middle">Post</text>
 
   <!-- Posting as Announcements, line 7. -->
-  <rect class="card" x="300.5" y="292.5" width="250" height="128" rx="4"/>
-  <text class="code" y="318"><tspan class="muted" x="316">Posting as</tspan><tspan x="415">Announcements</tspan></text>
-  <text class="code muted" x="316" y="350">Author</text>
-  <rect class="region" x="316.5" y="364.5" width="218" height="40" rx="8"/>
-  <text class="code" x="330" y="390">Posts</text>
-  <g class="member">
-    <circle cx="432" cy="384" r="6"/>
-    <circle cx="476" cy="386" r="6"/>
-  </g>
+  <rect class="card" x="300.5" y="288.5" width="250" height="140" rx="4"/>
+  <text class="code" y="314"><tspan class="muted" x="316">Posting as</tspan><tspan x="415">Announcements</tspan></text>
+  <text class="code muted" x="316" y="346">Author</text>
+  <rect class="region" x="316.5" y="360.5" width="218" height="52" rx="8"/>
+  <text class="code" x="330" y="392">Posts</text>
+  <rect class="type" x="458.5" y="368.5" width="60" height="36" rx="6"/>
+  <text class="code" x="488.5" y="392" text-anchor="middle">Post</text>
 
   <!-- Flagging, line 6. -->
-  <rect class="card" x="680.5" y="168.5" width="156" height="156" rx="4"/>
-  <text class="code" x="696" y="194">Flagging</text>
-  <text class="code muted" x="696" y="226">Reporter</text>
-  <text class="code muted" x="696" y="254">Target</text>
-  <rect class="region" x="696.5" y="270.5" width="124" height="40" rx="8"/>
-  <text class="code" x="710" y="296">Flags</text>
-  <g class="member">
-    <circle cx="776" cy="292" r="6"/>
-    <circle cx="800" cy="289" r="6"/>
-  </g>
+  <rect class="card" x="660.5" y="168.5" width="176" height="170" rx="4"/>
+  <text class="code" x="676" y="194">Flagging</text>
+  <text class="code muted" x="676" y="226">Reporter</text>
+  <text class="code muted" x="676" y="254">Target</text>
+  <rect class="region" x="676.5" y="270.5" width="144" height="52" rx="8"/>
+  <text class="code" x="690" y="302">Flags</text>
+  <rect class="type" x="748.5" y="278.5" width="60" height="36" rx="6"/>
+  <text class="code" x="778.5" y="302" text-anchor="middle">Flag</text>
 
-  <!-- Parameters to the sets that fill them. -->
-  <path class="link" d="M300.5 125H262Q256 125 256 131V244Q256 250 250 250H227"/>
-  <path class="link" d="M300.5 345H262Q256 345 256 339V274Q256 268 250 268H227"/>
-  <path class="link" d="M680.5 221H656Q650 221 650 215V46Q650 40 644 40H206Q200 40 200 46V228.5"/>
-  <path class="link" d="M680.5 249H600"/>
-  <path class="link" d="M600 249V170.5Q600 164.5 594 164.5H542.5"/>
-  <path class="link" d="M600 249V378.5Q600 384.5 594 384.5H542.5"/>
-  <text class="code muted" x="614" y="243">or</text>
+  <!-- Parameters to the member types that fill them. -->
+  <path class="link" d="M300.5 125H262Q256 125 256 131V244.5Q256 250.5 250 250.5H208.5"/>
+  <path class="link" d="M300.5 341H262Q256 341 256 335V272.5Q256 266.5 250 266.5H208.5"/>
+  <path class="link" d="M660.5 221H636Q630 221 630 215V46Q630 40 624 40H176.5Q170.5 40 170.5 46V232.5"/>
+  <path class="link" d="M660.5 249H600"/>
+  <path class="link" d="M600 249V176.5Q600 170.5 594 170.5H526.5"/>
+  <path class="link" d="M600 249V380.5Q600 386.5 594 386.5H526.5"/>
+  <text class="code muted" x="612" y="243">or</text>
   <g class="dot">
     <circle cx="300.5" cy="125" r="2.5"/>
-    <circle cx="300.5" cy="345" r="2.5"/>
-    <circle cx="680.5" cy="221" r="2.5"/>
-    <circle cx="680.5" cy="249" r="2.5"/>
+    <circle cx="300.5" cy="341" r="2.5"/>
+    <circle cx="660.5" cy="221" r="2.5"/>
+    <circle cx="660.5" cy="249" r="2.5"/>
     <circle cx="600" cy="249" r="3"/>
   </g>
   <g class="head">
-    <path d="M219 250L227 245.5V254.5Z"/>
-    <path d="M219 268L227 263.5V272.5Z"/>
-    <path d="M200 236.5L195.5 228.5H204.5Z"/>
-    <path d="M534.5 164.5L542.5 160V169Z"/>
-    <path d="M534.5 384.5L542.5 380V389Z"/>
+    <path d="M200.5 250.5L208.5 246V255Z"/>
+    <path d="M200.5 266.5L208.5 262V271Z"/>
+    <path d="M170.5 240.5L166 232.5H175Z"/>
+    <path d="M518.5 170.5L526.5 166V175Z"/>
+    <path d="M518.5 386.5L526.5 382V391Z"/>
   </g>
+
+  <!-- Key. -->
+  <rect class="region" x="40.5" y="340.5" width="40" height="22" rx="6"/>
+  <text class="label" x="94" y="356">set</text>
+  <rect class="type" x="40.5" y="372.5" width="40" height="22" rx="5"/>
+  <text class="label" x="94" y="388">member type</text>
+  <path class="link" d="M42 416H72"/>
+  <circle class="dot" cx="42" cy="416" r="2.5"/>
+  <path class="head" d="M80 416L72 411.5V420.5Z"/>
+  <text class="label" x="94" y="420">binding</text>
 </svg>

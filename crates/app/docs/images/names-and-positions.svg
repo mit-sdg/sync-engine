@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="380" viewBox="0 0 860 380" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="474" viewBox="0 0 860 474" role="img" aria-labelledby="title desc">
   <title id="title">Where the reader keeps the names from lines 6 and 7 of Blog</title>
-  <desc id="desc">Lines 6 and 7 of Blog.app appear at the top. Announcements at 6:66 and Post at 6:80 become the instance and member fields of an OwnedType. Posting at 7:3 and Announcements at 7:14 become the concept and name fields of an Instance. The OwnedType's instance field points to the Instance's name. The Instance's concept field points to the Posting schema, which owns the set Posts with member type Post. The OwnedType's set field, Posts, has no position and points to that set in the schema.</desc>
+  <desc id="desc">Lines 6 and 7 of Blog.app appear at the top. Announcements at 6:66 and Post at 6:80 become the instance and member fields of the OwnedType at instances[2].bindings[1].types[1]. Posting at 7:3 and Announcements at 7:14 become the concept and name fields of the Instance at instances[3]. Three numbered checker lookups follow. First, the OwnedType's instance field finds instances[3] by its name. Second, that instance's concept field selects the Posting schema, which owns the set Posts with member type Post. Third, the OwnedType's member field Post matches that member type. A dashed arrow copies the set name Posts from the schema into the OwnedType's set field, which has no position. A key names the position lines, the lookups and the copy.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -12,6 +12,8 @@
     .rule { stroke: #d1d9e0 }
     .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
     .ref { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .copy { stroke-dasharray: 5 4 }
+    .step { fill: #f6f8fa; stroke: #59636e; stroke-width: 1.5 }
     .dot { fill: #0969da }
     .ref-dot, .head { fill: #59636e }
     @media (prefers-color-scheme: dark) {
@@ -23,10 +25,11 @@
       .rule { stroke: #3d444d }
       .link { stroke: #4493f8 }
       .ref { stroke: #9198a1 }
+      .step { fill: #161b22; stroke: #9198a1 }
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="859" height="379" rx="6"/>
+  <rect class="panel" x="0.5" y="0.5" width="859" height="473" rx="6"/>
 
   <text class="label" x="62" y="34">Blog.app</text>
 
@@ -38,8 +41,8 @@
   <text class="code" y="70"><tspan class="muted" x="80">Flagging</tspan><tspan class="muted" x="161">[Reporter</tspan><tspan class="muted" x="251">=</tspan><tspan class="muted" x="269">Accounting.User,</tspan><tspan class="muted" x="422">Target</tspan><tspan class="muted" x="485">=</tspan><tspan class="muted" x="503">Posting.Post</tspan><tspan class="muted" x="620">or</tspan><tspan class="name" x="647">Announcements</tspan><tspan class="muted" x="764">.</tspan><tspan class="name" x="773">Post</tspan><tspan class="muted" x="809">]</tspan></text>
   <text class="code" y="100"><tspan class="name" x="80">Posting</tspan><tspan class="muted" x="152">as</tspan><tspan class="name" x="179">Announcements</tspan><tspan class="muted" x="305">[Author</tspan><tspan class="muted" x="377">=</tspan><tspan class="muted" x="395">Accounting.User]</tspan></text>
 
-  <!-- Instance. -->
-  <rect class="card" x="24.5" y="144.5" width="292" height="110" rx="4"/>
+  <!-- instances[3]. -->
+  <rect class="card" x="24.5" y="144.5" width="292" height="136" rx="4"/>
   <text class="code small muted" x="36" y="166">Instance</text>
   <g text-anchor="middle">
     <text class="label" x="111.5" y="192">concept</text>
@@ -49,32 +52,36 @@
     <text class="code" x="237.5" y="216">Announcements</text>
     <text class="code small name" x="237.5" y="238">7:14</text>
   </g>
+  <text class="code small muted" x="304" y="268" text-anchor="end">instances[3]</text>
 
-  <!-- OwnedType. -->
-  <rect class="card" x="556.5" y="144.5" width="280" height="212" rx="4"/>
+  <!-- instances[2].bindings[1].types[1]. -->
+  <rect class="card" x="556.5" y="144.5" width="280" height="306" rx="4"/>
   <text class="code small muted" x="568" y="166">OwnedType</text>
   <g text-anchor="middle">
     <text class="label" x="705.5" y="192">instance</text>
     <text class="code" x="705.5" y="216">Announcements</text>
     <text class="code small name" x="705.5" y="238">6:66</text>
-    <text class="label" x="791" y="294">member</text>
-    <text class="code" x="791" y="318">Post</text>
-    <text class="code small name" x="791" y="340">6:80</text>
-    <text class="label" x="610" y="294">set</text>
-    <text class="code" x="610" y="318">Posts</text>
+    <text class="label" x="640" y="328">set</text>
+    <text class="code" x="640" y="352">Posts</text>
+    <text class="label" x="791" y="360">member</text>
+    <text class="code" x="791" y="384">Post</text>
+    <text class="code small name" x="791" y="406">6:80</text>
   </g>
+  <text class="code small muted" x="824" y="438" text-anchor="end">instances[2].bindings[1].types[1]</text>
 
   <!-- Posting's schema. -->
-  <rect class="card" x="372.5" y="260.5" width="160" height="74" rx="4"/>
-  <text class="code" x="388" y="284">Posting</text>
-  <text class="label" x="516" y="284" text-anchor="end">schema</text>
-  <path class="rule" d="M373 296.5H532"/>
-  <text class="code" x="388" y="318">Posts</text>
-  <text class="code muted" x="446" y="318">Post</text>
+  <rect class="card" x="336.5" y="284.5" width="186" height="116" rx="4"/>
+  <text class="code" x="350" y="311">Posting</text>
+  <text class="label" x="510" y="311" text-anchor="end">schema</text>
+  <path class="rule" d="M337 324.5H522"/>
+  <text class="label" x="350" y="352">set</text>
+  <text class="code" x="456" y="352">Posts</text>
+  <text class="label" x="350" y="384">member type</text>
+  <text class="code" x="456" y="384">Post</text>
 
   <!-- Written names to the fields that keep them. -->
   <path class="link" d="M705.5 78V176"/>
-  <path class="link" d="M791 78V278"/>
+  <path class="link" d="M791 78V344"/>
   <path class="link" d="M111.5 108V176"/>
   <path class="link" d="M237.5 108V176"/>
   <g class="dot">
@@ -84,18 +91,43 @@
     <circle cx="237.5" cy="108" r="2.5"/>
   </g>
 
-  <!-- References: a use to its declaration, a concept to its schema, a set name to its set. -->
-  <path class="ref" d="M641 211H310"/>
-  <path class="ref" d="M111.5 246V273Q111.5 279 117.5 279H364.5"/>
-  <path class="ref" d="M580 313H540.5"/>
+  <!-- Checker lookups, in order, and the copy of the set name. -->
+  <path class="ref" d="M641 211H324.5"/>
+  <path class="ref" d="M111.5 246V300Q111.5 306 117.5 306H328.5"/>
+  <path class="ref" d="M766 379H508"/>
+  <path class="ref copy" d="M508 347H603"/>
   <g class="ref-dot">
     <circle cx="641" cy="211" r="2.5"/>
     <circle cx="111.5" cy="246" r="2.5"/>
-    <circle cx="580" cy="313" r="2.5"/>
+    <circle cx="766" cy="379" r="2.5"/>
+    <circle cx="508" cy="347" r="2.5"/>
   </g>
   <g class="head">
-    <path d="M302 211L310 206.5V215.5Z"/>
-    <path d="M372.5 279L364.5 274.5V283.5Z"/>
-    <path d="M532.5 313L540.5 308.5V317.5Z"/>
+    <path d="M316.5 211L324.5 206.5V215.5Z"/>
+    <path d="M336.5 306L328.5 301.5V310.5Z"/>
+    <path d="M500 379L508 374.5V383.5Z"/>
+    <path d="M611 347L603 342.5V351.5Z"/>
   </g>
+  <circle class="step" cx="436" cy="211" r="10"/>
+  <circle class="step" cx="224" cy="306" r="10"/>
+  <circle class="step" cx="539.5" cy="379" r="10"/>
+  <g class="label" text-anchor="middle">
+    <text x="436" y="215.5">1</text>
+    <text x="224" y="310.5">2</text>
+    <text x="539.5" y="383.5">3</text>
+    <text x="584" y="339">copy</text>
+  </g>
+
+  <!-- Key. -->
+  <path class="link" d="M40 368H72"/>
+  <circle class="dot" cx="40" cy="368" r="2.5"/>
+  <text class="label" x="86" y="372">position in Blog.app</text>
+  <path class="ref" d="M40 396H64"/>
+  <circle class="ref-dot" cx="40" cy="396" r="2.5"/>
+  <path class="head" d="M72 396L64 391.5V400.5Z"/>
+  <text class="label" x="86" y="400">checker lookup</text>
+  <path class="ref copy" d="M40 424H64"/>
+  <circle class="ref-dot" cx="40" cy="424" r="2.5"/>
+  <path class="head" d="M72 424L64 419.5V428.5Z"/>
+  <text class="label" x="86" y="428">copied string</text>
 </svg>

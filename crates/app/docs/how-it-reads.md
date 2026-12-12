@@ -6,9 +6,10 @@ the instance owns.
 
 ## How does the reader find the instances?
 
-The [Blog example](../README.md#blog) uses four instances of three
-concepts. The numbers at the left mark source lines. Each variant in
-italics starts from this file.
+The [seven-line Blog example](../README.md#blog) uses four instances of
+three concepts. The numbers at the left mark source lines. Each variant
+in italics starts with this file and the
+[three schemas](../README.md#checking-blog) from the README.
 
 ```text
 1 | app Blog
@@ -31,6 +32,11 @@ instance takes the concept name. Use `as` to give it another name.
 Lines 5 and 7 both use the `Posting` schema. Only line 5 declares an
 instance named `Posting`.
 
+Every name in an `.app` file starts with an uppercase Unicode letter.
+The remaining characters can be letters, marks, decimal digits or
+underscores. In `Accounting as readers`, the lowercase `r` makes the
+line malformed.
+
 The reader collects instance names before checking bindings. In a
 binding, the name before the dot can refer to any instance. That lets
 `Flagging` on line 6 refer to `Announcements` on line 7.
@@ -42,28 +48,30 @@ Each variant has a stable name, in this case `app::Kind::DuplicateInstance`.
 
 ## Which name is missing?
 
-A missing schema and a missing instance produce different errors
-even when both involve the same name.
+Both `Author` bindings and the `Reporter` binding use `Accounting.User`.
+The reader looks up `Accounting` once as a concept on line 4 and three
+times as an instance on lines 5, 6 and 7.
 
-In *Missing schema*, the map lacks the key `Accounting`. The reader
-reports `UnknownConcept` on line 4. It knows the instance name, so
-it skips checking `Accounting.User` on lines 5, 6 and 7. Add the
-Accounting schema under its concept name.
+In *Missing schema*, omit the `Accounting` key from the schema map.
+All three uses still name the instance on line 4. The reader reports
+one `UnknownConcept` there and skips all three checks of `User` because
+it has no schema for that instance.
+
+In *Renamed accounts*, keep all three schemas and add `as Readers` after
+`Accounting` on line 4. The reader finds the `Accounting` schema for
+`Readers`. No instance named `Accounting` remains, so the reader reports
+`UnknownInstance` at each use.
+
+To fix *Missing schema*, put the schema back under the key `Accounting`.
+The error points to the declaration.
 
 ```text
 4:3: error: There is no concept named `Accounting`.
   Use the name in a checked concept's header.
 ```
 
-In *Renamed accounts*, the map contains all three schemas. Replace
-line 4 with this declaration.
-
-```text
-  Accounting as Readers
-```
-
-Only `Readers` names this instance, so each use of `Accounting.User`
-produces `UnknownInstance`.
+To fix *Renamed accounts*, change `Accounting.User` to `Readers.User` at
+each of the three positions below.
 
 ```text
 5:21: error: There is no instance named `Accounting` in this application.
@@ -73,8 +81,6 @@ produces `UnknownInstance`.
 7:38: error: There is no instance named `Accounting` in this application.
   Use a name from the `concepts` section, using its `as` name if it has one.
 ```
-
-Change all three uses to `Readers.User`.
 
 The [concept reader](../../concept/README.md) normalizes names to Unicode
 normalization form C (NFC). The app reader compares the text as written.
@@ -103,9 +109,24 @@ names an instance and a member type. The reader looks for that member
 type in a set or sequence (`seq`) the instance owns. The concept must
 declare the set or sequence directly under `state`.
 
-In *Ordered posts*, change `a set of Posts with` in Posting to
-`a seq of Posts with`. A sequence keeps its members in order. Posting
-still owns `Posts`, so `Posting.Post` still fills `Target`.
+For *Ordered posts*, leave `Blog.app` unchanged. Copy
+[`fixtures/concepts/examples/Posting.concept`](../../../fixtures/concepts/examples/Posting.concept)
+into `crates/app/examples`. In the copy, change `a set of Posts with` to
+`a seq of Posts with`. A sequence keeps its members in order.
+In [`read_blog.rs`](../README.md#checking-blog), use
+`include_str!("Posting.concept")` for Posting.
+
+The program calls `concept::read` on the copy to rebuild the schema
+that `Posting` and `Announcements` share. Each instance now owns a
+sequence called `Posts` with member type `Post`. The app reader stores
+`Posts` in both `OwnedType.set` fields. The program prints the same
+`Target` alternatives because it labels both sets and sequences `set`.
+
+```text
+Flagging.Target
+  Posting.Post (set Posts)
+  Announcements.Post (set Posts)
+```
 
 An instance can supply its own member type. In *Flags on flags*, this
 replacement for line 6 lets a flag refer to another flag. The reader
@@ -116,7 +137,7 @@ accepts `Flagging.Flag` because Flagging owns `Flags`.
 ```
 
 Posting stores the body of each post in a field. Its type, `Body`, is
-a *value type*. The concept implementation supplies its Rust
+a value type. The concept implementation supplies its Rust
 representation. These alternatives for the first type in `Target` on
 line 6 show why a binding needs an owned member type.
 
@@ -144,10 +165,11 @@ The reader reports `DuplicateType` at the second `Posting.Post`.
 
 ## Where does the reader keep the names?
 
-On success, `app::read` returns the checked `App` in `reading.app`.
-The reader keeps instances, bindings and member types in source order.
-This outline follows the second alternative of `Target` through the
-[Rust fields](../src/schema.rs). Indices start at 0.
+Return to the [seven-line Blog example](../README.md#blog). The checked
+`App` in `reading.app` keeps instances, bindings and member types in
+source order. Indices start at 0. The outline follows the
+[Rust fields](../src/schema.rs) from `Flagging` to the second alternative
+of its `Target` binding.
 
 ```text
 App
@@ -161,30 +183,45 @@ App
         set                    Posts
 ```
 
+`instances[2]` (`Flagging`) contains the binding. Its second alternative,
+`types[1]`, names `instances[3]` (`Announcements`) as the source of `Post`.
+
 A `Name` holds the spelling in `text` and the position in `at`. Lines
 and columns start at 1. Columns count Unicode scalar values, including
-indentation. These fields distinguish a use of `Announcements` on line 6
-from its declaration on line 7.
-
-| Field | Text | Line and column |
-| --- | --- | --- |
-| `OwnedType.instance` | `Announcements` | 6:66 |
-| `OwnedType.member` | `Post` | 6:80 |
-| `Instance.concept` | `Posting` | 7:3 |
-| `Instance.name` | `Announcements` | 7:14 |
+indentation.
 
 In the picture, blue lines connect each name to the field that keeps it.
-Follow the gray arrows from `Announcements` to its declaration and then
-to the Posting schema. There `Posts` names the set and `Post` names its
-member type. The reader takes `OwnedType.set` from the schema, so this
-string has no position in the app file.
+The gray arrows number the checker's lookups. Lookup 1 matches
+`Announcements` from line 6 to the name of `instances[3]` on line 7.
+Lookup 2 follows that instance's concept, `Posting`, to its schema.
+Lookup 3 matches `Post` to the member type in that schema. The dashed
+arrow copies the set name `Posts` into `OwnedType.set`. This string has
+no position in the app file.
 
-![Announcements at 6:66 and Post at 6:80 fill the instance and member fields of an OwnedType. Posting at 7:3 and Announcements at 7:14 fill the concept and name fields of an Instance. The instance field refers to the Instance's name, the concept field refers to the Posting schema, and the set field refers to its set Posts, without a position.](images/names-and-positions.svg)
+![Lines 6 and 7 of Blog above two records. In instances[2].bindings[1].types[1], an OwnedType, instance holds Announcements at 6:66 and member holds Post at 6:80. In instances[3], an Instance, concept holds Posting at 7:3 and name holds Announcements at 7:14. Lookup 1 matches the OwnedType's instance to the Instance's name. Lookup 2 follows the Instance's concept to the Posting schema, which has the set Posts with member type Post. Lookup 3 matches the OwnedType's member to that member type. A dashed arrow copies Posts from the schema into OwnedType.set, which has no position.](images/names-and-positions.svg)
 
 ## Which errors appear together?
 
 The reader reports independent errors in source order, even on the
-same line. In *Missing bindings*, this line replaces line 6.
+same line. In *Two bad bindings*, replace line 6 with this line.
+
+```text
+  Flagging [Reporter = Accounting.Name, Target = Absent.Post]
+```
+
+The reader reports `NotOwnedType` at 6:35 because `Name` is a value
+type. It still checks `Target` and reports `UnknownInstance` at 6:50
+because Blog declares no instance named `Absent`.
+
+```text
+6:35: error: `Accounting.Name` does not name a member type that `Accounting` owns.
+  Use the member type of a top-level set the instance owns, as in `Posting.Post`.
+6:50: error: There is no instance named `Absent` in this application.
+  Use a name from the `concepts` section, using its `as` name if it has one.
+```
+
+Two errors can also share a position. In *Missing bindings*, this line
+replaces line 6.
 
 ```text
   Flagging

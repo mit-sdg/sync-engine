@@ -1,17 +1,15 @@
 # app
 
-A *concept* is a part of an application with its own data and operations.
-An *instance* is one use of a concept with its own state.
+A concept is a part of an application with its own data and operations.
+An instance is one use of a concept with its own state.
 A [`.app` file](../../notes/compositions/01-application-file.md) lists
-the instances and says which types they share. The Rust function
-`app::read` checks the names in the file and rejects shared types that
-the named instances don't own.
+the instances and the types they supply. The Rust function `app::read`
+checks the names and types in that file.
 
 ## Blog
 
-In this shorter version of the [Blog example](../../fixtures/apps/examples/Blog.app),
-users can flag posts and announcements. Line numbers start at 1 with
-`app Blog` and count the blank line as line 2.
+In Blog, users can flag posts and announcements. This seven-line file
+is the input for the examples below. Count the blank line as line 2.
 
 ```text
 app Blog
@@ -23,39 +21,47 @@ concepts
   Posting as Announcements [Author = Accounting.User]
 ```
 
-Each indented line declares one instance, including any assignments in
-brackets. Blog uses [Posting](../../fixtures/concepts/examples/Posting.concept)
-twice. Line 5 keeps the name `Posting`. On line 7, `as` names the second
-instance `Announcements`. Each instance owns a separate set called `Posts`.
+Each indented line declares an instance. A parameter names a type the
+app supplies to a concept. A binding fills a parameter with one or more
+types. For example, [Posting](../../fixtures/concepts/examples/Posting.concept)
+declares the parameter `Author` in its header, `concept Posting [Author]`.
+The binding on line 5 fills `Author` with `Accounting.User`.
 
-A *parameter* names a type the app supplies to a concept. The concept
-declares its parameters in its header, as in `concept Posting [Author]`.
-A *binding* fills a parameter with one or more types.
+Before the dot, [Accounting](../../fixtures/concepts/examples/Accounting.concept)
+names the instance that supplies the type. It owns the set `Users`.
+After the dot, `User` names the member type, the type of one member of
+a set or sequence. Each post's author must be a user.
 
-Each type in a binding pairs an instance name with a *member type*,
-the type of one member of a set or sequence.
-[Accounting](../../fixtures/concepts/examples/Accounting.concept)
-on line 4 owns the set `Users`. Its member type is `User`, so line 5
-binds `Author` to `Accounting.User`. Each post's author must be a user.
+The [concept reader](../concept/README.md) (`concept::read`) checks each
+`.concept` file and records its data and operations in a schema. For
+`a set of Users`, it drops the final `s` to get `User`. An
+[explicit singular](../../notes/ssf/reference.md#names) in parentheses
+takes precedence and is required when the name has no final `s`.
+The app reader looks up the member type in the schema.
+
+Blog uses Posting twice. Line 5 keeps the name `Posting`. On line 7,
+`as` names the second instance `Announcements`. Each owns a separate set
+called `Posts` with member type `Post`.
 
 [Flagging](../../fixtures/concepts/examples/Flagging.concept) declares
-`concept Flagging [Reporter, Target]` and owns the set `Flags`. On line 6,
-each flag has a user as its reporter. The word `or` lets its target be
-one post from either instance of Posting.
+`concept Flagging [Reporter, Target]` and owns the set `Flags` with member
+type `Flag`. On line 6, `Reporter` takes the same user type as `Author`.
+The word `or` lets each flag target one post from either instance of
+Posting. The reader collects all instance names before checking bindings,
+so line 6 can use `Announcements.Post` before line 7 declares `Announcements`.
 
 The picture shows which instances share users and which own posts.
-Each gray dot represents a set member. Each arrow runs from a parameter
-to a set whose members can fill it. The arrow from `Reporter` runs
-across the top to `Users`.
+Each set holds a box for its member type. Each arrow runs from a
+parameter to the member type that fills it. The arrow from `Reporter`
+runs across the top to `User`.
 
-![Blog's four instances. The Author parameters of Posting and Announcements and the Reporter parameter of Flagging point to the Users of Accounting. Target splits at or into one arrow to the Posts of Posting and one to the Posts of Announcements.](docs/images/blog-instances.svg)
+![Blog's four instances. Accounting owns the set Users with member type User. Posting and Announcements each own a set Posts with member type Post. Flagging owns the set Flags with member type Flag. The Author parameters of Posting and Announcements and the Reporter parameter of Flagging point to User. Target splits at or into one arrow to the Post of Posting and one to the Post of Announcements.](docs/images/blog-instances.svg)
 
 ## What the reader returns
 
-[`concept::read`](../concept/README.md) checks one `.concept` file and
-returns its *schema* in `reading.schema` if it recognizes the header.
-The schema describes the concept's data and operations. Fix any errors
-before using the schema because it can be incomplete.
+`concept::read` returns the schema in `reading.schema` if it recognizes
+the header. Fix any errors before using the schema because it can be
+incomplete.
 
 Pass the `.app` text and a map of checked schemas to `app::read`.
 Use `schema.concept` as the key in a
@@ -63,7 +69,7 @@ Use `schema.concept` as the key in a
 Both Posting instances use the same key, so Blog needs three schemas
 for four instances. The app reader does no file I/O.
 
-`app::read` returns an `app::Reading`. A *diagnostic* describes a problem
+`app::read` returns an `app::Reading`. A diagnostic describes a problem
 and gives its position. The app reader reports only errors. The concept
 reader can also report warnings.
 
@@ -75,8 +81,8 @@ reader can also report warnings.
 
 Each `Name` stores its spelling in `text` and its position in `at`.
 A `Binding` holds the parameter name and one `OwnedType` per member
-type. The reader looks up the set name in the schema and stores it
-in `OwnedType.set`. For `Accounting.User` that field holds `Users`.
+type. The reader copies the name of the set or sequence from the schema
+into `OwnedType.set`. For `Accounting.User` that field holds `Users`.
 
 ## Checking Blog
 
@@ -84,13 +90,12 @@ The [workspace](../../README.md) requires Rust 1.100 and a C compiler.
 The `pest` parser uses native code to check the remaining stack space.
 
 1. Create the directory `crates/app/examples` in this workspace.
-2. Save [Blog](#blog) as `crates/app/examples/Blog.app`.
+2. Copy the [seven lines under Blog](#blog) into `crates/app/examples/Blog.app`.
 3. Put this program in `crates/app/examples/read_blog.rs`.
 
-If a concept file has errors or warnings, this program prints them
-and returns from `main` before checking Blog. For Blog it prints either
-the app errors or the bindings. The program exits with status 0 even
-when it reports errors.
+If a concept file has errors or warnings, the program prints them
+and returns from `main` before checking Blog. Otherwise it prints the
+app errors or the bindings. It exits with status 0 even on errors.
 
 ```rust
 use std::collections::HashMap;
@@ -148,9 +153,8 @@ Announcements.Author
 
 ### A set name in a binding
 
-The italic labels in these docs name variants of [Blog](#blog).
-They need not match the [test fixture names](../../fixtures/apps/bad/).
-For *Set name as target*, replace line 6 of `Blog.app` with this line.
+For the *Set name as target* variant, replace line 6 of the seven-line
+`Blog.app` with this line.
 
 ```text
   Flagging [Reporter = Accounting.User, Target = Posting.Post or Announcements.Posts]
@@ -167,12 +171,14 @@ the first letter of `Posts` in `Announcements.Posts`.
 ```
 
 Change `Announcements.Posts` back to `Announcements.Post` to supply
-the member type.
+the member type. The hint mentions a top-level set. The reader also
+accepts the member type of a sequence the instance owns directly under
+`state`, as in [*Ordered posts*](docs/how-it-reads.md#which-types-can-fill-a-parameter).
 
 ## How the build uses the checked app
 
 You only need `concept` and `app` to check Blog. When you generate Rust,
-the [code generator](../codegen/README.md) also checks *compositions*,
+the [code generator](../codegen/README.md) also checks compositions,
 which describe how instances work together. It passes the compositions,
 checked app and schemas to [`composition::check`](../composition/README.md)
 to check calls to the instances.
@@ -181,6 +187,9 @@ to check calls to the instances.
 
 [How the app reader checks bindings](docs/how-it-reads.md) explains how
 the reader resolves names and which errors it reports together.
+
+The [ten-line Blog fixture](../../fixtures/apps/examples/Blog.app) also
+needs schemas for Publishing, Sessioning and Categorizing.
 
 ## Development
 
