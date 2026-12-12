@@ -220,13 +220,20 @@ stores the last trace and maximum committed time (`committed_now`).
 Both kinds of checkpoint contain the complete state with counters,
 current rows, singleton presence and seq orders.
 
-The snapshot payload at byte 440 in `snap-1` omits `time`. The reader
-uses zero for a missing snapshot time. The `Example.Flag` entry has
-no `value` because the flag is absent.
+In `snap-1`, the snapshot frame starts at byte 440, the offset in a
+[checksum warning](docs/how-it-recovers.md#what-if-the-snapshot-is-damaged).
+The binary prefix occupies bytes 440–467. The JSON payload below
+occupies bytes 468–696. It omits `time`, so the reader uses zero.
 
 ```json
 {"trace":0,"state":[{"block":"Example.Items","counter":1},{"block":"Example.Items","id":"Example.Items~1","value":{"name":"first"}},{"block":"Example.Items","order":["Example.Items~1"]},{"block":"Example.Flag","singleton":true}]}
 ```
+
+In a change, `"singleton":true` identifies the target. The entry for
+`Example.Flag` omits `value` because the flag is absent. At sequence 2
+the checkpoint uses `"value":null` for the present flag because it has
+no fields. In the [`dump` command's `state` object](docs/reference.md#dump),
+`singleton` reports presence.
 
 Every change has a string `block` and exactly one of these targets.
 

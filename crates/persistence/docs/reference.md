@@ -20,6 +20,23 @@ and commit in the [example directory](../tests/fixtures/transition/).
 
 ## `open` and `open_with_snapshots`
 
+Both functions return a boxed `Journal`, the [engine's interface](../../engine/src/persistence.rs)
+for saving and loading commits. Use `OpenMode` to choose whether the
+journal can create a store. A failed open returns a [`JournalError`](#errors).
+
+With `open`, `app.checkpoint()` takes a snapshot of the live store.
+With `open_with_snapshots`, a background thread (the *checkpointer*)
+replays the journal through the requested sequence. It calls your
+`rebuild` function with a separate copy of the state from replay
+([`LoadedState`](#loadedstate)). The writer can keep changing the live store.
+
+Check the replayed data and return the complete state as a `Snapshot`
+or report a `LoadError`. The [Tasks callback](../../../example-apps/tasks/src/lib.rs)
+uses `Store::snapshot_from_loaded` to decode rows and check rules such
+as unique keys in a separate store. The [handoff example](#reproduce-the-snapshot-handoff)
+shows a callback that copies stored values. Use `segment_bytes` to set
+the [size threshold for automatic snapshots](#automatic-builds-and-shutdown).
+
 ```rust
 pub fn open(
     directory: impl AsRef<Path>,
@@ -34,12 +51,9 @@ pub fn open_with_snapshots(
 ) -> Result<Box<dyn Journal + Send>, JournalError>
 ```
 
-Both functions return a boxed `Journal`, the [engine's interface](../../engine/src/persistence.rs)
-for saving and loading commits. The writer resolves the directory,
-opens or creates `LOCK` and tries to lock it exclusively without
-waiting. It syncs the parent directory, if any, and the directory
-itself. A failed open returns a [`JournalError`](#errors). Dropping
-the journal releases the lock.
+The writer resolves the directory, opens or creates `LOCK` and tries
+to lock it exclusively without waiting. It syncs the parent directory,
+if any, and the directory itself. Dropping the journal releases the lock.
 
 Opening does not replay records. At startup the engine calls
 [`Journal::load_state`](#read_state-and-journalload_state) once, or
@@ -58,14 +72,6 @@ Pass the journal to the generated `App::start` in
 For a new store, the first sync publishes `log-1` with the creation
 record. See [Tasks startup](../README.md#use-the-journal-in-an-app) for an app
 that also supplies migration steps.
-
-With `open`, `app.checkpoint()` takes a snapshot of the live store.
-`open_with_snapshots` starts one background thread, the checkpointer.
-It calls `rebuild` with the replay result (`LoadedState`). Return the
-complete state as a `Snapshot` or report a `LoadError`. The
-[Tasks callback](../../../example-apps/tasks/src/lib.rs) calls
-`Store::snapshot_from_loaded` to check the data in a separate store.
-See [snapshot scheduling](#snapshot-scheduling) for `segment_bytes`.
 
 ## `read_state` and `Journal::load_state`
 
@@ -225,9 +231,17 @@ The table shows which appends can share a sync.
 
 `JournalError::Encoding` during append leaves the journal writable and
 the sequence available. Stop writing on any other append error or a
-failed sync. Publication can fail after a rename. Drop the journal,
-reopen with `OpenMode::Existing` and load the store to find the last
-surviving commit before deciding whether to retry.
+failed sync. Publication can fail after the rename, so the commit
+may survive.
+
+1. Drop the journal to release the lock.
+2. Reopen the directory with `OpenMode::Existing`. If the directory
+   is missing, `open` returns `JournalError::MissingStore`.
+3. Call `load_state()`. If the first sync failed before the rename,
+   the directory can exist without a published `log-1`. The call
+   then returns `LoadError::Journal(JournalError::MissingStore { … })`.
+4. On a successful load, compare `last_sequence` with the sequence
+   you tried to write before deciding whether to retry.
 
 ## Snapshot scheduling
 
@@ -287,23 +301,27 @@ without finishing can discard pending builds.
 ### Background snapshot failures
 
 Both `Journal::maintain` and `Journal::finish` return
-`Result<JournalMaintenance, LoadError>`. The enum has two variants.
+`Result<JournalMaintenance, LoadError>`. On success, the
+`JournalMaintenance` variant tells the engine what to do.
 
-- `Ok(JournalMaintenance::Continue)` requires no action from the app.
+- `Ok(JournalMaintenance::Continue)` requires no action. A build
+  can still be running when `maintain` returns.
 - `Ok(JournalMaintenance::RepairSnapshot)` asks the engine to call
   `app.checkpoint()` to replace damaged history from live durable state.
+  Successful repair removes the older checkpoints and logs. Failed
+  repair stops the app.
 
-If either method returns a `LoadError`, the engine stops the app. The
-table distinguishes errors that stop the app from those the writer
-can repair or the checkpointer can retry.
+On `Err(error)`, the engine stops the app. The table separates the
+result the caller sees from the diagnostics the checkpointer writes
+to standard error.
 
-| Failure | Effect |
-| --- | --- |
-| I/O or corruption error scanning closed files, or replay ends short | Return `RepairSnapshot`. Successful repair removes the older checkpoints and logs. Failed repair stops the app. |
-| Replay metadata disagrees with the target, state checks fail or `rebuild` returns an error | Return `Err(error)` with the `LoadError`. The engine stops the app. |
-| Snapshot encoding fails | Report the last checkpoint and a lower bound on retained log bytes. Suspend automatic builds. An explicit request can retry. |
-| Snapshot write or publication fails | Report the failure and keep the log. A later rollover can try again. |
-| Removing old files fails after publication | Report the retention error. The new snapshot remains published. |
+| Failure | Result | What the checkpointer does |
+| --- | --- | --- |
+| I/O or corruption error scanning closed files, or replay ends short | `Ok(JournalMaintenance::RepairSnapshot)` | Reports the replay failure and requests repair. |
+| Replay metadata disagrees with the target, state checks fail or `rebuild` returns an error | `Err(error)` | Sends the `LoadError` to the writer. |
+| Snapshot encoding fails | `Ok(JournalMaintenance::Continue)` | Reports the last checkpoint sequence and a lower bound on retained log bytes. Suspends automatic builds until an explicit request. |
+| Snapshot write or publication fails | `Ok(JournalMaintenance::Continue)` | Reports the failure and keeps the log. A later rollover can try again. |
+| Removing old files fails after publication | `Ok(JournalMaintenance::Continue)` | Reports the retention error. The new snapshot remains published. |
 
 ### Reproduce the snapshot handoff
 
@@ -409,9 +427,18 @@ cargo run -q --manifest-path "$demo/handoff/Cargo.toml" -- "$demo/store"
 (cd "$demo/store" && ls -1 log-* snap-*)
 ```
 
-The journal reports the store path and snapshot timings on standard
-error. The listing shows the three numbered files after retention.
-Records 4 and 5 are in `log-4`.
+The journal writes these lines to standard error. The temporary
+directory and timings vary. Here `…` stands for the parent of the
+temporary directory. The lag is two sequences because the writer
+synced through 5 while the checkpointer built `snap-3`.
+
+```text
+loaded the store at …/tmp.c9NyAArbYS/store through sequence 3
+snapshot saved at sequence 3, build 28.022 ms, rollover 13.822 ms, lag 2 sequences
+```
+
+Only `ls` writes to standard output. It lists the three numbered files
+after retention. Records 4 and 5 are in `log-4`.
 
 ```text
 log-2
@@ -493,9 +520,19 @@ status 1.
 
 ### `verify`
 
-`verify` replays through the last recoverable sequence. It checks
-counters, required singletons and seq orders. At startup the app checks
-typed values and promises such as unique keys.
+`verify` decodes retained records through the last recoverable sequence.
+It restores the newest usable snapshot and applies only later changes.
+Without a usable snapshot it [starts with the retained log](how-it-recovers.md#what-if-the-snapshot-is-damaged).
+
+In the example, `verify` compares the schema in `log-1` and the
+[trace number](how-it-recovers.md#what-goes-into-the-journal) in record 1
+with `snap-1`. It prints record 1's order edit without
+applying it. Record 2 replaces the snapshot state. Replay applies
+both edits in record 3.
+
+`verify` checks counters, required singletons and seq orders in the
+recovered state. At startup the app checks typed values and promises
+such as unique keys.
 
 `--expect N` requires a last sequence of at least N. A later
 checkpoint can satisfy the check after retention removes record N.
@@ -519,9 +556,17 @@ From the workspace root, inspect the store before the note exists.
 cargo run -q -p persistence -- dump crates/persistence/tests/fixtures/transition --until 1
 ```
 
-The flag is absent (`"singleton":false`). The schema at 1 has no
-`Example.Note`. The outer `orderEdits` lists records by sequence.
-Inside each record, `orderEdits` groups the edits by block.
+In the `state` object, `singleton` reports presence. The flag is absent
+at sequence 1, so `dump` shows `"singleton":false`.
+
+In a [change or checkpoint entry](../FORMAT.md#changes-and-row-layouts),
+`"singleton":true` identifies the target. The entry in `snap-1` omits
+`value` because the flag is absent. A present flag needs a `value`,
+which is `null` because the flag has no fields.
+
+The schema at 1 has no `Example.Note`. The outer `orderEdits` lists
+records by sequence. Inside each record, `orderEdits` groups the
+edits by block.
 
 ```json
 {"sequence":1,"state":{"Example.Items":{"counter":1,"rows":{"Example.Items~1":{"name":"first"}},"order":["Example.Items~1"]},"Example.Flag":{"singleton":false}},"orderEdits":[{"sequence":1,"orderEdits":[{"block":"Example.Items","edits":[{"id":"Example.Items~1","append":true}]}]}]}

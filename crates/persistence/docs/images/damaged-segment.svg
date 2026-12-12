@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="372" viewBox="0 0 860 372" role="img" aria-labelledby="title desc">
+  <title id="title">Two copies of log-2 with a damaged record 3 and an intact record 4</title>
+  <desc id="desc">Both copies of log-2 hold the header from byte 0, record 2 from byte 581, record 3 from byte 952 and record 4 from byte 1268, and end at byte 1392. Record 3 fails its checksum. In both copies the search starts at byte 953 and finds record 4. In the first copy record 4 was synced through 2, so writable recovery cuts the file at byte 952 and drops records 3 and 4 together. In the second copy record 4 was synced through 3, which shows that a sync covered record 3, so recovery refuses the store and cuts nothing.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .text { fill: #1f2328 }
+    .muted { fill: #59636e }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .found { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .bad { fill: #ffffff; stroke: #bc4c00; stroke-width: 1.5 }
+    .bad-gone { fill: none; stroke: #bc4c00; stroke-width: 1.5; stroke-dasharray: 4 3 }
+    .gone { fill: none; stroke: #8c959f; stroke-dasharray: 4 3 }
+    .damage { fill: #bc4c00 }
+    .rule { stroke: #d1d9e0 }
+    .bound { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 2 4 }
+    .bracket { fill: none; stroke: #8c959f }
+    .cut { fill: none; stroke: #1f2328; stroke-width: 2.5 }
+    .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .dot, .accent { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label { fill: #9198a1 }
+      .text { fill: #e6edf3 }
+      .muted { fill: #9198a1 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .found { fill: #0d1117; stroke: #4493f8 }
+      .bad { fill: #0d1117; stroke: #f0883e }
+      .bad-gone { stroke: #f0883e }
+      .gone { stroke: #656c76 }
+      .damage { fill: #f0883e }
+      .rule { stroke: #3d444d }
+      .bound { stroke: #9198a1 }
+      .bracket { stroke: #9198a1 }
+      .cut { stroke: #e6edf3 }
+      .link { stroke: #4493f8 }
+      .dot, .accent { fill: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="371" rx="6"/>
+
+  <!-- Byte offsets shared by both copies. -->
+  <g class="code muted">
+    <text x="160" y="36">0</text>
+    <text x="340.5" y="36" text-anchor="middle">581</text>
+    <text x="510.5" y="36" text-anchor="middle">952</text>
+    <text x="690.5" y="36" text-anchor="middle">1268</text>
+    <text x="836" y="36" text-anchor="end">1392</text>
+  </g>
+  <path class="bound" d="M510.5 44V242M690.5 44V164M690.5 188V242"/>
+
+  <!-- First copy: record 4 synced through 2. -->
+  <text class="label text" x="24" y="113">cut at 952</text>
+  <text class="label" x="24" y="133">on writable load</text>
+
+  <text class="label accent" x="520" y="66">search from 953</text>
+  <path class="link" d="M512 76.5H728.5V84"/>
+  <path class="dot" d="M728.5 91L724 83H733Z"/>
+
+  <rect class="card" x="160.5" y="92.5" width="180" height="52" rx="4"/>
+  <text class="label text" x="250.5" y="123" text-anchor="middle">header</text>
+  <rect class="card" x="340.5" y="92.5" width="170" height="52"/>
+  <text y="123"><tspan class="code" x="372">2</tspan><tspan class="label text" x="390">checkpoint</tspan></text>
+  <rect class="bad-gone" x="510.5" y="92.5" width="180" height="52"/>
+  <text class="code muted" x="600.5" y="114" text-anchor="middle">3</text>
+  <text class="label damage" x="600.5" y="134" text-anchor="middle">bad checksum</text>
+  <rect class="gone" x="690.5" y="92.5" width="145" height="52" rx="4"/>
+  <text class="code muted" x="763" y="114" text-anchor="middle">4</text>
+  <text class="label" x="763" y="134" text-anchor="middle">synced 2</text>
+
+  <path class="cut" d="M510.5 84V153"/>
+
+  <path class="bracket" d="M161 156.5V160.5H505V156.5M516 156.5V160.5H835V156.5"/>
+  <text class="label" x="333" y="180" text-anchor="middle">kept</text>
+  <text class="label" x="675.5" y="180" text-anchor="middle">dropped together</text>
+
+  <path class="rule" d="M24 206.5H836"/>
+
+  <!-- Second copy: record 4 synced through 3. -->
+  <text class="label text" x="24" y="263">refuse the store</text>
+  <text class="label" x="24" y="283">nothing cut</text>
+
+  <text class="label accent" x="520" y="226">search from 953</text>
+  <path class="link" d="M512 236.5H728.5V234"/>
+  <path class="dot" d="M728.5 241L724 233H733Z"/>
+
+  <rect class="card" x="160.5" y="242.5" width="180" height="52" rx="4"/>
+  <text class="label text" x="250.5" y="273" text-anchor="middle">header</text>
+  <rect class="card" x="340.5" y="242.5" width="170" height="52"/>
+  <text y="273"><tspan class="code" x="372">2</tspan><tspan class="label text" x="390">checkpoint</tspan></text>
+  <rect class="bad" x="510.5" y="242.5" width="180" height="52"/>
+  <text class="code" x="600.5" y="264" text-anchor="middle">3</text>
+  <text class="label damage" x="600.5" y="284" text-anchor="middle">bad checksum</text>
+  <rect class="found" x="690.5" y="242.5" width="145" height="52" rx="4"/>
+  <text class="code" x="763" y="264" text-anchor="middle">4</text>
+  <text class="label accent" x="763" y="284" text-anchor="middle">synced 3</text>
+
+  <!-- The synced-through sequence in record 4 points back at record 3. -->
+  <path class="link" d="M763 295V318.5H600.5V303"/>
+  <path class="dot" d="M600.5 296L596 304H605Z"/>
+  <text class="label accent" x="681.5" y="342" text-anchor="middle">a sync covered record 3</text>
+
+</svg>

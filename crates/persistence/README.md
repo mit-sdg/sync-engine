@@ -88,10 +88,18 @@ undeclared because the schema has no note yet.
 ![Startup reads snap-1, skips log-1 and reads log-2. Record 2 replaces the snapshot state with first, the flag present and the note added. Record 3 puts second before first.](docs/images/recovery-path.svg)
 
 To *publish* a file, the writer syncs a temporary file, renames it into
-place and syncs the directory. It publishes the next segment before
-the snapshot. If `snap-1` exists, the writer must already have
-published `log-2`, even if it had only a header at the time. The
-journal can therefore detect a missing `log-2`.
+place and syncs the directory. The writer can publish two versions of
+`log-2` at the same path.
+
+1. Before publishing `snap-1`, the writer closes `log-1` by publishing
+   `log-2` with just the old schema's header.
+2. When the schema changes at the next startup, the writer replaces
+   `log-2`. It publishes the new header and record 2 together.
+
+When the journal finds `snap-1`, it checks for `log-2` by name.
+A file with only the new header passes that check. The new schema
+requires record 2, so the journal rejects the file when it reaches
+the end just after the header.
 
 ## Check an incomplete copy
 
@@ -128,9 +136,13 @@ cp "$fixture/log-2" .
 cargo run -q --manifest-path "$root/Cargo.toml" -p persistence -- verify . --expect 3
 ```
 
-On success, `verify` prints the last recoverable sequence. It checks
-all retained records, including record 1 in `log-1`, and prints those
-with order edits or a transition checkpoint. The command groups each
+On the complete copy, `verify` decodes all three records. It prints
+record 1's order edit without applying it because `snap-1` already
+supplies the state at 1. Record 2 replaces that state and replay
+applies both edits in record 3.
+
+`verify` prints the last recoverable sequence and one line per record
+with order edits or a transition checkpoint. It groups each
 record's `edits` by `block` under `orderEdits`. In the checkpoint,
 `counter` gives the last number allocated and `order` lists the items
 by identity. The flag is present with `"value":null` because it has no
@@ -206,7 +218,13 @@ Start Tasks and take a snapshot in a new store.
 cargo run -q --manifest-path "$demo/start-app/Cargo.toml" -- "$demo/store"
 ```
 
-The journal reports the new store's absolute path on standard error.
+The journal prints the new store's absolute path on standard error.
+The temporary directory varies. Here `…` stands for its parent.
+
+```text
+created a new store at …/tmp.eZ5IzRgR8H/store
+```
+
 The program prints this line on standard output.
 
 ```text

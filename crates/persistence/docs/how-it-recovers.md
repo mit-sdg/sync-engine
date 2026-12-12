@@ -31,16 +31,29 @@ checks that the seq contains each row exactly once.
 
 ### What else can survive a restart?
 
-An `after` reaction runs in a separate flow. The journal saves each
-queued invocation (a *pending run*) so the app can resume work after
-a crash. On success the engine commits the reaction's changes and
-removes the pending run in one record. If a crash interrupts that
-write, the app recovers either the pending run or its effects.
+In the *ClearFlag* variant, the app clears the flag after adding an
+item. The `add` request calls an action to append `second`. When that
+action succeeds, the engine queues `ClearFlag`, an
+[`after` reaction](../../../notes/compositions/02-language.md#after-commit)
+that runs in a separate flow. The queued invocation is a *pending run*.
 
-The engine rolls back a flow that ends in a refusal (an action
-declines its input) or a fault (execution fails). A request can also
-specify that it keeps changes when it returns a particular error.
-Replay applies those changes as it does for a successful answer.
+Suppose the next action declines to move `second` before `first`.
+The action returns a *refusal* named `OrderLocked`. The engine rolls
+back the action's writes. Two ways of ending the request give the
+client the same error code.
+
+- Without a handler, the request fails with `OrderLocked`. The engine
+  rolls back the append and the pending run. Only `first` remains.
+- With `on OrderLocked: commit error OrderLocked`, the `add` flow
+  commits the append and the pending run together if the commit
+  checks pass. The list now reads `first`, then `second`.
+
+An execution fault rolls back the whole flow in either case.
+
+Suppose the journal has synced the `add` commit. On success the
+`ClearFlag` flow clears the flag and removes the pending run in one
+record. If a crash interrupts that write, the app recovers either
+the pending run or the cleared flag with no pending run.
 
 ## When can the app answer?
 
@@ -56,7 +69,8 @@ until its data can survive a crash.
 - The *durable sequence* reaches 3 when the sync succeeds.
 
 Each reply has a *watermark*, the sequence the server must sync
-through before sending it. The reader takes a read lock, which
+through before sending it. In the original list, the writer takes
+3 as the watermark for `add`. The reader takes a read lock, which
 allows other readers and prevents writes to the app during the flow.
 Just before running the flow, the reader copies the committed sequence
 into its watermark.
@@ -123,11 +137,14 @@ byte 952, sequence 3.
 ### What if the snapshot is damaged?
 
 A checksum lets the journal detect changes to the bytes in a record
-or snapshot. If `snap-1` fails its checksum, the journal scans the
-retained log from `log-1`. Damage to the creation record there stops
-the scan before record 2. If no snapshot is usable and the retained log
-starts at `log-2`, the journal can start with the transition checkpoint
-in record 2.
+or snapshot. If `snap-1` fails its checksum and no other snapshot is
+available, the journal starts at the earliest retained segment.
+It stops at a damaged required record even if a later checkpoint exists.
+
+In a copy that still has `log-1`, damage to the creation record
+stops the scan before record 2. In a copy made after the journal
+removed `log-1`, the first segment is `log-2`. Its first record is a
+transition checkpoint, so it supplies the complete state at 2.
 
 To try the damage cases, use Rust 1.100 and Python 3 on Unix. Start
 at the workspace root. Keep the same shell through the examples.
@@ -195,15 +212,24 @@ searches one byte at a time for [later frames](../FORMAT.md#damaged-log-suffix)
 with valid checksums.
 
 Suppose the app makes one more commit to clear the flag. In this
-extension of the three-record example, record 3 fails its checksum
-and record 4 survives in `log-2`. The table shows how the sync recorded
-in record 4 determines whether the journal can truncate the damaged
-log suffix.
+copy of `log-2`, the frame for record 3 starts at byte 952 and fails
+its checksum. The journal starts searching at byte 953 and finds
+the intact frame for record 4 at byte 1268.
+
+Replay cannot apply record 4 across the gap. The table shows how its
+synced-through sequence determines whether writable recovery can cut
+the file at byte 952.
 
 | Record 4 synced through | What the journal knows | Result |
 | --- | --- | --- |
 | 2 | Both records could belong to one interrupted batch. | Keep records through 2. Drop 3 and 4 together on writable load. |
 | 3 | A sync covered record 3 before the writer appended record 4. | Refuse to load the store. |
+
+The picture aligns the two copies at byte 952. In each, the search
+runs from byte 953 to record 4. Dashed outlines mark the records
+writable recovery drops.
+
+![Two copies of log-2 with a damaged record 3. When record 4 was synced through 2, recovery cuts at byte 952 and drops records 3 and 4 together. When record 4 was synced through 3, it shows that a sync covered record 3, so recovery refuses the store and cuts nothing.](images/damaged-segment.svg)
 
 Any later frame can supply this evidence. The crash model assumes
 that synced data stays intact. Without evidence of a later sync, damage
@@ -270,14 +296,6 @@ app commits two more changes in `log-4`. Record 4 clears the flag and
 record 5 sets it again. You can [run this handoff](reference.md#reproduce-the-snapshot-handoff)
 on a copy.
 
-The dotted line marks the snapshot target, the durable sequence when
-the writer requests the snapshot. The checkpointer reads the files in blue through 3.
-It reads `snap-1` first. Record 2 replaces the snapshot state. The
-writer appends to the file in orange. The lower half shows which
-files the journal keeps after the snapshot.
-
-![The checkpointer reads snap-1 and log-2 through record 3, then writes .snapshot-pending. The writer appends records 4 and 5 to log-4. After publication the journal keeps log-2, snap-3 and log-4.](images/snapshot-handoff.svg)
-
 To check that replay reached the requested commit, the checkpointer
 compares the sequence, store identity, schema, last trace and maximum
 committed time (`committed_now`) with the writer's values at 3. The app's
@@ -292,6 +310,15 @@ on restart. Its *retention* rule keeps the two newest checkpoints and
 enough log to replay from the older one. Here the older checkpoint is
 record 2, so the checkpointer keeps `log-2` and removes `snap-1` and
 `log-1`.
+
+The dotted line marks the snapshot target, the durable sequence when
+the writer requests the snapshot. Blue marks the files the checkpointer
+reads: `snap-1`, then `log-2` through record 3. It writes the snapshot
+to the temporary file. The writer appends to the file in orange. The
+lower half shows the files after retention. Dashed outlines mark the
+removed files.
+
+![The checkpointer reads snap-1 and log-2 through record 3, then writes the temporary file .snapshot-pending. The writer appends records 4 and 5 to log-4. After publication the journal keeps log-2, snap-3 and log-4 and removes log-1 and snap-1.](images/snapshot-handoff.svg)
 
 If the checkpointer encounters an I/O error reading a closed segment,
 the writer can replace the damaged history with a snapshot of the live
