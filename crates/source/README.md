@@ -1,14 +1,16 @@
 # source
 
 `source` is a Rust library for reading text one line at a time. It
-strips comments, measures indentation and locates words in the original
-text. It also formats *diagnostics*, errors or warnings that point to
-a line and column.
+strips comments and measures indentation. A *reader* parses one file
+format. To locate a word, the reader finds its byte offset in the
+trimmed line. The method `Line::position` converts that offset to a
+line and column in the original input.
 
-A *reader* parses one file format. The readers for
-[`.concept`](../concept/README.md), [`.app`](../app/README.md) and
-[`.composition`](../composition/README.md) use `source` for these tasks.
+The readers for [`.concept`](../concept/README.md), [`.app`](../app/README.md)
+and [`.composition`](../composition/README.md) use `source` to read lines
+and report *diagnostics*, errors or warnings at a line and column.
 Each reader decides which lines to check and what the messages say.
+`source` formats the diagnostics.
 
 ## Indentation in Campus
 
@@ -25,15 +27,14 @@ concepts
 
 The [`.app` format](../../notes/compositions/01-application-file.md)
 requires `concepts` at the left margin and each entry one level in.
-The *unit* is the indentation for one level. If the first indented
-line uses only spaces, `source` takes all its leading spaces as the
-unit. Line 4 sets the unit to two spaces. Line 5 has a deliberate
-error. It starts with three spaces.
+The *unit* is the indentation for one level. In Campus, the two
+spaces before `Café` on line 4 set the unit. Line 5 starts with
+three spaces, one too many.
 
 ## Measuring the lines
 
 The function `source::lines` returns a `Line` for each input line,
-including blanks. A `Line` is a small `Copy` view of the input.
+including blanks. A `Line` is a `Copy` view of the input.
 Its `text` field omits surrounding whitespace. The method
 `line.position(0)` locates the start of that text in the original line.
 
@@ -46,11 +47,17 @@ One `Indentation` value tracks the unit across lines. Its `measure`
 method returns an `Indent` with two fields, `depth` (the number of
 levels) and `problem` (an optional indentation problem).
 
-If the first indentation is invalid, for example a mix of tabs and
-spaces, `measure` asks a [fallback function](docs/lines.md#what-if-the-first-indentation-is-invalid)
+For blanks and lines that contain only a comment, `without_comment`
+returns an empty string. The program skips those lines before calling
+`measure`, so an indented comment before the `North` entry cannot set
+the unit.
+
+Line 4 is the first indented line the program passes to `measure`.
+If that first indentation consists of spaces, `measure` counts them
+all as one unit. If it mixes tabs and spaces, `measure` asks a
+[fallback function](docs/lines.md#what-if-the-first-indentation-is-invalid)
 for a unit (`IndentUnit`) to use on later lines. The program passes
-`|| None` to leave the unit undecided. Campus needs no fallback
-because line 4 sets the unit.
+`|| None` to leave the unit undecided in that case.
 
 ### Run the example
 

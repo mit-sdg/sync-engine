@@ -39,16 +39,22 @@ trims the space before `--`. It returns `Café as North` on line 4.
 This slice starts at the same byte as `line.text`, so `North` still
 starts at offset 9.
 
-On line 4, `line.position(3)` locates `é` in column 6. Offset 4 falls
-inside `é`, so `line.position(4)` returns column 34, just after
-the last character of the comment.
+The slice ends at byte offset 14, just before the space in column 16.
+The field `line.text` includes the comment and ends at offset 32.
+So `line.position(32)` gives column 34, just after the last character.
+
+If an offset falls inside a UTF-8 character or past the end of
+`line.text`, `position` uses the end of `line.text`. On line 4,
+`line.position(3)` locates `é` in column 6. Offset 4 falls inside
+`é`, so `line.position(4)` gives the same column as `line.position(32)`.
 
 The picture shows the two bytes of `é`. The orange 4 marks the second
-byte, and its line leads to column 34. The leading spaces have no
-offsets in `line.text`. The lower brackets show what `without_comment`
-keeps, the space it trims and the comment.
+byte, and its arrow leads to offset 32, the end of `line.text`, in
+column 34. The leading spaces have no offsets in `line.text`. The lower
+brackets show what `without_comment` keeps, the space it trims and the
+comment.
 
-![Line 4 of Campus. C starts at offset 0 in column 3, é at offset 3 in column 6 and North at offset 9 in column 11. Offset 4, the second byte of é, leads to column 34, after the last character. Line.text includes the comment. without_comment keeps Café as North and trims the space before the comment.](images/columns.svg)
+![Line 4 of Campus. C starts at offset 0 in column 3, é at offset 3 in column 6 and North at offset 9 in column 11. Offset 4, the second byte of é, leads to offset 32, the end of line.text, in column 34 after the last character. The field line.text includes the comment. without_comment keeps Café as North and trims the space in column 16 before the comment.](images/columns.svg)
 
 The [`.composition` reader](../../composition/src/layout.rs) passes
 `Strings::DoubleQuoted` to keep `--` inside double quotes. Inside
@@ -64,14 +70,17 @@ For prose such as the text of a concept's purpose, the reader uses
 The reader needs a depth to keep grouping lines after a mistake.
 The *unit* is the indentation for one level. An `Indentation` value
 tracks the unit across lines. Its `measure` method returns an `Indent`
-with a depth in levels and an optional problem.
+with two fields, `depth` in levels and an optional `problem`.
 
-If the first indented line uses only spaces, all its leading spaces
-count as one unit. If it uses only tabs, the unit is one tab. On that
-first line, three spaces give depth one and three tabs give depth three.
+The `.app` reader skips blanks and lines that contain only a comment.
+It checks the header and the `concepts` heading without calling
+`measure`. Line 4 is the first indented line it passes to `measure`.
+When that first indentation consists of spaces, all of them count
+as one unit. With tabs, the unit is one tab. On that first line,
+three spaces give depth one and three tabs give depth three.
 
-Line 4 sets the unit to two spaces. On line 5, `measure` counts one
-whole level and reports the extra space. When `measure` finds no
+With the two-space unit from line 4, `measure` counts one whole
+level on line 5 and reports the extra space. When `measure` finds no
 problem, the `.app` reader also checks the depth of the entry.
 
 Both checks use the `IndentationProblem` enum. Its `between` function
@@ -98,12 +107,12 @@ In a variant of Campus called *Four spaces*, replace line 5 with this line.
 Now `measure` returns depth two and no problem. The `.app` reader
 calls `between(2, 1)` and gets `Some(TooFar(1))`.
 
-The picture compares the two versions of line 5. It omits the header
-and blank line. The `.app` reader checks the heading on line 3
-separately, so the last two cells are blank. The reader skips `between`
-when `measure` reports a problem.
+The picture compares the two versions of line 5 against the two spaces
+on line 4. It shows the original indentation beside the text that
+`without_comment` returns, so line 4 omits `-- by the library`.
+The reader skips `between` when `measure` reports a problem.
 
-![On line 4, measure and between both return None. In Campus, line 5 has one level and one extra space, so measure returns depth 1 and Some(NotMultiple { spaces: 3, width: 2 }), and the reader skips between. In Four spaces, measure returns depth 2 and None, and between(2, 1) returns Some(TooFar(1)).](images/levels.svg)
+![On line 4, measure returns Indent { depth: 1, problem: None } and between(1, 1) returns None. On line 5 of Campus, measure returns Indent { depth: 1, problem: Some(NotMultiple { spaces: 3, width: 2 }) } and the reader skips between. On line 5 of Four spaces, measure returns Indent { depth: 2, problem: None } and between(2, 1) returns Some(TooFar(1)).](images/levels.svg)
 
 ## Who reports the mistake?
 
@@ -111,23 +120,38 @@ Each reader turns a problem into a *diagnostic*, an error or warning
 at a position. The reader supplies the type `Kind` in
 `source::Diagnostic<Kind>` to identify the problem. For `NotMultiple`
 on line 5 of Campus, the `.app` reader uses `app::Kind::OddIndentation`.
-It points to column 1 where the indentation starts. The first letter
-of `Café` is in column 4.
 
-This Rust snippet uses the `app` and `source` crates to construct and
-print the same diagnostic.
+The [README program](../README.md#run-the-example) prints `5:4` because
+`line.position(0)` locates the first letter of `Café`. The `.app` reader
+chooses `5:1` for the diagnostic because the indentation starts at
+the left margin.
 
-```rust
-let diagnostic = source::Diagnostic {
-    kind: app::Kind::OddIndentation,
-    severity: source::Severity::Error,
-    at: source::Position { line: 5, column: 1 },
-    message: "This line is indented by 3 spaces, which is not a whole number of levels.".into(),
-    hint: Some("This file uses 2 spaces per level.".into()),
-};
-println!("{diagnostic}");
+To print this diagnostic in the README's `crates/inspect-layout` project,
+add the following line under `[dependencies]` in `Cargo.toml` alongside
+`source`. Building `app` also requires a C compiler.
+
+```toml
+app = { path = "../app" }
 ```
 
+Create an `examples` directory in `crates/inspect-layout`. Save this
+program as `examples/diagnostic.rs`. It constructs the diagnostic
+without reading `src/Campus.app`, so you can keep the corrected file.
+
+```rust
+fn main() {
+    let diagnostic = source::Diagnostic {
+        kind: app::Kind::OddIndentation,
+        severity: source::Severity::Error,
+        at: source::Position { line: 5, column: 1 },
+        message: "This line is indented by 3 spaces, which is not a whole number of levels.".into(),
+        hint: Some("This file uses 2 spaces per level.".into()),
+    };
+    println!("{diagnostic}");
+}
+```
+
+Run `cargo run --quiet --example diagnostic` in `crates/inspect-layout`.
 The `Display` implementation in `source` prints the position, severity
 and message. It indents the optional hint by two spaces on a new line.
 
@@ -150,27 +174,43 @@ lines 4 and 5. Each dot represents a space and `⇥` a tab.
 
 When the unit is unknown and the indentation is invalid, `measure`
 calls a fallback function for an optional unit (`Option<IndentUnit>`).
-On line 4, `measure` returns depth one and `Some(Mixed)`.
-The fallback affects only later lines.
+On line 4, `measure` returns depth one and `Some(Mixed)` even if the
+fallback supplies a unit. Only later lines use that unit.
 
-- The `.app` reader passes `|| None`. Line 5 sets the unit to four
-  spaces and gets depth one. On line 6, `measure` reports `NotMultiple`.
-- A reader that looks ahead can pass `|| IndentUnit::guess(remaining)`,
-  where `remaining` iterates over lines 5 and 6. From four and two
-  spaces, `guess` infers a two-space unit. Now `measure` returns depth
-  two on line 5 and one on line 6.
+The `.app` reader passes `|| None`, so the four spaces on line 5 set
+the unit. The two spaces on line 6 fall short of one level. An indented
+line has a minimum depth of one, so `measure` returns depth one with
+`Some(NotMultiple { spaces: 2, width: 4 })`.
 
-The reader chooses which lines to pass to `guess`. The function skips
+A reader can look ahead while measuring line 4. Suppose `remaining`
+is the iterator from `source::lines` just after the reader takes line 4.
+The fallback `|| IndentUnit::guess(remaining.clone())` reads lines 5
+and 6 from a clone of the iterator. The original iterator still yields
+both lines for the reader to measure.
+
+The reader chooses which lines to pass to `guess`. The method skips
 unindented lines and invalid indentation. If the first usable line
 uses tabs, `guess` returns the tab unit. For spaces it takes the
 greatest common divisor of all the space counts, ignoring tab lines.
-Without a usable line it returns `None`.
+Without a usable line, `guess` returns `None`.
 
-At the left margin, `measure` returns depth zero without calling
-the fallback. A reader that expects indentation there can call
-`indentation.infer_unit(|| IndentUnit::guess(remaining))` before
-`measure` to set the unit from later lines. The method skips the
-function if the reader already has a unit.
+In *Mixed first entry*, `guess` infers a two-space unit from the four
+and two spaces on lines 5 and 6. With that unit, `measure` counts two
+levels on line 5 and one on line 6.
+
+The picture measures lines 4, 5 and 6 with each fallback. Line 4 gives
+the same result with both. With `|| None`, the unit stays unknown until
+line 5. With `guess`, the arrows show `guess` reading lines 5 and 6
+while `measure` handles line 4.
+
+![Mixed first entry. Line 4 indents with a tab and two spaces, line 5 with four spaces and line 6 with two. On line 4, measure returns depth 1 and Some(Mixed) with either fallback. With || None, the unit is None after line 4. Line 5 sets a four-space unit, with depth 1 and no problem. Line 6 has depth 1 and Some(NotMultiple { spaces: 2, width: 4 }). With IndentUnit::guess, arrows lead from lines 5 and 6 back to line 4, where the unit becomes two spaces. Line 5 then has depth 2 and line 6 depth 1, both with no problem.](images/fallback.svg)
+
+At the left margin, `measure` returns depth zero without calling the
+fallback. If the reader expects indentation there, it can call
+`indentation.infer_unit(|| IndentUnit::guess(remaining.clone()))`
+before `measure`. The current line still has depth zero. If `guess`
+finds a unit, `measure` uses it on later indented lines. When a unit
+is already known, `infer_unit` skips the call to `guess`.
 
 ### How does the reader estimate depth with a known unit?
 
@@ -196,9 +236,6 @@ unit is still unknown at the start of that line.
 - `source::lines` trims trailing whitespace before leading whitespace.
   On a whitespace-only line, nothing remains to count as indentation,
   so `line.position(0)` returns column 1.
-- For an offset inside a UTF-8 character or past the end of `line.text`,
-  `position` returns the column after the last character of `line.text`.
-  This includes any comment, even if the reader calls `without_comment`.
 
 ## Changing the crate
 

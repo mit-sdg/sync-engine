@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="456" viewBox="0 0 900 456" role="img" aria-labelledby="title desc">
+  <title id="title">Two fallbacks for the first entry of Mixed first entry</title>
+  <desc id="desc">Line 4 indents with a tab and two spaces, line 5 with four spaces and line 6 with two spaces. On line 4, measure returns depth 1 and Some(Mixed) with either fallback. With the fallback || None, the unit is still None after line 4; line 5 sets a four-space level, so measure returns depth 1 and None; on line 6, two spaces fall short of a level, so measure returns depth 1 and Some(NotMultiple { spaces: 2, width: 4 }). With IndentUnit::guess, arrows lead from the spaces on lines 5 and 6 back to line 4, where guess sets a two-space unit; measure then returns depth 2 and None on line 5 and depth 1 and None on line 6. Grey boxes mark levels, an orange box marks spaces that are not a whole level, dots mark spaces and an arrow to a bar marks a tab.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .cell { fill: #ffffff; stroke: #d1d9e0 }
+    .level { fill: #ffffff; stroke: #818b98; stroke-width: 1.5 }
+    .level-slip { fill: #ffffff; stroke: #bc4c00; stroke-width: 1.5 }
+    .value { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .name { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .dot { fill: #6e7781 }
+    .slip { fill: #bc4c00 }
+    .read { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .read-tip { fill: #0969da }
+    .rule { fill: none; stroke: #d1d9e0 }
+    .tab { fill: none; stroke: #1f2328; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .cell { fill: #0d1117; stroke: #3d444d }
+      .level { fill: #0d1117; stroke: #9198a1 }
+      .level-slip { fill: #0d1117; stroke: #f0883e }
+      .value, .name { fill: #e6edf3 }
+      .label { fill: #9198a1 }
+      .dot { fill: #9198a1 }
+      .slip { fill: #f0883e }
+      .read { stroke: #4493f8 }
+      .read-tip { fill: #4493f8 }
+      .rule { stroke: #3d444d }
+      .tab { stroke: #e6edf3 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="455" rx="6"/>
+
+  <!-- The written lines. -->
+  <text class="label" x="24" y="71">Mixed first entry</text>
+  <g class="label">
+    <text x="190" y="40">line 4</text>
+    <text x="350" y="40">line 5</text>
+    <text x="530" y="40">line 6</text>
+  </g>
+  <rect class="cell" x="190.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="212.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="234.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="350.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="372.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="394.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="416.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="530.5" y="52.5" width="22" height="28"/>
+  <rect class="cell" x="552.5" y="52.5" width="22" height="28"/>
+  <path class="tab" d="M195 66.5H207M203.5 63L207 66.5L203.5 70M209 62.5V70.5"/>
+  <g class="dot">
+    <circle cx="223.5" cy="66.5" r="2"/><circle cx="245.5" cy="66.5" r="2"/>
+    <circle cx="361.5" cy="66.5" r="2"/><circle cx="383.5" cy="66.5" r="2"/>
+    <circle cx="405.5" cy="66.5" r="2"/><circle cx="427.5" cy="66.5" r="2"/>
+    <circle cx="541.5" cy="66.5" r="2"/><circle cx="563.5" cy="66.5" r="2"/>
+  </g>
+
+  <!-- Line 4 measures the same with either fallback. -->
+  <g class="label" text-anchor="end">
+    <text x="170" y="110">depth</text>
+    <text x="170" y="134">problem</text>
+  </g>
+  <text class="value" x="190" y="110">1</text>
+  <text class="value slip" x="190" y="134">Some(Mixed)</text>
+
+  <path class="rule" d="M24 154.5H876"/>
+
+  <!-- || None: line 5 sets the unit. -->
+  <text class="name" x="24" y="191">|| None</text>
+  <text class="label" x="190" y="191">unit</text>
+  <text class="value" x="226" y="191">None</text>
+  <rect class="level" x="350" y="172" width="88" height="28" rx="4"/>
+  <rect class="level-slip" x="530" y="172" width="44" height="28" rx="4"/>
+  <g class="dot">
+    <circle cx="361.5" cy="186" r="2"/><circle cx="383.5" cy="186" r="2"/>
+    <circle cx="405.5" cy="186" r="2"/><circle cx="427.5" cy="186" r="2"/>
+    <circle class="slip" cx="541.5" cy="186" r="2"/><circle class="slip" cx="563.5" cy="186" r="2"/>
+  </g>
+  <g class="label" text-anchor="end">
+    <text x="170" y="226">depth</text>
+    <text x="170" y="250">problem</text>
+  </g>
+  <g class="value">
+    <text x="350" y="226">1</text>
+    <text x="350" y="250">None</text>
+    <text x="530" y="226">1</text>
+    <text class="slip" x="530" y="250">Some(NotMultiple { spaces: 2, width: 4 })</text>
+  </g>
+
+  <path class="rule" d="M24 270.5H876"/>
+
+  <!-- guess: lines 5 and 6 set the unit while line 4 is measured. -->
+  <text class="name" x="24" y="321">IndentUnit::guess</text>
+  <text class="label" x="190" y="321">unit</text>
+  <rect class="level" x="226" y="302" width="44" height="28" rx="4"/>
+  <rect class="level" x="350" y="302" width="44" height="28" rx="4"/>
+  <rect class="level" x="398" y="302" width="44" height="28" rx="4"/>
+  <rect class="level" x="530" y="302" width="44" height="28" rx="4"/>
+  <g class="dot">
+    <circle cx="237" cy="316" r="2"/><circle cx="259" cy="316" r="2"/>
+    <circle cx="361" cy="316" r="2"/><circle cx="383" cy="316" r="2"/>
+    <circle cx="409" cy="316" r="2"/><circle cx="431" cy="316" r="2"/>
+    <circle cx="541" cy="316" r="2"/><circle cx="563" cy="316" r="2"/>
+  </g>
+  <path class="read" d="M552 301V284H248V293"/>
+  <path class="read" d="M396 301V284"/>
+  <path class="read-tip" d="M243 292H253L248 299Z"/>
+  <g class="label" text-anchor="end">
+    <text x="170" y="354">depth</text>
+    <text x="170" y="378">problem</text>
+  </g>
+  <g class="value">
+    <text x="350" y="354">2</text>
+    <text x="350" y="378">None</text>
+    <text x="530" y="354">1</text>
+    <text x="530" y="378">None</text>
+  </g>
+
+  <!-- Key. -->
+  <path class="rule" d="M24 398.5H876"/>
+  <rect class="level" x="24" y="414" width="44" height="22" rx="4"/>
+  <circle class="dot" cx="35" cy="425" r="2"/><circle class="dot" cx="57" cy="425" r="2"/>
+  <text class="label" x="78" y="430">level</text>
+  <rect class="level-slip" x="138" y="414" width="44" height="22" rx="4"/>
+  <circle class="slip" cx="149" cy="425" r="2"/><circle class="slip" cx="171" cy="425" r="2"/>
+  <text class="label" x="192" y="430">not a whole level</text>
+  <circle class="dot" cx="330" cy="425" r="2"/>
+  <text class="label" x="341" y="430">space</text>
+  <rect class="cell" x="400.5" y="414.5" width="22" height="22"/>
+  <path class="tab" d="M405 425.5H417M413.5 422L417 425.5L413.5 429M419 421.5V429.5"/>
+  <text class="label" x="432" y="430">tab</text>
+</svg>
