@@ -1,185 +1,206 @@
 # transport-http
 
-`transport-http` serves an engine app's request registry over HTTP/1.1.
-Keep the app's `Contract` in its library and fill in deployment `Settings`
-in its server binary. This crate is early and unpublished.
+A Rust sync-engine app declares named requests with typed inputs and answers.
+`transport-http` serves the requests you choose over HTTP/1.1 and
+generates a TypeScript client for them. The server accepts JSON. The
+client checks each answer against the type the app declares.
 
-For a Blog instance with only the `/register` request started by `start_blog`, the server call looks like this:
+## Registering a user
 
-```rust,ignore
-use transport_http::{Contract, Settings, serve};
+[Tasks](../../example-apps/tasks/README.md) is a team task board.
+Its [`accounts.composition`](../../example-apps/tasks/app/compositions/accounts.composition)
+file describes how the app combines operations into requests. This
+request creates an account.
 
-let contract = Contract::new("/api").expose(["/register"]);
-serve(start_blog, contract, Settings::default(), std::future::pending())?;
+```text
+request register(username, password) at "/auth/register"
+  user = Authenticating.register(username, password)
+  answer (user)
 ```
 
-The startup function receives the flow time, seed, and OS entropy function.
-With this contract, `POST /api/register` with JSON `{"name":"ari"}` returns
-`200` and `{"user":"Accounting.Users~1"}` on a new Blog instance.
+The request name is `register`. Callers use its address, `/auth/register`.
+[`Authenticating`](../../example-apps/tasks/app/concepts/Authenticating.concept)
+is a *concept*, a part of the app with its own data and operations.
+Its state includes a set called `Users`. An *action* can change that
+data. Here `Authenticating.register` adds a user to `Users`. The answer
+has one field, `user`, which identifies the new user.
 
-To seed the app or run an admin operation, take the `WriterHandle` from
-`Settings::on_listening` and call `writer.run(|app, now, seed| ...)` after
-readiness. The call blocks for its result and uses the write queue. The callback starts
-at a durability barrier. Its after runs and their writes are durable before
-its result is returned.
-Use `writer.run_shared(|app, now, seed| ...)` for snapshots and other work
-that needs a durability barrier and can use shared app access. A full write
-queue returns `RunError::Full`. The writer drains
-`after` reactions before registering the parent reply, including reactions
-queued by those reactions. The reply waits for their durability, including
-when the parent returns a committed error. An after run that can neither
-finish nor record its failure fails the waiting reply and stops the server.
-A callback must finish without waiting on other writer work, including work
-submitted through HTTP or through another thread.
+The [Tasks build script](../../example-apps/tasks/build.rs) calls
+[codegen](../codegen/README.md) to generate Rust code for the app.
+The app exposes a *request registry* through the
+[`engine::Served`](../engine/src/serving.rs) trait. Its `requests()`
+method returns a Rust slice with one entry per request. Each entry
+holds the input and answer types, possible error codes and the request
+function that calls the [engine](../engine/README.md).
 
-Read-only requests run on a pool of threads under shared access.
-`Settings::reader_threads` defaults to the process's available cores minus
-one, with a minimum of one. `Settings::queue_size` applies independently
-to the read and write queues. A full queue returns HTTP 503.
+An *HTTP contract* selects addresses from the registry and gives them
+a common base path. [`tasks::http()`](../../example-apps/tasks/src/lib.rs)
+returns a `transport_http::Contract`. This excerpt shows just the base
+path and the registration address.
 
-With a journal, the writer syncs after a flow if no write is queued. A pending
-`after` run counts as a queued write. Under load it syncs when the batch reaches
-`Settings::commit_batch_writes` (64 by default) or its oldest write has
-waited for `Settings::commit_batch_age` (10 ms by default). The writer checks
-the age between flows. Replies wait until all writes they could have seen
-are durable, including reads and refused requests. The shutdown log reports
-journal writes, syncs, and mean writes per sync.
+```rust
+transport_http::Contract::new("/api").expose(["/auth/register"])
+```
 
-An explicit shutdown future or SIGINT/SIGTERM stops accepting connections,
-drains both queues and after runs, and syncs the final batch. If a sync fails
-or the writer stops unexpectedly, the listener closes. Writer-handle calls
-still waiting receive `RunError::Stopped`. The server returns an error
-after a short reply grace. A panicking connection task closes its connection
-and the server keeps serving. A server executable can call
-`install_panic_hook()` at startup to record panic locations and messages
-through the bounded logger. This replaces the process-wide panic hook.
-Use `report_fatal` for an exit diagnostic, then return an exit code.
-### Request exposure and drivers
+`transport_http::serve` runs the server with the full Tasks contract.
+`transport_http::client_ts` takes the same contract and returns TypeScript
+source. The repository includes the generated
+[`example-apps/tasks/client.ts`](../../example-apps/tasks/client.ts).
+A [snapshot test](../../example-apps/tasks/tests/client.rs) checks that
+it matches the generator's output.
 
-List public request addresses with `Contract::expose`. That list controls
-both routing and `client_ts`. An address without an HTTP route returns 404.
-Register each in-process driver in `Settings::drivers` with its addresses
-and the concept instances it watches.
-Startup requires one transport per request. Test harnesses can reserve
-unserved addresses in `Settings::test_only`.
+The picture shows how the server and client combine the base path and
+address so that a call to `/auth/register` reaches `POST /api/auth/register`.
 
-A driver samples `durable_sequence` before querying for work and passes it to
-`wait_past` with the next deadline from the app clock, if any. A commit wakes
-the driver once a change to a watched instance becomes durable. Requests and
-reports wait for queue space and a durable reply. Claim work with a request
-before starting an effect. At shutdown, check for `Stopping` and finish
-in-flight effects by their deadlines. `report` stays available until the
-drivers have joined or the shutdown deadline expires. The writer then drains and syncs. A blocked driver is detached at the deadline.
+![The Tasks contract has the base /api and exposes /auth/register. client_ts generates the path /api/auth/register, serve routes that path to register, and the client's POST to that path gets 200 with the user field.](docs/images/one-contract.svg)
 
-### Outcomes
+## Run the server and client
 
-When the server stops with a reply waiting, a request whose flow did not
-commit receives HTTP 500 `InternalError`. A request whose flow committed
-receives the same fault with `"committed": true` if its commit is durable.
-This includes a durable parent whose after runs could not finish. If its
-commit is still unsynced, the server closes the connection without an HTTP
-reply. The client reports a network error and the outcome is unknown.
-Check the outcome before retrying a write sent without a key.
+Use a Unix shell, Rust 1.100, a C compiler, curl and Bun. The parser
+that reads the app at build time uses native code to check stack space.
 
-Deploy behind a TLS-terminating proxy. Set
-`public_origin` to the browser-facing origin and list any additional
-frontend origins in `allowed_origins`.
+Run the commands from the workspace root in two terminals. Start with
+no other `TASKS_*` settings and a fresh server. This example keeps
+accounts in memory and uses a disposable password.
 
-Use `client_ts::<App>(&contract)` to generate `client.ts` from the same
-contract. In TypeScript, `createClient()` uses the page's origin and sends
-same-origin credentials by default. Pass `baseUrl` for a different server
-origin or proxy prefix, and `credentials: "include"` for cross-origin
-cookies. Call a request with `client.call(address, input, signal?, requestKey?)` or
-`client.requests[address](input, signal?, requestKey?)`. Both return a result
-with an `ok` tag. A successful payload
-must match its declared answer fields, including unique set members and
-plain safe integers in the response text. Replies use `application/json`
-and valid UTF-8 with unique JSON field names. Successful replies use
-HTTP 200. New answer fields are accepted. The
-client checks error codes, statuses, traces and whether the route and code
-can keep writes. A malformed payload or error envelope returns
-`InvalidResponse` with the HTTP `status`. Older clients also return
-`InvalidResponse` for error codes introduced in a later deploy. After
-sending a write, a `NetworkError` or `InvalidResponse` can leave its outcome
-unknown. Keep the original key for another attempt.
-Integers use safe JSON numbers. Decimal answers use branded strings, and
-decimal inputs also accept safe integers.
+In the first terminal, start the server.
 
-### Request keys
+```sh
+TASKS_IN_MEMORY=1 TASKS_BIND=127.0.0.1:18089 TASKS_PUBLIC_ORIGIN=http://127.0.0.1:18089 \
+  cargo run --quiet -p tasks --bin tasks-serve
+```
 
-The generated client makes an `Idempotency-Key` for each eligible write
-and makes at most three attempts on a network failure. A keyed call that
-ends with a `NetworkError` or `InvalidResponse` returns the key in
-`requestKey`. Pass that key with the original input to retry the same write.
-To store a queued write across reloads, save its key from `createRequestKey()` with the input
-before sending it and pass that key to every attempt. After
-`RequestKeyExpired`, check the outcome before creating a new key.
+The server prints a warning to standard error and its address to standard
+output. Leave it running.
 
-The key is a bearer secret formatted as epoch milliseconds, a dot, and
-32 to 128 hexadecimal digits encoding 16 to 64 random bytes. The default
-retention window is 24 hours. Read requests ignore keys. Requests that
-return a credential type reject keys, including when the credential is
-returned in the JSON body. A wire type marks its shape with `Shape::Credential`.
-The engine compares the request address and decoded
-input, excluding the session cookie. A mismatched retry gets HTTP 409
-`RequestKeyReused`. Expired keys get HTTP 409 `RequestKeyExpired` and
-invalid keys get HTTP 400 `RequestKeyInvalid`.
+```text
+Warning: TASKS_IN_MEMORY=1, tasks writes are temporary
+Tasks listening on 127.0.0.1:18089
+```
 
-Replays send the original response body with the `Idempotent-Replayed: true`
-response header. A committed error still includes `"committed": true` in
-its body. The TypeScript client reads the header and adds `replayed: true`
-to its result. A replay leaves the client's session cookie alone.
+In the second terminal, check whether the app accepts requests. Each
+curl command prints the JSON body followed by the HTTP status.
 
-Serve generated clients against servers at least as new as the clients.
-Keep request-key support on every server while clients that use keys are
-active, including during rollbacks. A server that ignores request keys
-can execute a retried write again.
+```sh
+curl -sS -w ' %{http_code}\n' http://127.0.0.1:18089/health/ready
+```
 
-Run the HTTP integration tests with `cargo test -p transport-http`. The
-client test requires Node with `npx` and Bun on `PATH`. It checks types with
-TypeScript 5.9.3 from the local npm cache and calls a live Blog server with
-the generated client. To populate the cache, run
-`npx --yes --package typescript@5.9.3 tsc --version` once.
-To refresh the Blog snapshot, run
-`UPDATE_EXPECTED=1 cargo test -p transport-http --test http generated_blog_client`.
-The [HTTP transport plan](../../notes/engine/07-http-transport.md) specifies
-the wire contract.
+The port can open before the app is ready. If you get 503, repeat the
+check until you see this result.
 
-The server accepts up to `Settings::connection_limit` connections at once
-(128 by default). Each occupies a slot through keep-alive and response
-delivery. Set the proxy's upstream connection and keep-alive limits with that
-budget in mind. Configure a downstream response-write timeout that closes the
-corresponding upstream connection when the client stalls. Also set an upstream
-response deadline suitable for the app's flows. The server enforces separate
-header and body read deadlines. `Settings::response_timeout` (30 seconds by
-default) closes a connection when a response cannot be written to the socket
-in time. The one-second shutdown reply grace starts when the writer stops.
+```text
+{} 200
+```
 
-Use the browser's serialized origin for each origin setting, including any
-non-default port and omitting the trailing slash. The server rejects
-non-canonical origins at startup. Status overrides apply to application
-replies. A 503 carries `Retry-After: 1`. HTTP/1.1 requests require a single
-`Host` header. Hyper handles malformed
-framing before it reaches the API service, so those responses can omit API
-headers and request logs. `Settings::json_value_limit` (16,384 by default)
-counts the root and each nested JSON value. Requests over that limit receive
-`400 BadInput`. Contract paths must retain their spelling when resolved by
-a browser.
+### Short username
 
-JSON numbers use plain integer notation within ±(2⁵³−1), with no fractional
-part or exponent. Send decimal values as plain decimal strings. A decimal input also accepts an integer. A generated
-request whose answer contains an out-of-range integer faults before commit.
-Faults carry an engine `trace` whose stored fault has the flow's `now` and
-`seed`. Read faults record the effective read time and a seed of zero.
-Generated apps retain their latest 256 faults and latest 256 failed `after` runs. Each failed reaction hands its replay inputs to the logger even
-if its stored fault has expired. Transport failure IDs start with `http-`.
-`InternalError` always carries a trace and uses status 500. If rendering or
-issuing a cookie fails after a request that may write succeeds, the 500
-answer includes `"committed": true`.
+Send the request with a two-letter username.
 
-Session cookies carry text tokens. Clearing routes clear the cookie on
-success, a committed error, or `Unauthorized`.
+```sh
+curl -sS -w ' %{http_code}\n' -H 'Content-Type: application/json' \
+  -d '{"username":"ad","password":"example-only"}' \
+  http://127.0.0.1:18089/api/auth/register
+```
 
-The logging thread writes to stderr. The server drops log lines when the
-256-line handoff fills and reports the count when the sink resumes. Shutdown
-allows up to 100 ms for a final log flush.
+`Authenticating.register` requires a username of 3 to 32 characters.
+When the action refuses to add a user, the error code names the reason.
+For `UsernameInvalidLength`, Tasks overrides the [default status of
+409](docs/reference.md#errors) with `.status("UsernameInvalidLength", 400)`.
+
+```text
+{"error":"UsernameInvalidLength"} 400
+```
+
+### Register and retry
+
+Registration is a *write*, a request that can change app data. A
+*request key* identifies one write across attempts. For a keyed registration,
+the server records the answer with the new account. On a retry with
+the same key and input, it returns the answer without running the
+action again. This is a *replay*.
+
+Keep the key secret. Anyone with the key and matching input can
+retrieve the recorded answer.
+
+The method signature is `register(input, signal?, requestKey?)`.
+The first two calls pass `undefined` for the optional cancellation
+signal and share a key. The third lets the client generate a new key.
+
+In the second terminal, run the script with the username `ada`.
+
+```sh
+bun run - <<'TS'
+import { createClient, createRequestKey } from "./example-apps/tasks/client.ts"
+
+const client = createClient({ baseUrl: "http://127.0.0.1:18089" })
+const register = client.requests["/auth/register"]
+const input = { username: "ada", password: "example-only" }
+const key = createRequestKey()
+
+console.log(JSON.stringify(await register(input, undefined, key)))
+console.log(JSON.stringify(await register(input, undefined, key)))
+console.log(JSON.stringify(await register(input)))
+TS
+```
+
+The script prints one client result per call. When `ok` is true,
+`value` holds the answer. Otherwise `error` holds the error code.
+The client checks the HTTP status and omits it from these results.
+
+```text
+{"ok":true,"value":{"user":"Authenticating.Users~1"}}
+{"ok":true,"value":{"user":"Authenticating.Users~1"},"replayed":true}
+{"ok":false,"error":"UsernameTaken"}
+```
+
+`Authenticating.Users~1` identifies the new user. Treat the number
+after `~` as an opaque ID. The second call gets a replay. With a new
+key, the third call runs the action again and finds that `ada` already
+has an account. Tasks keeps the default 409 for `UsernameTaken`.
+
+Press Ctrl-C in the first terminal to stop the server. This discards
+both the account and the recorded answer.
+For a store that survives restarts, see the
+[Tasks server instructions](../../example-apps/tasks/README.md).
+
+## Further reading
+
+[How the server handles a request](docs/how-it-works.md) follows
+registration through the server and explains when a write can still
+succeed after the connection closes. The [reference](docs/reference.md)
+covers the Rust API, HTTP messages and TypeScript results. The design
+notes cover [HTTP](../../notes/engine/07-http-transport.md) and
+[request keys](../../notes/engine/11-request-keys.md).
+
+## Development
+
+The [client test](tests/http/client.rs) needs Node with `npx` and Bun
+on `PATH`. It runs the TypeScript compiler offline. To cache the version
+it uses, run `npx --yes --package typescript@5.9.3 tsc --version`.
+
+```text
+Version 5.9.3
+```
+
+Run these checks from the workspace root.
+
+| Command | What to check |
+| --- | --- |
+| `cargo test -p transport-http` | The [tests](tests/http/) pass, including the type checks (`--strict --exactOptionalPropertyTypes`) and calls to a live server. |
+| `cargo doc -p transport-http --no-deps` | Cargo generates `doc/transport_http/index.html` in the target directory. |
+
+The transport tests use a fixture app called Blog. After an intentional
+change to the generated client, refresh the
+[Blog snapshot](tests/fixtures/blog/client.ts).
+
+```sh
+UPDATE_EXPECTED=1 cargo test -p transport-http --test http generated_blog_client
+```
+
+Check the test output for this line.
+
+```text
+test client::generated_blog_client ... ok
+```
+
+Review the changes to `tests/fixtures/blog/client.ts`.

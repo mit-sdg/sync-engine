@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="340" viewBox="0 0 860 340" role="img" aria-labelledby="title desc">
+  <title id="title">Two registrations released by one journal sync</title>
+  <desc id="desc">Two callers register ada. The second request waits in the queue while the writer runs the first, which commits at sequence N: the journal records commit N and the committed sequence rises from N−1 to N. The writer then runs the second, which refuses with UsernameTaken and commits nothing. Both replies have watermark N. The journal syncs once, the durable sequence reaches N, and the server releases the 200 and 409 replies together.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .accent { fill: #0969da }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .sync { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .wait { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .held { fill: none; stroke: #59636e; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .level { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .release { fill: none; stroke: #0969da; stroke-width: 2 }
+    .rise { fill: none; stroke: #0969da; stroke-width: 2 }
+    .dot { fill: #59636e }
+    .guide { fill: none; stroke: #8c959f; stroke-dasharray: 2 3 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .dot { fill: #9198a1 }
+      .accent { fill: #4493f8 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .sync { fill: #0d1117; stroke: #4493f8 }
+      .wait, .held, .level { stroke: #9198a1 }
+      .guide { stroke: #656c76 }
+      .release, .rise { stroke: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="339" rx="6"/>
+
+  <g transform="translate(0 -16)">
+  <!-- Lanes. -->
+  <text class="label" x="24" y="81">first caller</text>
+  <text class="label" x="24" y="141">second caller</text>
+  <text class="label" x="24" y="201">journal</text>
+  <text class="label" x="24" y="261">committed</text>
+  <text class="label" x="24" y="321">durable</text>
+
+  <!-- The writer runs one request at a time, then syncs. -->
+  <path class="guide" d="M340.5 91V246"/>
+  <rect class="card" x="180.5" y="62.5" width="160" height="28" rx="4"/>
+  <text class="code" x="260.5" y="81" text-anchor="middle">register ada</text>
+  <path class="held" d="M341 76H600"/>
+  <text class="label" x="354" y="64">watermark <tspan class="code">N</tspan></text>
+
+  <circle class="dot" cx="236" cy="136" r="3.5"/>
+  <path class="wait" d="M236 136H340"/>
+  <text class="label" x="248" y="124">queued</text>
+  <rect class="card" x="340.5" y="122.5" width="140" height="28" rx="4"/>
+  <text class="code" x="410.5" y="141" text-anchor="middle">register ada</text>
+  <path class="held" d="M481 136H600"/>
+  <text class="label" x="494" y="124">watermark <tspan class="code">N</tspan></text>
+
+  <circle class="dot" cx="340.5" cy="196" r="3.5"/>
+  <text class="label" x="352" y="201">commit <tspan class="code">N</tspan></text>
+
+  <rect class="sync" x="480.5" y="182.5" width="120" height="28" rx="4"/>
+  <text class="code" x="540.5" y="201" text-anchor="middle">sync</text>
+
+  <!-- Sequences: the first request commits N; the sync makes N durable. -->
+  <path class="level" d="M180 266H340V246H836"/>
+  <text class="code" x="190" y="258">N−1</text>
+  <text class="code" x="352" y="238">N</text>
+
+  <path class="level" d="M180 326H599"/>
+  <path class="rise" d="M600 326V306H836"/>
+  <text class="code" x="190" y="318">N−1</text>
+  <text class="code accent" x="612" y="298">N</text>
+
+  <!-- Both replies leave when N is durable. -->
+  <path class="release" d="M600 50V306"/>
+  <text class="code" x="612" y="81">200</text>
+  <text class="code" x="612" y="141">409 UsernameTaken</text>
+  </g>
+</svg>
