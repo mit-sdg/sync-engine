@@ -1,6 +1,6 @@
 # How the generator works
 
-A concept file specifies a Rust interface. Some rules become types
+A `.concept` file specifies a Rust interface. Some rules become types
 that Rust checks at compile time. Others need a decision in the
 implementation each time the app calls an action.
 
@@ -36,8 +36,8 @@ a row and returns `None` if the item has no row.
 
 ### What if Publishing creates the items?
 
-Each variant edits the same Publishing file. Its name appears in
-italics. In *Local items*, this header replaces line 3.
+The *Local items* variant changes only the header on line 3 to show
+how ownership affects the generated signatures.
 
 ```text
  3 | concept Publishing
@@ -45,11 +45,10 @@ italics. In *Local items*, this header replaces line 3.
 
 Without the parameter, Publishing owns the set and allocates
 identities. Now `Item` names the row and `ItemId` names the identity.
-When you build an app with this variant, `codegen` writes the code
-that calls Publishing in `app.rs`. Before it calls `status`, that
-code checks that the item belongs to the set. The lookup gives
-the query a *row view*, an `ItemView` that borrows the row. The query
-can read the status and call `id()` without a second lookup.
+Before calling `status`, the generated app looks up the item in the
+set. It passes the query a *row view*, an `ItemView` that borrows the
+row. The query can read the status and call `id()` without a second
+lookup.
 
 An action receives `tx` of type `&mut Tx<'_>`. The `Tx` borrows
 Publishing's state and the current engine transaction (the *flow*).
@@ -62,12 +61,15 @@ the action's access to the set.
 | Store a row | `items.set(item, ItemFields { status })` | `items.add(Item { status })` returns a new `ItemId` |
 | Pass the input to `status` | `Item` | `ItemView<'_>` |
 
-If the lookup fails in *Local items*, the app returns `None`
-because `status` allows zero rows. The same
-[membership check](reference.md#membership-checks) applies to action
-inputs. Even `draft(Item)` requires an existing item in this variant.
-For a missing item the app returns the generated refusal `ItemNotFound`
-before the action runs.
+In *Local items*, the app [checks membership](reference.md#membership-checks)
+before calling `status` or any of the four actions. A missing item
+gives `None` for `status` and the refusal `ItemNotFound` for an
+action. Even `draft(Item)` needs an existing item, so none of the
+four actions can create the first one.
+
+To let the app create items, add `create() : (Item)` under `actions`.
+Its implementation can call `tx.items().add(Item { status: ItemStatus::Draft })`
+and return the new `ItemId` for the app to pass to `publish`.
 
 ## Why are there two status enums?
 
@@ -108,15 +110,19 @@ supplies `Time`.
 ```
 
 The [implementation of `status`](../../codegen-tests/src/publishing/mod.rs)
-calls `kind()` on the stored field to get the classification value.
-The `published` query returns a row with the item and its time for
-each published item.
+calls `kind()` on the stored field and wraps the result in `Some`.
+After `archive`, the query still finds the row and returns
+`Some(Status::Archived)`. The `published` query returns one
+`PublishedRow` per published item, pairing its identity with its time.
 
 The [engine's `Time`](../../engine/src/flow.rs) wraps a `u64`.
-The picture follows an item published at `Time(42)` to show which
-query returns that time and what changes when the author archives it.
+The picture follows a single item, the only one in Publishing,
+published at `Time(42)`. It shows which query returns that time and
+what changes when the author archives it. The `status(item)` row
+gives the value inside `Some`. The `published()` row gives the list
+of `PublishedRow` values.
 
-![After draft, publish at time 42, and archive, the stored ItemFields.status is ItemStatus::Draft, ItemStatus::Published with published_at Time(42), and ItemStatus::Archived. kind() turns each into Status::Draft, Status::Published, or Status::Archived without the time. Only the published item gives published() a row, and the row carries the stored Time(42).](images/status-enums.svg)
+![After draft, publish at time 42, and archive, the stored ItemFields.status is ItemStatus::Draft, ItemStatus::Published with published_at Time(42), and ItemStatus::Archived. kind() turns each into Status::Draft, Status::Published, or Status::Archived without the time, and status(item) returns it inside Some. With only this item, published() returns an empty list after draft and after archive, and after publish one PublishedRow that carries the stored Time(42).](images/status-enums.svg)
 
 ## Who checks that the item is a draft?
 
@@ -166,11 +172,11 @@ The engine keeps an index of the items in each stage. The `published`
 query can read the index for `Published Items` without scanning the
 whole set.
 
-The generated `State` holds a table of rows for `Items`. When
-`State::new` creates the table, it gives the engine this closure.
-The engine passes a row and a recorder called `facts` to the
-closure. The closure records membership under a key for each stage,
-such as `PUBLISHED_ITEMS`.
+The generated `State` holds a table of rows for `Items`. The generator
+defines one index key per stage. When `State::new` creates the table,
+it gives the engine this closure. The engine passes in a row and a
+recorder, `facts`. The closure calls `facts.member_of` once with the
+key for the row's current stage.
 
 ```rust
                 move |row, _, _, facts| match &row.status {
@@ -186,12 +192,16 @@ such as `PUBLISHED_ITEMS`.
                 },
 ```
 
-The engine updates the index from those facts. The query borrows the
-flow and state through `ReadTx` for read-only access. It calls
-`tx.items().published()` to get the identities from the index, then
-reads each row to pair the identity and time in a `PublishedRow`.
-When `archive` replaces the status, the engine removes the item
-from the index for `Published Items`.
+Suppose two items are published, one at `Time(42)` and the other at
+`Time(43)`. The index for `Published Items` contains both identities.
+When `archive` calls `set_status` on the first item, the engine moves
+its identity from the `Published Items` index to the `Archived Items`
+index. The row keeps the same identity in `Items` and loses its time.
+
+The `published` query uses `ReadTx` for read-only access to the flow
+and state. Now `tx.items().published()` yields only the second
+identity. The query looks up that row in `Items` to get `Time(43)`
+and returns one `PublishedRow`.
 
 ### Why must stored values stay unchanged through shared references?
 
@@ -226,10 +236,12 @@ set of users.
   Posting as Announcements [Author = Accounting.User]
 ```
 
-The two instances share a Rust module and have separate state.
-Blog uses `PostingPostId` for posts from `Posting` and
-`AnnouncementsPostId` for posts from `Announcements`. The binding
-`Item = Posting.Post` selects the first instance.
+Both instances use the Rust type `crate::posting::Posting`. Each
+allocates identities in its own set of posts. In the
+[Blog test](../../codegen-tests/src/blog/tests.rs), the first post in
+each set has number 1. Blog encodes the two identities as
+`Posting.Posts~1` and `Announcements.Posts~1`. The binding
+`Item = Posting.Post` selects `Posting`.
 
 ### Who may publish a post?
 
@@ -259,23 +271,35 @@ The [app reader](../../app/README.md) checks the binding. The
 against the instances and their operations. From these results
 `codegen::build_app` generates `App::publish` in `app.rs`.
 
-The generated method accepts a post of type `PostingPostId`.
-At the action call, `post.into()` converts it to an `engine::Ref`,
-the engine's representation of an identity.
-`crate::publishing::Item::bind(post.into())` wraps that same
-identity in Publishing's `Item` type.
+Blog gives posts from `Posting` the type `PostingPostId` and posts
+from `Announcements` the type `AnnouncementsPostId`. `App::publish`
+takes a `PublishInput` with a session token and a `post` of type
+`PostingPostId`. Rust rejects an `AnnouncementsPostId` in that field
+at compile time.
+
+For the call on line 10, the generated code passes
+`crate::publishing::Item::bind(post.into())` to the action.
+`post.into()` yields an `engine::Ref`, the engine's representation
+of the post's identity. `Item::bind` wraps that same identity as an
+`Item`. For `Posting.Posts~1`, the action looks up the row in `Items`
+that `draft` stored under that identity.
 
 ### What does a refusal undo?
 
-Before calling the action, the generated code saves a position in
-the undo log, a *savepoint*, with `let mark = flow.savepoint();`.
-Blog handles `NotADraft` in two steps.
+Suppose the author tries to publish the same post twice. The second
+request only reads data on lines 7 through 9. On line 10 the action
+returns `NotADraft` before it reaches `set_status`. There are no
+writes to undo. The caller gets `AlreadyPublished` because of the
+handler on line 11.
 
-1. The engine calls `flow.undo_to(mark)` to undo the action's writes.
-   The request can still handle the refusal.
-2. The request handles it with `on NotADraft: fail AlreadyPublished`.
-   The engine rolls back the whole request, including any earlier
-   writes, and Blog returns `AlreadyPublished`.
+The engine distinguishes two scopes for rollback.
+
+1. Before the action, the generated code saves a position in the undo
+   log, a *savepoint*, with `let mark = flow.savepoint();`. On refusal
+   the engine calls `flow.undo_to(mark)`. This undoes any writes by
+   the action and leaves earlier writes in place for the handler.
+2. Blog's handler chooses `fail AlreadyPublished`. The engine rolls
+   back the whole request, including any writes before the savepoint.
 
 An engine *fault* means the flow cannot proceed. If the action
 records a fault and also returns `NotADraft`, the
@@ -302,7 +326,8 @@ commits. Blog uses one to categorize a published post.
 instance. It lists categories with `categories` and adds a post to a
 category with `add`. A *computation* is a Rust function
 that a composition can call. Blog's [`labelFor`](../../codegen-tests/src/blog/mod.rs)
-takes a post body and publication time and returns a category name.
+takes a post body and publication time. Its implementation returns
+`"Featured"` for every post.
 
 ```text
 25 | reaction LabelPublishedPosts
@@ -314,20 +339,35 @@ takes a post body and publication time and returns a category name.
 31 |   then Topics.add(topic.category, item: post)
 ```
 
-When `publish` succeeds, the generated code queues the post and
-time in the request's flow. The `AfterRun` enum holds this pair
-in its `LabelPublishedPosts` variant. If the engine rolls back the
-flow, it discards the queued run.
+The `AfterRun` enum holds the inputs for a queued reaction. When
+`Publishing.publish` succeeds, the generated code queues
+`AfterRun::LabelPublishedPosts { post, published_at }` in the
+request's flow. If the engine rolls back the request, it discards
+the queued run.
 
-After commit, `app.run_after(now, seed)` drains the queue in
-separate flows. For this run it evaluates `where` to find matching
-categories, then calls `Topics.add` for each match.
+The [Blog test](../../codegen-tests/src/blog/tests.rs) publishes a
+new post and runs the queued reactions in two calls. Both use `3`
+as the random seed.
 
-The picture shows where the request ends and the reaction begins.
-The engine rolls back the request for all four errors shown,
-including `AlreadyPublished`.
+1. `app.publish(14, 3, PublishInput { token, post })` answers with
+   a publication time of `Time(14)`. The post is public when the
+   call returns. It does not yet appear under `Featured`.
+2. The caller runs `app.run_after(15, 3)` to drain the queue. Each
+   run gets a separate flow. The reaction runs at time 15 and passes
+   the saved `Time(14)` to `labelFor`. After the call, `category_posts`
+   lists the post under `Featured`.
 
-![The publish request takes a PostingPostId, checks the signed-in user, the post and its author, binds the post to crate::publishing::Item, takes a savepoint, and calls Actions::publish. The engine rolls back the request for NotSignedIn, PostMissing and Forbidden. On NotADraft it undoes the action to the savepoint, then rolls back the request for AlreadyPublished. On success the request stores ItemStatus::Published with published_at, queues LabelPublishedPosts with the same time, and answers with it. After the commit, run_after selects the matching topics in a separate flow and calls Topics.add.](images/publish-request.svg)
+`LabelPublishedPosts` evaluates `where` against the current data.
+It skips a category if the post details are missing or the category
+name differs from the result of `labelFor`. It calls `Topics.add`
+once per match.
+
+The picture follows the test's two calls, from the request at 14 to
+the reaction at 15. Numbered rows are composition lines, and the
+other rows are Rust. The engine rolls back the request for all four
+errors shown, including `AlreadyPublished`.
+
+![The caller runs app.publish at time 14 with a token and a post of type PostingPostId. Lines 7 to 9 of the publish request check the signed-in user, the post and its author; the engine rolls back the request for NotSignedIn, PostMissing and Forbidden. Line 10 runs as generated Rust: it binds the post to crate::publishing::Item, takes a savepoint, and calls Actions::publish. On NotADraft the engine undoes the writes since the savepoint, then line 11 rolls back the request with AlreadyPublished. On success the action stores ItemStatus::Published with published_at, the generated code queues LabelPublishedPosts with the post and the same time, and line 12 answers with it. After the commit, the caller runs app.run_after at time 15. The queued post and Time(14) enter the reaction at line 26. A missing post or a topic name that differs from labelFor skips the topic, and line 31 calls Topics.add once per match.](images/publish-request.svg)
 
 ## Changing the generator
 
@@ -368,6 +408,9 @@ Use this map to find the code that owns each decision.
 The [mapping tests](../tests/mapping.rs) check individual Rust names
 and signatures. The [concept](../tests/snapshots.rs) and
 [app](../tests/application.rs) snapshot tests compare whole files.
-For a deliberate change to generated text, set `UPDATE_EXPECTED=1`
-on the relevant snapshot test and review the diff. The app test also
-updates [Blog's flow tree](../../../fixtures/compositions/examples/blog/flow-tree.txt).
+The app snapshot includes [Blog's flow tree](../../../fixtures/compositions/examples/blog/flow-tree.txt).
+
+If you change the generated text deliberately, update the snapshots.
+
+1. Run the relevant snapshot test with `UPDATE_EXPECTED=1`.
+2. Review the diff for unintended changes.

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="652" viewBox="0 0 880 652" role="img" aria-labelledby="title desc">
-  <title id="title">Blog's publish request, from the post to Topics.add</title>
-  <desc id="desc">The request flow takes a PostingPostId, finds the signed-in user and the post's details, checks the author, binds the post to crate::publishing::Item, takes a savepoint, and calls Actions::publish. Each failed step leaves to a code that rolls back the request: NotSignedIn, PostMissing, Forbidden. A NotADraft refusal first undoes the action to the savepoint with undo_to(mark), then leaves to AlreadyPublished, which also rolls back the request. On success, ItemStatus::Published stores published_at, AfterRun::LabelPublishedPosts queues the post with the same time, and the request answers with it. After the commit line, a separate flow started by app.run_after reads each topic and the post's details, keeps the topics whose name matches labelFor of the body at the same time, and calls Topics.add for each.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="836" viewBox="0 0 880 836" role="img" aria-labelledby="title desc">
+  <title id="title">Blog's publish request at time 14 and its queued reaction at time 15</title>
+  <desc id="desc">Numbered rows are lines of Blog's compositions; the other rows are Rust. The caller runs app.publish(14, 3, PublishInput { token, post }), where post is a PostingPostId. The request finds the signed-in user, the post's details, and checks the author; these lines fail with NotSignedIn, PostMissing and Forbidden, and each failure rolls back the request. Line 10 runs as generated Rust: it binds the post to crate::publishing::Item, takes a savepoint, and calls Actions::publish. A NotADraft refusal undoes the writes made since the savepoint with undo_to(mark), then line 11 fails the request with AlreadyPublished, which rolls it back. On success the action stores ItemStatus::Published with published_at, the generated code queues AfterRun::LabelPublishedPosts with the post and the same time, and line 12 answers with it. After the commit, the caller runs app.run_after(15, 3). The queued post and Time(14) enter the LabelPublishedPosts reaction at line 26. Lines 28 to 30 form the where clause; a missing post or a topic name that differs from labelFor at the publication time skips the topic. Line 31 calls Topics.add once per matching topic.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -8,105 +8,134 @@
     .muted { fill: #59636e }
     .accent { fill: #0969da }
     .refusal { fill: #bc4c00 }
-    .spine { fill: none; stroke: #8c959f; stroke-width: 2 }
-    .done { fill: none; stroke: #0969da; stroke-width: 2 }
+    .spine { fill: none; stroke: #6e7781; stroke-width: 2 }
+    .exit { fill: none; stroke: #6e7781; stroke-width: 1.5 }
     .queue { fill: none; stroke: #0969da; stroke-width: 1.5; stroke-dasharray: 5 4 }
-    .exit { fill: none; stroke: #8c959f; stroke-width: 1.5 }
     .undo { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
     .commit { fill: none; stroke: #59636e; stroke-width: 1.5; stroke-dasharray: 6 5 }
-    .step { fill: #8c959f }
-    .head { fill: #8c959f }
-    .done-dot { fill: #0969da }
+    .step, .head { fill: #6e7781 }
+    .queue-head { fill: #0969da }
     .undo-head { fill: #bc4c00 }
     @media (prefers-color-scheme: dark) {
       .panel { fill: #161b22; stroke: #3d444d }
       .code { fill: #e6edf3 }
       .label, .muted { fill: #9198a1 }
-      .accent, .done-dot { fill: #4493f8 }
+      .accent, .queue-head { fill: #4493f8 }
       .refusal, .undo-head { fill: #f0883e }
-      .spine, .exit { stroke: #656c76 }
-      .done, .queue { stroke: #4493f8 }
+      .spine, .exit { stroke: #8b949e }
+      .step, .head { fill: #8b949e }
+      .queue { stroke: #4493f8 }
       .undo { stroke: #f0883e }
       .commit { stroke: #9198a1 }
-      .step, .head { fill: #656c76 }
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="879" height="651" rx="6"/>
+  <rect class="panel" x="0.5" y="0.5" width="879" height="835" rx="6"/>
 
-  <text class="label" x="24" y="38">request flow</text>
-  <text class="label" x="680" y="38">rolls back the request</text>
+  <!-- Group labels: numbered rows are composition lines, the rest Rust. -->
+  <text class="label" x="84" y="36">caller (Rust)</text>
+  <text class="label" x="84" y="94">requests.composition</text>
+  <text class="label" x="116" y="280">generated Rust for line 10</text>
+  <text class="label" x="84" y="530">caller (Rust)</text>
+  <text class="label" x="84" y="588">reactions.composition</text>
+  <text class="label" x="680" y="94">rolls back the request</text>
 
-  <!-- Spine of the request flow. -->
-  <path class="spine" d="M48 67V283"/>
-  <path class="done" d="M48 283V391"/>
+  <!-- Request flow, then the separate after flow. -->
+  <path class="spine" d="M64 62V466 M64 556V806"/>
   <g class="step">
-    <circle cx="48" cy="67" r="5"/>
-    <circle cx="48" cy="103" r="5"/>
-    <circle cx="48" cy="139" r="5"/>
-    <circle cx="48" cy="175" r="5"/>
-    <circle cx="48" cy="211" r="5"/>
-    <circle cx="48" cy="247" r="5"/>
+    <circle cx="64" cy="62" r="5"/>
+    <circle cx="64" cy="120" r="5"/>
+    <circle cx="64" cy="152" r="5"/>
+    <circle cx="64" cy="184" r="5"/>
+    <circle cx="64" cy="216" r="5"/>
+    <circle cx="64" cy="248" r="5"/>
+    <circle cx="64" cy="306" r="5"/>
+    <circle cx="64" cy="338" r="5"/>
+    <circle cx="64" cy="370" r="5"/>
+    <circle cx="64" cy="402" r="5"/>
+    <circle cx="64" cy="434" r="5"/>
+    <circle cx="64" cy="466" r="5"/>
+    <circle cx="64" cy="556" r="5"/>
+    <circle cx="64" cy="614" r="5"/>
+    <circle cx="64" cy="646" r="5"/>
+    <circle cx="64" cy="710" r="5"/>
+    <circle cx="64" cy="742" r="5"/>
+    <circle cx="64" cy="774" r="5"/>
+    <circle cx="64" cy="806" r="5"/>
   </g>
-  <g class="done-dot">
-    <circle cx="48" cy="283" r="5"/>
-    <circle cx="48" cy="319" r="5"/>
-    <circle cx="48" cy="355" r="5"/>
-    <circle cx="48" cy="391" r="5"/>
+
+  <g class="code muted" text-anchor="end">
+    <text x="46" y="125">6</text>
+    <text x="46" y="157">7</text>
+    <text x="46" y="189">8</text>
+    <text x="46" y="221">9</text>
+    <text x="46" y="253">10</text>
+    <text x="46" y="471">12</text>
+    <text x="46" y="619">25</text>
+    <text x="46" y="651">26</text>
+    <text x="46" y="683">27</text>
+    <text x="46" y="715">28</text>
+    <text x="46" y="747">29</text>
+    <text x="46" y="779">30</text>
+    <text x="46" y="811">31</text>
   </g>
 
   <g class="code">
-    <text x="68" y="72">post: PostingPostId</text>
-    <text x="68" y="108">user = signedInUser(token)</text>
-    <text x="68" y="144">details = Posting.postDetails(post)</text>
-    <text x="68" y="180">check details.author is user</text>
-    <text x="68" y="216">item = crate::publishing::Item::bind(post.into())</text>
-    <text x="68" y="252">mark = flow.savepoint()</text>
-    <text x="68" y="288">Actions::publish(&amp;mut tx, item)</text>
-    <text y="324"><tspan x="68">ItemStatus::Published {</tspan><tspan class="accent" x="284.8">published_at</tspan><tspan x="401.2">}</tspan></text>
-    <text y="360"><tspan x="68">AfterRun::LabelPublishedPosts { post,</tspan><tspan class="accent" x="411.2">published_at</tspan><tspan x="528.6">}</tspan></text>
-    <text y="396"><tspan x="68">answer (</tspan><tspan class="accent" x="140">publishedAt</tspan><tspan x="239.3">)</tspan></text>
+    <text class="code" y="67"><tspan x="84.0">app.publish(</tspan><tspan class="accent" x="192.4">14</tspan><tspan x="210.4">, 3, PublishInput { token, post })</tspan></text>
+    <text class="code" x="84.0" y="125">request publish(token, post)</text>
+    <text class="code" x="84.0" y="157">user = signedInUser(token)</text>
+    <text class="code" x="84.0" y="189">details = Posting.postDetails(post)</text>
+    <text class="code" x="84.0" y="221">check details.author is user</text>
+    <text class="code" y="253"><tspan class="accent" x="84.0">publishedAt</tspan><tspan x="192.4">= Publishing.publish(item: post)</tspan></text>
+    <text class="code" x="116.0" y="311">Item::bind(post.into())</text>
+    <text class="code" x="116.0" y="343">mark = flow.savepoint()</text>
+    <text class="code" x="116.0" y="375">Actions::publish</text>
+    <text class="code" y="407"><tspan x="116.0">ItemStatus::Published {</tspan><tspan class="accent" x="332.7">published_at</tspan><tspan x="450.1">}</tspan></text>
+    <text class="code" y="439"><tspan x="116.0">AfterRun::LabelPublishedPosts { post,</tspan><tspan class="accent" x="459.1">published_at</tspan><tspan x="576.5">}</tspan></text>
+    <text class="code" y="471"><tspan x="84.0">answer (</tspan><tspan class="accent" x="156.2">publishedAt</tspan><tspan x="255.6">)</tspan></text>
+    <text class="code" x="84.0" y="561">app.run_after(15, 3)</text>
+    <text class="code" x="84.0" y="619">reaction LabelPublishedPosts</text>
+    <text class="code" y="651"><tspan x="84.0">after Publishing.publish(item: post) : (</tspan><tspan class="accent" x="445.2">publishedAt</tspan><tspan x="544.5">)</tspan></text>
+    <text class="code" x="84.0" y="683">where</text>
+    <text class="code" x="102.1" y="715">each topic in Topics.categories()</text>
+    <text class="code" x="102.1" y="747">details = Posting.postDetails(post)</text>
+    <text class="code" y="779"><tspan x="102.1">topic.name is labelFor(details.body, at:</tspan><tspan class="accent" x="472.3">publishedAt</tspan><tspan x="571.6">)</tspan></text>
+    <text class="code" x="84.0" y="811">then Topics.add(topic.category, item: post)</text>
   </g>
-  <text class="label" x="426" y="324">stored</text>
-  <text class="label" x="552" y="360">queued</text>
+  <text class="code muted" x="360.8" y="125">post: PostingPostId</text>
+  <text class="label" x="475.1" y="407">stored by the action</text>
+  <text class="label" x="601.6" y="439">queued</text>
+  <text class="label" x="488.3" y="811">once per match</text>
 
-  <!-- Failed steps leave the request. -->
-  <path class="exit" d="M318 103H664 M394 139H664 M330 175H664 M580 283H664"/>
-  <path class="head" d="M672 103L664 98.5V107.5Z M672 139L664 134.5V143.5Z M672 175L664 170.5V179.5Z M672 283L664 278.5V287.5Z"/>
+  <!-- Failed lines leave the request. -->
+  <path class="exit" d="M331 152H664 M412 184H664 M349 216H664"/>
+  <path class="head" d="M672 152L664 147.5V156.5Z M672 184L664 179.5V188.5Z M672 216L664 211.5V220.5Z M672 370L664 365.5V374.5Z"/>
   <g class="code">
-    <text x="680" y="108">NotSignedIn</text>
-    <text x="680" y="144">PostMissing</text>
-    <text x="680" y="180">Forbidden</text>
-    <text x="680" y="288">AlreadyPublished</text>
+    <text x="680" y="157">NotSignedIn</text>
+    <text x="680" y="189">PostMissing</text>
+    <text x="680" y="221">Forbidden</text>
+    <text x="680" y="375">AlreadyPublished</text>
   </g>
 
-  <!-- A refusal first undoes the action to the savepoint. -->
-  <path class="undo" d="M358 283H438"/>
-  <path class="undo-head" d="M446 283L438 278.5V287.5Z"/>
-  <text class="code refusal" x="362" y="273">NotADraft</text>
-  <text class="code refusal" x="454" y="288">undo_to(mark)</text>
-  <path class="undo" d="M512 270V253Q512 247 506 247H292"/>
-  <path class="undo-head" d="M284 247L292 242.5V251.5Z"/>
+  <!-- A refusal undoes the writes since the savepoint, then line 11 fails the request. -->
+  <path class="undo" d="M272 370H356"/>
+  <path class="undo-head" d="M364 370L356 365.5V374.5Z"/>
+  <text class="code refusal" x="276" y="360">NotADraft</text>
+  <text class="code refusal" x="374" y="375">undo_to(mark)</text>
+  <path class="exit" d="M504 370H664"/>
+  <text class="label" x="584" y="360" text-anchor="middle">line 11</text>
+  <path class="undo" d="M108 330H102V378H108"/>
 
-  <!-- Commit, then a separate flow. -->
-  <path class="commit" d="M24 426H856"/>
-  <text class="label" x="856" y="418" text-anchor="end">commit</text>
-  <text class="label" x="68" y="452">after flow</text>
+  <path class="commit" d="M24 500H856"/>
+  <text class="label" x="856" y="492" text-anchor="end">commit</text>
 
-  <path class="queue" d="M43 355H38Q32 355 32 361V476Q32 482 38 482H43"/>
-  <path class="done" d="M48 482V626"/>
-  <g class="done-dot">
-    <circle cx="48" cy="482" r="5"/>
-    <circle cx="48" cy="518" r="5"/>
-    <circle cx="48" cy="554" r="5"/>
-    <circle cx="48" cy="590" r="5"/>
-    <circle cx="48" cy="626" r="5"/>
-  </g>
-  <g class="code">
-    <text x="68" y="487">app.run_after(now, seed)</text>
-    <text x="68" y="523">each topic in Topics.categories()</text>
-    <text x="68" y="559">details = Posting.postDetails(post)</text>
-    <text y="595"><tspan x="68">topic.name is labelFor(details.body, at:</tspan><tspan class="accent" x="438.8">publishedAt</tspan><tspan x="538.1">)</tspan></text>
-    <text x="68" y="631">Topics.add(topic.category, item: post)</text>
-  </g>
+  <!-- The queued post and time enter the reaction. -->
+  <path class="queue" d="M665 434H784Q790 434 790 440V640Q790 646 784 646H574"/>
+  <path class="queue-head" d="M566 646L574 641.5V650.5Z"/>
+  <text class="code" x="778" y="561" text-anchor="end"><tspan>post,</tspan><tspan class="accent" dx="9.0">Time(14)</tspan></text>
+
+  <!-- A failed where line skips the topic. -->
+  <path class="exit" d="M430 742H642Q648 742 648 748V768Q648 774 642 774H593 M648 758H664"/>
+  <path class="head" d="M672 758L664 753.5V762.5Z"/>
+  <text class="label" x="680" y="763">skips the topic</text>
 </svg>

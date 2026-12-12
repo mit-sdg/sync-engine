@@ -97,7 +97,9 @@ identities with the origin name to distinguish, for example,
 `Posting.Posts` from `Announcements.Posts`. Publishing takes its
 items from `Posting.Posts` and allocates no identities.
 
-Run the command on Blog's [composition directory](../../../fixtures/compositions/examples/blog/).
+Pass a directory with exactly one `.app` file at the top level.
+Blog's [composition directory](../../../fixtures/compositions/examples/blog/)
+uses the [fixture exception](#flow_tree) to find `Blog.app` elsewhere.
 
 ```sh
 cargo run --quiet -p codegen -- flow-tree fixtures/compositions/examples/blog
@@ -172,15 +174,18 @@ for each warning. `Path` is `std::path::Path`.
 pub fn flow_tree(dir: &Path, warn: impl FnMut(&str)) -> Result<String, String>
 ```
 
-Supply a directory with exactly one `.app` file at its top level.
-The function searches `dir/concepts` for concepts if that directory
-exists. Otherwise it searches `dir`. It searches `dir` for compositions
-using the [app input rules](#app-inputs).
+Both the command and the function look for one `.app` file at the
+top level of `dir`. They read `.concept` files under `dir/concepts`
+if that directory exists, otherwise under `dir`. They read compositions
+under `dir` using the [app input rules](#app-inputs).
 
-For the Blog example, the [fixture lookup](../src/application/input.rs)
-pairs the composition directory with `fixtures/apps/examples/Blog.app`
-and `fixtures/concepts/examples`. This fallback applies to a directory
-under `fixtures` with no local `.app` file and a matching example app.
+The [fixture exception](../src/application/input.rs) applies only
+under `fixtures` when `dir` has no top-level `.app` file. The lookup
+capitalizes the first letter of the directory name and looks for that
+app in `fixtures/apps/examples`. For `blog` it finds `Blog.app` and
+reads concepts under `fixtures/concepts/examples`. If the lookup finds
+no match, or `dir` contains multiple `.app` files, `flow_tree` returns
+`Err`.
 
 ## Rust source as a string
 
@@ -323,7 +328,7 @@ engine = { path = "../engine" }
 codegen = { path = "../codegen" }
 ```
 
-Use `build` for concept files alone. Use `build_app` to generate
+Use `build` for concept modules alone. Use `build_app` to generate
 the application module as well.
 
 ```rust
@@ -435,19 +440,6 @@ The generated app obtains a flow from the store for each request.
 When calling a concept directly, use `store.flow(now, seed, run)`.
 The store passes `&mut engine::Flow<'static>` to the closure `run`.
 For a read-only flow, `store.read(now, run)` passes `&engine::Flow<'_>`.
-The [Publishing test](../../codegen-tests/src/principles.rs) reads
-and writes in the same flow at time 42 with random seed 0.
-
-```rust
-    let published_at = store
-        .flow(42, 0, |flow| {
-            let read = state.read_tx(flow).unwrap();
-            assert_eq!(Publishing.status(&read, item), Some(Status::Draft));
-            assert!(Publishing.published(&read).is_empty());
-            Publishing.publish(&mut state.tx(flow).unwrap(), item)
-        })
-        .unwrap();
-```
 
 Each method below borrows the state and the flow together. Use the
 same store for both. A mismatch returns an `engine::Fault` of kind
@@ -464,10 +456,46 @@ The parameter `[Item]` on line 3 means the app supplies each
 identity. `Item::bind(reference)` wraps an `engine::Ref`, the engine's
 identity type. Use `engine::Ref::from(item)` to get it back.
 
-A row holds the fields for one item. A row view borrows the row
-and exposes getters. In *Local items*, replace line 3 with
-`concept Publishing`. Publishing now allocates an `ItemId` for
-each row. The row type is `Item`.
+A row holds the fields for one item. In this example from the
+[Publishing test](../../codegen-tests/src/principles.rs), an external
+`Origin` allocates the identity in the startup flow. Binding the
+identity leaves `Items` empty. `draft` inserts the first row.
+
+```rust
+    use codegen_tests::publishing::{self, Actions, Publishing, Queries, Status};
+    use engine::{Fault, Origin, Store};
+
+    let mut store = Store::new().unwrap();
+    let state = publishing::State::new(&mut store).unwrap();
+    let external = Origin::new(&mut store).unwrap();
+    let item = store
+        .startup(0, 0, |flow| {
+            let item = publishing::Item::bind(external.allocate(flow)?);
+            assert_eq!(Publishing.status(&state.read_tx(flow)?, item), None);
+            Publishing.draft(&mut state.tx(flow)?, item).unwrap();
+            Ok::<_, Fault>(item)
+        })
+        .unwrap();
+```
+
+At time 42 with random seed 0, the test reads the draft and publishes
+it in the same flow.
+
+```rust
+    let published_at = store
+        .flow(42, 0, |flow| {
+            let read = state.read_tx(flow).unwrap();
+            assert_eq!(Publishing.status(&read, item), Some(Status::Draft));
+            assert!(Publishing.published(&read).is_empty());
+            Publishing.publish(&mut state.tx(flow).unwrap(), item)
+        })
+        .unwrap();
+    assert_eq!(published_at.0, 42);
+```
+
+A row view borrows a row and exposes getters. In *Local items*,
+replace line 3 with `concept Publishing`. Publishing now allocates
+an `ItemId` for each row. The row type is `Item`.
 
 The table uses `items` for `tx.items()`. Both `Tx` and `ReadTx`
 support `get`.
@@ -804,20 +832,32 @@ prevents the call. The app forms an error code from the input name
 with its first letter capitalized and `NotFound` appended. In
 *Local items*, `item` gives `ItemNotFound`.
 
-The table shows what the generated code in `app.rs` returns for a
-missing input member. The handwritten method never runs in these cases.
+Use `app.without_reactions(now, seed, run)` to call concepts in one
+flow without triggering reactions. The closure `run` receives `Direct`
+with one field per instance and returns `Result<T, engine::Code>`.
+The app checks membership and commit constraints and returns
+`Result<T, engine::Failure<engine::Code>>`.
 
-| Operation | Result |
-| --- | --- |
-| Action | A refusal with the generated code |
-| Query with exactly one row | `Err(NotFound::Member { call, code })` with the instance-qualified query name and generated code |
-| Optional query | `Ok(None)` |
-| Many query | `Ok` with an empty vector |
+For a missing input member, the private helper in `app.rs` skips
+the handwritten method. The table compares its result with the value
+the caller sees through `Direct`. Here `code` is the generated code
+and `call` is the instance-qualified query name.
 
-If a method returns a missing member, the app records a fault on
-the flow.
+| Operation | Private helper | Public method on a `Direct` field |
+| --- | --- | --- |
+| Action | `Call::Refused(code)` | `Err(code)` |
+| Query with exactly one row | `Err(NotFound::Member { call, code })` | `Err(code)` |
+| Optional query | `Ok(None)` | `None` |
+| Many query | `Ok(Vec::new())` | `Vec::new()` |
 
-### Requests, views and reactions
+For example, if `post` is missing from `Posting.Posts`,
+`direct.posting.post_details(post)` returns `None` and
+`direct.posting.body_of(post)` returns `Err("PostNotFound")`.
+
+If the handwritten method returns a missing member as an output, the
+app records a fault on the flow.
+
+### Requests and views
 
 For the [Blog publish request](how-it-works.md#how-does-an-app-call-the-action),
 the generator emits `app.publish(now, seed, input)`. The
@@ -849,13 +889,35 @@ shapes, error codes and read or write access. Use
 `app.dispatch(address, now, seed, input)` with an encoded input.
 It returns `None` for an unknown address or `Some` with the reply.
 
-Use `app.without_reactions(now, seed, run)` to call concepts in one
-flow without triggering reactions. The closure receives `Direct`
-with one field per instance and returns `Result<T, engine::Code>`.
-Membership and commit checks still apply.
+### Reactions after commit
 
-For reactions that run after commit, `app.pending_after()` lists queued
-runs. `app.run_after(now, seed)` drains the queue in separate flows
-and returns a vector of outcomes. `app.failed_after()` reads the
-archive of failed runs. If the engine cannot archive a failure,
-it leaves the run pending and stops draining.
+The generated `AfterRun` enum holds the inputs for a queued reaction.
+Each `after` reaction has one variant. Use these methods to inspect
+pending runs and archived failures.
+
+| Method | Result |
+| --- | --- |
+| `app.pending_after()` | `Result<Vec<AfterRun>, engine::Fault>` in queue order |
+| `app.failed_after()` | `Result<Vec<FailedAfter>, engine::Fault>` with up to 256 records in archive order. Each `FailedAfter` records the reaction name, payload, error, time and seed. |
+
+Call `app.run_after(now, seed)` with two `u64` values to drain the queue.
+The engine runs each reaction in a separate flow and returns
+`Vec<AfterOutcome>`. Match on these [outcomes](../../engine/src/application/after.rs)
+to tell whether the run is still pending.
+
+| `AfterOutcome` variant | Effect |
+| --- | --- |
+| `Done { reaction, watermark }` | The engine commits the reaction's writes and removes the run from the queue in the same flow. `watermark` is the commit sequence after the run. |
+| `Failed { reaction, watermark, trace, now, seed }` | The reaction flow returned an error. `watermark` is the commit sequence before the attempt. Use `app.trace(trace)` to inspect the fault. |
+| `Blocked { reaction, run, fault }` | The store stopped or the engine could not encode or archive the failure for run number `run`. Draining stops. |
+
+After `Failed`, the engine tries to archive the failure and remove
+the run in a separate flow. If this succeeds, draining continues.
+Otherwise the vector contains `Failed` followed by `Blocked` for the
+same run. The run stays pending if encoding fails or the archive flow
+rolls back.
+
+If the store stops during either flow, check `app.stopped()` for the
+fault. A journal sync can fail after the engine discards the undo log.
+[Recover from the journal](../../engine/docs/reference.md#append-and-sync-failures)
+to determine whether the removal survived.

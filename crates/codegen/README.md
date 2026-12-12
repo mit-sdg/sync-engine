@@ -135,8 +135,12 @@ Each call borrows the flow and the concept's state for the lifetime
 marked `'_`. An action gets read and write access through `Tx`.
 A query gets read-only access through `ReadTx`.
 
-The `Actions` trait uses `Item` for the identity and `Result` for
-actions that can refuse. Each such action has its own refusal enum.
+The `Actions` trait uses `Item` for the identity. Both `draft` and
+`resetDraft` declare no outputs, so their success type is `()`.
+The refusal on line 24 gives `draft` a `Result<(), DraftRefusal>`.
+Each action that can refuse gets its own refusal enum. On line 25,
+`resetDraft` declares no refusals, so `reset_draft` returns `()`.
+The action description supplies only the doc comment.
 
 ```rust
     pub trait Actions {
@@ -206,10 +210,10 @@ standard error. The file starts with these lines.
 
 ## Using the generated file
 
-An app's [Cargo build script](docs/reference.md#cargo-build-scripts)
-calls `codegen::build` to check concept files and write one Rust file
-per concept. For Publishing, the generator writes `publishing.rs` in
-Cargo's output directory, `OUT_DIR`. The handwritten
+A [Cargo build script](docs/reference.md#cargo-build-scripts) can
+call `codegen::build` to check `.concept` files and write one Rust
+module per concept. For Publishing, the generator writes
+`publishing.rs` in Cargo's output directory, `OUT_DIR`. The handwritten
 [Publishing module](../codegen-tests/src/publishing/mod.rs) includes
 that file and implements both traits for a struct named `Publishing`.
 
@@ -220,19 +224,30 @@ include!(concat!(env!("OUT_DIR"), "/publishing.rs"));
 ```
 
 An [app](../app/README.md) names the concepts it uses and supplies
-their parameters. A [composition](../composition/README.md) describes
-how the app calls those concepts. The Blog example in
-[`codegen-tests`](../codegen-tests/) uses Posting to keep posts and
-their authors. Its publish request checks the author before calling
-`Publishing.publish` with the post as the item.
+their parameters. In [`codegen-tests`](../codegen-tests/),
+[Blog.app](../../fixtures/apps/examples/Blog.app) uses Posting to keep
+posts and their authors. Blog supplies each post's identity as
+Publishing's `Item`.
+
+A [composition](../composition/README.md) describes how the app calls
+its concepts. A *request* is a composition that callers can invoke at
+an address. In Blog's [requests.composition](../../fixtures/compositions/examples/blog/requests.composition),
+the `publish` request checks that the caller is the author before
+calling `Publishing.publish` with the post as the item.
 
 The [Blog build script](../codegen-tests/build.rs) calls
-`codegen::build_app`. This function generates the concept files
-and uses the checked concepts, app and compositions to generate
-`app.rs`. The picture traces the call from Blog's generated
-`App::publish` to the handwritten action.
+`codegen::build_app` to write one Rust module per concept and an
+application module, `app.rs`. The generator builds `app.rs` from
+the checked concepts, their Rust interfaces, `Blog.app` and all
+of Blog's [compositions](../../fixtures/compositions/examples/blog/).
+The [`crate::blog` module](../codegen-tests/src/blog/mod.rs) includes
+`app.rs`.
 
-![Publishing.concept generates publishing.rs, which crate::publishing includes beside the handwritten values.rs and the impl Actions and impl Queries for Publishing. Blog.app and requests.composition, with the checked Publishing concept, generate app.rs, which crate::blog includes; its App::publish calls Actions::publish on the handwritten implementation.](docs/images/blog-build.svg)
+The picture shows some of Blog's build inputs. Read it left to right
+for the build. Then follow the blue arrow from the generated
+`App::publish` to the handwritten action it calls at run time.
+
+![Some of Blog's build inputs. Publishing.concept alone generates publishing.rs, which crate::publishing includes beside the handwritten values.rs and the impl Actions and impl Queries for Publishing. The checked Publishing concept, Blog.app and requests.composition, among Blog's other inputs, generate app.rs, which crate::blog includes. At run time its App::publish calls Actions::publish on the handwritten impl Actions for Publishing.](docs/images/blog-build.svg)
 
 ## Further reading
 
@@ -246,10 +261,11 @@ explain the mapping from SSF to Rust.
 
 These workspace commands check the generator and its output. The
 [snapshot tests](tests/snapshots.rs) compare the formatted Rust with
-the checked-in `.rs.expected` files.
+the checked-in `.rs.expected` files. The last column shows one test
+line or the end of the path Cargo prints after `Generated`.
 
-| Command | What to check |
-| --- | --- |
-| `cargo test -p codegen` | The [tests](tests/) pass, including diagnostics and snapshots. |
-| `cargo test -p codegen-tests` | The [example implementations](../codegen-tests/src/) compile and the tests pass. |
-| `cargo doc -p codegen --no-deps` | `doc/codegen/index.html` in the target directory lists `build` and `build_app`. |
+| Command | What to check | Output excerpt |
+| --- | --- | --- |
+| `cargo test -p codegen` | The [tests](tests/) pass, including diagnostics and snapshots. | `test the_printed_example_modules_match_the_expected_rust ... ok` |
+| `cargo test -p codegen-tests` | The [example implementations](../codegen-tests/src/) compile and the tests pass. | `test principles::publishing_keeps_the_time_only_while_published ... ok` |
+| `cargo doc -p codegen --no-deps` | The generated page in the target directory lists `build` and `build_app`. | `doc/codegen/index.html` |

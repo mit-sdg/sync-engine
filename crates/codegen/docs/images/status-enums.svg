@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="332" viewBox="0 0 900 332" role="img" aria-labelledby="title desc">
   <title id="title">One item's stored status and the results of Publishing's two queries</title>
-  <desc id="desc">Three columns follow one item after draft, after publish at time 42, and after archive. The stored field ItemFields.status holds ItemStatus::Draft, ItemStatus::Published with published_at Time(42), and ItemStatus::Archived. kind() turns each into Status::Draft, Status::Published, or Status::Archived, without the time; the label kind() sits beside each of the three arrows. Only the middle column gives published() a row, and that row carries the stored Time(42).</desc>
+  <desc id="desc">Three columns follow one item after draft, after publish at time 42, and after archive. The stored field ItemFields.status holds ItemStatus::Draft, ItemStatus::Published with published_at Time(42), and ItemStatus::Archived. kind() turns each into Status::Draft, Status::Published, or Status::Archived, without the time, and status(item) returns that value inside Some. The item is the only one, so published() returns an empty list after draft and after archive, and one PublishedRow carrying the stored Time(42) after publish.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -39,7 +39,8 @@
   <!-- Row labels. -->
   <text class="code" x="24" y="106">ItemFields.status</text>
   <text class="label" x="24" y="126">stored</text>
-  <text class="code" x="24" y="205">status(item)</text>
+  <text class="code" x="24" y="197">status(item)</text>
+  <text class="label" x="24" y="217">returns <tspan class="code muted">Some(…)</tspan></text>
   <path class="rule" d="M24 232.5H876"/>
   <text class="code" x="24" y="283">published()</text>
 
@@ -71,12 +72,12 @@
 
   <!-- published() rows. -->
   <rect class="card" x="192.5" y="248.5" width="172" height="60" rx="4"/>
-  <text class="code muted" x="278.5" y="283" text-anchor="middle">[]</text>
+  <text class="code" x="278.5" y="283" text-anchor="middle">[]</text>
   <rect class="card" x="384.5" y="248.5" width="272" height="60" rx="4"/>
   <text class="code" x="398" y="272">[PublishedRow { item,</text>
   <text class="code" y="296"><tspan x="416">published_at:</tspan><tspan class="accent" x="542.5">Time(42)</tspan><tspan x="623.5">}]</tspan></text>
   <rect class="card" x="676.5" y="248.5" width="200" height="60" rx="4"/>
-  <text class="code muted" x="776.5" y="283" text-anchor="middle">[]</text>
+  <text class="code" x="776.5" y="283" text-anchor="middle">[]</text>
 
   <!-- The stored time reaches published() past Status. -->
   <path class="time" d="M657 119H660Q666 119 666 125V285Q666 291 660 291H664"/>
