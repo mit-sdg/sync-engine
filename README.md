@@ -124,8 +124,8 @@ parallel reads and stores changes in a file journal. See the
   queries to implement.
 - [`engine`](crates/engine/README.md) keeps state in memory, runs flows, and
   checks the promises.
-- [`codegen-tests`](crates/codegen-tests/README.md) is a test fixture that compiles
-  generated Rust for eleven example concepts and runs flows for three of them.
+- [`codegen-tests`](crates/codegen-tests/README.md) compiles the generated Rust for
+  the thirteen example concepts and tests it against their principles.
 
 ## Where to start reading
 
