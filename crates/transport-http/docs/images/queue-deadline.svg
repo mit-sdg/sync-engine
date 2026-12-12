@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="344" viewBox="0 0 860 344" role="img" aria-labelledby="title desc">
+  <title id="title">The queue deadline either ends a registration or passes a claimed one</title>
+  <desc id="desc">Two registrations on the same time scale with the same queue deadline. Each is queued, taken out of the queue, and then waits for exclusive access. In the first, the timer wins: the deadline passes during the wait, the handler writes 503 Unavailable, and the writer later skips the request. In the second, the writer claims just before the deadline, the flow runs past it, and the handler then writes 200. In both, the response timeout starts at the first socket write.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .row { font: 600 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
+    .queued { fill: #d1d9e0 }
+    .wait { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .flow { fill: #0969da }
+    .write { fill: #59636e }
+    .idle { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 2 4 }
+    .deadline { fill: none; stroke: #59636e; stroke-width: 1.5; stroke-dasharray: 6 4 }
+    .span { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code, .row { fill: #e6edf3 }
+      .label { fill: #9198a1 }
+      .queued { fill: #3d444d }
+      .wait, .idle, .span { stroke: #9198a1 }
+      .flow { fill: #4493f8 }
+      .write { fill: #9198a1 }
+      .deadline { stroke: #d1d9e0 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="343" rx="6"/>
+
+  <!-- One queue deadline for both rows. -->
+  <text class="code" x="345" y="38" text-anchor="middle">queue_timeout</text>
+  <path class="span" d="M180.5 44V56M180.5 50H510.5"/>
+  <path class="deadline" d="M510.5 44V330"/>
+  <text class="label" x="520" y="38">queue deadline</text>
+
+  <!-- The timer wins. -->
+  <text class="row" x="24" y="90">timer wins</text>
+  <text class="label" x="24" y="122">worker</text>
+  <text class="label" x="24" y="156">handler</text>
+
+  <text class="label" x="220" y="104" text-anchor="middle">queued</text>
+  <text class="label" x="385" y="104" text-anchor="middle">wait for exclusive access</text>
+  <rect class="queued" x="180" y="112" width="80" height="10"/>
+  <rect class="wait" x="260.75" y="112.75" width="339.5" height="8.5"/>
+  <text class="label" x="610" y="122">skipped</text>
+  <text class="label" x="180" y="139" text-anchor="middle">enqueue</text>
+  <text class="label" x="260" y="139" text-anchor="middle">dequeue</text>
+
+  <path class="idle" d="M180 151H510"/>
+  <rect class="write" x="511" y="146" width="42" height="10"/>
+  <text class="code" x="562" y="156">503 Unavailable</text>
+  <path class="span" d="M511.5 166V178M511.5 172H690.5M690.5 166V178"/>
+  <text class="code" x="601" y="196" text-anchor="middle">response_timeout</text>
+
+  <!-- The writer claims first. -->
+  <text class="row" x="24" y="220">writer wins</text>
+  <text class="label" x="24" y="252">worker</text>
+  <text class="label" x="24" y="286">handler</text>
+
+  <text class="label" x="220" y="234" text-anchor="middle">queued</text>
+  <text class="label" x="365" y="234" text-anchor="middle">wait for exclusive access</text>
+  <text class="label" x="590" y="234" text-anchor="middle">flow</text>
+  <rect class="queued" x="180" y="242" width="80" height="10"/>
+  <rect class="wait" x="260.75" y="242.75" width="209.5" height="8.5"/>
+  <rect class="flow" x="470" y="242" width="180" height="10"/>
+  <text class="label" x="470" y="269" text-anchor="middle">claim</text>
+
+  <path class="idle" d="M180 281H650"/>
+  <rect class="write" x="651" y="276" width="42" height="10"/>
+  <text class="code" x="702" y="286">200</text>
+  <path class="span" d="M651.5 296V308M651.5 302H830.5M830.5 296V308"/>
+  <text class="code" x="741" y="326" text-anchor="middle">response_timeout</text>
+</svg>

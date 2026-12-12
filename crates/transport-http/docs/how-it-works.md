@@ -26,14 +26,16 @@ For each exposed request it generates input and answer types and
 code to check the answer at runtime. Select a method with
 `client.requests[address]` or call `client.call(address, input)`.
 
-The server logs the request name when the app reports a fault. Use
-these identifiers to match a log entry to a client call or an HTTP path.
+If the app reports a fault during registration, the server's writer
+thread logs the request name. The HTTP handler logs the path. A trace
+ID links the [two log entries](reference.md#logging) to the error
+response. Use these identifiers to match the client call to the logs.
 
 | Where | Identifier for registration |
 | --- | --- |
-| Request name in the composition and fault log | `register` |
+| Request name in the composition and app fault log | `register` |
 | Address in the registry, `Contract::expose` and the client | `/auth/register` |
-| HTTP path with the Tasks base path `/api` | `/api/auth/register` |
+| Path in the HTTP request log, including the Tasks base path `/api` | `/api/auth/register` |
 
 ### Who calls requests outside HTTP?
 
@@ -104,28 +106,31 @@ request me(session) at "/auth/me"
 ```
 
 `otherwise` specifies what to do when a lookup finds no row.
-If `activeUser` finds no user, `me` fails with `Unauthorized`.
 If `getEmail` finds no address, `otherwise none` lets `me` continue
 with `email` set to `null`.
 
 When `ada` signs in with the same password, the app answer includes
 `session`, `expiresAt` and `user`. The [cookie binding](reference.md#sessioncookie)
-tells the server to put the token in an HTTP-only cookie and calculate
-its lifetime from `expiresAt`. Only `user` remains in the JSON body.
+tells the server to put the token in the HTTP-only cookie `__Host-tasks`.
+The server uses `expiresAt` (Unix milliseconds) to calculate `Max-Age`
+(remaining seconds). Only `user` remains in the JSON body.
 
 ```json
 {"user":"Authenticating.Users~1"}
 ```
 
 On a same-origin call to `me`, the browser sends the cookie and the
-client sends `{}` as the body. The server supplies `session` in the app
-input. The generator omits the two cookie fields from the TypeScript
-answer type for `login` and `session` from the input type for `me`.
+client sends `{}` as the body. The server takes the `session` input
+from the cookie alone. The generator omits the two cookie fields from
+the TypeScript answer type for `login` and `session` from the input
+type for `me`.
 
-The picture traces the token from the app answer to the app input.
-It shows which values travel in HTTP headers and which stay in JSON.
+The picture starts at the `login` app answer in the top left and
+follows the token through the cookie, which the browser sends back
+with `me`. It shows which values travel in HTTP headers and which stay
+in JSON.
 
-![The login answer fields session and expiresAt become the __Host-tasks cookie and its Max-Age, and only user stays in the JSON body. For me, the cookie and the empty body become the app input session.](images/session-cookie.svg)
+![The login app answer has session, expiresAt in Unix milliseconds, and user. The server puts session in the __Host-tasks cookie, turns expiresAt into Max-Age in remaining seconds, and keeps only user in the JSON body. The browser sends the cookie back with me, alongside the JSON body {}. The server takes the app input session from the cookie alone.](images/session-cookie.svg)
 
 The new account has no email address, so `me` returns this answer.
 
@@ -133,8 +138,11 @@ The new account has no email address, so `me` returns this answer.
 {"user":"Authenticating.Users~1","username":"ada","email":null}
 ```
 
-Without the cookie, `me` gets 401 `Unauthorized`. The server always
-rejects a cookie-bound field such as `session` in the body.
+Two checks can give 401 `Unauthorized`. Without the required cookie,
+the server rejects the request before calling `me`. If the token passes
+the cookie checks, `me` can still fail at `activeUser`. For example,
+an expired session yields no user, so `otherwise Unauthorized` applies.
+The server rejects `session` in the JSON body with 400 `BadInput`.
 
 ## Can a timeout stop a registration?
 
@@ -146,25 +154,39 @@ queue. A pool of reader threads takes read-only requests such as
 
 A worker (a reader or the writer) *claims* a request when it takes
 responsibility for running it. First it must get access to the app.
-Readers can share access. The writer needs exclusive access. The
-queue timeout includes the wait for access, even after the worker
-takes the request out of the queue.
+Readers can share access. The writer needs exclusive access. The queue
+timeout includes the wait for access, even after the worker takes the
+request out of the queue.
+
+Before waiting for access and again at claim time, the worker checks
+the queue deadline and the channel it uses to send the outcome to the
+HTTP handler. If it finds the channel closed, it skips the request.
 
 The worker and the queue timer share a flag called `claimed`. Only
 one can set it first.
 
 - If the timer sets it first or the worker finds the deadline has
   passed, the server returns 503 `Unavailable` and skips the request.
-- If the writer claims registration first, the server waits for the
-  outcome even past the deadline. A disconnect no longer cancels the write.
+- If the writer claims registration first, the handler waits for the
+  outcome even past the deadline. The engine groups the changes in a
+  *flow* and commits or rolls back all of them together.
 
-The engine groups the changes in a *flow* and commits or rolls back
-all of them together.
+The response timeout runs from the first socket write through the
+flush. Neither timeout limits the running flow.
 
-The server also limits the time it spends reading headers, reading
-the body and writing the HTTP response. A connection occupies a slot
-throughout the exchange, including the wait for the app. See
-[server settings](reference.md#settings) for the deadlines.
+The picture puts two registrations on one time scale with the same
+queue deadline. In the first, the timer wins while the writer waits
+for access. In the second, the writer claims just before the deadline.
+
+![Two registrations are queued, taken out of the queue, and wait for exclusive access, with one queue deadline across both. When the timer wins, the handler writes 503 Unavailable at the deadline and the writer later skips the request. When the writer claims just before the deadline, the flow runs past it and the handler then writes 200. Each response timeout starts at the first socket write.](images/queue-deadline.svg)
+
+If you disconnect, you cannot tell whether the writer found the
+channel closed or claimed the request. A claimed write continues
+even after a disconnect. See [lost answers](#what-if-the-caller-misses-the-answer).
+
+A connection occupies a slot throughout the exchange, including the
+wait for the app. The server also sets [deadlines](reference.md#settings)
+for reading headers and the body.
 
 ## Why can a refusal wait for a commit?
 
@@ -176,16 +198,25 @@ can run during the sync.
 
 ### Two registrations
 
-Two callers try to register `ada`. The first registration commits.
-The second sees the account and the action refuses with
-`UsernameTaken`. If the server sent the refusal before the first
-commit became durable, a crash could erase the account the second
-caller just learned about.
+The journal numbers commits in order. The *committed sequence* is the
+latest commit number. The *durable sequence* is the latest commit
+number the journal has made durable. In the
+[README example](../README.md#register-and-retry), Tasks runs in memory.
+The engine reports the same number for both sequences. Responses never
+wait for a sync, and the app loses the data on restart.
 
-The journal numbers commits in order. The latest commit number is
-the *committed sequence*. A worker uses that sequence as a
-*watermark*, the commit number that must be durable before the server
-can send the HTTP response.
+Suppose Tasks uses a journal and two callers try to register `ada`.
+Each uses a different *request key*, which identifies one write across
+attempts. The second registration is already in the queue when the
+first commits. The batch is below both [size and age limits](reference.md#settings),
+so the writer runs the second registration before it syncs.
+
+As in the third README call, the action sees the new account and
+refuses with `UsernameTaken`. If the server sent the 409 immediately,
+a crash could erase the account the second caller just learned about.
+
+A worker uses the committed sequence as a *watermark*. The server
+holds the response until the durable sequence reaches that number.
 
 In the picture the first registration advances the committed sequence
 from N−1 to N. The refusal adds no commit, so both responses have
@@ -226,15 +257,25 @@ Suppose you send a request to register `ada` and lose the connection.
 If a new registration gets `UsernameTaken`, you still cannot tell
 whether your first attempt created the account.
 
-A *request key* identifies one write across attempts. The client sends
-it in the `Idempotency-Key` header. The writer handles attempts in order
-and looks up the key before running the flow. For a new key the engine
-records the answer in the same commit as the account.
+The client sends the same request key on each attempt in the
+`Idempotency-Key` header.
+The writer handles attempts in order. It rejects a key older than the
+[retention period](reference.md#request-keys) with `RequestKeyExpired`
+before looking for a record, even if the input matches.
 
-With the same key and matching input, the next attempt gets a *replay*.
-The writer skips the action and its reactions and waits for the current
-committed sequence to become durable. Changing the username under a
-recorded key gives `RequestKeyReused`.
+If the key passes validation, the engine looks for a record.
+
+- If the record matches the address and input, the engine returns the
+  recorded outcome as a *replay*. The writer skips the action and its
+  reactions and waits for the current committed sequence to become
+  durable.
+- If the address or input differs from the record, the server returns
+  `RequestKeyReused`.
+- If there is no record, the engine checks the [cutoff](reference.md#request-keys),
+  the latest issue time among records it has removed. A key issued at
+  or before the cutoff gives `RequestKeyExpired`. Otherwise the action
+  can run. If the first attempt never reached the writer, for example,
+  the retry can create the account and record the answer in one commit.
 
 ### Can the server replay an error?
 
@@ -259,9 +300,12 @@ The client checks the HTTP status, JSON and answer type. For registration,
 the `user` field must contain a user identity such as
 `Authenticating.Users~1`. If a 200 response contains `Tasking.Tasks~1`,
 an identity from the task board's set of tasks, the client returns
-[`InvalidResponse`](reference.md#result-and-clienterror). If the
-response is missing or invalid, retry the request with the
-[original key](reference.md#request-keys) and input.
+[`InvalidResponse`](reference.md#result-and-clienterror).
+
+If the registration response is missing or invalid, retry with the
+returned `requestKey` and the original input. If the key has expired,
+check the outcome before using a new key. For writes without a key,
+such as `login`, [check the outcome before repeating the write](reference.md#result-and-clienterror).
 
 ## Changing the transport
 
@@ -287,10 +331,10 @@ before taking the read lock, so new readers have to wait behind the writer.
 ### Releasing responses
 
 A worker registers a callback under the mutex that protects the
-durable sequence (the latest durable commit number). If the sequence
-has reached the watermark, the callback runs immediately. Otherwise,
-`Release::advance` runs it when the sequence catches up. The callback
-passes the outcome to the HTTP handler without waiting for the socket.
+durable sequence. If the sequence has reached the watermark, the
+callback runs immediately. Otherwise, `Release::advance` runs it when
+the sequence catches up. The callback passes the outcome to the HTTP
+handler without waiting for the socket.
 
 The [group commit notes](../../../notes/engine/09-group-commit-and-parallel-reads.md)
 describe the recovery guarantees behind the release rule.

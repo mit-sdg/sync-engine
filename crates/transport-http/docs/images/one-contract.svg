@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="476" viewBox="0 0 860 476" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="496" viewBox="0 0 860 496" role="img" aria-labelledby="title desc">
   <title id="title">One contract gives the server and the client the same path</title>
-  <desc id="desc">The Tasks contract has the base path /api and exposes the address /auth/register, which the request registry maps to the request register. The server built by serve routes /api/auth/register to register, and client.ts, written by client_ts, stores the same path for the address /auth/register. The client sends POST /api/auth/register with the username and password, and the server answers 200 with the user field.</desc>
+  <desc id="desc">The Tasks contract has the base path /api and exposes the address /auth/register, which the request registry maps to the request register. Both client_ts and serve read the contract and the registry together. The server built by serve routes /api/auth/register to register, and client.ts, written by client_ts, stores the same path for the address /auth/register. The client sends POST /api/auth/register with the username and password, and the server answers 200 with the user field.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -26,7 +26,7 @@
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="859" height="475" rx="6"/>
+  <rect class="panel" x="0.5" y="0.5" width="859" height="495" rx="6"/>
 
   <!-- Sources: the contract and the registry entry it selects. -->
   <text class="label" x="24" y="34">tasks::http()</text>
@@ -42,35 +42,34 @@
   <text class="code" x="446" y="136">username, password</text>
   <text class="label" x="820" y="136" text-anchor="end">input</text>
 
-  <!-- Each side derives the path from the whole contract. -->
-  <path class="msg" d="M214.5 151V200"/>
-  <path class="head" d="M214.5 208L209.5 199H219.5Z"/>
-  <text class="code" x="228" y="185">client_ts</text>
-  <path class="msg" d="M646.5 151V200"/>
-  <path class="head" d="M646.5 208L641.5 199H651.5Z"/>
-  <text class="code" x="660" y="185">serve</text>
+  <!-- Both functions read the contract and the registry together. -->
+  <path class="msg" d="M430.5 151V176M214.5 176H646.5M214.5 175.25V220M646.5 175.25V220"/>
+  <path class="head" d="M214.5 228L209.5 219H219.5Z"/>
+  <text class="code" x="228" y="207">client_ts</text>
+  <path class="head" d="M646.5 228L641.5 219H651.5Z"/>
+  <text class="code" x="660" y="207">serve</text>
 
-  <rect class="card" x="24.5" y="208.5" width="380" height="76" rx="4"/>
-  <text class="code" x="40" y="242">["<tspan class="address">/auth/register</tspan>"]: {</text>
-  <text class="label" x="388" y="242" text-anchor="end">client.ts</text>
-  <text class="code" x="58" y="270">path: "<tspan class="base">/api</tspan><tspan class="address">/auth/register</tspan>",</text>
+  <rect class="card" x="24.5" y="228.5" width="380" height="76" rx="4"/>
+  <text class="code" x="40" y="262">["<tspan class="address">/auth/register</tspan>"]: {</text>
+  <text class="label" x="388" y="262" text-anchor="end">client.ts</text>
+  <text class="code" x="58" y="290">path: "<tspan class="base">/api</tspan><tspan class="address">/auth/register</tspan>",</text>
 
-  <rect class="card" x="456.5" y="208.5" width="380" height="76" rx="4"/>
-  <text class="code" x="472" y="242"><tspan class="base">/api</tspan><tspan class="address">/auth/register</tspan></text>
-  <text class="label" x="820" y="242" text-anchor="end">route</text>
-  <text class="code" x="472" y="270">register</text>
-  <text class="label" x="820" y="270" text-anchor="end">request</text>
+  <rect class="card" x="456.5" y="228.5" width="380" height="76" rx="4"/>
+  <text class="code" x="472" y="262"><tspan class="base">/api</tspan><tspan class="address">/auth/register</tspan></text>
+  <text class="label" x="820" y="262" text-anchor="end">route</text>
+  <text class="code" x="472" y="290">register</text>
+  <text class="label" x="820" y="290" text-anchor="end">request</text>
 
   <!-- One call. -->
-  <path class="life" d="M214.5 285V460"/>
-  <path class="life" d="M646.5 285V460"/>
+  <path class="life" d="M214.5 305V480"/>
+  <path class="life" d="M646.5 305V480"/>
 
-  <text class="code" x="430" y="354" text-anchor="middle">POST <tspan class="base">/api</tspan><tspan class="address">/auth/register</tspan></text>
-  <path class="msg" d="M215 366H638"/>
-  <path class="head" d="M646 366L637 361V371Z"/>
-  <text class="code muted" x="430" y="390" text-anchor="middle">{"username":"ada","password":"example-only"}</text>
+  <text class="code" x="430" y="374" text-anchor="middle">POST <tspan class="base">/api</tspan><tspan class="address">/auth/register</tspan></text>
+  <path class="msg" d="M215 386H638"/>
+  <path class="head" d="M646 386L637 381V391Z"/>
+  <text class="code muted" x="430" y="410" text-anchor="middle">{"username":"ada","password":"example-only"}</text>
 
-  <text class="code" x="430" y="428" text-anchor="middle">200 {"user":"Authenticating.Users~1"}</text>
-  <path class="msg" d="M646 440H223"/>
-  <path class="head" d="M215 440L224 435V445Z"/>
+  <text class="code" x="430" y="448" text-anchor="middle">200 {"user":"Authenticating.Users~1"}</text>
+  <path class="msg" d="M646 460H223"/>
+  <path class="head" d="M215 460L224 455V465Z"/>
 </svg>

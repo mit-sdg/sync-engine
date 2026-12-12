@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="380" viewBox="0 0 860 380" role="img" aria-labelledby="title desc">
-  <title id="title">The session token moves between a cookie and the app</title>
-  <desc id="desc">The app's answer to login has the fields session, expiresAt and user. The server puts the session token in the Set-Cookie header for __Host-tasks, turns expiresAt into Max-Age, and sends only the user field in the JSON body. For me, the browser sends the cookie and the body {}; the server combines them into the app input with the field session. The token value is not shown.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="372" viewBox="0 0 880 372" role="img" aria-labelledby="title desc">
+  <title id="title">The session token moves from the app answer to a cookie and back to the app input</title>
+  <desc id="desc">For login, the app answer has the fields session, expiresAt in Unix milliseconds, and user. The server puts the session token in the Set-Cookie header for __Host-tasks, turns expiresAt into Max-Age in remaining seconds, and sends only the user field in the JSON body. The browser keeps the cookie. For me, the browser sends the cookie and the client sends the JSON body {}. The server takes the app input session from the cookie alone. The token value is not shown.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -24,54 +24,61 @@
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="859" height="379" rx="6"/>
+  <rect class="panel" x="0.5" y="0.5" width="879" height="371" rx="6"/>
 
-  <!-- login: the answer splits into a cookie and a JSON body. -->
-  <text class="label" x="24" y="40"><tspan class="code">login</tspan> response</text>
-  <text class="label" x="500" y="40">app answer</text>
+  <!-- login: the app answer splits into a cookie and a JSON body. -->
+  <text class="label" x="24" y="36"><tspan class="code">login</tspan> app answer</text>
+  <text class="label" x="404" y="36"><tspan class="code">login</tspan> response</text>
 
-  <rect class="card" x="24.5" y="52.5" width="426" height="104" rx="4"/>
-  <text class="code" x="40" y="80">Set-Cookie: __Host-tasks=<tspan class="token">…</tspan></text>
-  <text class="code" x="58" y="108">Max-Age=<tspan class="muted">…</tspan></text>
-  <text class="code muted" x="58" y="136">Path=/; Secure; HttpOnly; SameSite=Strict</text>
+  <rect class="card" x="24.5" y="48.5" width="320" height="104" rx="4"/>
+  <text class="code" x="40" y="76">session</text>
+  <text class="code token" x="140" y="76">…</text>
+  <text class="code" x="40" y="104">expiresAt</text>
+  <text class="code muted" x="140" y="104">…</text>
+  <text class="label" x="328" y="104" text-anchor="end">Unix ms</text>
+  <text class="code" x="40" y="132">user</text>
+  <text class="code" x="140" y="132">Authenticating.Users~1</text>
 
-  <rect class="card" x="24.5" y="168.5" width="426" height="40" rx="4"/>
-  <text class="code" x="40" y="194">{"user":"Authenticating.Users~1"}</text>
+  <rect class="card" x="404.5" y="48.5" width="432" height="76" rx="4"/>
+  <text class="code" x="420" y="76">Set-Cookie: __Host-tasks=<tspan class="token">…</tspan></text>
+  <text class="code" x="438" y="104">Max-Age=<tspan class="muted">…</tspan>; …</text>
+  <text class="label" x="820" y="104" text-anchor="end">remaining seconds</text>
 
-  <rect class="card" x="500.5" y="52.5" width="336" height="104" rx="4"/>
-  <text class="code" x="516" y="80">session</text>
-  <text class="code token" x="616" y="80">…</text>
-  <text class="code" x="516" y="108">expiresAt</text>
-  <text class="code muted" x="616" y="108">…</text>
-  <text class="code" x="516" y="136">user</text>
-  <text class="code" x="616" y="136">Authenticating.Users~1</text>
+  <rect class="card" x="404.5" y="140.5" width="432" height="40" rx="4"/>
+  <text class="code" x="420" y="166">{"user":"Authenticating.Users~1"}</text>
+  <text class="label" x="820" y="166" text-anchor="end">JSON body</text>
 
-  <circle class="dot" cx="500.5" cy="75" r="3.5"/>
-  <path class="link" d="M500 75H290"/>
-  <path class="head-token" d="M281 75L290 70V80Z"/>
+  <circle class="dot" cx="344.5" cy="71" r="3.5"/>
+  <path class="link" d="M345 71H395"/>
+  <path class="head-token" d="M404 71L395 66V76Z"/>
 
-  <path class="ref" d="M500 103H155"/>
-  <path class="head" d="M146 103L155 98V108Z"/>
+  <path class="ref" d="M345 99H395"/>
+  <path class="head" d="M404 99L395 94V104Z"/>
 
-  <path class="ref" d="M500 131H475V189H459"/>
-  <path class="head" d="M450 189L459 184V194Z"/>
+  <path class="ref" d="M345 127H372V161H395"/>
+  <path class="head" d="M404 161L395 156V166Z"/>
 
-  <!-- me: the cookie and the empty body make the app input. -->
-  <text class="label" x="24" y="256"><tspan class="code">me</tspan> request</text>
-  <text class="label" x="500" y="256">app input</text>
+  <!-- The browser keeps the cookie and sends it with me. -->
+  <path class="link" d="M837 71H858V273H846"/>
+  <path class="head-token" d="M837 273L846 268V278Z"/>
+  <text class="label" x="848" y="226" text-anchor="end">browser</text>
 
-  <rect class="card" x="24.5" y="268.5" width="426" height="40" rx="4"/>
-  <text class="code" x="40" y="294">Cookie: __Host-tasks=<tspan class="token">…</tspan></text>
+  <!-- me: the server takes session from the cookie alone. -->
+  <text class="label" x="24" y="240"><tspan class="code">me</tspan> app input</text>
+  <text class="label" x="404" y="240"><tspan class="code">me</tspan> request</text>
 
-  <rect class="card" x="24.5" y="320.5" width="426" height="40" rx="4"/>
-  <text class="code" x="40" y="346">{}</text>
+  <rect class="card" x="404.5" y="252.5" width="432" height="40" rx="4"/>
+  <text class="code" x="420" y="278">Cookie: __Host-tasks=<tspan class="token">…</tspan></text>
 
-  <rect class="card" x="500.5" y="268.5" width="336" height="40" rx="4"/>
-  <text class="code" x="516" y="294">session</text>
-  <text class="code token" x="616" y="294">…</text>
+  <rect class="card" x="404.5" y="304.5" width="432" height="40" rx="4"/>
+  <text class="code" x="420" y="330">{}</text>
+  <text class="label" x="820" y="330" text-anchor="end">JSON body</text>
 
-  <path class="ref" d="M64 341H475V289"/>
-  <circle class="dot" cx="244" cy="289" r="3.5"/>
-  <path class="link" d="M244 289H491"/>
-  <path class="head-token" d="M500 289L491 284V294Z"/>
+  <rect class="card" x="24.5" y="252.5" width="320" height="40" rx="4"/>
+  <text class="code" x="40" y="278">session</text>
+  <text class="code token" x="140" y="278">…</text>
+
+  <circle class="dot" cx="404.5" cy="273" r="3.5"/>
+  <path class="link" d="M404 273H354"/>
+  <path class="head-token" d="M345 273L354 268V278Z"/>
 </svg>

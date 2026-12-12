@@ -18,12 +18,17 @@ request register(username, password) at "/auth/register"
   answer (user)
 ```
 
-The request name is `register`. Callers use its address, `/auth/register`.
+The request name is `register`. In TypeScript, look up the method by
+its address with `client.requests["/auth/register"]`. The generated
+client sends `POST /api/auth/register`. The Tasks server matches that
+path exactly.
+
 [`Authenticating`](../../example-apps/tasks/app/concepts/Authenticating.concept)
 is a *concept*, a part of the app with its own data and operations.
 Its state includes a set called `Users`. An *action* can change that
 data. Here `Authenticating.register` adds a user to `Users`. The answer
-has one field, `user`, which identifies the new user.
+has one field, `user`. In this example, `Authenticating.Users~1`
+identifies the new user `ada`. Treat the number after `~` as an opaque ID.
 
 The [Tasks build script](../../example-apps/tasks/build.rs) calls
 [codegen](../codegen/README.md) to generate Rust code for the app.
@@ -42,17 +47,22 @@ path and the registration address.
 transport_http::Contract::new("/api").expose(["/auth/register"])
 ```
 
-`transport_http::serve` runs the server with the full Tasks contract.
-`transport_http::client_ts` takes the same contract and returns TypeScript
-source. The repository includes the generated
-[`example-apps/tasks/client.ts`](../../example-apps/tasks/client.ts).
+`transport_http::client_ts` can generate a client for this one address.
+At startup, `transport_http::serve` first
+[checks that every registry address has an assignment](docs/reference.md#request-exposure).
+Tasks exposes some addresses over HTTP and assigns the rest to *drivers*,
+which call the app from inside the server.
+
+Both functions check the contract against the registry. Tasks passes
+`tasks::http()` to both and includes the generated
+[`client.ts`](../../example-apps/tasks/client.ts) in the repository.
 A [snapshot test](../../example-apps/tasks/tests/client.rs) checks that
 it matches the generator's output.
 
-The picture shows how the server and client combine the base path and
-address so that a call to `/auth/register` reaches `POST /api/auth/register`.
+The picture shows how the client and server read the same contract and
+registry to agree on the HTTP path for registration.
 
-![The Tasks contract has the base /api and exposes /auth/register. client_ts generates the path /api/auth/register, serve routes that path to register, and the client's POST to that path gets 200 with the user field.](docs/images/one-contract.svg)
+![The Tasks contract has the base /api and exposes /auth/register, which the registry maps to register. client_ts and serve both read the contract and the registry. client_ts writes the path /api/auth/register for the address /auth/register, serve routes that path to register, and the client's POST to that path gets 200 with the user field.](docs/images/one-contract.svg)
 
 ## Run the server and client
 
@@ -114,10 +124,11 @@ For `UsernameInvalidLength`, Tasks overrides the [default status of
 ### Register and retry
 
 Registration is a *write*, a request that can change app data. A
-*request key* identifies one write across attempts. For a keyed registration,
-the server records the answer with the new account. On a retry with
-the same key and input, it returns the answer without running the
-action again. This is a *replay*.
+[request key](docs/reference.md#request-keys) identifies one write
+across attempts. For a keyed registration, the server records the
+answer with the new account. If the key is still valid and the record
+exists, a retry with the same key and input gets a *replay*. The
+server returns the answer without running the action again.
 
 Keep the key secret. Anyone with the key and matching input can
 retrieve the recorded answer.
@@ -153,10 +164,9 @@ The client checks the HTTP status and omits it from these results.
 {"ok":false,"error":"UsernameTaken"}
 ```
 
-`Authenticating.Users~1` identifies the new user. Treat the number
-after `~` as an opaque ID. The second call gets a replay. With a new
-key, the third call runs the action again and finds that `ada` already
-has an account. Tasks keeps the default 409 for `UsernameTaken`.
+The second call gets a replay. With a new key, the third call runs
+the action again and finds that `ada` already has an account. Tasks
+keeps the default 409 for `UsernameTaken`.
 
 Press Ctrl-C in the first terminal to stop the server. This discards
 both the account and the recorded answer.

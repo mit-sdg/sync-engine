@@ -40,9 +40,10 @@ pub fn status(self, code: Code, status: u16) -> Self
 pub fn check<A: Served>(&self) -> Result<(), ContractError>
 ```
 
-[`transport_http::client_ts`](../src/client.rs) runs the same checks
+[`transport_http::client_ts`](../src/client.rs) checks the contract
 against the registry and returns a self-contained TypeScript module
-on success.
+for the selected addresses. Only `serve` checks that you have
+[assigned every address](#request-exposure).
 
 ```rust
 pub fn client_ts<A: Served>(contract: &Contract) -> Result<String, ContractError>
@@ -68,9 +69,16 @@ Use visible ASCII. The checker rejects a leading `//`, query strings,
 fragments, backslashes and dot segments, including percent-encoded dots.
 [`valid_path`](../src/contract.rs) lists the excluded characters.
 
+`expose` takes addresses such as `/auth/login`. In a
+[cookie binding](#sessioncookie), `issue` and `clear` take request names.
+In Tasks, `issue` names `login`, which sets the cookie. The `clear` list
+contains `logout`, which removes it.
+
+`token` and `expiry` name fields in the issuing request's answer
+(`session` and `expiresAt` in Tasks). `input` names the field the server
+fills from the cookie on incoming requests (`session` in `me`).
+
 `ContractError.0` holds a vector of `ContractIssue` values.
-In a [cookie binding](#sessioncookie), `issue` names the request
-that sets the cookie and `clear` lists requests that remove it.
 Use the variant to locate each problem.
 
 | Variant | Cause |
@@ -81,8 +89,8 @@ Use the variant to locate each problem.
 | `DuplicateRequest` | The contract exposes the same known address twice. |
 | `DuplicatePath` | Two addresses produce the same path, or the path matches a health check. |
 | `CookieName` | The name fails the [cookie rules](#sessioncookie) or the server cannot build the header to clear the cookie. |
-| `MissingInput` | No exposed request has the bound input field. |
-| `InputShape` | A bound input field cannot take a text token. |
+| `MissingInput` | No exposed request has the field named by `input`. |
+| `InputShape` | A request field named by `input` cannot take a text token. |
 | `TokenField` | The issuing request's answer lacks the token field or its type is not text. |
 | `ExpiryField` | The expiry field is absent, has a type other than time or integer, or shares the token field's name. |
 | `IssueClears` | The issuing request also clears the cookie. |
@@ -201,9 +209,15 @@ timer tick. Tokio reserves the two highest values for timer state.
 | --- | --- | --- |
 | `header_timeout` | 5 s | Read headers, including the wait between requests. |
 | `body_timeout` | 10 s | Read the whole body. |
-| `queue_timeout` | 30 s | Wait until a worker [claims the request](how-it-works.md#can-a-timeout-stop-a-registration), including the wait for app access. A running flow can take longer. |
+| `queue_timeout` | 30 s | Wait until a worker [claims the request](how-it-works.md#can-a-timeout-stop-a-registration), including the wait for app access. |
 | `response_timeout` | 30 s | Write to the socket from the first write through flush. |
 | `driver_shutdown_timeout` | 10 s | Join all drivers against one shared deadline. |
+
+Neither `queue_timeout` nor `response_timeout` limits a running flow.
+At claim time, the worker skips a request if the HTTP handler has
+closed the reply channel or the queue deadline has passed. A client
+that disconnects cannot tell whether the worker has claimed the write.
+See [lost answers](how-it-works.md#what-if-the-caller-misses-the-answer).
 
 Terminate TLS at a reverse proxy. Keep the proxy's upstream idle timeout
 below `header_timeout`. Account for idle upstream connections in
@@ -397,13 +411,17 @@ fn serve_tasks() -> Result<(), Box<dyn std::error::Error>> {
 Finish the shutdown future with `()`, send SIGINT or SIGTERM on Unix,
 or use Ctrl-C on other platforms. The server stops accepting connections,
 signals drivers to stop and accepts their reports until they join or
-reach the shutdown deadline. It stops waiting for blocked drivers at
-the deadline. Workers drain admitted work. The writer finishes `after`
-runs, syncs and finishes the journal. Connections have one second after
-the writer stops to finish HTTP responses.
+reach the shutdown deadline. If a driver misses the deadline, the
+server logs `driver shutdown deadline elapsed` and stops waiting for
+it. The driver thread can still be running when `serve` returns.
 
-`serve` returns `Ok(())` on clean shutdown. Use the
-[`ServeError`](../src/lib.rs) variant to locate failures.
+Workers drain admitted work. The writer finishes `after` runs, syncs
+and finishes the journal. Connections have one second after the writer
+stops to finish HTTP responses.
+
+`serve` returns `Ok(())` on clean shutdown. A driver timeout alone
+does not change that result. Use the [`ServeError`](../src/lib.rs)
+variant to locate failures.
 
 | Variant | Cause |
 | --- | --- |
@@ -423,14 +441,18 @@ running. For worker failure with an outstanding write, see
 
 ### Logging
 
-The [logger](../src/log.rs) writes to standard error. Request lines include
-method, path (up to 256 bytes, without query), status, code, elapsed
-milliseconds and a trace ID for faults. For example, when the app
-cannot get random bytes for registration, the request line identifies
-the [fault](#commit-outcomes) by the same trace ID as the HTTP response.
+The [logger](../src/log.rs) writes to standard error. The HTTP handler
+logs the method, path (up to 256 bytes, without query), status, code,
+elapsed milliseconds and a trace ID for faults.
+
+In this run the app cannot get random bytes for registration. The
+writer logs the request name, app time in Unix milliseconds and seed.
+Use `trace=0` to match the app fault to the HTTP request and the
+[500 response](#commit-outcomes).
 
 ```text
-method=POST path="/api/auth/register" status=500 code="InternalError" duration_ms=1239 trace=0
+application fault trace=0 request="register" now=1797058353330 seed=14893649847100595909
+method=POST path="/api/auth/register" status=500 code="InternalError" duration_ms=1270 trace=0
 ```
 
 A handler that exits before producing a response logs 499
@@ -594,7 +616,7 @@ error code. A failure to encode the response or issue a cookie after
 a successful write also carries this marker.
 
 A fault gives 500 `InternalError` with a `trace` string. This body
-matches the [registration log line](#logging).
+matches the [registration log entries](#logging).
 
 ```json
 {"error":"InternalError","trace":"0"}
@@ -683,10 +705,13 @@ a key across reloads, save it with the input before the first send.
 Use a server that supports keys on every attempt, including during
 rollbacks. A server that ignores keys can run a write twice.
 
-The client makes up to three attempts with the same key when fetching
-or reading the body fails. An abort stops retries. Calls without a key
-make one attempt. The client stops retrying once it reads the body,
-even for HTTP errors or invalid responses.
+For a keyed write such as Tasks registration, the client makes up to
+three attempts with the same key if fetching or reading the body fails.
+An abort stops retries. The client stops retrying once it reads the
+body, even for HTTP errors or invalid responses.
+
+Calls without a key make one attempt. For example, Tasks `login` issues
+a session cookie, so it cannot take a request key.
 
 ### `Result` and `ClientError`
 
@@ -726,4 +751,12 @@ The client accepts `committed: true` only for a write with a declared
 committed error code or a transport fault with an `http-` trace.
 
 `NetworkError` and `InvalidResponse` can leave a write's outcome unknown.
-Use the returned `requestKey` with the original input for another attempt.
+
+- For a keyed write, retry with the returned `requestKey` and the original
+  input. The client may already have tried registration three times.
+  If the server returns [`RequestKeyExpired`](#request-keys), check the
+  outcome before using a new key.
+- For an unkeyed write, check the outcome before repeating the call.
+  Tasks `login` makes one attempt and returns no `requestKey`. Even if
+  the browser never receives the cookie, the app may have started a
+  session. Repeating `login` can start another one.
