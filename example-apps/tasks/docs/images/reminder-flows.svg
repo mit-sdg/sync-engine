@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="536" viewBox="0 0 900 536" role="img" aria-labelledby="title desc">
+  <title id="title">The task and its reminder job after the add and finish flows</title>
+  <desc id="desc">After the add flow, Tasking.Tasks~1 is at position 1 in Tasks: Open, titled Prepare notes, with no assignee and dueAt 4102444800000. ScheduleReminder passes the task as subject and dueAt as at, creating Timing.Jobs~1 with the task as subject, topic task reminder and scheduledFor equal to dueAt. After the finish flow, the same task is still at position 1 and is Done with a doneAt time. CancelReminder removed the job.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .accent { fill: #0969da }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .reaction { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .gone { fill: none; stroke: #0969da; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .rule { fill: none; stroke: #d1d9e0 }
+    .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .head { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .accent, .head { fill: #4493f8 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .reaction { fill: #0d1117; stroke: #4493f8 }
+      .gone, .link { stroke: #4493f8 }
+      .rule { stroke: #3d444d }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="535" rx="6"/>
+
+  <!-- After the add flow. -->
+  <text class="label" x="24" y="34">after add</text>
+  <g class="label">
+    <text x="24" y="66">position</text>
+    <text x="88" y="66">Tasking</text>
+    <text x="388" y="66">reaction</text>
+    <text x="586" y="66">Timing</text>
+  </g>
+
+  <text class="code muted" x="52" y="96" text-anchor="middle">1</text>
+  <rect class="card" x="88.5" y="76.5" width="270" height="150" rx="4"/>
+  <path class="rule" d="M89 106.5H358"/>
+  <g class="code">
+    <text x="104" y="96">Tasking.Tasks~1</text>
+    <text x="104" y="126">title</text>
+    <text x="208" y="126">"Prepare notes"</text>
+    <text x="104" y="156">assignee</text>
+    <text x="104" y="186">dueAt</text>
+    <text x="208" y="186">4102444800000</text>
+    <text x="104" y="216">stage</text>
+    <text x="208" y="216">Open</text>
+  </g>
+  <text class="label" x="208" y="156">none</text>
+
+  <rect class="reaction" x="388.5" y="76.5" width="168" height="120" rx="4"/>
+  <path class="rule" d="M389 106.5H556"/>
+  <g class="code">
+    <text class="accent" x="400" y="96">ScheduleReminder</text>
+    <text x="400" y="126"><tspan class="muted">subject:</tspan> task</text>
+    <text x="400" y="186"><tspan class="muted">at:</tspan> dueAt</text>
+  </g>
+
+  <rect class="card" x="586.5" y="76.5" width="286" height="120" rx="4"/>
+  <path class="rule" d="M587 106.5H872"/>
+  <g class="code">
+    <text x="602" y="96">Timing.Jobs~1</text>
+    <text x="602" y="126">subject</text>
+    <text x="722" y="126">Tasking.Tasks~1</text>
+    <text x="602" y="156">topic</text>
+    <text x="722" y="156">"task reminder"</text>
+    <text x="602" y="186">scheduledFor</text>
+    <text x="722" y="186">4102444800000</text>
+  </g>
+
+  <g class="link">
+    <path d="M358 91H366Q372 91 372 97V115Q372 121 378 121H382"/>
+    <path d="M358 181H382"/>
+    <path d="M556 121H580"/>
+    <path d="M556 181H580"/>
+  </g>
+  <g class="head">
+    <path d="M388 121L380 116.5V125.5Z"/>
+    <path d="M388 181L380 176.5V185.5Z"/>
+    <path d="M586 121L578 116.5V125.5Z"/>
+    <path d="M586 181L578 176.5V185.5Z"/>
+  </g>
+
+  <path class="rule" d="M24 256.5H876"/>
+
+  <!-- After the finish flow. -->
+  <text class="label" x="24" y="290">after finish</text>
+  <g class="label">
+    <text x="24" y="322">position</text>
+    <text x="88" y="322">Tasking</text>
+    <text x="388" y="322">reaction</text>
+    <text x="586" y="322">Timing</text>
+  </g>
+
+  <text class="code muted" x="52" y="352" text-anchor="middle">1</text>
+  <rect class="card" x="88.5" y="332.5" width="270" height="180" rx="4"/>
+  <path class="rule" d="M89 362.5H358"/>
+  <g class="code">
+    <text x="104" y="352">Tasking.Tasks~1</text>
+    <text x="104" y="382">title</text>
+    <text x="208" y="382">"Prepare notes"</text>
+    <text x="104" y="412">assignee</text>
+    <text x="104" y="442">dueAt</text>
+    <text x="208" y="442">4102444800000</text>
+    <text x="104" y="472">stage</text>
+    <text class="accent" x="208" y="472">Done</text>
+    <text class="accent" x="104" y="502">doneAt</text>
+  </g>
+  <text class="label" x="208" y="412">none</text>
+  <text class="label accent" x="208" y="502">time of finish</text>
+
+  <rect class="reaction" x="388.5" y="332.5" width="168" height="30" rx="4"/>
+  <text class="code accent" x="400" y="352">CancelReminder</text>
+
+  <rect class="gone" x="586.5" y="332.5" width="286" height="120" rx="4"/>
+  <text class="code muted" x="602" y="352">Timing.Jobs~1</text>
+  <text class="label accent" x="729.5" y="400" text-anchor="middle">removed</text>
+
+  <g class="link">
+    <path d="M358 347H382"/>
+    <path d="M556 347H580"/>
+  </g>
+  <g class="head">
+    <path d="M388 347L380 342.5V351.5Z"/>
+    <path d="M586 347L578 342.5V351.5Z"/>
+  </g>
+</svg>

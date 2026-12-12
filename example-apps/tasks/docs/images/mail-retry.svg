@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="364" viewBox="0 0 880 364" role="img" aria-labelledby="title desc">
+  <title id="title">A crash between the delivery file and mail sent</title>
+  <desc id="desc">The message Mailing.Messages~1 is Queued, then the private request mail claim makes it Attempting with its attempts counter at 1. The provider's send appends the key to the mail/attempts log file and creates key.json. The process crashes before the private request mail sent. Sixty seconds after the first claim, a second mail claim makes it Attempting with the counter at 2. The second send appends the same key to the log file and keeps the existing delivery file. Mail sent records Sent. The key is the store ID, the message and generation 1.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .small { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .accent { fill: #0969da }
+    .crash { fill: #bc4c00 }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .chip { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .guide { fill: none; stroke: #d1d9e0 }
+    .crash-line { fill: none; stroke: #bc4c00; stroke-width: 2 }
+    .measure { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .file { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .dot { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .small, .muted { fill: #9198a1 }
+      .accent, .dot { fill: #4493f8 }
+      .crash { fill: #f0883e }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .chip { fill: #0d1117; stroke: #4493f8 }
+      .guide { stroke: #3d444d }
+      .crash-line { stroke: #f0883e }
+      .measure { stroke: #656c76 }
+      .file { stroke: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="879" height="363" rx="6"/>
+
+  <!-- Events, left to right in time: the driver's private requests, then the provider's send. -->
+  <g class="label">
+    <text x="24" y="40">private request</text>
+    <text x="24" y="64">provider</text>
+  </g>
+  <g class="code" text-anchor="middle">
+    <text x="272" y="40">mail claim</text>
+    <text x="602" y="40">mail claim</text>
+    <text x="806" y="40">mail sent</text>
+    <text x="384" y="64">send</text>
+    <text x="712" y="64">send</text>
+  </g>
+  <g class="guide">
+    <path d="M272.5 48V258"/>
+    <path d="M384.5 72V258"/>
+    <path d="M602.5 48V258"/>
+    <path d="M712.5 72V258"/>
+    <path d="M806.5 48V258"/>
+  </g>
+
+  <!-- Lane labels. -->
+  <text class="code" x="24" y="97">Mailing.Messages~1</text>
+  <text class="small" x="24" y="115">stage, attempts counter</text>
+  <text class="code" x="24" y="177"><tspan class="muted">mail/</tspan>attempts</text>
+  <text class="small" x="24" y="195">log file, one line per send</text>
+  <text class="code" x="24" y="229"><tspan class="muted">mail/</tspan>*.json</text>
+  <text class="small" x="24" y="247">delivery files</text>
+
+  <!-- The message's stage and counter. -->
+  <g class="card">
+    <rect x="204.5" y="84.5" width="68" height="32"/>
+    <rect x="272.5" y="84.5" width="330" height="32"/>
+    <rect x="602.5" y="84.5" width="204" height="32"/>
+    <rect x="806.5" y="84.5" width="50" height="32"/>
+  </g>
+  <g class="code">
+    <text x="238.5" y="105" text-anchor="middle">Queued</text>
+    <text x="286" y="105">Attempting</text>
+    <text x="616" y="105">Attempting</text>
+    <text x="831.5" y="105" text-anchor="middle">Sent</text>
+  </g>
+  <g class="label">
+    <text x="392" y="105">attempts 1</text>
+    <text x="722" y="105">attempts 2</text>
+  </g>
+
+  <!-- The first claim expires after 60 s. -->
+  <path class="measure" d="M273 132H602M273 126V138M602 126V138"/>
+  <text class="small" x="437" y="152" text-anchor="middle">60 s</text>
+
+  <!-- Each send logs the key; only the first creates the file. -->
+  <rect class="chip" x="359.5" y="166.5" width="50" height="26" rx="4"/>
+  <rect class="chip" x="687.5" y="166.5" width="50" height="26" rx="4"/>
+  <g class="code accent" text-anchor="middle">
+    <text x="384.5" y="184">key</text>
+    <text x="712.5" y="184">key</text>
+  </g>
+
+  <path class="file" d="M429 231H856"/>
+  <rect class="chip" x="339.5" y="218.5" width="90" height="26" rx="4"/>
+  <text class="code accent" x="384.5" y="236" text-anchor="middle">key.json</text>
+  <circle class="dot" cx="712.5" cy="231" r="4"/>
+  <text class="small" x="722" y="223">kept</text>
+
+  <path class="crash-line" d="M480 48V262"/>
+  <text class="label crash" x="480" y="278" text-anchor="middle">crash</text>
+
+  <!-- What the key is made of. -->
+  <text class="code" y="306"><tspan class="accent" x="204">key</tspan><tspan class="muted" x="240">=</tspan><tspan x="258">9564…ede8</tspan><tspan class="muted" x="339">-</tspan><tspan x="348">Mailing.Messages~1</tspan><tspan class="muted" x="510">-</tspan><tspan x="519">1</tspan></text>
+  <g class="guide">
+    <path d="M258 316.5H339"/>
+    <path d="M348 316.5H510"/>
+    <path d="M519 316.5H528"/>
+  </g>
+  <g class="small" text-anchor="middle">
+    <text x="298.5" y="336">store ID</text>
+    <text x="429" y="336">message</text>
+    <text x="523.5" y="336">generation</text>
+  </g>
+</svg>
