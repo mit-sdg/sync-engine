@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="404" viewBox="0 0 900 404" role="img" aria-labelledby="title desc">
+  <title id="title">The paths of Notebook's draft request</title>
+  <desc id="desc">The request runs line 2, then line 3. A successful Posting.create sets off the reaction PrepareDraft, which binds post on line 7 and, under then on line 8, calls Publishing.draft on line 9. When that call succeeds, the request continues to answer on line 4 and the caller receives post. A missing author on line 2 ends the request with UnknownAuthor. If Publishing.draft refuses with AlreadyKnown, the path goes to the handler on line 10, which ends the request with DraftExists.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .kept { fill: #0969da }
+    .slip { fill: #bc4c00 }
+    .path { fill: none; stroke: #0969da; stroke-width: 2 }
+    .exit { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
+    .exit-kept { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .rule { stroke: #d1d9e0 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .kept { fill: #4493f8 }
+      .slip { fill: #f0883e }
+      .path, .exit-kept { stroke: #4493f8 }
+      .exit { stroke: #f0883e }
+      .rule { stroke: #3d444d }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="403" rx="6"/>
+
+  <text class="label" x="34" y="40">request draft</text>
+  <text class="label" x="404" y="40">reaction PrepareDraft</text>
+  <text class="label" x="748" y="40">to the caller</text>
+  <path class="rule" d="M24 56.5H876"/>
+
+  <!-- The refusal leaves line 9 for the handler on line 10; drawn first so the returning path covers the fork. -->
+  <path class="exit" d="M410 285V323"/>
+  <path class="slip" d="M410 331L405.5 322H414.5Z"/>
+
+  <!-- The path the request takes, through the reaction and back. -->
+  <path class="path" d="M40 88V154Q40 160 46 160H404Q410 160 410 166V298Q410 304 404 304H46Q40 304 40 310V368"/>
+
+  <!-- Lines of draft.composition; reaction lines keep their relative indentation. -->
+  <g class="code muted" text-anchor="end">
+    <text x="68" y="93">2</text>
+    <text x="68" y="141">3</text>
+    <text x="438" y="189">7</text>
+    <text x="438" y="237">8</text>
+    <text x="438" y="285">9</text>
+    <text x="438" y="341">10</text>
+    <text x="68" y="373">4</text>
+  </g>
+  <g class="code">
+    <text x="78" y="93">author = authorFor(name) otherwise</text>
+    <text x="78" y="141">post = Posting.create(author, body)</text>
+    <text x="446" y="189">when Posting.create() : (post)</text>
+    <text x="446" y="237">then</text>
+    <text x="464" y="285">Publishing.draft(item: post)</text>
+    <text x="482" y="341">on AlreadyKnown: fail</text>
+    <text x="78" y="373">answer</text>
+  </g>
+
+  <g class="kept">
+    <circle cx="40" cy="88" r="5"/>
+    <circle cx="40" cy="136" r="5"/>
+    <circle cx="410" cy="184" r="5"/>
+    <circle cx="410" cy="280" r="5"/>
+    <circle cx="40" cy="368" r="5"/>
+  </g>
+  <circle class="slip" cx="410" cy="336" r="5"/>
+
+  <!-- Each ending continues to what the caller receives. -->
+  <path class="exit" d="M394 88H732"/>
+  <path class="slip" d="M740 88L731 83.5V92.5Z"/>
+  <path class="exit" d="M680 336H732"/>
+  <path class="slip" d="M740 336L731 331.5V340.5Z"/>
+  <path class="exit-kept" d="M140 368H732"/>
+  <path class="kept" d="M740 368L731 363.5V372.5Z"/>
+  <g class="code">
+    <text class="slip" x="748" y="93">UnknownAuthor</text>
+    <text class="slip" x="748" y="341">DraftExists</text>
+    <text class="kept" x="748" y="373">(post)</text>
+  </g>
+</svg>

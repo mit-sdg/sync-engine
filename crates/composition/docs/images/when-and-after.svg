@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="590" viewBox="0 0 900 590" role="img" aria-labelledby="title desc">
+  <title id="title">Flow boundaries with a when trigger and an after trigger</title>
+  <desc id="desc">With when, Posting.create, Publishing.draft and answer run in one flow. If Publishing.draft refuses with AlreadyKnown, the whole flow rolls back, including the new post, and the caller receives DraftExists; otherwise the flow commits and the caller receives post. With after, the request's flow runs Posting.create, queues a run of PrepareDraft and answers, then commits, so the caller receives post. After commit the queued run calls Publishing.draft in its own flow. An AlreadyKnown refusal there rolls back only that flow and ends with DraftExists, which does not reach the caller. A further flow archives the failure and removes the queued run.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .step { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
+    .note { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .kept { fill: #0969da }
+    .slip { fill: #bc4c00 }
+    .flow { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .path { fill: none; stroke: #0969da; stroke-width: 2 }
+    .queued { fill: #ffffff; stroke: #0969da; stroke-width: 2 }
+    .wait { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 2 4 }
+    .exit { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
+    .rule { stroke: #d1d9e0 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code, .step { fill: #e6edf3 }
+      .label, .note, .muted { fill: #9198a1 }
+      .kept { fill: #4493f8 }
+      .slip { fill: #f0883e }
+      .flow { fill: #0d1117; stroke: #656c76 }
+      .path { stroke: #4493f8 }
+      .queued { fill: #0d1117; stroke: #4493f8 }
+      .wait { stroke: #656c76 }
+      .exit { stroke: #f0883e }
+      .rule { stroke: #3d444d }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="589" rx="6"/>
+  <text class="label" x="780" y="36">to the caller</text>
+
+  <!-- Notebook: the reaction runs inside the request's flow. -->
+  <text class="code" x="24" y="96">when</text>
+  <text class="label" x="24" y="118">Notebook</text>
+  <rect class="flow" x="136.5" y="52.5" width="504" height="80" rx="8"/>
+  <g class="code">
+    <text y="82"><tspan class="muted" x="156">3</tspan><tspan x="174">Posting.create</tspan></text>
+    <text y="82"><tspan class="muted" x="352">9</tspan><tspan x="370">Publishing.draft</tspan></text>
+    <text y="82"><tspan class="muted" x="544">4</tspan><tspan x="562">answer</tspan></text>
+  </g>
+  <path class="path" d="M160 100H764"/>
+  <path class="kept" d="M772 100L763 95.5V104.5Z"/>
+  <text class="note" x="650" y="92">commit</text>
+  <text class="code kept" x="780" y="105">(post)</text>
+  <g class="kept">
+    <circle cx="160" cy="100" r="5"/>
+    <circle cx="356" cy="100" r="5"/>
+    <circle cx="548" cy="100" r="5"/>
+  </g>
+  <!-- The refusal undoes the whole flow, from its start. -->
+  <path class="exit" d="M356 100V160M137 150V160H764M640 150V160"/>
+  <path class="slip" d="M772 160L763 155.5V164.5Z"/>
+  <text class="code slip" x="368" y="153">AlreadyKnown</text>
+  <text class="note slip" x="140" y="180">rolled back</text>
+  <text class="code slip" x="780" y="165">DraftExists</text>
+
+  <path class="rule" d="M24 208.5H876"/>
+
+  <!-- Deferred draft: the reaction runs later, in a flow of its own. -->
+  <text class="code" x="24" y="268">after</text>
+  <text class="label" x="24" y="290">Deferred draft</text>
+  <rect class="flow" x="136.5" y="228.5" width="400" height="80" rx="8"/>
+  <g class="code">
+    <text y="258"><tspan class="muted" x="156">3</tspan><tspan x="174">Posting.create</tspan></text>
+    <text class="muted" x="316" y="258">PrepareDraft</text>
+    <text y="258"><tspan class="muted" x="448">4</tspan><tspan x="466">answer</tspan></text>
+  </g>
+  <path class="path" d="M160 276H764"/>
+  <path class="kept" d="M772 276L763 271.5V280.5Z"/>
+  <text class="note" x="546" y="268">commit</text>
+  <text class="code kept" x="780" y="281">(post)</text>
+  <g class="kept">
+    <circle cx="160" cy="276" r="5"/>
+    <circle cx="452" cy="276" r="5"/>
+  </g>
+  <circle class="queued" cx="320" cy="276" r="5"/>
+  <text class="note" x="330" y="299">queued</text>
+
+  <path class="wait" d="M320 284V378Q320 384 326 384H578"/>
+  <text class="note" x="334" y="374">after commit</text>
+
+  <rect class="flow" x="560.5" y="336.5" width="196" height="80" rx="8"/>
+  <text class="code" y="366"><tspan class="muted" x="580">9</tspan><tspan x="598">Publishing.draft</tspan></text>
+  <circle class="kept" cx="584" cy="384" r="5"/>
+  <!-- The refusal undoes only the reaction's flow. -->
+  <path class="exit" d="M584 384V440M561 430V440H756V430"/>
+  <text class="code slip" x="596" y="433">AlreadyKnown</text>
+  <text class="note slip" x="564" y="460">rolled back</text>
+
+  <!-- The failed run is archived and leaves the queue in a further flow. -->
+  <path class="exit" d="M700 440V478"/>
+  <path class="slip" d="M700 486L695.5 477H704.5Z"/>
+  <text class="code slip" x="712" y="468">DraftExists</text>
+  <rect class="flow" x="440.5" y="486.5" width="316" height="80" rx="8"/>
+  <g class="step">
+    <text x="460" y="516">archive failure</text>
+    <text x="592" y="516">remove queued run</text>
+  </g>
+  <path class="path" d="M464 534H596"/>
+  <g class="kept">
+    <circle cx="464" cy="534" r="5"/>
+    <circle cx="596" cy="534" r="5"/>
+  </g>
+</svg>

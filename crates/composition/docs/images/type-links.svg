@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="484" viewBox="0 0 900 484" role="img" aria-labelledby="title desc">
+  <title id="title">Type identifiers in Notebook's checked program</title>
+  <desc id="desc">In declarations[0], the request draft, the local post with BindingId(3) has TypeId(2), and the answer has TypeId(3). In declarations[1], the reaction PrepareDraft, the local post with BindingId(4) also has TypeId(2). In program.types, entry 3 is a row whose one field post has TypeId(2) and is present. Entry 2 is an identity with instance Posting, member Post and set Posts. The other entries are the values Name and Body, the Accounting identity and Unit.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .name { fill: #0969da }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .rule { stroke: #d1d9e0 }
+    .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .ref { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .dot { fill: #0969da }
+    .head { fill: #59636e }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted, .head { fill: #9198a1 }
+      .name, .dot { fill: #4493f8 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .link { stroke: #4493f8 }
+      .ref { stroke: #9198a1 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="483" rx="6"/>
+
+  <g class="code muted">
+    <text x="24" y="36">program.declarations[0]</text>
+    <text x="304" y="36">program.types</text>
+    <text x="656" y="36">program.declarations[1]</text>
+  </g>
+
+  <!-- The request draft. -->
+  <rect class="card" x="24.5" y="52.5" width="220" height="198" rx="4"/>
+  <text class="code" x="40" y="78">draft</text>
+  <text class="label" x="228" y="78" text-anchor="end">request</text>
+  <path class="rule" d="M25 92.5H244M25 184.5H244"/>
+  <text class="label" x="40" y="118">local</text>
+  <text class="code" x="96" y="118">post</text>
+  <text class="code" y="142"><tspan class="muted" x="56">id</tspan><tspan x="96">BindingId(3)</tspan></text>
+  <text class="code" y="166"><tspan class="muted" x="56">ty</tspan><tspan class="name" x="96">TypeId(2)</tspan></text>
+  <text class="code" y="210"><tspan x="40">answer</tspan><tspan class="muted" x="112">Some</tspan></text>
+  <text class="code" y="234"><tspan class="muted" x="56">ty</tspan><tspan class="name" x="96">TypeId(3)</tspan></text>
+
+  <!-- The reaction PrepareDraft. -->
+  <rect class="card" x="656.5" y="52.5" width="220" height="132" rx="4"/>
+  <text class="code" x="672" y="78">PrepareDraft</text>
+  <text class="label" x="860" y="78" text-anchor="end">reaction</text>
+  <path class="rule" d="M657 92.5H876"/>
+  <text class="label" x="672" y="118">local</text>
+  <text class="code" x="728" y="118">post</text>
+  <text class="code" y="142"><tspan class="muted" x="688">id</tspan><tspan x="728">BindingId(4)</tspan></text>
+  <text class="code" y="166"><tspan class="muted" x="688">ty</tspan><tspan class="name" x="728">TypeId(2)</tspan></text>
+
+  <!-- The type table, indexed by TypeId. -->
+  <rect class="card" x="304.5" y="52.5" width="312" height="408" rx="4"/>
+  <path class="rule" d="M305 118.5H616M305 226.5H616M305 312.5H616M305 420.5H616"/>
+  <g class="code muted" text-anchor="end">
+    <text x="332" y="78">0</text>
+    <text x="332" y="104">1</text>
+    <text class="name" x="332" y="142">2</text>
+    <text class="name" x="332" y="250">3</text>
+    <text x="332" y="336">4</text>
+    <text x="332" y="444">5</text>
+  </g>
+  <g class="code">
+    <text class="muted" y="78"><tspan x="344">Value</tspan><tspan x="448">Name</tspan></text>
+    <text class="muted" y="104"><tspan x="344">Value</tspan><tspan x="448">Body</tspan></text>
+    <text x="344" y="142">Identity</text>
+    <text y="166"><tspan class="muted" x="360">instance</tspan><tspan x="448">Posting</tspan></text>
+    <text y="188"><tspan class="muted" x="360">member</tspan><tspan x="448">Post</tspan></text>
+    <text y="210"><tspan class="muted" x="360">set</tspan><tspan x="448">Posts</tspan></text>
+    <text x="344" y="250">Row</text>
+    <text y="274"><tspan x="360">post</tspan><tspan class="name" x="448">TypeId(2)</tspan></text>
+    <text class="muted" x="448" y="296">Present</text>
+    <text class="muted" x="344" y="336">Identity</text>
+    <text class="muted" y="360"><tspan x="360">instance</tspan><tspan x="448">Accounting</tspan></text>
+    <text class="muted" y="382"><tspan x="360">member</tspan><tspan x="448">User</tspan></text>
+    <text class="muted" y="404"><tspan x="360">set</tspan><tspan x="448">Users</tspan></text>
+    <text class="muted" x="344" y="444">Unit</text>
+  </g>
+
+  <!-- Each TypeId reads one entry of the table. -->
+  <path class="link" d="M186 161C245 161 245 137 304 137"/>
+  <path class="link" d="M186 229C245 229 245 245 304 245"/>
+  <path class="link" d="M676 161C646 161 646 137 617 137"/>
+  <g class="dot">
+    <circle cx="186" cy="161" r="2.5"/>
+    <circle cx="186" cy="229" r="2.5"/>
+    <circle cx="676" cy="161" r="2.5"/>
+  </g>
+  <!-- The row's field refers to the identity entry above it. -->
+  <path class="ref" d="M537 269H550Q556 269 556 263V236"/>
+  <path class="head" d="M556 228L551.5 236H560.5Z"/>
+</svg>
