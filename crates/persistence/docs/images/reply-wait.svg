@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="332" viewBox="0 0 860 332" role="img" aria-labelledby="title desc">
+  <title id="title">A write and a read waiting for the same sync</title>
+  <desc id="desc">Time runs left to right. The committed and durable sequences start at 2. The writer appends record 3 and the committed sequence becomes 3. During the sync the reader takes the committed sequence, 3, as its watermark just before its flow, then sees second, then first. The write reply and the read reply both wait for watermark 3. When the sync ends the durable sequence becomes 3 and both replies are released at that moment.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .text { fill: #1f2328 }
+    .muted { fill: #59636e }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .done { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .wait { fill: none; stroke: #8c959f; stroke-dasharray: 4 3 }
+    .rule { stroke: #d1d9e0 }
+    .edge { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .dot { fill: #0969da }
+    .dot-muted { fill: #8c959f }
+    .accent { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label { fill: #9198a1 }
+      .text { fill: #e6edf3 }
+      .muted { fill: #9198a1 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .done { fill: #0d1117; stroke: #4493f8 }
+      .wait { stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .edge { stroke: #656c76 }
+      .link { stroke: #4493f8 }
+      .dot, .accent { fill: #4493f8 }
+      .dot-muted { fill: #656c76 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="331" rx="6"/>
+
+  <g class="label">
+    <text x="24" y="47">writer</text>
+    <text x="24" y="91">committed</text>
+    <text x="24" y="151">reader</text>
+    <text x="24" y="195">durable</text>
+    <text x="24" y="251">write reply</text>
+    <text x="24" y="295">read reply</text>
+  </g>
+
+  <!-- Writer: append record 3, then one sync. -->
+  <rect class="card" x="240.5" y="28.5" width="80" height="28" rx="4"/>
+  <text class="label text" x="280.5" y="47" text-anchor="middle">append</text>
+  <rect class="card" x="320.5" y="28.5" width="380" height="28" rx="4"/>
+  <text class="label text" x="334" y="47">sync</text>
+
+  <!-- Committed sequence. -->
+  <rect class="card" x="180.5" y="72.5" width="140" height="28"/>
+  <text class="code muted" x="194" y="91">2</text>
+  <rect class="card" x="320.5" y="72.5" width="515" height="28"/>
+  <text class="code" x="334" y="91">3</text>
+
+  <!-- Reader copies the committed sequence into its watermark just before its flow. -->
+  <path class="link" d="M440.5 101V132"/>
+  <circle class="dot" cx="440.5" cy="101" r="4"/>
+  <text class="label accent" x="430" y="122" text-anchor="end">takes watermark 3</text>
+  <rect class="card" x="440.5" y="132.5" width="140" height="28" rx="4"/>
+  <text class="code" x="454" y="151">second, first</text>
+
+  <!-- Durable sequence. -->
+  <rect class="card" x="180.5" y="176.5" width="520" height="28"/>
+  <text class="code muted" x="194" y="195">2</text>
+  <rect class="done" x="700.5" y="176.5" width="135" height="28"/>
+  <text class="code accent" x="714" y="195">3</text>
+
+  <path class="rule" d="M24 220.5H836"/>
+
+  <!-- Replies held until the durable sequence reaches their watermark. -->
+  <rect class="wait" x="320.5" y="232.5" width="380" height="28" rx="4"/>
+  <text class="label" x="334" y="251">watermark 3</text>
+  <rect class="wait" x="580.5" y="276.5" width="120" height="28" rx="4"/>
+  <text class="label" x="594" y="295">watermark 3</text>
+
+  <!-- The sync's end releases both. -->
+  <path class="link" d="M700.5 57V176M700.5 205V290.5"/>
+  <circle class="dot" cx="700.5" cy="246.5" r="4"/>
+  <circle class="dot" cx="700.5" cy="290.5" r="4"/>
+  <text class="label accent" x="714" y="251">released</text>
+  <text class="label accent" x="714" y="295">released</text>
+</svg>

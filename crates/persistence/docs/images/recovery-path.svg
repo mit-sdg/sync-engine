@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="380" viewBox="0 0 860 380" role="img" aria-labelledby="title desc">
+  <title id="title">The example files and the state each one gives</title>
+  <desc id="desc">The log has two segments, log-1 with record 1 and log-2 with records 2 and 3. The snapshot snap-1 holds the whole store at 1. Record 1 and snap-1 both give the list first with the flag absent and the note undeclared. An arrow gives the read order: snap-1, then log-2. Startup skips log-1 and restores the state from snap-1. Record 2 is a checkpoint under the new schema that replaces that state: first, the flag present and the note added. Record 3 applies its changes: it appends second and moves it before first, giving second, then first.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .text { fill: #1f2328 }
+    .muted { fill: #59636e }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .read { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .chip { fill: #f6f8fa; stroke: #d1d9e0 }
+    .rule { stroke: #d1d9e0 }
+    .rule-read { stroke: #0969da; stroke-opacity: 0.45 }
+    .edge { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .dot { fill: #0969da }
+    .dot-muted { fill: #8c959f }
+    .accent { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label { fill: #9198a1 }
+      .text { fill: #e6edf3 }
+      .muted { fill: #9198a1 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .read { fill: #0d1117; stroke: #4493f8 }
+      .chip { fill: #161b22; stroke: #3d444d }
+      .rule { stroke: #3d444d }
+      .rule-read { stroke: #4493f8; stroke-opacity: 0.45 }
+      .edge { stroke: #656c76 }
+      .dot-muted { fill: #656c76 }
+      .link { stroke: #4493f8 }
+      .accent { fill: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="379" rx="6"/>
+
+  <!-- Row labels. -->
+  <text class="label" x="24" y="78">log</text>
+  <g class="code muted">
+    <text x="24" y="191">Items</text>
+    <text x="24" y="223">Flag</text>
+    <text x="24" y="255">Note</text>
+  </g>
+  <text class="label" x="24" y="336">snapshot</text>
+
+  <!-- log-1, not read. -->
+  <rect class="card" x="150.5" y="28.5" width="234" height="90" rx="4"/>
+  <path class="rule" d="M222.5 29V118"/>
+  <text class="code muted" x="186" y="78" text-anchor="middle">log-1</text>
+  <text y="58"><tspan class="code muted" x="236">1</tspan><tspan class="label" x="254">creation</tspan></text>
+
+  <!-- log-2, read after snap-1. -->
+  <rect class="read" x="414.5" y="28.5" width="421" height="90" rx="4"/>
+  <path class="rule-read" d="M486.5 29V118M661.5 29V118"/>
+  <text class="code" x="450" y="78" text-anchor="middle">log-2</text>
+  <text y="58"><tspan class="code" x="500">2</tspan><tspan class="label text" x="518">checkpoint</tspan></text>
+  <text class="label" x="500" y="82">new schema</text>
+  <text y="58"><tspan class="code" x="675">3</tspan><tspan class="label text" x="693">add</tspan></text>
+  <text class="code" y="82"><tspan class="muted" x="675">append</tspan><tspan x="738">second</tspan></text>
+  <text class="code" y="106"><tspan class="muted" x="675">move before</tspan><tspan x="783">first</tspan></text>
+
+  <!-- snap-1, where recovery starts. -->
+  <rect class="read" x="150.5" y="312.5" width="234" height="44" rx="4"/>
+  <path class="rule-read" d="M222.5 313V356"/>
+  <text class="code" x="186" y="340" text-anchor="middle">snap-1</text>
+  <text y="340"><tspan class="code" x="236">1</tspan><tspan class="label text" x="254">whole store</tspan></text>
+
+  <!-- Recovery: snap-1, then log-2. -->
+  <path class="link" d="M385 334.5H399.5V73.5H407"/>
+  <path class="dot" d="M414 73.5L406 69V78Z"/>
+  <text class="label accent" x="408" y="299">read order</text>
+
+  <!-- Records and snapshot to the state they give. -->
+  <path class="edge" d="M303.5 119V166"/>
+  <circle class="dot-muted" cx="303.5" cy="119" r="2.5"/>
+  <path class="link" d="M303.5 312V276"/>
+  <circle class="dot" cx="303.5" cy="312" r="2.5"/>
+  <path class="link" d="M573.5 119V166"/>
+  <circle class="dot" cx="573.5" cy="119" r="2.5"/>
+  <path class="link" d="M748.5 119V166"/>
+  <circle class="dot" cx="748.5" cy="119" r="2.5"/>
+  <g class="label" text-anchor="end">
+    <text x="295" y="147">skipped</text>
+    <text x="295" y="299">restores</text>
+    <text x="565" y="147">replaces state</text>
+    <text x="740" y="147">applies</text>
+  </g>
+
+  <!-- State at 1. -->
+  <rect class="card" x="228.5" y="166.5" width="150" height="109" rx="4"/>
+  <rect class="chip" x="242.5" y="177.5" width="52" height="22" rx="3"/>
+  <text class="code" x="268.5" y="193" text-anchor="middle">first</text>
+  <text class="label" x="243" y="228">absent</text>
+  <text class="label" x="243" y="260">undeclared</text>
+
+  <!-- State at 2. -->
+  <rect class="card" x="498.5" y="166.5" width="150" height="109" rx="4"/>
+  <rect class="chip" x="512.5" y="177.5" width="52" height="22" rx="3"/>
+  <text class="code" x="538.5" y="193" text-anchor="middle">first</text>
+  <text class="label text" x="513" y="228">present</text>
+  <text class="code" x="513" y="260">"added"</text>
+
+  <!-- State at 3. -->
+  <rect class="card" x="673.5" y="166.5" width="150" height="109" rx="4"/>
+  <rect class="chip" x="687.5" y="177.5" width="62" height="22" rx="3"/>
+  <text class="code" x="718.5" y="193" text-anchor="middle">second</text>
+  <rect class="chip" x="755.5" y="177.5" width="52" height="22" rx="3"/>
+  <text class="code" x="781.5" y="193" text-anchor="middle">first</text>
+  <text class="label text" x="688" y="228">present</text>
+  <text class="code" x="688" y="260">"added"</text>
+</svg>
