@@ -1,97 +1,255 @@
 # codegen
 
-`codegen` generates Rust from a concept's specification (a `.concept` file;
-see the [root README](../../README.md)). A concept's code is written in Rust
-and must use the generated types, so the code cannot drift from the
-specification. For example, if the specification says a published item has a
-published time, the generated type for a published item cannot be built
-without one.
+A *concept* is a part of an app with its own data and operations.
+`codegen` turns a [`.concept` file](../../notes/spec/01-concept-file.md)
+into Rust types for the data and traits for the operations. You
+implement the traits. Rust checks the method signatures. When the
+file says to refuse a call under certain conditions, your code
+checks those conditions at run time.
 
-`codegen` runs from an application's build script via `codegen::build(concepts_dir, out_dir)`. It reads each `.concept` file, checks that the file name matches the concept name, writes one Rust file per concept, removes files for concepts that no longer exist, and fails the build with the specification's own diagnostic messages if anything is invalid.
+## Publishing
 
-## Status
+[Publishing.concept](../../fixtures/concepts/examples/Publishing.concept)
+lets authors draft, publish and archive items. The walkthrough below
+explains the numbered lines, starting with the header and the data
+in `state`.
 
-Early, unpublished, and still changing.
+```text
+ 1 | -- Publishing.concept
+ 2 |
+ 3 | concept Publishing [Item]
+ 4 |
+ 5 | purpose
+ 6 |   Let an item be prepared in private, made public, and later withdrawn.
+ 7 |
+ 8 | principle
+ 9 |   Ari drafts a post; nobody else can see it. She publishes it, and it becomes
+10 |   visible, with the time it was published. Later she archives it: it is no
+11 |   longer visible, and it no longer has a published time.
+12 |
+13 | state
+14 |   a set of Items with
+15 |     a Status that is
+16 |       Draft, Published, or Archived
+17 |
+18 |   a set of Published Items with
+19 |     a publishedAt Time
+20 |
+21 | actions
+22 |   draft(Item)
+23 |     the item becomes a draft
+24 |     refuses AlreadyKnown when the item is already in the concept
+25 |   resetDraft(Item)
+26 |   publish(Item) : (publishedAt: Time)
+27 |     the draft becomes published, and publishedAt is now
+28 |     refuses NotADraft when the item is not a draft
+29 |   archive(Item)
+30 |     the published item becomes archived
+31 |     refuses NotPublished when the item is not published
+32 |
+33 | queries
+34 |   status(Item) : optional (Status)
+35 |   published() : many (Item, publishedAt: Time)
+```
 
-- From `state`: identities, row structs, classification and stage enums, and typed state access. `Tx` can write; `ReadTx` exposes only reads.
-- From `actions` and `queries`: traits, refusal enums, and structs for results with several parts. A missing or mistyped method or an undeclared refusal is a compile error.
+The header on line 3 declares `Item` as a *parameter*. The app
+supplies each item's identity. Publishing keeps a set of these items
+and records a status for each one.
 
-## Example
+The `state` section uses [Simple State Form (SSF)](../../notes/ssf/).
+For a field without an explicit name, the [concept reader](../concept/README.md)
+lowercases the first letter of the type name. On line 15, `a Status`
+gives the field `status`. SSF calls a field that lists its possible
+values a *classification*.
 
-Print the exact Rust file the build helper writes for [`Publishing.concept`](../../fixtures/concepts/examples/Publishing.concept):
+Each value selects a subset of `Items` called a *stage*. Its name
+combines the value and the set name. For example, `Published Items`
+on line 18 contains every item whose `status` is `Published`. Line 19
+gives this stage a field named `publishedAt` of type `Time`.
+
+An *action* can change the data. On line 26, `publish` takes one item.
+The part after the colon names the result, `publishedAt`, and its
+type, `Time`. On line 28, `refuses` introduces a *refusal code*,
+`NotADraft`. Your implementation checks the condition after `when`
+to decide whether to return that code.
+
+A *query* reads the data. On line 34, `optional` means `status` can
+return one status or none. On line 35, `many` means `published` can
+return any number of rows. Each row pairs an item with its publication
+time.
+
+## Print the Rust for one concept
+
+Use Rust 1.100 and a C compiler. The parser uses native code to
+check how much stack space remains. For the formatting shown here,
+install `rustfmt` with `rustup component add rustfmt --toolchain 1.100`.
+If the generator cannot find `rustfmt`, it prints
+[unformatted Rust](docs/reference.md#formatting).
+
+Run the generator on the original file from the workspace root.
 
 ```sh
-cargo run -p codegen -- fixtures/concepts/examples/Publishing.concept
+cargo run --quiet -p codegen -- fixtures/concepts/examples/Publishing.concept
 ```
 
-Both entry points use the workspace's pinned `rustfmt` when installed. The output is an includable file, not a standalone module; its header notes the handwritten `values` module when one is needed.
+The command prints [one Rust file](../../fixtures/concepts/examples/Publishing.rs.expected)
+to standard output. The excerpts below come from its `state_access`
+module. The file re-exports the module's public types and traits.
 
-The top-level set field `a Status that is Draft, Published, or Archived` generates a fieldless `Status` enum and an `ItemStatus` enum whose `Published` variant requires a `published_at` value; `ItemFields` uses `ItemStatus`, and `ItemStatus::kind()` returns the fieldless `Status`. Because `ItemStatus::Published` cannot be constructed without `published_at`, a published item without a publication time is a compile error, and moving an item to `Archived` drops the field.
+### What Rust checks
 
-In an application, call `codegen::build` from `build.rs` and include the generated file inside each concept's module next to its hand-written `values` module (which defines value types such as `Time`):
+You supply the Rust types for values such as `Time` in a handwritten
+`values` module beside the generated code. Publishing's
+[values.rs](../codegen-tests/src/publishing/values.rs) re-exports
+`Time` from the [engine](../engine/README.md), the crate that stores
+the data and runs the operations. The generator uses `values::Time`
+in the enum that stores an item's status.
 
 ```rust
-// build.rs
-codegen::build(&manifest.join("../../fixtures/concepts/examples"), &out)?;
+    pub enum ItemStatus {
+        Draft,
+        Published { published_at: values::Time },
+        Archived,
+    }
 ```
+
+Rust requires a time when you construct `ItemStatus::Published`.
+Replacing it with `ItemStatus::Archived` drops the time, as the
+principle on lines 8 through 11 requires.
+
+### What you implement
+
+The generator puts the refusal condition in a doc comment on
+the enum variant. The [`publish` implementation](docs/how-it-works.md#who-checks-that-the-item-is-a-draft)
+returns that variant for a missing item or any status other than `Draft`.
 
 ```rust
-// src/publishing/mod.rs
-pub mod values;                                         // hand-written value types
-include!(concat!(env!("OUT_DIR"), "/publishing.rs"));  // generated
+    pub enum PublishRefusal {
+        /// the item is not a draft
+        NotADraft,
+    }
 ```
 
-Implement the generated `Actions` and `Queries` traits on your concept's Rust type. For Publishing, `publish` takes an item and a writable transaction and returns either `values::Time` or `PublishRefusal`. The `published` query takes a read-only transaction and returns `Vec<PublishedRow>`. Define any value types used only in signatures in the same `values` module.
+The engine can run several calls in one transaction, a *flow*.
+Each call borrows the flow and the concept's state for the lifetime
+marked `'_`. An action gets read and write access through `Tx`.
+A query gets read-only access through `ReadTx`.
 
-Compositions and tests bind an outside `engine::Ref` with the generated parameter type's `bind` method. Owned-set `add` and `reserve` (and owned-seq `append`) return the new identity directly. A seq field's `append` returns `()`; a failed projection faults the flow. Concept actions receive typed identities. The dispatcher can convert one to an opaque `engine::Ref` with `From`. Engine faults are reported by the flow, not by concept code.
+The `Actions` trait uses `Item` for the identity and `Result` for
+actions that can refuse. Each such action has its own refusal enum.
 
-Table handles on both `Tx` and `ReadTx` have read-only `by_<field>` lookups
-for fields that hold identities. For example, `read.reviews().by_item(item)`
-yields `ReviewId`s. A collection matches each row once if any element holds
-the identity. Stage and nested pair paths qualify the name (for example,
-`by_direct_person` for the `person` field of a Direct Share). Lookups yield
-matches in identity order, even on a seq. Generated names are disambiguated
-if they would clash with an existing method.
-
-If a required singleton has a required scalar field, pass its row in the generated `Initial` struct: `State::new(store, Initial { limits })`. Required singletons with only optional or collection fields start empty. If none need a row, use `State::new(store)`. Both `Tx` and `ReadTx` return the row view directly for a required singleton, or an `Option` for a singleton subset. A required subset must be set by commit.
-
-Generated identities, classifications, stages, and rows implement
-`engine::wire::Wire`. Use `State::wire_origins()` to find the owned sets'
-and seqs' allocating origins for wire registration. Handwritten value
-types implement `Wire`, describe their wire shape, and decode to their
-normalized form. An app implements `engine::Served` so a transport can find
-and run requests without using the generated app's types. Its registry
-describes each request's inputs, answer, error codes, and whether it may
-write. Generated read-only requests and views take shared access to the app.
-An application and its stored value types must be safe to send and share
-between threads.
-
-Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
-
-For example, a `Tag(Cell<u32>)` with a hash of the inner number could change a stored tag through its read view, bypassing both rollback and the unique index. This representation is outside the value-type contract.
-
-Use a separate output directory per input tree: `codegen::build` tracks its outputs there and removes stale files. See [`examples`](../examples/README.md) for a working layout.
-
-## How it fits
-
-`codegen` uses [`concept`](../concept/README.md) to read and check `.concept`
-files and generates Rust modules that run on [`engine`](../engine/README.md).
-[`examples`](../examples/README.md) runs `codegen::build` on all eleven example
-concepts and compiles the output.
-
-## Developing
-
-```sh
-rustup component add rustfmt --toolchain 1.100
-cargo test -p codegen                                   # diagnostics and generated-code snapshots
-UPDATE_EXPECTED=1 cargo test -p codegen --test snapshots # refresh snapshots after deliberate changes
-cargo clippy --all-targets
-cargo fmt
+```rust
+    pub trait Actions {
+        /// the item becomes a draft
+        fn draft(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), DraftRefusal>;
+        fn reset_draft(&self, tx: &mut Tx<'_>, item: Item) -> ();
+        /// the draft becomes published, and publishedAt is now
+        fn publish(&self, tx: &mut Tx<'_>, item: Item) -> Result<values::Time, PublishRefusal>;
+        /// the published item becomes archived
+        fn archive(&self, tx: &mut Tx<'_>, item: Item) -> Result<(), ArchiveRefusal>;
+    }
 ```
 
-## Design notes
+In `Queries`, the generator uses the enum `Status` for the three
+status values without the time. For `published`, it generates a
+`PublishedRow` struct with fields `item: Item` and
+`published_at: values::Time`.
 
-- [`notes/engine/04-codegen.md`](../../notes/engine/04-codegen.md): code generation design.
-- [`notes/spec/01-concept-file.md`](../../notes/spec/01-concept-file.md): the `.concept` file format.
-- [`notes/spec/02-actions-and-queries.md`](../../notes/spec/02-actions-and-queries.md): signatures, refusal codes, and generated Rust.
-- [`notes/ssf/`](../../notes/ssf/): what SSF means.
+```rust
+    pub trait Queries {
+        fn status(&self, tx: &ReadTx<'_>, item: Item) -> ::std::option::Option<Status>;
+        fn published(&self, tx: &ReadTx<'_>) -> ::std::vec::Vec<PublishedRow>;
+    }
+```
+
+## Fix a refusal code that starts with a lowercase letter
+
+An italic name such as *Lowercase refusal* identifies a variant,
+an edited copy of [Publishing](#publishing). The filename before
+`.concept` must match the concept name.
+
+1. Copy the original to a new file named `Publishing.concept` in
+   the workspace root. This command preserves the line numbers and
+   prints nothing on success.
+
+   ```sh
+   cp fixtures/concepts/examples/Publishing.concept Publishing.concept
+   ```
+
+2. In the copy, change `refuses NotADraft` on line 28 to
+   `refuses notADraft`. This is *Lowercase refusal*.
+
+3. Run the generator on the copy.
+
+   ```sh
+   cargo run --quiet -p codegen -- Publishing.concept
+   ```
+
+The command fails with empty standard output. It prints the position
+of the lowercase letter and the error to standard error.
+
+```text
+Publishing.concept:28:13: The refusal code `notADraft` must start with an uppercase letter.
+```
+
+1. Change `notADraft` back to `NotADraft` on line 28.
+2. Run `cargo run --quiet -p codegen -- Publishing.concept` again.
+
+The command prints the same Rust file as before and nothing to
+standard error. The file starts with these lines.
+
+```rust
+// @generated by sync-engine codegen. Do not edit.
+// Let an item be prepared in private, made public, and later withdrawn.
+// Include next to the concept's handwritten `values` module.
+```
+
+## Using the generated file
+
+An app's [Cargo build script](docs/reference.md#cargo-build-scripts)
+calls `codegen::build` to check concept files and write one Rust file
+per concept. For Publishing, the generator writes `publishing.rs` in
+Cargo's output directory, `OUT_DIR`. The handwritten
+[Publishing module](../codegen-tests/src/publishing/mod.rs) includes
+that file and implements both traits for a struct named `Publishing`.
+
+```rust
+pub mod values;
+
+include!(concat!(env!("OUT_DIR"), "/publishing.rs"));
+```
+
+An [app](../app/README.md) names the concepts it uses and supplies
+their parameters. A [composition](../composition/README.md) describes
+how the app calls those concepts. The Blog example in
+[`codegen-tests`](../codegen-tests/) uses Posting to keep posts and
+their authors. Its publish request checks the author before calling
+`Publishing.publish` with the post as the item.
+
+The [Blog build script](../codegen-tests/build.rs) calls
+`codegen::build_app`. This function generates the concept files
+and uses the checked concepts, app and compositions to generate
+`app.rs`. The picture traces the call from Blog's generated
+`App::publish` to the handwritten action.
+
+![Publishing.concept generates publishing.rs, which crate::publishing includes beside the handwritten values.rs and the impl Actions and impl Queries for Publishing. Blog.app and requests.composition, with the checked Publishing concept, generate app.rs, which crate::blog includes; its App::publish calls Actions::publish on the handwritten implementation.](docs/images/blog-build.svg)
+
+## Further reading
+
+[How the generator works](docs/how-it-works.md) follows an item through
+publication and shows where the app handles a refusal.
+The [reference](docs/reference.md) covers the build functions, commands
+and generated Rust interfaces. The [design notes](../../notes/engine/04-codegen.md)
+explain the mapping from SSF to Rust.
+
+## Development
+
+These workspace commands check the generator and its output. The
+[snapshot tests](tests/snapshots.rs) compare the formatted Rust with
+the checked-in `.rs.expected` files.
+
+| Command | What to check |
+| --- | --- |
+| `cargo test -p codegen` | The [tests](tests/) pass, including diagnostics and snapshots. |
+| `cargo test -p codegen-tests` | The [example implementations](../codegen-tests/src/) compile and the tests pass. |
+| `cargo doc -p codegen --no-deps` | `doc/codegen/index.html` in the target directory lists `build` and `build_app`. |

@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="484" viewBox="0 0 880 484" role="img" aria-labelledby="title desc">
+  <title id="title">Where Blog's generated files fit among its handwritten modules</title>
+  <desc id="desc">Publishing.concept supplies publishing.rs in OUT_DIR. Blog.app and requests.composition, with the checked Publishing concept, supply app.rs. The module crate::publishing includes publishing.rs, which provides ItemStatus, Actions, and Queries, beside the handwritten values.rs and the handwritten implementations of Actions and Queries for Publishing. The module crate::blog includes app.rs, whose App::publish calls Actions::publish: an arrow runs from App::publish up into the handwritten implementation.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .module { fill: #ffffff; stroke: #d1d9e0 }
+    .written { fill: #ffffff; stroke: #8c959f }
+    .generated { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .link { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .call { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .head, .dot { fill: #8c959f }
+    .call-head { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .module { fill: #0d1117; stroke: #3d444d }
+      .written { fill: #0d1117; stroke: #656c76 }
+      .generated { fill: #0d1117; stroke: #4493f8 }
+      .link { stroke: #656c76 }
+      .call { stroke: #4493f8 }
+      .head, .dot { fill: #656c76 }
+      .call-head { fill: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="879" height="483" rx="6"/>
+
+  <text class="label" x="24" y="44">inputs</text>
+  <text class="code muted" x="370" y="44" text-anchor="middle">OUT_DIR</text>
+  <text class="label" x="532" y="44">codegen-tests</text>
+
+  <!-- Module frames. -->
+  <rect class="module" x="532.5" y="64.5" width="314" height="220" rx="6"/>
+  <rect class="module" x="532.5" y="324.5" width="314" height="92" rx="6"/>
+
+  <!-- Inputs. -->
+  <rect class="written" x="24.5" y="104.5" width="208" height="36" rx="4"/>
+  <text class="code" x="40" y="127">Publishing.concept</text>
+  <rect class="written" x="24.5" y="340.5" width="208" height="36" rx="4"/>
+  <text class="code" x="40" y="363">Blog.app</text>
+  <rect class="written" x="24.5" y="388.5" width="208" height="36" rx="4"/>
+  <text class="code" x="40" y="411">requests.composition</text>
+
+  <!-- Generated files. -->
+  <rect class="generated" x="300.5" y="104.5" width="140" height="36" rx="4"/>
+  <text class="code" x="370.5" y="127" text-anchor="middle">publishing.rs</text>
+  <rect class="generated" x="300.5" y="364.5" width="140" height="36" rx="4"/>
+  <text class="code" x="370.5" y="387" text-anchor="middle">app.rs</text>
+
+  <!-- Inputs to generated files. -->
+  <path class="link" d="M233 122H292 M266 122V400Q266 406 260 406H233 M233 358H266 M266 382H292"/>
+  <circle class="dot" cx="266" cy="122" r="3"/>
+  <circle class="dot" cx="266" cy="358" r="3"/>
+  <path class="head" d="M300 122L292 117.5V126.5Z M300 382L292 377.5V386.5Z"/>
+
+  <!-- Generated files into modules. -->
+  <path class="link" d="M441 122H540 M441 382H540"/>
+  <path class="head" d="M548 122L540 117.5V126.5Z M548 382L540 377.5V386.5Z"/>
+  <text class="code muted" x="490" y="112" text-anchor="middle">include!</text>
+  <text class="code muted" x="490" y="372" text-anchor="middle">include!</text>
+
+  <!-- crate::publishing -->
+  <text class="code" x="548" y="90">crate::publishing</text>
+  <rect class="generated" x="548.5" y="104.5" width="282" height="36" rx="4"/>
+  <text class="code" y="127"><tspan x="562">ItemStatus</tspan><tspan x="670">Actions</tspan><tspan x="752">Queries</tspan></text>
+  <rect class="written" x="548.5" y="150.5" width="282" height="54" rx="4"/>
+  <text class="code" x="562" y="172">values.rs</text>
+  <text class="code muted" x="562" y="194">pub use engine::Time;</text>
+  <rect class="written" x="548.5" y="214.5" width="282" height="54" rx="4"/>
+  <text class="code" x="562" y="236">impl Actions for Publishing</text>
+  <text class="code" x="562" y="258">impl Queries for Publishing</text>
+
+  <!-- crate::blog -->
+  <text class="code" x="548" y="350">crate::blog</text>
+  <rect class="generated" x="548.5" y="364.5" width="282" height="36" rx="4"/>
+  <text class="code" x="562" y="387">App::publish</text>
+
+  <!-- App::publish calls the handwritten implementation. -->
+  <circle class="call-head" cx="760" cy="365" r="3.5"/>
+  <path class="call" d="M760 365V278"/>
+  <path class="call-head" d="M760 269L755 278H765Z"/>
+  <text class="code muted" x="748" y="310" text-anchor="end">Actions::publish</text>
+
+  <!-- Key. -->
+  <rect class="generated" x="24.5" y="451.5" width="14" height="14" rx="2"/>
+  <text class="label" x="46" y="463">generated</text>
+  <rect class="written" x="136.5" y="451.5" width="14" height="14" rx="2"/>
+  <text class="label" x="158" y="463">handwritten</text>
+</svg>

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="332" viewBox="0 0 900 332" role="img" aria-labelledby="title desc">
+  <title id="title">One item's stored status and the results of Publishing's two queries</title>
+  <desc id="desc">Three columns follow one item after draft, after publish at time 42, and after archive. The stored field ItemFields.status holds ItemStatus::Draft, ItemStatus::Published with published_at Time(42), and ItemStatus::Archived. kind() turns each into Status::Draft, Status::Published, or Status::Archived, without the time; the label kind() sits beside each of the three arrows. Only the middle column gives published() a row, and that row carries the stored Time(42).</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .accent { fill: #0969da }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .rule { stroke: #d1d9e0 }
+    .link { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .time { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .head { fill: #59636e }
+    .dot, .time-head { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .accent, .dot, .time-head { fill: #4493f8 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .link { stroke: #9198a1 }
+      .time { stroke: #4493f8 }
+      .head { fill: #9198a1 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="331" rx="6"/>
+
+  <!-- Columns: the same item after each action. -->
+  <g class="code" text-anchor="middle">
+    <text x="278.5" y="40">draft(item)</text>
+    <text x="520.5" y="40">publish(item)</text>
+    <text x="776.5" y="40">archive(item)</text>
+  </g>
+  <text class="label" x="520.5" y="60" text-anchor="middle">at time 42</text>
+
+  <!-- Row labels. -->
+  <text class="code" x="24" y="106">ItemFields.status</text>
+  <text class="label" x="24" y="126">stored</text>
+  <text class="code" x="24" y="205">status(item)</text>
+  <path class="rule" d="M24 232.5H876"/>
+  <text class="code" x="24" y="283">published()</text>
+
+  <!-- Stored field. -->
+  <rect class="card" x="192.5" y="76.5" width="172" height="60" rx="4"/>
+  <text class="code" x="278.5" y="111" text-anchor="middle">ItemStatus::Draft</text>
+  <rect class="card" x="384.5" y="76.5" width="272" height="60" rx="4"/>
+  <text class="code" x="398" y="100">ItemStatus::Published {</text>
+  <text class="code" y="124"><tspan x="416">published_at:</tspan><tspan class="accent" x="542.5">Time(42)</tspan><tspan x="623.5">}</tspan></text>
+  <rect class="card" x="676.5" y="76.5" width="200" height="60" rx="4"/>
+  <text class="code" x="776.5" y="111" text-anchor="middle">ItemStatus::Archived</text>
+
+  <!-- kind() drops the time. -->
+  <path class="link" d="M278.5 137V173 M520.5 137V173 M776.5 137V173"/>
+  <path class="head" d="M278.5 180L274 172H283Z M520.5 180L516 172H525Z M776.5 180L772 172H781Z"/>
+  <g class="code muted">
+    <text x="290" y="164">kind()</text>
+    <text x="532" y="164">kind()</text>
+    <text x="788" y="164">kind()</text>
+  </g>
+
+  <!-- Status values. -->
+  <rect class="card" x="192.5" y="182.5" width="172" height="35" rx="4"/>
+  <text class="code" x="278.5" y="205" text-anchor="middle">Status::Draft</text>
+  <rect class="card" x="384.5" y="182.5" width="272" height="35" rx="4"/>
+  <text class="code" x="520.5" y="205" text-anchor="middle">Status::Published</text>
+  <rect class="card" x="676.5" y="182.5" width="200" height="35" rx="4"/>
+  <text class="code" x="776.5" y="205" text-anchor="middle">Status::Archived</text>
+
+  <!-- published() rows. -->
+  <rect class="card" x="192.5" y="248.5" width="172" height="60" rx="4"/>
+  <text class="code muted" x="278.5" y="283" text-anchor="middle">[]</text>
+  <rect class="card" x="384.5" y="248.5" width="272" height="60" rx="4"/>
+  <text class="code" x="398" y="272">[PublishedRow { item,</text>
+  <text class="code" y="296"><tspan x="416">published_at:</tspan><tspan class="accent" x="542.5">Time(42)</tspan><tspan x="623.5">}]</tspan></text>
+  <rect class="card" x="676.5" y="248.5" width="200" height="60" rx="4"/>
+  <text class="code muted" x="776.5" y="283" text-anchor="middle">[]</text>
+
+  <!-- The stored time reaches published() past Status. -->
+  <path class="time" d="M657 119H660Q666 119 666 125V285Q666 291 660 291H664"/>
+  <circle class="dot" cx="657" cy="119" r="2.5"/>
+  <path class="time-head" d="M657 291L665 286.5V295.5Z"/>
+</svg>

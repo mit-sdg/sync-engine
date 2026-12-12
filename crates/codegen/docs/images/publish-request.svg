@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="652" viewBox="0 0 880 652" role="img" aria-labelledby="title desc">
+  <title id="title">Blog's publish request, from the post to Topics.add</title>
+  <desc id="desc">The request flow takes a PostingPostId, finds the signed-in user and the post's details, checks the author, binds the post to crate::publishing::Item, takes a savepoint, and calls Actions::publish. Each failed step leaves to a code that rolls back the request: NotSignedIn, PostMissing, Forbidden. A NotADraft refusal first undoes the action to the savepoint with undo_to(mark), then leaves to AlreadyPublished, which also rolls back the request. On success, ItemStatus::Published stores published_at, AfterRun::LabelPublishedPosts queues the post with the same time, and the request answers with it. After the commit line, a separate flow started by app.run_after reads each topic and the post's details, keeps the topics whose name matches labelFor of the body at the same time, and calls Topics.add for each.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .accent { fill: #0969da }
+    .refusal { fill: #bc4c00 }
+    .spine { fill: none; stroke: #8c959f; stroke-width: 2 }
+    .done { fill: none; stroke: #0969da; stroke-width: 2 }
+    .queue { fill: none; stroke: #0969da; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .exit { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .undo { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
+    .commit { fill: none; stroke: #59636e; stroke-width: 1.5; stroke-dasharray: 6 5 }
+    .step { fill: #8c959f }
+    .head { fill: #8c959f }
+    .done-dot { fill: #0969da }
+    .undo-head { fill: #bc4c00 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .accent, .done-dot { fill: #4493f8 }
+      .refusal, .undo-head { fill: #f0883e }
+      .spine, .exit { stroke: #656c76 }
+      .done, .queue { stroke: #4493f8 }
+      .undo { stroke: #f0883e }
+      .commit { stroke: #9198a1 }
+      .step, .head { fill: #656c76 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="879" height="651" rx="6"/>
+
+  <text class="label" x="24" y="38">request flow</text>
+  <text class="label" x="680" y="38">rolls back the request</text>
+
+  <!-- Spine of the request flow. -->
+  <path class="spine" d="M48 67V283"/>
+  <path class="done" d="M48 283V391"/>
+  <g class="step">
+    <circle cx="48" cy="67" r="5"/>
+    <circle cx="48" cy="103" r="5"/>
+    <circle cx="48" cy="139" r="5"/>
+    <circle cx="48" cy="175" r="5"/>
+    <circle cx="48" cy="211" r="5"/>
+    <circle cx="48" cy="247" r="5"/>
+  </g>
+  <g class="done-dot">
+    <circle cx="48" cy="283" r="5"/>
+    <circle cx="48" cy="319" r="5"/>
+    <circle cx="48" cy="355" r="5"/>
+    <circle cx="48" cy="391" r="5"/>
+  </g>
+
+  <g class="code">
+    <text x="68" y="72">post: PostingPostId</text>
+    <text x="68" y="108">user = signedInUser(token)</text>
+    <text x="68" y="144">details = Posting.postDetails(post)</text>
+    <text x="68" y="180">check details.author is user</text>
+    <text x="68" y="216">item = crate::publishing::Item::bind(post.into())</text>
+    <text x="68" y="252">mark = flow.savepoint()</text>
+    <text x="68" y="288">Actions::publish(&amp;mut tx, item)</text>
+    <text y="324"><tspan x="68">ItemStatus::Published {</tspan><tspan class="accent" x="284.8">published_at</tspan><tspan x="401.2">}</tspan></text>
+    <text y="360"><tspan x="68">AfterRun::LabelPublishedPosts { post,</tspan><tspan class="accent" x="411.2">published_at</tspan><tspan x="528.6">}</tspan></text>
+    <text y="396"><tspan x="68">answer (</tspan><tspan class="accent" x="140">publishedAt</tspan><tspan x="239.3">)</tspan></text>
+  </g>
+  <text class="label" x="426" y="324">stored</text>
+  <text class="label" x="552" y="360">queued</text>
+
+  <!-- Failed steps leave the request. -->
+  <path class="exit" d="M318 103H664 M394 139H664 M330 175H664 M580 283H664"/>
+  <path class="head" d="M672 103L664 98.5V107.5Z M672 139L664 134.5V143.5Z M672 175L664 170.5V179.5Z M672 283L664 278.5V287.5Z"/>
+  <g class="code">
+    <text x="680" y="108">NotSignedIn</text>
+    <text x="680" y="144">PostMissing</text>
+    <text x="680" y="180">Forbidden</text>
+    <text x="680" y="288">AlreadyPublished</text>
+  </g>
+
+  <!-- A refusal first undoes the action to the savepoint. -->
+  <path class="undo" d="M358 283H438"/>
+  <path class="undo-head" d="M446 283L438 278.5V287.5Z"/>
+  <text class="code refusal" x="362" y="273">NotADraft</text>
+  <text class="code refusal" x="454" y="288">undo_to(mark)</text>
+  <path class="undo" d="M512 270V253Q512 247 506 247H292"/>
+  <path class="undo-head" d="M284 247L292 242.5V251.5Z"/>
+
+  <!-- Commit, then a separate flow. -->
+  <path class="commit" d="M24 426H856"/>
+  <text class="label" x="856" y="418" text-anchor="end">commit</text>
+  <text class="label" x="68" y="452">after flow</text>
+
+  <path class="queue" d="M43 355H38Q32 355 32 361V476Q32 482 38 482H43"/>
+  <path class="done" d="M48 482V626"/>
+  <g class="done-dot">
+    <circle cx="48" cy="482" r="5"/>
+    <circle cx="48" cy="518" r="5"/>
+    <circle cx="48" cy="554" r="5"/>
+    <circle cx="48" cy="590" r="5"/>
+    <circle cx="48" cy="626" r="5"/>
+  </g>
+  <g class="code">
+    <text x="68" y="487">app.run_after(now, seed)</text>
+    <text x="68" y="523">each topic in Topics.categories()</text>
+    <text x="68" y="559">details = Posting.postDetails(post)</text>
+    <text y="595"><tspan x="68">topic.name is labelFor(details.body, at:</tspan><tspan class="accent" x="438.8">publishedAt</tspan><tspan x="538.1">)</tspan></text>
+    <text x="68" y="631">Topics.add(topic.category, item: post)</text>
+  </g>
+</svg>
