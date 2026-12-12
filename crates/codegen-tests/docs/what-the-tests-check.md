@@ -7,8 +7,14 @@ which time the `published()` query returns.
 
 ## Where does the publication time go?
 
-The [generated Rust](../../../fixtures/concepts/examples/Publishing.rs.expected)
-defines two enums for the `Status` classification.
+The [snapshot test in `codegen`](../../codegen/tests/snapshots.rs)
+compares the generated Rust with a saved copy,
+[`Publishing.rs.expected`](../../../fixtures/concepts/examples/Publishing.rs.expected).
+For `codegen-tests`, the [build script](../build.rs) generates
+`publishing.rs` in Cargo's build output directory (`OUT_DIR`). The
+[Publishing module](../src/publishing/mod.rs) includes that file.
+
+The generator defines two enums for the `Status` classification.
 `Status` lists the values `Draft`, `Published` and `Archived`. The
 `status(Item)` query returns `Option<Status>`, with `None` for an item
 outside `Items`.
@@ -17,9 +23,9 @@ The second enum stores the status and any stage fields together.
 Its name, `ItemStatus`, combines the member type `Item` with the
 classification `Status`. Only the `Published` variant has a field.
 
-The handwritten [`values` module](../src/publishing/values.rs) supplies
-the Rust types for values named in the concept file. It re-exports
-`engine::Time` as `values::Time` for the `publishedAt` field.
+The handwritten [`values` module](../src/publishing/values.rs) re-exports
+`engine::Time` as `values::Time` for the `publishedAt` field. The generator
+spells the field `published_at` in Rust.
 
 ```rust
 pub enum ItemStatus {
@@ -31,9 +37,11 @@ pub enum ItemStatus {
 
 The [`publish` action](../src/publishing/mod.rs) must supply a time to
 construct `ItemStatus::Published`. The `status` query calls `kind()` on
-that value to get `Status::Published` without the time. The `archive`
-action drops the time when it replaces the stored value with
-`ItemStatus::Archived`.
+that value and returns `Some(Status::Published)`. The time stays in
+the stored value, so `published()` can still copy it into the result
+row. The `archive` action replaces the stored value with
+`ItemStatus::Archived`. Now `status` returns `Some(Status::Archived)`
+and `published()` omits the item.
 
 ## Can a query change an item?
 
@@ -51,7 +59,9 @@ run this command from the workspace root.
 cargo test -p codegen-tests --doc publishing::Publishing -- --nocapture
 ```
 
-These excerpts show which line the compiler rejects in each test.
+The compiler reports line 13 for the [empty implementation on line 12](../src/publishing/mod.rs#L12).
+The missing methods include `reset_draft`. The compiler requires it
+even though the concept gives only the signature `resetDraft(Item)`.
 
 ```text
 error[E0046]: not all trait items implemented, missing: `draft`, `reset_draft`, `publish`, `archive`
@@ -59,6 +69,8 @@ error[E0046]: not all trait items implemented, missing: `draft`, `reset_draft`, 
    |
 13 | impl Actions for Incomplete {}
 ```
+
+The compiler reports line 23 for the [call to `remove` on line 22](../src/publishing/mod.rs#L22).
 
 ```text
 error[E0599]: no method named `remove` found for struct `ItemsRead<'a>` in the current scope
@@ -102,6 +114,20 @@ assertion `left == right` failed
  right: Time(42)
 ```
 
+The picture compares the two implementations of `published()`.
+Each column starts with the flow's time and the item's stored status
+at entry. The test calls `status` only at times 0, 42, 44 and 46.
+At startup it checks that `publish` refuses with `NotADraft` before
+it calls `draft`. Gray action names mark refusals, with the refusal
+code below each name.
+
+In the two `published()` rows, a blank means the test skips that query
+and `[]` means the query returns no rows. With `tx.now()`, the assertion
+fails in flow 44. Only the run with `*published_at` reaches `archive`
+and continues to flows 45 and 46.
+
+![Flows 0 and 41 to 46, with the stored status at entry to each. Startup refuses publish, then drafts; draft, publish and archive each refuse a repeat call. published() is called in flows 42, 44 and 46, and only flow 44 has a row: copying published_at gives (item, 42), while tx.now() gives (item, 44) and the test fails there. Only the copying run archives and reaches flows 45 and 46.](images/publishing-flows.svg)
+
 Restore the expression that copies the stored time.
 
 ```rust
@@ -112,19 +138,6 @@ Some(PublishedRow {
 ```
 
 Run the same command again to see the [passing result](../README.md#run-the-publishing-test).
-
-The picture compares the two implementations of `published()`.
-The number above each column is the flow's time. Startup creates the
-draft before flow 41. Read down each column for the starting status,
-any queries and then any action. Gray action names mark refusals,
-with the refusal code below each name.
-
-The `*published_at` and `tx.now()` rows show what each implementation
-would return. A blank means the test skips the query. `[]` means the
-query returns no rows. The `tx.now()` run stops before `archive` in
-flow 44, so its result in flow 46 is hypothetical.
-
-![After startup, draft, publish and archive each refuse a repeat call. The test calls published() in flows 42, 44 and 46. Only flow 44 has a row. Copying published_at gives (item, 42) and tx.now() gives (item, 44).](images/publishing-flows.svg)
 
 ## How does Blog get a draft?
 
@@ -163,7 +176,7 @@ through `without_reactions`, a generated method on the Blog app that
 skips reactions. The picture shows why `isDraft` returns `true` for the
 post from `createPost` and `false` for the post from the direct call.
 
-![Both paths add a post to Posting.Posts. Only createPost adds the post to Publishing.Items as a draft, so isDraft returns true for createPost and false for the direct call.](images/blog-draft-paths.svg)
+![Both paths add a post to Posting.Posts: post A through createPost and post B through the direct call. DraftNewPosts calls Publishing.draft only for post A, so only post A is in Publishing.Items. isDraft returns true for post A and false for post B.](images/blog-draft-paths.svg)
 
 ## Changing the tests
 
@@ -177,9 +190,8 @@ The [build script](../build.rs) calls `codegen::build_app` for the
 [example concepts](../../../fixtures/concepts/examples/). It also passes
 `Blog.app` and the directory of Blog's `.composition` files.
 The generator checks each concept with [`concept::read`](../../concept/README.md)
-and writes one Rust file per concept plus `app.rs` in Cargo's build
-output directory (`OUT_DIR`). The [Blog module](../src/blog/mod.rs)
-includes `app.rs`.
+and writes one Rust file per concept plus `app.rs` in `OUT_DIR`.
+The [Blog module](../src/blog/mod.rs) includes `app.rs`.
 
 To compile a new example, declare its module in [`src/lib.rs`](../src/lib.rs).
 Include the generated file alongside the handwritten value types as

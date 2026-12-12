@@ -6,13 +6,13 @@ alongside [handwritten implementations](src/) of the generated traits.
 
 A `.concept` file describes one *concept*, a part of an app with its own
 data and operations. Its `principle` section gives an example of how
-the concept works. The [principle tests](src/principles.rs) check the
-handwritten implementations against the [example concepts](../../fixtures/concepts/examples/).
+the concept works. Test authors choose which parts of the example to
+check and write the assertions in the [Rust principle tests](src/principles.rs).
 
 ## Publishing
 
-The principle test for [Publishing](../../fixtures/concepts/examples/Publishing.concept)
-checks that an item keeps its publication time only while published.
+[Publishing](../../fixtures/concepts/examples/Publishing.concept) describes
+what happens to a post as its author drafts, publishes and archives it.
 
 ```text
 -- Publishing.concept
@@ -52,19 +52,32 @@ queries
   published() : many (Item, publishedAt: Time)
 ```
 
-The app supplies the identity of each `Item`. The `status` field has a
-fixed list of possible values, a *classification* called `Status`.
+The brackets in `Publishing [Item]` declare a *parameter*, a type the
+app supplies. The [Blog app](docs/what-the-tests-check.md#how-does-blog-get-a-draft)
+binds `Item` to its post type, `Posting.Post`. The standalone
+[principle test](src/principles.rs) allocates an identity and calls
+`Item::bind` to use it as an `Item`. The item is still outside the set
+`Items`.
+
+Each member of `Items` has a `status` field. The declaration
+`a Status that is` omits the field name, so the [concept reader](../concept/README.md)
+lowercases the first letter of `Status` to get `status`. The type
+`Status` is a *classification*, a fixed list of possible values.
 Each value selects a subset of `Items` called a *stage*. The
 `Published Items` stage contains exactly those items whose status is
-`Published`. Its declaration adds a field, `publishedAt`, to those items.
+`Published`. Only those items have a `publishedAt` field.
 
 An action can change state. A query reads it. The generator turns the
 `actions` and `queries` sections into the Rust traits `Actions` and
 `Queries`. The [handwritten implementation](src/publishing/mod.rs)
 decides when to refuse an action and which rows a query returns.
 
-`resetDraft(Item)` has only a signature, with no description or refusal.
-Its Rust method, `reset_draft`, sets the item's status to `Draft`.
+The test follows one item. The `status(Item)` query returns `None`
+until `draft` adds the item to `Items`. It then returns the item's
+status, starting with `Some(Status::Draft)`. The test checks that
+`published()` lists the item with its publication time only while its
+status is `Published`. Neither query takes a viewer, so the test
+doesn't check who can see Ari's post.
 
 ## Run the Publishing test
 
@@ -85,8 +98,13 @@ test principles::publishing_keeps_the_time_only_while_published ... ok
 ```
 
 The [test](src/principles.rs) chooses the time of each *flow*, a
-transaction in the [engine's store](../engine/README.md). The table
-shows the checks in order, starting with the flow that creates the draft.
+transaction in the [engine's store](../engine/README.md). At startup,
+the test checks the refusal from `publish` inside the flow, calls
+`draft` and returns `Ok(item)`. The store commits the draft. In flows
+41, 43 and 45 the test returns the action's error to the store, which
+rolls back the flow and reports the refusal.
+
+The table shows what the test checks before and after publication.
 
 | Flow time | What the test checks |
 | --- | --- |
@@ -105,30 +123,40 @@ These workspace commands check the crate and build its Rust documentation.
 | Command | Expected result |
 | --- | --- |
 | `cargo test -p codegen-tests` | The unit tests, [integration tests](tests/) and documentation tests pass. |
-| `cargo doc -p codegen-tests --no-deps` | Cargo generates `doc/codegen_tests/index.html` in the target directory. |
+| `cargo doc -p codegen-tests --no-deps` | Cargo prints `Generated` followed by the path to `doc/codegen_tests/index.html` in the target directory. |
+
+A `compile_fail` documentation test passes when the compiler rejects
+the example. This one [omits the required action methods](docs/what-the-tests-check.md#can-a-query-change-an-item).
+
+```text
+test crates/codegen-tests/src/publishing/mod.rs - publishing::Publishing (line 9) - compile fail ... ok
+```
 
 ### Store benchmark
 
 [Reviewing](../../fixtures/concepts/examples/Reviewing.concept) lets
-several people review the same item. The [benchmark](examples/store.rs)
-uses its generated `by_item` method to look up all reviews for one item.
+several people review the same item. Run the [benchmark](examples/store.rs)
+to time three operations on reviews.
 
 ```sh
 cargo run --release -p codegen-tests --example store
 ```
 
-With 50,000 reviews spread evenly over 1,000 items, each lookup finds
-50 reviews. The benchmark expects 100,000 matches across 2,000 lookups.
-If the total differs, the benchmark stops before printing the lookup
-time. The failed assertion shows the actual count as `left` and
-`100000` as `right`.
+The benchmark appends 50,000 reviews spread evenly over 1,000 items
+and commits them in one flow. In the next flow, it looks up reviews
+by item with 2,000 calls to the generated `by_item` method. Each lookup
+finds 50 reviews. If the total differs from 100,000, the benchmark stops
+before printing the lookup time.
+
+The last timing covers 10,000 flows. Each reads one review by ID with
+`get`, increments its rating with `set_rating` and commits the change.
 
 Timings vary by run.
 
 ```text
-append 50000 reviews and commit: 771.536595ms
-2000 item lookups (100000 matches): 15.797993ms
-10000 read/edit/commit flows: 83.486012ms
+append 50000 reviews and commit: 843.369657ms
+2000 item lookups (100000 matches): 19.23855ms
+10000 read/edit/commit flows: 97.391383ms
 ```
 
 ## Further reading

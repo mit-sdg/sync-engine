@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="370" viewBox="0 0 860 370" role="img" aria-labelledby="title desc">
   <title id="title">Two ways to create a post in Blog</title>
-  <desc id="desc">The createPost request calls Posting.create, and the new post joins Posting.Posts. The reaction DraftNewPosts passes the post to Publishing.draft, so it joins Publishing.Items as a Draft. A direct call to Posting.create inside without_reactions also adds a post to Posting.Posts, but DraftNewPosts is skipped and the post never reaches Publishing.Items. The isDraft view reads Publishing.status for the post: Draft gives true, and no status gives false.</desc>
+  <desc id="desc">The createPost request calls Posting.create, and the new post, post A, joins Posting.Posts. The reaction DraftNewPosts calls Publishing.draft with post A, so the same post joins Publishing.Items as a Draft. A direct call to Posting.create inside without_reactions adds another post, post B, to Posting.Posts, but DraftNewPosts is skipped and post B never reaches Publishing.Items. The isDraft view reads Publishing.status for the post: Draft gives true for post A, and no status gives false for post B. The post names are illustrative.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -26,7 +26,7 @@
       .link { stroke: #9198a1 }
       .flow { stroke: #4493f8 }
       .accenthead { fill: #4493f8 }
-      .skip { stroke: #656c76 }
+      .skip { stroke: #7d8590 }
       .rule { stroke: #3d444d }
       .halo { stroke: #161b22 }
     }
@@ -35,48 +35,54 @@
   <rect class="panel" x="0.5" y="0.5" width="859" height="369" rx="6"/>
 
   <!-- Sets: Posting.Posts and Publishing.Items; isDraft reads the second. -->
-  <text class="code" x="340" y="50">Posting.Posts</text>
-  <rect class="region" x="340.5" y="64.5" width="110" height="216" rx="8"/>
-  <text class="code" x="590" y="50">Publishing.Items</text>
-  <rect class="region" x="590.5" y="64.5" width="110" height="216" rx="8"/>
+  <text class="code" x="324" y="50">Posting.Posts</text>
+  <rect class="region" x="324.5" y="64.5" width="100" height="216" rx="8"/>
+  <text class="code" x="600" y="50">Publishing.Items</text>
+  <rect class="region" x="600.5" y="64.5" width="110" height="216" rx="8"/>
   <text class="code" x="786" y="50">isDraft</text>
 
   <!-- Through the createPost request. -->
   <text class="code" x="24" y="135">createPost</text>
   <text class="label" x="24" y="156">request</text>
-  <path class="link" d="M124 130H366"/>
-  <path class="head" d="M373 130L365 125.5V134.5Z"/>
-  <text class="code halo" x="196" y="120">Posting.create</text>
-  <path class="flow" d="M389 130H601"/>
-  <path class="accenthead" d="M609 130L600 125V135Z"/>
-  <text class="code accent halo" x="520" y="120" text-anchor="middle">DraftNewPosts</text>
-  <text class="label" x="520" y="152" text-anchor="middle">reaction</text>
-  <text class="code" x="632" y="135">Draft</text>
-  <path class="link" d="M684 130H770"/>
+  <path class="link" d="M124 130H337"/>
+  <path class="head" d="M344 130L336 125.5V134.5Z"/>
+  <text class="code halo" x="316" y="120" text-anchor="end">Posting.create</text>
+  <path class="flow" d="M360 130H609"/>
+  <path class="accenthead" d="M618 130L609 125V135Z"/>
+  <text class="code accent halo" x="514" y="120" text-anchor="middle">DraftNewPosts</text>
+  <text class="code halo" x="514" y="155" text-anchor="middle">Publishing.draft</text>
+  <text class="code" x="640" y="135">Draft</text>
+  <path class="link" d="M694 130H770"/>
   <path class="head" d="M778 130L770 125.5V134.5Z"/>
   <text class="code accent" x="786" y="135">true</text>
 
   <!-- Through without_reactions. -->
   <text class="code" x="24" y="225">without_reactions</text>
   <text class="label" x="24" y="246">direct call</text>
-  <path class="link" d="M192 220H366"/>
-  <path class="head" d="M373 220L365 215.5V224.5Z"/>
-  <text class="code halo" x="196" y="210">Posting.create</text>
-  <path class="skip" d="M398 220H576"/>
-  <text class="label" x="520" y="242" text-anchor="middle">skipped</text>
-  <path class="link" d="M701 220H770"/>
+  <path class="link" d="M192 220H337"/>
+  <path class="head" d="M344 220L336 215.5V224.5Z"/>
+  <text class="code halo" x="316" y="210" text-anchor="end">Posting.create</text>
+  <path class="skip" d="M368 220H576"/>
+  <text class="label" x="514" y="242" text-anchor="middle">skipped</text>
+  <path class="link" d="M711 220H770"/>
   <path class="head" d="M778 220L770 215.5V224.5Z"/>
-  <text class="label" x="737" y="210" text-anchor="middle">no status</text>
+  <text class="label" x="745" y="210" text-anchor="middle">no status</text>
   <text class="code" x="786" y="225">false</text>
 
+  <!-- The same post A in both sets; post B only in Posting.Posts. -->
   <g class="member">
-    <circle cx="381" cy="130" r="6"/>
-    <circle cx="381" cy="220" r="6"/>
-    <circle cx="617" cy="130" r="6"/>
+    <circle cx="352" cy="130" r="6"/>
+    <circle cx="352" cy="220" r="6"/>
+    <circle cx="626" cy="130" r="6"/>
+  </g>
+  <g class="label" text-anchor="middle">
+    <text x="352" y="155">post A</text>
+    <text x="352" y="245">post B</text>
+    <text x="626" y="155">post A</text>
   </g>
 
   <!-- The view that maps Publishing.Items to the answer. -->
   <path class="rule" d="M440 300.5H836"/>
   <text class="code" x="440" y="327">view isDraft(post)</text>
-  <text class="code" x="458" y="349"><tspan class="accent">Publishing.status</tspan>(item: post) is Draft</text>
+  <text class="code" x="458" y="349">Publishing.status(item: post) is Draft</text>
 </svg>
