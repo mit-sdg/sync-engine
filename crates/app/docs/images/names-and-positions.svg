@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="380" viewBox="0 0 860 380" role="img" aria-labelledby="title desc">
+  <title id="title">Where the reader keeps the names from lines 6 and 7 of Blog</title>
+  <desc id="desc">Lines 6 and 7 of Blog.app appear at the top. Announcements at 6:66 and Post at 6:80 become the instance and member fields of an OwnedType. Posting at 7:3 and Announcements at 7:14 become the concept and name fields of an Instance. The OwnedType's instance field points to the Instance's name. The Instance's concept field points to the Posting schema, which owns the set Posts with member type Post. The OwnedType's set field, Posts, has no position and points to that set in the schema.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .small { font-size: 13px }
+    .label { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .name { fill: #0969da }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .rule { stroke: #d1d9e0 }
+    .link { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .ref { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .dot { fill: #0969da }
+    .ref-dot, .head { fill: #59636e }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted, .ref-dot, .head { fill: #9198a1 }
+      .name, .dot { fill: #4493f8 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .link { stroke: #4493f8 }
+      .ref { stroke: #9198a1 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="379" rx="6"/>
+
+  <text class="label" x="62" y="34">Blog.app</text>
+
+  <!-- Lines 6 and 7, one token per tspan on a 9 px grid; column c starts at x = 53 + 9c. -->
+  <g class="code muted" text-anchor="end">
+    <text x="46" y="70">6</text>
+    <text x="46" y="100">7</text>
+  </g>
+  <text class="code" y="70"><tspan class="muted" x="80">Flagging</tspan><tspan class="muted" x="161">[Reporter</tspan><tspan class="muted" x="251">=</tspan><tspan class="muted" x="269">Accounting.User,</tspan><tspan class="muted" x="422">Target</tspan><tspan class="muted" x="485">=</tspan><tspan class="muted" x="503">Posting.Post</tspan><tspan class="muted" x="620">or</tspan><tspan class="name" x="647">Announcements</tspan><tspan class="muted" x="764">.</tspan><tspan class="name" x="773">Post</tspan><tspan class="muted" x="809">]</tspan></text>
+  <text class="code" y="100"><tspan class="name" x="80">Posting</tspan><tspan class="muted" x="152">as</tspan><tspan class="name" x="179">Announcements</tspan><tspan class="muted" x="305">[Author</tspan><tspan class="muted" x="377">=</tspan><tspan class="muted" x="395">Accounting.User]</tspan></text>
+
+  <!-- Instance. -->
+  <rect class="card" x="24.5" y="144.5" width="292" height="110" rx="4"/>
+  <text class="code small muted" x="36" y="166">Instance</text>
+  <g text-anchor="middle">
+    <text class="label" x="111.5" y="192">concept</text>
+    <text class="code" x="111.5" y="216">Posting</text>
+    <text class="code small name" x="111.5" y="238">7:3</text>
+    <text class="label" x="237.5" y="192">name</text>
+    <text class="code" x="237.5" y="216">Announcements</text>
+    <text class="code small name" x="237.5" y="238">7:14</text>
+  </g>
+
+  <!-- OwnedType. -->
+  <rect class="card" x="556.5" y="144.5" width="280" height="212" rx="4"/>
+  <text class="code small muted" x="568" y="166">OwnedType</text>
+  <g text-anchor="middle">
+    <text class="label" x="705.5" y="192">instance</text>
+    <text class="code" x="705.5" y="216">Announcements</text>
+    <text class="code small name" x="705.5" y="238">6:66</text>
+    <text class="label" x="791" y="294">member</text>
+    <text class="code" x="791" y="318">Post</text>
+    <text class="code small name" x="791" y="340">6:80</text>
+    <text class="label" x="610" y="294">set</text>
+    <text class="code" x="610" y="318">Posts</text>
+  </g>
+
+  <!-- Posting's schema. -->
+  <rect class="card" x="372.5" y="260.5" width="160" height="74" rx="4"/>
+  <text class="code" x="388" y="284">Posting</text>
+  <text class="label" x="516" y="284" text-anchor="end">schema</text>
+  <path class="rule" d="M373 296.5H532"/>
+  <text class="code" x="388" y="318">Posts</text>
+  <text class="code muted" x="446" y="318">Post</text>
+
+  <!-- Written names to the fields that keep them. -->
+  <path class="link" d="M705.5 78V176"/>
+  <path class="link" d="M791 78V278"/>
+  <path class="link" d="M111.5 108V176"/>
+  <path class="link" d="M237.5 108V176"/>
+  <g class="dot">
+    <circle cx="705.5" cy="78" r="2.5"/>
+    <circle cx="791" cy="78" r="2.5"/>
+    <circle cx="111.5" cy="108" r="2.5"/>
+    <circle cx="237.5" cy="108" r="2.5"/>
+  </g>
+
+  <!-- References: a use to its declaration, a concept to its schema, a set name to its set. -->
+  <path class="ref" d="M641 211H310"/>
+  <path class="ref" d="M111.5 246V273Q111.5 279 117.5 279H364.5"/>
+  <path class="ref" d="M580 313H540.5"/>
+  <g class="ref-dot">
+    <circle cx="641" cy="211" r="2.5"/>
+    <circle cx="111.5" cy="246" r="2.5"/>
+    <circle cx="580" cy="313" r="2.5"/>
+  </g>
+  <g class="head">
+    <path d="M302 211L310 206.5V215.5Z"/>
+    <path d="M372.5 279L364.5 274.5V283.5Z"/>
+    <path d="M532.5 313L540.5 308.5V317.5Z"/>
+  </g>
+</svg>
