@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="330" viewBox="0 0 860 330" role="img" aria-labelledby="title desc">
+  <title id="title">Two ways the name swap can end</title>
+  <desc id="desc">Before the flow, user #1 is named ari and user #2 is named bo. Inside the flow, setting #1 to bo leaves both users named bo. If the flow ends there, the commit check finds a broken Unique promise and rolls back to ari and bo. If the flow also sets #2 to ari, the commit check passes and the store keeps bo and ari.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .bad { fill: #bc4c00 }
+    .good { fill: #0969da }
+    .card { fill: #ffffff; stroke: #8c959f }
+    .rule { stroke: #d1d9e0 }
+    .flow { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .path { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .head { fill: #59636e }
+    .check { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .cross { fill: none; stroke: #bc4c00; stroke-width: 2.5; stroke-linecap: round }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted, .head { fill: #9198a1 }
+      .bad { fill: #f0883e }
+      .good { fill: #4493f8 }
+      .card { fill: #0d1117; stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .flow { stroke: #656c76 }
+      .path, .check { stroke: #9198a1 }
+      .cross { stroke: #f0883e }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="329" rx="6"/>
+
+  <!-- The flow; its right edge is the commit check. -->
+  <path class="flow" d="M600.5 40.5H204.5Q196.5 40.5 196.5 48.5V302.5Q196.5 310.5 204.5 310.5H600.5"/>
+  <text class="label" x="212" y="64">flow</text>
+  <text class="label" x="600.5" y="28" text-anchor="middle">commit check</text>
+  <path class="check" d="M600.5 34V310.5"/>
+
+  <!-- Before the flow. -->
+  <text class="label" x="24" y="148">before</text>
+  <rect class="card" x="24.5" y="158.5" width="130" height="64" rx="4"/>
+  <path class="rule" d="M25 190.5H154"/>
+  <text class="code" y="181"><tspan class="muted" x="40">#1</tspan><tspan x="80">ari</tspan></text>
+  <text class="code" y="213"><tspan class="muted" x="40">#2</tspan><tspan x="80">bo</tspan></text>
+
+  <path class="path" d="M155 190.5H228"/>
+  <path class="head" d="M236 190.5L228 186V195Z"/>
+
+  <!-- After the first setter. -->
+  <text class="label" x="236" y="148">set #1 to bo</text>
+  <rect class="card" x="236.5" y="158.5" width="130" height="64" rx="4"/>
+  <path class="rule" d="M237 190.5H366"/>
+  <text class="code" y="181"><tspan class="muted" x="252">#1</tspan><tspan class="bad" x="292">bo</tspan></text>
+  <text class="code" y="213"><tspan class="muted" x="252">#2</tspan><tspan class="bad" x="292">bo</tspan></text>
+
+  <!-- The flow ends here. -->
+  <path class="path" d="M367 190.5H388Q400 190.5 400 178.5V122.5Q400 110.5 412 110.5H682"/>
+  <path class="head" d="M690 110.5L682 106V115Z"/>
+  <text class="label" x="416" y="100">end the flow</text>
+  <path class="cross" d="M594.5 104.5L606.5 116.5M606.5 104.5L594.5 116.5"/>
+  <text class="code bad" x="616" y="100">Unique</text>
+
+  <!-- The flow sets #2 first. -->
+  <path class="path" d="M367 190.5H388Q400 190.5 400 202.5V258.5Q400 270.5 412 270.5H682"/>
+  <path class="head" d="M690 270.5L682 266V275Z"/>
+  <text class="label" x="416" y="260">set #2 to ari</text>
+  <circle class="good" cx="600.5" cy="270.5" r="5"/>
+
+  <!-- Rolled back. -->
+  <text class="label" x="690" y="68">rolled back</text>
+  <rect class="card" x="690.5" y="78.5" width="130" height="64" rx="4"/>
+  <path class="rule" d="M691 110.5H820"/>
+  <text class="code" y="101"><tspan class="muted" x="706">#1</tspan><tspan x="746">ari</tspan></text>
+  <text class="code" y="133"><tspan class="muted" x="706">#2</tspan><tspan x="746">bo</tspan></text>
+
+  <!-- Committed. -->
+  <text class="label" x="690" y="228">committed</text>
+  <rect class="card" x="690.5" y="238.5" width="130" height="64" rx="4"/>
+  <path class="rule" d="M691 270.5H820"/>
+  <text class="code" y="261"><tspan class="muted" x="706">#1</tspan><tspan x="746">bo</tspan></text>
+  <text class="code" y="293"><tspan class="muted" x="706">#2</tspan><tspan x="746">ari</tspan></text>
+</svg>

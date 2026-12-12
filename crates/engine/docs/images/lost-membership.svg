@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="400" viewBox="0 0 860 400" role="img" aria-labelledby="title desc">
+  <title id="title">Suspending a mentor, traced through the reverse index</title>
+  <desc id="desc">Before, Users is split into the stages Active Users and Suspended Users, and both #1 ari and #2 bo are active; #2 names #1 as mentor. The reverse index has two entries for #2's mentor reference, one targeting Active Users #1 and one targeting Users #1. After suspending #1, it moves to Suspended Users, while #2 and both reverse index entries are unchanged. The membership #1 lost in Active Users leads to the reverse index entry for Active Users #1, whose referrer is Users.mentor on #2, so the commit check finds #2's reference.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .bad { fill: #bc4c00 }
+    .region { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .divider { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .member { fill: #59636e }
+    .rule { stroke: #d1d9e0 }
+    .ref { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .head { fill: #59636e }
+    .lost { fill: none; stroke: #bc4c00; stroke-width: 1.5; stroke-dasharray: 3 3 }
+    .trace { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
+    .row { fill: none; stroke: #bc4c00; stroke-width: 2 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted, .member, .head { fill: #9198a1 }
+      .bad { fill: #f0883e }
+      .region { fill: #0d1117; stroke: #656c76 }
+      .divider { stroke: #656c76 }
+      .rule { stroke: #3d444d }
+      .ref { stroke: #9198a1 }
+      .lost, .trace, .row { stroke: #f0883e }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="399" rx="6"/>
+
+  <!-- Before: both users active. -->
+  <text class="label" x="24" y="36">before</text>
+  <text class="code" x="24" y="68">Users</text>
+  <rect class="region" x="24.5" y="80.5" width="392" height="170" rx="8"/>
+  <path class="divider" d="M240.5 81V250"/>
+  <text class="code" x="40" y="108">Active Users</text>
+  <text class="code" x="256" y="108">Suspended Users</text>
+  <g class="member">
+    <circle cx="120" cy="150" r="6"/>
+    <circle cx="210" cy="215" r="6"/>
+  </g>
+  <text class="code" x="120" y="136" text-anchor="middle">#1 ari</text>
+  <text class="code" x="196" y="220" text-anchor="end">#2 bo</text>
+  <path class="ref" d="M204.5 211L131 157"/>
+  <path class="head" d="M125 153L134.5 154L129.5 161Z"/>
+  <text class="code muted" x="150" y="196" text-anchor="end">mentor</text>
+
+  <!-- After: #1 suspended, #2 unchanged. -->
+  <text class="label" x="444" y="36">after suspending #1</text>
+  <text class="code" x="444" y="68">Users</text>
+  <rect class="region" x="444.5" y="80.5" width="391" height="170" rx="8"/>
+  <path class="divider" d="M660.5 81V250"/>
+  <text class="code" x="460" y="108">Active Users</text>
+  <text class="code" x="676" y="108">Suspended Users</text>
+  <circle class="lost" cx="540" cy="150" r="7"/>
+  <text class="label bad" x="540" y="136" text-anchor="middle">lost membership</text>
+  <g class="member">
+    <circle cx="760" cy="160" r="6"/>
+    <circle cx="630" cy="215" r="6"/>
+  </g>
+  <text class="code" x="760" y="146" text-anchor="middle">#1 ari</text>
+  <text class="code" x="616" y="220" text-anchor="end">#2 bo</text>
+  <path class="ref" d="M636 211.5L746.5 167.5"/>
+  <path class="head" d="M754 163L747.5 171.5L743.5 164Z"/>
+  <text class="code muted" x="690" y="216">mentor</text>
+
+  <!-- Reverse index, the same before and after: target, then referrer. -->
+  <text class="label" x="24" y="280">reverse index</text>
+  <rect class="region" x="24.5" y="290.5" width="392" height="64" rx="4"/>
+  <path class="rule" d="M25 322.5H416"/>
+  <path class="rule" d="M190.5 291V354"/>
+  <text class="code" x="40" y="312">Active Users #1</text>
+  <text class="code" x="202" y="312">Users.mentor #2</text>
+  <text class="code muted" x="40" y="344">Users #1</text>
+  <text class="code muted" x="202" y="344">Users.mentor #2</text>
+  <text class="label" x="40" y="380">target</text>
+  <text class="label" x="202" y="380">referrer</text>
+
+  <text class="label" x="835" y="280" text-anchor="end">reverse index, unchanged</text>
+  <rect class="region" x="444.5" y="290.5" width="391" height="64" rx="4"/>
+  <path class="rule" d="M445 322.5H835"/>
+  <path class="rule" d="M610.5 291V354"/>
+  <text class="code" x="460" y="312">Active Users #1</text>
+  <text class="code" x="622" y="312">Users.mentor #2</text>
+  <text class="code muted" x="460" y="344">Users #1</text>
+  <text class="code muted" x="622" y="344">Users.mentor #2</text>
+  <rect class="row" x="444.5" y="290.5" width="391" height="32" rx="4"/>
+  <text class="label" x="460" y="380">target</text>
+  <text class="label" x="622" y="380">referrer</text>
+
+  <!-- Trace: the lost membership, its entry, the referring row. -->
+  <path class="trace" d="M540 158V282"/>
+  <path class="head bad" d="M540 290L535.5 282H544.5Z"/>
+  <path class="trace" d="M630 290V231"/>
+  <path class="head bad" d="M630 223L625.5 231H634.5Z"/>
+</svg>

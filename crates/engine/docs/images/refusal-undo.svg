@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="348" viewBox="0 0 860 348" role="img" aria-labelledby="title desc">
+  <title id="title">Undoing a refused registration to its savepoint</title>
+  <desc id="desc">At the savepoint, Users holds only #1 ari, the name index maps ari to #1, the next number is 2 and the undo log is empty after the mark. The call register("ari") adds #2 named ari, so the index maps ari to #1 and #2, the next number is 3 and the log gains a row entry and an index entry for #2; the call refuses with DuplicateName. Undoing to the mark removes both entries, so #2 and its index entry are gone, but the next number is not rewound and stays 3. The query user("ari") is not called until after the undo, and then finds #1.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .bad { fill: #bc4c00 }
+    .good { fill: #0969da }
+    .rule { stroke: #d1d9e0 }
+    .gone { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .mark { fill: none; stroke: #0969da; stroke-width: 3 }
+    .entry { fill: #ffffff; stroke: #bc4c00; stroke-width: 1.5 }
+    .popped { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 4 3 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .bad { fill: #f0883e }
+      .good { fill: #4493f8 }
+      .rule { stroke: #3d444d }
+      .gone { stroke: #9198a1 }
+      .mark { stroke: #4493f8 }
+      .entry { fill: #0d1117; stroke: #f0883e }
+      .popped { stroke: #656c76 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="347" rx="6"/>
+
+  <!-- Steps. -->
+  <text class="code" x="200" y="40">savepoint()</text>
+  <text class="code" x="420" y="40">register("ari")</text>
+  <text class="code bad" x="420" y="62">DuplicateName</text>
+  <text class="code" x="640" y="40">undo_to(mark)</text>
+
+  <path class="rule" d="M24 80.5H836M24 148.5H836M24 192.5H836M24 236.5H836M24 296.5H836"/>
+
+  <!-- Users. -->
+  <text class="label" x="24" y="108">Users</text>
+  <text class="code" y="108"><tspan class="muted" x="200">#1</tspan><tspan x="236">ari</tspan></text>
+  <text class="code" y="108"><tspan class="muted" x="420">#1</tspan><tspan x="456">ari</tspan></text>
+  <text class="code bad" y="134"><tspan x="420">#2</tspan><tspan x="456">ari</tspan></text>
+  <text class="code" y="108"><tspan class="muted" x="640">#1</tspan><tspan x="676">ari</tspan></text>
+  <text class="code muted" y="134"><tspan x="640">#2</tspan><tspan x="676">ari</tspan></text>
+  <path class="gone" d="M639 129.5H704"/>
+
+  <!-- Name index. -->
+  <text class="label" x="24" y="176">name index</text>
+  <text class="code" y="176"><tspan x="200">ari</tspan><tspan class="muted" x="236">→</tspan><tspan x="254">#1</tspan></text>
+  <text class="code" y="176"><tspan x="420">ari</tspan><tspan class="muted" x="456">→</tspan><tspan x="474">#1</tspan><tspan class="bad" x="501">#2</tspan></text>
+  <text class="code" y="176"><tspan x="640">ari</tspan><tspan class="muted" x="676">→</tspan><tspan x="694">#1</tspan><tspan class="muted" x="721">#2</tspan></text>
+  <path class="gone" d="M720 171.5H740"/>
+
+  <!-- Next identity number. -->
+  <text class="label" x="24" y="220">next number</text>
+  <text class="code" x="200" y="220">2</text>
+  <text class="code bad" x="420" y="220">3</text>
+  <text class="code bad" x="640" y="220">3</text>
+  <text class="label" x="660" y="220">not rewound</text>
+
+  <!-- Undo log after the mark. -->
+  <text class="label" x="24" y="272">undo log</text>
+  <path class="mark" d="M201.5 252V282"/>
+  <text class="code muted" x="214" y="272">mark</text>
+  <path class="mark" d="M421.5 252V282"/>
+  <rect class="entry" x="430.5" y="253.5" width="80" height="28" rx="4"/>
+  <text class="code" x="470.5" y="272" text-anchor="middle">row #2</text>
+  <rect class="entry" x="518.5" y="253.5" width="98" height="28" rx="4"/>
+  <text class="code" x="567.5" y="272" text-anchor="middle">index #2</text>
+  <path class="mark" d="M641.5 252V282"/>
+  <rect class="popped" x="650.5" y="253.5" width="80" height="28" rx="4"/>
+  <text class="code muted" x="690.5" y="272" text-anchor="middle">row #2</text>
+  <rect class="popped" x="738.5" y="253.5" width="98" height="28" rx="4"/>
+  <text class="code muted" x="787.5" y="272" text-anchor="middle">index #2</text>
+
+  <!-- The handler's lookup. -->
+  <text class="code" x="24" y="326">user("ari")</text>
+  <text class="label" x="200" y="326">not called yet</text>
+  <text class="label" x="420" y="326">not called yet</text>
+  <text class="code good" x="640" y="326">#1</text>
+</svg>

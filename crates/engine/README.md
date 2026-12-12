@@ -1,130 +1,249 @@
 # engine
 
-`engine` runs concepts. It keeps the state of every concept in memory, and
-it runs **flows**.
+`engine` is the Rust runtime that generated app code calls to read and
+change data in memory. An app combines *concepts*, each with its own
+data and operations. Each copy of a concept is an *instance* with its
+own state. An app can use the same concept twice under different names.
 
-A flow is one request worked through the application: an action, and
-whatever follows from it. A flow runs as one transaction: it keeps all its
-changes, or none of them.
+A *request* is an operation the app offers a caller. The engine runs
+the work of one request in a *flow*, a transaction that can span
+several instances.
 
-The engine gives out opaque 16-byte identities that are never reused.
-Owned-set `add` and `reserve` return an identity directly. On exhaustion,
-they record a fault and return a never-issued identity: reads find no row
-and writes fault. The flow cannot commit.
+## Accounting
 
-Flows run one writer at a time with an undo log. A flow can change several concepts and keeps all its changes or none: a refusal, a fault, or a broken promise leaves no trace and is returned as a value, never a panic. A running flow cannot be replaced by a flow from another store. Concept code reads through views and writes through generated accessors. Top-level seqs and seq fields store their order in memory as vectors.
+This [`.concept` file](../../fixtures/concepts/examples/Accounting.concept)
+describes user registration. The
+[file format](../../notes/spec/01-concept-file.md) uses
+[Simple State Form (SSF)](../../notes/ssf/) for the `state` section.
 
-Tables index rows by identity number, using 1,024-slot pages per origin.
-A page is allocated for its first entry and freed after its last entry is
-removed. Far-apart numbers can stay in sparse slots to avoid large
-allocations. Removed and reserved slots are not readable as rows. Sets
-iterate by origin and number; seqs keep their explicit order.
+```text
+-- Accounting.concept
 
-Value types must be plain data: nothing can change through a shared reference (no `Cell`, `RefCell`, or shared mutable pointers), and `Eq` and `Hash` must agree.
+concept Accounting
 
-When a flow commits, the store checks the four promises of the state:
+purpose
+  Register users under distinct names.
 
-1. Every member a field mentions is in its set.
-2. Required fields are present.
-3. A subset-typed field holds a subset member.
-4. Uniqueness holds.
+principle
+  Ari registers "ari". Looking up "ari" finds her user. Another registration
+  under that name is refused.
 
-## Status
+state
+  a set of Users with
+    a unique Name
 
-Early, unpublished, and still changing.
+actions
+  register(Name) : (User)
+    refuses DuplicateName when the name is already registered
 
-- **Today:** in-memory state, single-writer flows, savepoints, commit-time promise checks, stable wire names, and an optional file-backed journal.
-- **Read-only flows:** concurrent shared reads of committed state.
+queries
+  user(Name) : optional (User)
+```
 
-## Example
+`purpose` and `principle` explain the goal and give an example.
+The [code generator](../codegen/README.md) uses `state` to build
+Rust types and methods for accessing the data.
+It turns `actions` and `queries` into traits (`Actions` and `Queries`)
+that you implement in Rust.
 
-Install each concept's generated `State` in a `Store`. Pass required
-singleton rows to `State::new` through the generated `Initial` struct;
-rows with only optional or collection fields start empty. Use
-`store.startup(now, seed, …)` if the app needs a flow to seed members.
-In a `store.flow(now, seed, …)` callback, actions use `state.tx(flow)` and
-queries use `state.read_tx(flow)`. Both check that the state belongs to
-the flow's store.
+Each member of the set `Users` has one row. SSF derives the field name
+`name` from the value type `Name` by lowercasing the first letter.
+`unique` makes `name` a *key*. This declaration creates a *promise*
+about the data. When the engine commits a flow (keeps its changes),
+no two users may have the same name.
 
-Use `store.read(now, …)` to run a shared read. Its time is at least the
-latest committed time known to the store. A read sees one committed state
-and has its own fault record.
+The action `register` adds a user. It can return a *refusal*, an
+expected error the action declares. For a name already in use, the
+action refuses with `DuplicateName`. The generated app rolls back
+the action's writes before handling the refusal. The query `user`
+reads the data without changing it and returns one user or none.
 
-For example, a Publishing query can read the public items:
+A *fault* means the engine found a broken promise or another error
+running the flow. If the uniqueness promise fails, the engine rolls
+back the whole flow (undoes its writes).
+
+## Swapping names
+
+Ari and Bo want to trade names. Giving Ari the name `bo` leaves two
+users named `bo`. Giving Bo the name `ari` in the same flow restores
+uniqueness in time for the commit check, called `Unique` in the picture.
+
+The picture shows what a later read sees after each possible outcome.
+The cross marks a failed commit check after one change. The dot marks
+a successful check after both. The numbers identify the same users
+throughout the swap.
+
+![Before the flow, #1 is ari and #2 is bo. Setting #1 to bo inside the flow leaves two users named bo. Ending the flow there fails the Unique check and rolls back to ari and bo. Setting #2 to ari first passes the check and commits bo and ari.](docs/images/swap.svg)
+
+## Running the swap
+
+An app can call `codegen::build_app` from its [Cargo build
+script](../../example-apps/tasks/build.rs). For this example,
+[codegen-tests](../codegen-tests/README.md) supplies Accounting's
+generated Rust code. Accounting has no swap action, so the program
+calls the generated method that sets the `name` field directly.
+
+The workspace requires Rust 1.100. The parser's stack checks use
+`stacker` and `psm`, which need a C compiler.
+
+1. Run `cargo new --quiet --vcs none crates/swap-users` from the
+   workspace root.
+   The command prints nothing on success. The workspace includes
+   `crates/*` automatically.
+2. In `crates/swap-users/Cargo.toml`, add these dependencies under
+   `[dependencies]`.
+
+```toml
+engine = { path = "../engine" }
+codegen-tests = { path = "../codegen-tests" }
+```
+
+The engine's `Store` owns the rows. Accounting's generated `State`
+installs `Users` in the store. For each flow, the store calls a Rust
+closure. This callback returns `Result<T, E>`, where `E` is its
+error type. Even if the callback returns `Ok`, a write must pass
+the commit checks.
+
+The store reports errors as `Failure<E>`. A callback's `Err(e)` gives
+`Failure::Refused(e)` unless the flow recorded a fault. A recorded
+fault or a broken promise gives `Failure::Fault(fault)`. Either failure
+rolls back the writes in this in-memory example.
+
+Put this program in `crates/swap-users/src/main.rs`. It stops the swap
+after the first change so you can see the rollback.
 
 ```rust
-use codegen_tests::publishing::{Publishing, Queries};
+use codegen_tests::accounting::{State, User, values::Name};
+use engine::{Failure, Fault, Store};
 
-let published = store.read(42, |flow| {
-    let read = state.read_tx(flow)?;
-    Ok::<_, engine::Fault>(Publishing.published(&read))
-})?;
+fn main() -> Result<(), Failure<Fault>> {
+    let mut store = Store::new().map_err(Failure::Fault)?;
+    let state = State::new(&mut store).map_err(Failure::Fault)?;
+    let (first, second) = store.startup(10, 0, |flow| {
+        let mut tx = state.tx(flow)?;
+        let mut users = tx.users();
+        let first = users.add(User {
+            name: Name("ari".into()),
+        });
+        let second = users.add(User {
+            name: Name("bo".into()),
+        });
+        Ok((first, second))
+    })?;
+
+    let result = store.flow(20, 0, |flow| {
+        let mut tx = state.tx(flow)?;
+        let mut users = tx.users();
+        users.set_name(first, Name("bo".into()));
+        Ok(())
+    });
+    match result {
+        Ok(()) => println!("Committed"),
+        Err(Failure::Fault(fault)) => println!("{fault}"),
+        Err(other) => return Err(other),
+    }
+
+    store.read(20, |flow| {
+        let read = state.read_tx(flow)?;
+        for id in [first, second] {
+            if let Some(user) = read.users().get(id) {
+                println!("{}", user.name().0);
+            }
+        }
+        Ok(())
+    })
+}
 ```
 
-`ReadTx` borrows the flow immutably and sees changes already made by that
-flow. Required singletons return their row view through both `Tx` and
-`ReadTx`. A required singleton subset reads as `None` when unset, but
-must be set by commit. A unique lookup with more than one match returns
-`None` on `ReadTx`; on writable `Tx` it records a fault. Identity-field
-lookups such as `read.reviews().by_item(item)` share the promise checks'
-reverse index. They reflect uncommitted edits and roll back with the rows.
+`startup` initializes the users. It differs from `flow` only in the
+name the store gives the write flow. Both take a time in milliseconds
+and a seed for random draws. A test can repeat those inputs to
+reproduce a failure. A `read` takes a time too, so a query can ask
+what time it is. The store uses at least the time of the last
+committed write.
 
-Debug builds shuffle set iteration, including stage membership and collection
-field accessors. Write flows use the supplied seed. Shared reads use their
-effective read time. A sequence keeps its stored order.
+At time 10, `state.tx(flow)` gives write access. Each `add` takes a
+`User` row and returns a `UserId` that stays with the user through
+name changes. At time 20, the program tries the swap, then reads the
+committed rows through `state.read_tx(flow)`. Each `get` that finds a
+row returns a `UserView`. Its `name()` borrows a `Name`, a wrapper
+around a string. The loop prints in `[first, second]` order. The
+set itself has no order.
 
-The store reports faults separately from declared refusals. A dispatcher
-can use `Flow::savepoint` and `undo_to` to discard a refused call's writes
-without clearing a fault or reusing identities. `Reply::from_flow` turns a
-request's result into a reply after commit checks; the app supplies the
-trace recorder. See the [composition tests](tests/compositions.rs).
+In `Failure<Fault>`, the callback's error type is `Fault`. The
+constructors return plain faults, so `map_err` wraps them for `main`.
+The swap prints the fault inside `Failure::Fault`. The `Err(other)`
+arm propagates `Failure::Refused`.
 
-Supply secure bytes with `Store::with_entropy` when an action needs to
-mint a token. The engine does not obtain OS randomness itself.
-`Tx::entropy` is separate from the seeded `Tx::random`; a failed draw
-faults the flow. See [the principle tests](../codegen-tests/src/principles.rs)
-for a fixed test source.
+The difference matters if `state` and `flow` belong to different
+stores. `tx` records that fault before returning it, so `?` leads to
+`Failure::Fault`. In the final read, `read_tx` only returns the error.
+Passing it on with `?` gives `Failure::Refused`. See
+[flow results](docs/reference.md#failuree).
 
-For wire decoding, register allocating origins in `WireCx` and bind the
-allowed origins for each generated identity type with `set_kind`. Register
-the original name first; later names are aliases. A wire identity looks like
-`Posting.Posts~17`. Decoding checks the kind. Membership checks happen
-during flows. See the [generated wire tests](../codegen-tests/src/wire_tests.rs).
+Run `cargo run --quiet` in `crates/swap-users`. The first line gives
+the fault message, the declaration in parentheses and a colon before
+each member that shares the key. The next two lines show the original
+names.
 
-## Journals
-
-Pass an optional `Box<dyn engine::persistence::Journal>` as the last
-argument to the generated `App::start`. The app restores the journal's
-snapshot and changes, checks the promises over the whole store, and runs
-startup. A writing flow answers after the journal confirms its commit.
-A journal failure faults the flow and stops the app. Hosts can read the
-fatal fault through `Served::stopped` and its typed cause through
-`Fault::persistence_error`. The file-backed implementation is in
-[`persistence`](../persistence/README.md).
-
-Use `App::snapshot` to export committed state, `App::checkpoint` to save
-a checkpoint to an installed journal, and `App::schema_description` to
-describe the stored shape. Supply former names through the `aliases` field
-of `StartOptions` when calling `App::start`. A value type that changes its
-normalization must bump `Wire::NORMALIZATION_VERSION`.
-
-## How it fits
-
-The Rust modules from [`codegen`](../codegen/README.md) use `engine` types
-for state access and transactions. [`examples`](../examples/README.md) runs
-flows against those generated interfaces.
-
-## Developing
-
-```sh
-cargo test -p engine    # transaction and promise tests
-cargo test -p codegen-tests  # actions against generated interfaces
-cargo run --release -p codegen-tests --example store  # store benchmark
-cargo clippy --all-targets
-cargo fmt
+```text
+Members share a unique key (Users: unique name): Users#1: Users#2
+ari
+bo
 ```
 
-## Design notes
+### Complete swap
 
-- [`notes/engine/05-store.md`](../../notes/engine/05-store.md): store, identities, flows, and commit checks.
-- [`notes/engine/04-codegen.md`](../../notes/engine/04-codegen.md): the generated interface `engine` supports.
+Replace the whole `let result = store.flow(…)` statement with this one.
+
+```rust
+    let result = store.flow(20, 0, |flow| {
+        let mut tx = state.tx(flow)?;
+        let mut users = tx.users();
+        users.set_name(first, Name("bo".into()));
+        users.set_name(second, Name("ari".into()));
+        Ok(())
+    });
+```
+
+Run `cargo run --quiet` again to see the committed swap.
+
+```text
+Committed
+bo
+ari
+```
+
+## Using the engine in an app
+
+The [`.app` file](../../notes/compositions/01-application-file.md)
+names the instances. A *composition* connects their operations.
+A *reaction* specifies work to do when an action succeeds.
+Write requests and reactions in
+[`.composition` files](../../notes/compositions/02-language.md).
+The app runs a `when` reaction in the action's flow and queues an `after`
+reaction for a separate flow after commit.
+
+A *journal* records commits so the app can recover after a restart.
+The [persistence crate](../persistence/README.md) supplies a file journal.
+The [HTTP server](../transport-http/README.md) waits for the journal to
+save commits to disk before releasing replies whose data includes them.
+A [request key](docs/reference.md#request-keys) lets a caller retry an
+eligible write and receive its saved result.
+
+[How the engine runs a flow](docs/how-it-runs.md) follows the swap and
+shows how the app handles a duplicate registration.
+The [API reference](docs/reference.md) covers state access, flow results
+and the interfaces for serving requests and saving state.
+
+## Development
+
+These workspace commands check the engine and its generated callers.
+
+| Command | Expected result |
+| --- | --- |
+| `cargo test -p engine` | The [engine tests](tests/) pass, including transaction rollback and promise checks. |
+| `cargo test -p codegen-tests` | The [generated interfaces](../codegen-tests/src/) work with the concept implementations. |
+| `cargo fmt -p engine --check` | No formatting differences. |
+| `cargo clippy -p engine --all-targets` | No warnings. |
+| `cargo doc -p engine --no-deps` | Cargo generates `doc/engine/index.html` in the target directory. |
