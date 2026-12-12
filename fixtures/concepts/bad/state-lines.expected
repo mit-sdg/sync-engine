@@ -4,12 +4,16 @@ UnrecognizedLine 11:5: error: This line is not a field, a classification, a `uni
   Remove `!`.
 IndentedTooLittle 12:1: error: This line is indented 1 level too little.
   Move the indentation 1 level to the right.
+UnknownSubsetMember 12:3: error: `Open Flag` does not name a member of a known subset.
+  Declare that subset, or use `Flag` if the field need not require membership in it.
 UnknownSubsetMember 13:3: error: `Dismissed Flag` does not name a member of a known subset.
   Declare that subset, or use `Flag` if the field need not require membership in it.
 DuplicateField 15:3: error: The field name `status` is already used in this block's scope.
   Give this field a different name, or remove the repeated field.
 SharedStageValue 16:5: error: Another classification already defines the stage `Draft Flags`.
   Give the shared value a different name in one of the classifications.
+IndentedTooLittle 20:1: error: This line is indented 1 level too little.
+  Move the indentation 1 level to the right.
 UnrecognizedLine 20:3: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Prose goes on a line that starts with `Rule:`.
 UnrecognizedLine 21:3: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
@@ -60,6 +64,8 @@ IndentedTooFar 51:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
 IndentedTooFar 58:1: error: This line is indented 1 level too far.
   Move the indentation 1 level to the left.
+ClassificationValuesDiffer 58:9: error: The classification type `Status` already has different values.
+  Use the same values or give this classification type another name.
 UnrecognizedLine 63:5: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Write a field such as `a Title`, a `unique` line, or a `Rule:` line.
 UnknownUniqueField 64:12: error: The field `title` is outside this `unique` line's scope.

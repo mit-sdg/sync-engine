@@ -9,23 +9,32 @@ use std::collections::HashSet;
 
 use crate::Severity;
 use crate::problem::{MissingSubset, Problem, ProblemKind::*};
+use diagnostic::ErrorFamily;
 
 pub(crate) fn diagnostics(problems: Vec<Problem>) -> Vec<Diagnostic> {
     let member_hint = singular_hint(&problems).map(str::to_owned);
-    let mut error_lines = HashSet::new();
+    let mut indentation_errors = HashSet::new();
+    let mut content_errors = HashSet::new();
     let mut diagnostics = Vec::new();
     for problem in problems {
         // A missing section is not a mistake on the header line itself.
         let missing_section = matches!(problem.what, MissingSection(_));
         let diagnostic = messages::diagnostic(problem.at, problem.what, member_hint.as_deref());
+        let errors = match diagnostic.kind.error_family() {
+            ErrorFamily::Indentation => &mut indentation_errors,
+            ErrorFamily::Content => &mut content_errors,
+        };
         if missing_section
             || diagnostic.severity != Severity::Error
-            || error_lines.insert(problem.at.line)
+            || errors.insert(problem.at.line)
         {
             diagnostics.push(diagnostic);
         }
     }
-    diagnostics.retain(|d| d.severity != Severity::Warning || !error_lines.contains(&d.at.line));
+    diagnostics.retain(|d| {
+        d.severity != Severity::Warning
+            || (!indentation_errors.contains(&d.at.line) && !content_errors.contains(&d.at.line))
+    });
     diagnostics.sort_by_key(|d| d.at);
     diagnostics
 }

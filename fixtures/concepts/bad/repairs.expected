@@ -23,6 +23,8 @@ UnrecognizedLine 29:3: error: This line is not a declaration or a `Rule:` line.
 UnrecognizedLine 31:3: error: This line is not a declaration or a `Rule:` line.
   Add `(` before the singular.
 SingleClassificationValue 34:7: warning: The classification `Phase` has only one value, `Draft`. Every member classified by it is in that stage.
+IndentedTooFar 35:1: error: This line is indented 1 level too far.
+  Move the indentation 1 level to the left.
 UnrecognizedLine 35:7: error: This line is not a field, a classification, a `unique` line, or a `Rule:` line.
   Add `a`.
 IndentedTooLittle 38:1: error: This line is indented 2 levels too little.

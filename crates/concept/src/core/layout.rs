@@ -16,6 +16,22 @@ pub struct Line<'a> {
 }
 
 impl<'a> Line<'a> {
+    fn new(source: source::Line<'a>) -> Self {
+        Self {
+            source,
+            depth: 0,
+            bad_indent: false,
+            parsed: parsed_text(source.text),
+        }
+    }
+
+    fn check_first(&mut self, problems: &mut Vec<Problem>) {
+        if self.source.is_indented() {
+            self.bad_indent = true;
+            problems.push(IndentedFirstLine(self.parsed.to_owned()).at(self.margin()));
+        }
+    }
+
     pub fn parsed_text(&self) -> &'a str {
         self.parsed
     }
@@ -48,59 +64,6 @@ fn parsed_text(text: &str) -> &str {
     without_comment(text, Strings::None)
 }
 
-fn read_line<'a>(
-    source: source::Line<'a>,
-    indentation: &mut Indentation,
-    first: bool,
-    section: Option<SectionName>,
-    next_unit: impl FnOnce(&str) -> Option<IndentUnit>,
-) -> (Line<'a>, Option<Problem>) {
-    let parsed = parsed_text(source.text);
-    // At behavior depth, `--` can start a line of prose.
-    let has_text = !parsed.is_empty()
-        || (matches!(section, Some(SectionName::Actions | SectionName::Queries))
-            && indentation
-                .unit()
-                .is_some_and(|unit| source.recovered_depth(unit) >= 2));
-    let (depth, what) = if !source.is_indented() || !has_text {
-        (0, None)
-    } else if first {
-        (0, Some(IndentedFirstLine(parsed.to_owned())))
-    } else if matches!(
-        section,
-        None | Some(SectionName::Purpose | SectionName::Principle)
-    ) {
-        (0, None)
-    } else {
-        let indent = indentation.measure(source, || next_unit(parsed));
-        (indent.depth, indent.problem.map(ProblemKind::from))
-    };
-    let line = Line {
-        source,
-        depth,
-        bad_indent: what.is_some(),
-        parsed,
-    };
-    let problem = what.map(|what| what.at(line.margin()));
-    (line, problem)
-}
-
-fn next_indent<'a>(
-    line: &str,
-    mut following: impl Iterator<Item = source::Line<'a>>,
-) -> Option<IndentUnit> {
-    let next = following.find(|line| !parsed_text(line.text).is_empty())?;
-    let unit = next.indent_unit()?;
-    // An opener at depth one can establish the unit from its child at depth two.
-    if line.ends_with(" with")
-        && let IndentUnit::Spaces(width) = unit
-        && width.get().is_multiple_of(2)
-    {
-        return IndentUnit::from_spaces(width.get() / 2);
-    }
-    Some(unit)
-}
-
 /// Sections in their required order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SectionName {
@@ -126,6 +89,10 @@ impl SectionName {
 
     pub fn keyword(self) -> &'static str {
         Self::HEADINGS[self as usize].1
+    }
+
+    fn is_prose(self) -> bool {
+        matches!(self, Self::Purpose | Self::Principle)
     }
 
     fn heading(text: &str) -> Option<Self> {
@@ -158,21 +125,87 @@ impl<'a> Layout<'a> {
     }
 }
 
+fn guess_unit(sections: &[Section<'_>]) -> Option<IndentUnit> {
+    let mut syntax = sections
+        .iter()
+        .enumerate()
+        .filter(|(_, section)| !section.name.is_prose())
+        .flat_map(|(index, section)| {
+            section
+                .lines
+                .iter()
+                .filter(|line| !line.is_blank())
+                .map(move |line| (index, section.name, line))
+        });
+    let (index, name, first) = syntax.next()?;
+    if first.source.indent_unit().is_some() {
+        return None;
+    }
+
+    let mut following = syntax.peekable();
+    // A known opener puts its child two levels in. Keep that width if no
+    // later indent is shallower than one level, even if a partial level occurs.
+    if name == SectionName::State
+        && first.parsed_text().ends_with(" with")
+        && let Some(&(next_index, _, next)) = following.peek()
+        && next_index == index
+        && let Some(IndentUnit::Spaces(child)) = next.source.indent_unit()
+        && child.get().is_multiple_of(2)
+    {
+        let width = child.get() / 2;
+        if !following.clone().any(|(_, _, line)| {
+            matches!(line.source.indent_unit(), Some(IndentUnit::Spaces(spaces)) if spaces.get() < width)
+        }) {
+            return IndentUnit::from_spaces(width);
+        }
+    }
+    IndentUnit::guess(following.map(|(_, _, line)| line.source))
+}
+
+fn measure_indentation(sections: &mut [Section<'_>], problems: &mut Vec<Problem>) {
+    let guess = guess_unit(sections);
+    let mut indentation = Indentation::default();
+    for section in sections
+        .iter_mut()
+        .filter(|section| !section.name.is_prose())
+    {
+        for line in &mut section.lines {
+            if line.is_blank() {
+                // At behavior depth, `--` can start a line of prose.
+                if section.name == SectionName::State
+                    || !indentation
+                        .unit()
+                        .is_some_and(|unit| line.source.recovered_depth(unit) >= 2)
+                {
+                    continue;
+                }
+            } else if !line.source.is_indented() {
+                indentation.infer_unit(|| guess);
+            }
+            let indent = indentation.measure(line.source, || guess);
+            line.depth = indent.depth;
+            if let Some(problem) = indent.problem {
+                line.bad_indent = true;
+                problems.push(ProblemKind::from(problem).at(line.margin()));
+            }
+        }
+    }
+}
+
 /// Reads a concept's layout.
 pub fn read<'a>(source: &'a str, problems: &mut Vec<Problem>) -> Layout<'a> {
     let heading = |text: &str| SectionName::heading(text).or_else(|| recover::line::heading(text));
     let mut lines = source::lines(source)
         .skip_while(|line| parsed_text(line.text).is_empty())
         .peekable();
-    let mut indentation = Indentation::default();
     let header = lines
         .next_if(|line| {
             let text = parsed_text(line.text);
             grammar::starts_header(text) || heading(text).is_none()
         })
         .map(|source| {
-            let (line, problem) = read_line(source, &mut indentation, true, None, |_| None);
-            problems.extend(problem);
+            let mut line = Line::new(source);
+            line.check_first(problems);
             line
         });
     let mut sections: Vec<Section> = Vec::new();
@@ -181,7 +214,7 @@ pub fn read<'a>(source: &'a str, problems: &mut Vec<Problem>) -> Layout<'a> {
     let mut skipping = false;
     let mut first = header.is_none();
     let mut continues_classification = false;
-    while let Some(source) = lines.next() {
+    for source in lines {
         let section = current
             .filter(|_| !skipping)
             .map(|index| sections[index].name);
@@ -189,10 +222,12 @@ pub fn read<'a>(source: &'a str, problems: &mut Vec<Problem>) -> Layout<'a> {
         if !indented && source.text.starts_with("--") {
             continue;
         }
-        let prose = matches!(section, Some(SectionName::Purpose | SectionName::Principle));
-        let infer_unit = |text: &str| next_indent(text, lines.clone());
+        let prose = section.is_some_and(SectionName::is_prose);
         let first = std::mem::take(&mut first);
-        let (line, problem) = read_line(source, &mut indentation, first, section, infer_unit);
+        let mut line = Line::new(source);
+        if first {
+            line.check_first(problems);
+        }
         let text = line.parsed_text();
         let behavior_line = matches!(section, Some(SectionName::Actions | SectionName::Queries))
             && !indented
@@ -224,16 +259,12 @@ pub fn read<'a>(source: &'a str, problems: &mut Vec<Problem>) -> Layout<'a> {
                 Some("a" | "an" | "unique" | "is" | "or" | "and")
             ) || rule
                 || (capitalized && continues_classification));
-        if state_line {
-            indentation.infer_unit(|| infer_unit(text));
-        }
         let body = name.is_none() && (line.is_blank() || indented || state_line || behavior_line);
         if body {
             if skipping {
                 continue;
             }
             if let Some(index) = current {
-                problems.extend(problem);
                 if in_state && !line.is_blank() {
                     continues_classification = (text.ends_with(" is") || text.ends_with(','))
                         && (super::grammar::starts_classification(text)
@@ -248,7 +279,6 @@ pub fn read<'a>(source: &'a str, problems: &mut Vec<Problem>) -> Layout<'a> {
             continue;
         }
         continues_classification = false;
-        problems.extend(problem);
         let at = line.position(0);
         let keyword = name.map(SectionName::keyword);
         let exact = keyword == Some(text);
@@ -291,6 +321,7 @@ pub fn read<'a>(source: &'a str, problems: &mut Vec<Problem>) -> Layout<'a> {
             problems.push(MissingSection(name.keyword()).at(header_at));
         }
     }
+    measure_indentation(&mut sections, problems);
     Layout { header, sections }
 }
 

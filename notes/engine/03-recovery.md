@@ -82,8 +82,8 @@ independent mistakes.
 The `core` modules read layout, grammar, and blocks, then check names and
 types. `recover` supplies line edits and state placement. `report` turns
 problems into diagnostics with a stable kind, severity, wording, and hints.
-It keeps the first ordinary error per line and suppresses warnings on
-those lines. A missing section can share the header location with other
+On each line it keeps the first indentation error and the first content
+error, and suppresses warnings on those lines. A missing section can share the header location with other
 diagnostics. The report sorts the result by source position.
 
 ## Recovery tests

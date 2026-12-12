@@ -323,8 +323,10 @@ It then omits that signature and its behavior from the written concept.
 ## Which diagnostics appear, and in what order?
 
 The reader selects diagnostics by input line, then sorts them by line
-and column. For each line it keeps the first error it found and drops
-warnings on that line only. Without an error it keeps all warnings.
+and column. Errors come in two families: indentation errors about a
+line's leading whitespace or depth, and content errors about the rest of
+the line. For each line the reader keeps the first error of each family
+and drops warnings on that line only. Without an error it keeps all warnings.
 Each missing required section gets a separate `MissingSection` at the
 header. These errors neither displace other errors nor suppress warnings.
 
@@ -332,7 +334,7 @@ These variants show which errors can share a line.
 
 | Variant | Change to Publishing | Result |
 | --- | --- | --- |
-| Mixed author | Two tabs followed by `an author` on line 11 | Only `MixedIndentation` on that line. The reader detects the tabs before the case error. |
+| Mixed author | Two tabs followed by `an author` on line 11 | `MixedIndentation` at 11:1 and `UnrecognizedLine` at 11:3. The indentation error and the case error belong to different families, so both appear. |
 | Missing sections | `conceptt Publishing [Author]` on line 1, then `state` with no `purpose` or `principle` | Two `MissingSection` errors and `MalformedHeader` at 1:1. The reader repairs `conceptt`. |
 
 Even if the reader cannot repair the header, it checks the sections and

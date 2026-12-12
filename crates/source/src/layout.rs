@@ -74,6 +74,25 @@ impl IndentUnit {
     pub fn from_spaces(spaces: usize) -> Option<Self> {
         NonZeroUsize::new(spaces).map(Self::Spaces)
     }
+
+    /// Guesses a unit from the remaining significant lines.
+    pub fn guess<'a>(lines: impl Iterator<Item = Line<'a>>) -> Option<Self> {
+        let mut indents = lines.filter_map(|line| line.indent_unit());
+        // The first usable indent chooses the style if the file mixes both.
+        let Self::Spaces(width) = indents.next()? else {
+            return Some(Self::Tab);
+        };
+        let mut divisor = width.get();
+        for indent in indents {
+            if let Self::Spaces(spaces) = indent {
+                let mut remainder = spaces.get();
+                while remainder != 0 {
+                    (divisor, remainder) = (remainder, divisor % remainder);
+                }
+            }
+        }
+        Self::from_spaces(divisor)
+    }
 }
 
 /// An indentation problem, without diagnostic wording.

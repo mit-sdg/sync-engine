@@ -78,5 +78,25 @@ pub enum Kind {
     ValueTypeNameInUse,
 }
 
+pub(super) enum ErrorFamily {
+    Indentation,
+    Content,
+}
+
+impl Kind {
+    pub(super) fn error_family(self) -> ErrorFamily {
+        match self {
+            Self::IndentedFirstLine
+            | Self::MixedIndentation
+            | Self::IndentationCharacter
+            | Self::OddIndentation
+            | Self::IndentedTooFar
+            | Self::IndentedTooLittle
+            | Self::IndentedSection => ErrorFamily::Indentation,
+            _ => ErrorFamily::Content,
+        }
+    }
+}
+
 /// A diagnostic from reading or checking a `.concept` file.
 pub type Diagnostic = source::Diagnostic<Kind>;

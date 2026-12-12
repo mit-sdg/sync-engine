@@ -99,6 +99,111 @@ fn invalid_first_indents_and_left_margin_openers_keep_their_children() {
 }
 
 #[test]
+fn a_bad_first_indent_and_misspelled_with_recover_publishing() {
+    let publishing = "concept Publishing [Author]
+
+purpose
+  Let authors publish notes.
+
+principle
+  Ada drafts a note -- only she can see it. She publishes it for everyone.
+
+state
+  a set of Notes with
+    an Author
+    a Title
+    a Status that is Draft or Published
+    unique author and title
+
+actions
+  publish(Note)
+    refuses NotADraft when the note is already published
+    Set the status to Published.
+
+queries
+  published(Author) : many (Note)
+    Return the author's published notes.
+";
+    let canonical = concept::read(publishing);
+    assert!(canonical.diagnostics.is_empty());
+    assert!(canonical.schema.is_some());
+    for unit in ["  ", "   ", "    ", "        ", "\t"] {
+        let source = reindent(publishing, unit);
+        for (indent, expected) in [
+            (" \t", ["10:1 MixedIndentation", "10:3 UnrecognizedLine"]),
+            (
+                "\u{a0}",
+                ["10:1 IndentationCharacter", "10:2 UnrecognizedLine"],
+            ),
+            ("", ["10:1 UnrecognizedLine", "10:1 IndentedTooLittle"]),
+        ] {
+            let source = source.replace(
+                &format!("\n{unit}a set of Notes with"),
+                &format!("\n{indent}a set of Notes wiht"),
+            );
+            let reading = concept::read(&source);
+            assert_eq!(
+                common::located(&reading),
+                expected,
+                "{unit:?} to {indent:?}"
+            );
+            assert!(reading.diagnostics.iter().any(|diagnostic| {
+                diagnostic.hint.as_deref() == Some("Did you mean `with` instead of `wiht`?")
+            }));
+            assert_eq!(reading.schema, canonical.schema);
+        }
+    }
+}
+
+#[test]
+fn a_bad_first_indent_uses_the_divisor_of_child_and_continuation_indents() {
+    let canonical = with_state(&[
+        "a set of Items with",
+        "  a Status that is",
+        "    Draft or Published",
+    ])
+    .replace("  act ()\n", "");
+    let expected = concept::read(&canonical);
+    assert!(
+        expected.diagnostics.is_empty(),
+        "{:?}",
+        expected.diagnostics
+    );
+    let broken = canonical
+        .replace("  a set of Items with", " \ta set of Items wiht")
+        .replace("\n    a Status", "\n   -- a comment\n    a Status")
+        .replace("\nactions\n", "\nappendix\n   skipped text\nactions\n");
+    let reading = concept::read(&broken);
+    assert_eq!(
+        common::located(&reading),
+        [
+            "10:1 MixedIndentation",
+            "10:3 UnrecognizedLine",
+            "15:1 UnknownSection",
+        ]
+    );
+    assert_eq!(reading.schema, expected.schema);
+}
+
+#[test]
+fn an_unindented_first_action_keeps_its_prose() {
+    let canonical = with_state(&[]).replace("  act ()", "  act ()\n    Do work.\n  other ()");
+    let expected = concept::read(&canonical);
+    assert!(
+        expected.diagnostics.is_empty(),
+        "{:?}",
+        expected.diagnostics
+    );
+    let reading = concept::read(&canonical.replace("  act ()", "act ()"));
+    assert_eq!(common::located(&reading), ["13:1 IndentedTooLittle"]);
+    assert_eq!(reading.schema, expected.schema);
+    assert_eq!(
+        reading.concept.unwrap().actions[0].prose[0].text,
+        "Do work."
+    );
+}
+
+#[test]
 fn text_outside_a_section_does_not_establish_the_indent_width() {
     let source = with_state(&["a set of Notes with", "  a Title"]);
     let schema = concept::read(&source).schema;
@@ -145,12 +250,20 @@ fn indentation_errors_keep_the_established_unit() {
 }
 
 #[test]
-fn layout_errors_take_priority_over_line_repairs_and_checker_warnings() {
+fn indentation_errors_keep_line_repairs_and_suppress_checker_warnings() {
     let reading = concept::read(&with_state(&[
         "a set of Notes with",
         "   a uniqe Name",
         "   a Body !",
     ]));
+    assert_eq!(
+        common::located(&reading),
+        [
+            "11:1 OddIndentation",
+            "12:1 OddIndentation",
+            "12:6 UnrecognizedLine",
+        ]
+    );
     assert_eq!(reading.schema.unwrap().sets[0].fields.len(), 2);
 }
 
