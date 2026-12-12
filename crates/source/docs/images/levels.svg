@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="356" viewBox="0 0 900 356" role="img" aria-labelledby="title desc">
+  <title id="title">Indentation levels on lines 4 and 5 of Campus</title>
+  <desc id="desc">Line 4 indents by two spaces, which sets a level to two spaces; measure gives depth 1 and None, and between(1, 1) gives None. Line 5 has three spaces: one whole level and one extra space, so measure gives depth 1 and Some(NotMultiple { spaces: 3, width: 2 }), and the .app reader skips between. In Four spaces, line 5 has two whole levels, so measure gives depth 2 and None, and between(2, 1) gives Some(TooFar(1)). Grey boxes mark the expected level, orange boxes mark extra spaces, and dots mark spaces.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .level { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .level-slip { fill: #ffffff; stroke: #bc4c00; stroke-width: 1.5 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .head { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #59636e }
+    .value { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .dot { fill: #8c959f }
+    .slip { fill: #bc4c00 }
+    .rule { stroke: #d1d9e0 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .level { fill: #0d1117; stroke: #656c76 }
+      .level-slip { fill: #0d1117; stroke: #f0883e }
+      .code, .value { fill: #e6edf3 }
+      .head, .label, .muted { fill: #9198a1 }
+      .dot { fill: #656c76 }
+      .slip { fill: #f0883e }
+      .rule { stroke: #3d444d }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="355" rx="6"/>
+
+  <text class="label" x="72" y="40">Campus</text>
+  <g class="head">
+    <text x="340" y="40" text-anchor="middle">depth</text>
+    <text x="372" y="40">problem</text>
+    <text x="744" y="40">between(depth, 1)</text>
+  </g>
+
+  <!-- Line numbers. -->
+  <g class="code muted" text-anchor="end">
+    <text x="52" y="84">3</text>
+    <text x="52" y="128">4</text>
+    <text x="52" y="172">5</text>
+    <text x="52" y="264">5</text>
+  </g>
+
+  <!-- Leading spaces, grouped into levels of two. -->
+  <rect class="level" x="72" y="108" width="44" height="28" rx="4"/>
+  <rect class="level" x="72" y="152" width="44" height="28" rx="4"/>
+  <rect class="level-slip" x="120" y="152" width="22" height="28" rx="4"/>
+  <rect class="level" x="72" y="244" width="44" height="28" rx="4"/>
+  <rect class="level-slip" x="120" y="244" width="44" height="28" rx="4"/>
+  <g class="dot">
+    <circle cx="83" cy="122" r="2"/><circle cx="105" cy="122" r="2"/>
+    <circle cx="83" cy="166" r="2"/><circle cx="105" cy="166" r="2"/>
+    <circle class="slip" cx="131" cy="166" r="2"/>
+    <circle cx="83" cy="258" r="2"/><circle cx="105" cy="258" r="2"/>
+    <circle class="slip" cx="131" cy="258" r="2"/><circle class="slip" cx="153" cy="258" r="2"/>
+  </g>
+
+  <!-- Text after the indentation. -->
+  <g class="code">
+    <text class="muted" x="72" y="84">concepts</text>
+    <text x="126" y="128">Café as North</text>
+    <text x="152" y="172">Café as South</text>
+    <text x="174" y="264">Café as South</text>
+  </g>
+
+  <!-- Depth from measure. -->
+  <g class="value" text-anchor="middle">
+    <text class="muted" x="340" y="84">0</text>
+    <text x="340" y="128">1</text>
+    <text x="340" y="172">1</text>
+    <text class="slip" x="340" y="264">2</text>
+  </g>
+
+  <!-- Results of measure and between. -->
+  <g class="value">
+    <text x="372" y="128">None</text>
+    <text x="744" y="128">None</text>
+    <text class="slip" x="372" y="172">Some(NotMultiple { spaces: 3, width: 2 })</text>
+    <text x="372" y="264">None</text>
+    <text class="slip" x="744" y="264">Some(TooFar(1))</text>
+  </g>
+  <text class="label" x="744" y="172">skipped</text>
+
+  <path class="rule" d="M24 204.5H876"/>
+  <text class="label" x="72" y="230">Four spaces</text>
+
+  <!-- Key. -->
+  <path class="rule" d="M24 296.5H876"/>
+  <rect class="level" x="72" y="314" width="44" height="22" rx="4"/>
+  <circle class="dot" cx="83" cy="325" r="2"/><circle class="dot" cx="105" cy="325" r="2"/>
+  <text class="label" x="126" y="330">expected level</text>
+  <rect class="level-slip" x="246" y="314" width="22" height="22" rx="4"/>
+  <circle class="slip" cx="257" cy="325" r="2"/>
+  <text class="label" x="278" y="330">extra spaces</text>
+  <circle class="dot" cx="389" cy="325" r="2"/>
+  <text class="label" x="400" y="330">space</text>
+</svg>

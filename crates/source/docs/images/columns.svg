@@ -1,0 +1,248 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="890" height="336" viewBox="0 0 890 336" role="img" aria-labelledby="title desc">
+  <title id="title">Columns and byte offsets on line 4 of Campus</title>
+  <desc id="desc">Line 4 has two leading spaces, then Café as North and the comment -- by the library. Line.text starts at C, which is column 3 and byte offset 0. The é in column 6 takes byte offsets 3 and 4. Offset 4 is not a character boundary, so position(4) returns column 34, just after the last character of the line. N is column 11 and byte offset 9. without_comment keeps Café as North, trims the space in column 16 and omits the comment, which is still part of Line.text. Dots mark spaces.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .cell { fill: #ffffff; stroke: #d1d9e0 }
+    .lead { fill: #eaeef2; stroke: #d1d9e0 }
+    .end { fill: none; stroke: #bc4c00; stroke-dasharray: 3 3 }
+    .band { fill: #0969da; fill-opacity: 0.1 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .num { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #59636e }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .name { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .muted { fill: #8c959f }
+    .accent { fill: #0969da }
+    .slip { fill: #bc4c00 }
+    .edge { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .edge-dashed { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 4 4 }
+    .edge-slip { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
+    .rule { stroke: #d1d9e0 }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .cell { fill: #0d1117; stroke: #3d444d }
+      .lead { fill: #212830; stroke: #3d444d }
+      .end { stroke: #f0883e }
+      .band { fill: #4493f8; fill-opacity: 0.2 }
+      .code, .name { fill: #e6edf3 }
+      .num, .label { fill: #9198a1 }
+      .muted { fill: #656c76 }
+      .accent { fill: #4493f8 }
+      .slip { fill: #f0883e }
+      .edge { stroke: #656c76 }
+      .edge-dashed { stroke: #656c76 }
+      .edge-slip { stroke: #f0883e }
+      .rule { stroke: #3d444d }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="889" height="335" rx="6"/>
+
+  <!-- Bands: C, é and N. -->
+  <rect class="band" x="150" y="28" width="22" height="112" rx="3"/>
+  <rect class="band" x="216" y="28" width="34" height="112" rx="3"/>
+  <rect class="band" x="338" y="28" width="22" height="112" rx="3"/>
+
+  <text class="label" x="24" y="48">column</text>
+  <text class="label" x="24" y="85">line 4</text>
+  <text class="label" x="24" y="125">byte offset</text>
+
+  <!-- Columns; 34 is just after the last character. -->
+  <g class="num" text-anchor="middle">
+    <text x="117.5" y="48">1</text>
+    <text x="139.5" y="48">2</text>
+    <text class="accent" x="161.5" y="48">3</text>
+    <text x="183.5" y="48">4</text>
+    <text x="205.5" y="48">5</text>
+    <text class="accent" x="233.5" y="48">6</text>
+    <text x="261.5" y="48">7</text>
+    <text x="283.5" y="48">8</text>
+    <text x="305.5" y="48">9</text>
+    <text x="327.5" y="48">10</text>
+    <text class="accent" x="349.5" y="48">11</text>
+    <text x="371.5" y="48">12</text>
+    <text x="393.5" y="48">13</text>
+    <text x="415.5" y="48">14</text>
+    <text x="437.5" y="48">15</text>
+    <text x="459.5" y="48">16</text>
+    <text x="481.5" y="48">17</text>
+    <text x="503.5" y="48">18</text>
+    <text x="525.5" y="48">19</text>
+    <text x="547.5" y="48">20</text>
+    <text x="569.5" y="48">21</text>
+    <text x="591.5" y="48">22</text>
+    <text x="613.5" y="48">23</text>
+    <text x="635.5" y="48">24</text>
+    <text x="657.5" y="48">25</text>
+    <text x="679.5" y="48">26</text>
+    <text x="701.5" y="48">27</text>
+    <text x="723.5" y="48">28</text>
+    <text x="745.5" y="48">29</text>
+    <text x="767.5" y="48">30</text>
+    <text x="789.5" y="48">31</text>
+    <text x="811.5" y="48">32</text>
+    <text x="833.5" y="48">33</text>
+    <text class="slip" x="855.5" y="48">34</text>
+  </g>
+
+  <!-- Characters. -->
+  <rect class="lead" x="106.5" y="62.5" width="22" height="34"/>
+  <rect class="lead" x="128.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="150.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="172.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="194.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="216.5" y="62.5" width="34" height="34"/>
+  <rect class="cell" x="250.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="272.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="294.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="316.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="338.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="360.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="382.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="404.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="426.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="448.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="470.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="492.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="514.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="536.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="558.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="580.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="602.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="624.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="646.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="668.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="690.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="712.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="734.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="756.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="778.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="800.5" y="62.5" width="22" height="34"/>
+  <rect class="cell" x="822.5" y="62.5" width="22" height="34"/>
+  <rect class="end" x="846.5" y="64.5" width="18" height="30"/>
+  <g class="code" text-anchor="middle">
+    <text class="muted" x="117.5" y="85">·</text>
+    <text class="muted" x="139.5" y="85">·</text>
+    <text class="accent" x="161.5" y="85">C</text>
+    <text x="183.5" y="85">a</text>
+    <text x="205.5" y="85">f</text>
+    <text class="accent" x="233.5" y="85">é</text>
+    <text class="muted" x="261.5" y="85">·</text>
+    <text x="283.5" y="85">a</text>
+    <text x="305.5" y="85">s</text>
+    <text class="muted" x="327.5" y="85">·</text>
+    <text class="accent" x="349.5" y="85">N</text>
+    <text x="371.5" y="85">o</text>
+    <text x="393.5" y="85">r</text>
+    <text x="415.5" y="85">t</text>
+    <text x="437.5" y="85">h</text>
+    <text class="muted" x="459.5" y="85">·</text>
+    <text x="481.5" y="85">-</text>
+    <text x="503.5" y="85">-</text>
+    <text class="muted" x="525.5" y="85">·</text>
+    <text x="547.5" y="85">b</text>
+    <text x="569.5" y="85">y</text>
+    <text class="muted" x="591.5" y="85">·</text>
+    <text x="613.5" y="85">t</text>
+    <text x="635.5" y="85">h</text>
+    <text x="657.5" y="85">e</text>
+    <text class="muted" x="679.5" y="85">·</text>
+    <text x="701.5" y="85">l</text>
+    <text x="723.5" y="85">i</text>
+    <text x="745.5" y="85">b</text>
+    <text x="767.5" y="85">r</text>
+    <text x="789.5" y="85">a</text>
+    <text x="811.5" y="85">r</text>
+    <text x="833.5" y="85">y</text>
+  </g>
+
+  <!-- Byte offsets into Line.text. -->
+  <rect class="cell" x="150.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="172.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="194.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="216.5" y="108.5" width="17" height="24"/>
+  <rect class="cell" x="233.5" y="108.5" width="17" height="24"/>
+  <rect class="cell" x="250.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="272.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="294.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="316.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="338.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="360.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="382.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="404.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="426.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="448.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="470.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="492.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="514.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="536.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="558.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="580.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="602.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="624.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="646.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="668.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="690.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="712.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="734.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="756.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="778.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="800.5" y="108.5" width="22" height="24"/>
+  <rect class="cell" x="822.5" y="108.5" width="22" height="24"/>
+  <g class="num" text-anchor="middle">
+    <text class="accent" x="161.5" y="125">0</text>
+    <text x="183.5" y="125">1</text>
+    <text x="205.5" y="125">2</text>
+    <text class="accent" x="225" y="125">3</text>
+    <text class="slip" x="242" y="125">4</text>
+    <text x="261.5" y="125">5</text>
+    <text x="283.5" y="125">6</text>
+    <text x="305.5" y="125">7</text>
+    <text x="327.5" y="125">8</text>
+    <text class="accent" x="349.5" y="125">9</text>
+    <text x="371.5" y="125">10</text>
+    <text x="393.5" y="125">11</text>
+    <text x="415.5" y="125">12</text>
+    <text x="437.5" y="125">13</text>
+    <text x="459.5" y="125">14</text>
+    <text x="481.5" y="125">15</text>
+    <text x="503.5" y="125">16</text>
+    <text x="525.5" y="125">17</text>
+    <text x="547.5" y="125">18</text>
+    <text x="569.5" y="125">19</text>
+    <text x="591.5" y="125">20</text>
+    <text x="613.5" y="125">21</text>
+    <text x="635.5" y="125">22</text>
+    <text x="657.5" y="125">23</text>
+    <text x="679.5" y="125">24</text>
+    <text x="701.5" y="125">25</text>
+    <text x="723.5" y="125">26</text>
+    <text x="745.5" y="125">27</text>
+    <text x="767.5" y="125">28</text>
+    <text x="789.5" y="125">29</text>
+    <text x="811.5" y="125">30</text>
+    <text x="833.5" y="125">31</text>
+  </g>
+
+  <!-- position(4) is not on a character boundary. -->
+  <path class="edge-slip" d="M242 133V150H855.5V97"/>
+  <text class="name slip" x="250" y="168">position(4)</text>
+
+  <!-- What each function keeps. -->
+  <path class="edge" d="M152.0 184V190H842.0V184"/>
+  <text class="name" x="497" y="212" text-anchor="middle">Line.text</text>
+  <path class="edge" d="M152.0 228V234H446.0V228"/>
+  <text class="name" x="299" y="256" text-anchor="middle">without_comment</text>
+  <path class="edge" d="M452.0 228V234H467.0V228"/>
+  <text class="label" x="459.5" y="256" text-anchor="middle">trimmed</text>
+  <path class="edge-dashed" d="M472.0 228V234H842.0V228"/>
+  <text class="label" x="657" y="256" text-anchor="middle">comment</text>
+
+  <!-- Key. -->
+  <path class="rule" d="M24 276.5H866"/>
+  <rect class="lead" x="24.5" y="292.5" width="22" height="22"/>
+  <text class="label" x="56" y="309">indentation</text>
+  <rect class="cell" x="164.5" y="292.5" width="22" height="22"/>
+  <text class="code muted" x="175.5" y="309" text-anchor="middle">·</text>
+  <text class="label" x="196" y="309">space</text>
+</svg>
