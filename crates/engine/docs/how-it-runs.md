@@ -4,10 +4,16 @@ In [Accounting](../README.md#accounting), Ari and Bo can trade names
 because the engine checks uniqueness at commit. What happens if the
 program tries to find a user by name halfway through the swap?
 
-Start each experiment with the README's
-[complete swap](../README.md#complete-swap). The one exception,
-[Blocked registration](#blocked-registration), uses the Blog app.
-Run each program with `cargo run --quiet` in `crates/swap-users`.
+1. Follow [Running the swap](../README.md#running-the-swap) through
+   the [complete swap](../README.md#complete-swap).
+2. Save a copy of `crates/swap-users/src/main.rs` as
+   `crates/swap-users/complete.rs`.
+
+Before each swap experiment, copy `complete.rs` back to `src/main.rs`.
+Run `cargo run --quiet` in `crates/swap-users` for every program
+except [Mentors](#mentors), which uses a separate project.
+[Blocked registration](#blocked-registration) replaces the whole
+program with a call to the Blog app.
 
 ## What can a flow see?
 
@@ -175,17 +181,24 @@ type, `Active User`, requires any mentor to belong to that stage.
 <details>
 <summary>Build Mentors from the complete swap</summary>
 
-1. In `crates/swap-users`, save the README's Accounting file as
-   `concepts/Accounting.concept`.
-2. Replace its `state` section with the one above.
-3. Append this section to `Cargo.toml`.
+1. From the workspace root, run
+   `cargo new --quiet --vcs none crates/mentors`. It prints nothing on success.
+2. Copy `crates/swap-users/complete.rs` to `crates/mentors/src/main.rs`.
+3. Create the directory `crates/mentors/concepts`.
+4. Save the README's [Accounting file](../README.md#accounting) as
+   `crates/mentors/concepts/Accounting.concept`.
+5. Replace its `state` section with the one above.
+6. In `crates/mentors/Cargo.toml`, add these lines under `[dependencies]`.
 
 ```toml
+engine = { path = "../engine" }
+codegen-tests = { path = "../codegen-tests" }
+
 [build-dependencies]
 codegen = { path = "../codegen" }
 ```
 
-4. Save this build script as `build.rs`.
+7. Save this build script as `crates/mentors/build.rs`.
 
 ```rust
 use std::{env, path::Path};
@@ -196,7 +209,7 @@ fn main() -> Result<(), String> {
 }
 ```
 
-5. Replace the first import in `src/main.rs` with these lines.
+8. Replace the first import in `crates/mentors/src/main.rs` with these lines.
    The generated code uses Accounting's existing `Name` type.
 
 ```rust
@@ -205,7 +218,7 @@ use values::Name;
 include!(concat!(env!("OUT_DIR"), "/accounting.rs"));
 ```
 
-6. Replace the two `add` statements in `startup` with these.
+9. Replace the two `add` statements in `startup` with these.
 
 ```rust
         let first = users.add(User {
@@ -229,6 +242,8 @@ both setters in the swap with this call to suspend Ari.
         users.set_status(first, UserStatus::Suspended);
 ```
 
+Run both Mentors experiments with `cargo run --quiet` in `crates/mentors`.
+
 A *reverse index* maps each membership a reference requires to the
 rows that refer to it. Bo's reference has two entries, one for Ari
 in `Users` and one for Ari in `Active Users`. Neither entry changes
@@ -240,7 +255,7 @@ circle marks the membership Ari lost. The highlighted entry points
 from that membership to Bo's `mentor` field. The grey entry still
 has a target because Ari remains in `Users`.
 
-![Before, #1 ari and #2 bo are both in Active Users, and #2 names #1 as mentor. After suspending #1, it moves to Suspended Users, and #2 and both reverse index entries are unchanged. The lost Active Users membership of #1 leads to the reverse index entry whose referrer is Users.mentor on #2.](images/lost-membership.svg)
+![Before the flow, #1 ari and #2 bo are both in Active Users, and #2 names #1 as mentor. Inside the flow, after suspending #1 and before the commit check, #1 is in Suspended Users, and #2 and both reverse index entries are unchanged. The lost Active Users membership of #1 leads to the reverse index entry whose referrer is Users.mentor on #2.](images/lost-membership.svg)
 
 At commit the engine checks each row the flow touched. It also checks
 memberships the row had before each edit. For each missing membership
@@ -309,14 +324,22 @@ The handler now finds only the original user.
 Suppose only Ari (#1) has registered. The picture shows why the
 next number stays at 3 after rollback. The engine removes
 row #2 and its index entry without rewinding the counter.
+The handler's query runs only after the undo.
 
-![At the savepoint, Users holds #1 ari and the next number is 2. register("ari") adds #2 ari, logs a row entry and an index entry for #2, and refuses with DuplicateName. Undoing to the mark removes both, but the next number stays 3. user("ari") is not called until after the undo, and then finds #1.](images/refusal-undo.svg)
+![At the savepoint, Users holds #1 ari and the next number is 2. register("ari") adds #2 ari, logs a row entry and an index entry for #2, and refuses with DuplicateName. Undoing to the mark pops both entries and removes #2, leaving only the mark in the log, but the next number stays 3. After the undo, the handler calls user("ari") and finds #1.](images/refusal-undo.svg)
 
 ### Calling the action directly
 
-A call through Accounting's generated `Actions` trait skips the
-wrapper. To handle the refusal yourself, replace the `let result`
-statement in the original complete swap with this one.
+Return to `crates/swap-users`. Copy `complete.rs` back to `src/main.rs`.
+
+The swap starts with Ari (#1) and Bo (#2). The duplicate registration
+of `ari` gets #3. Rolling back that call removes only #3. Bo keeps
+#2 and the next user gets #4.
+
+A call through Accounting's `Actions` trait skips the wrapper.
+Replace the `let result` statement with this one. The callback
+takes its own savepoint and prints the refusal code after undoing
+the call. It skips the handler's `user` query.
 
 ```rust
     let result = store.flow(20, 0, |flow| {
@@ -331,9 +354,9 @@ statement in the original complete swap with this one.
     });
 ```
 
-The callback handles the refusal and returns `Ok`, so the flow can
-commit. A callback that propagates the refusal as its own error
-rolls back the whole flow.
+If a callback returns the refusal as `Err`, the store rolls back
+the whole flow. You can skip `undo_to` in that case. Here the
+callback returns `Ok` after `undo_to`, so the store can commit.
 
 ```text
 DuplicateName
@@ -369,11 +392,11 @@ checks that the user is absent.
 <details>
 <summary>Print the fault with the Blog app from codegen-tests</summary>
 
-Start with the README's `Cargo.toml` and replace `src/main.rs` with
-this program. `App::start` takes Blog's initial data and concept
-implementations. This request needs no secure random bytes, so the
-example supplies a source that fails if called. A `Reply::Faulted`
-contains an ID that `app.trace` uses to retrieve the fault.
+Replace `crates/swap-users/src/main.rs` with this program.
+`App::start` takes Blog's initial data and concept implementations.
+This request needs no secure random bytes, so the example supplies
+a source that fails if called. A `Reply::Faulted` contains an ID
+that `app.trace` uses to retrieve the fault.
 
 ```rust
 use codegen_tests::{
@@ -466,11 +489,18 @@ pending runs in order) with `app.run_after(now, seed)`. Each run
 selects cases from the state it sees when its flow starts. The engine
 removes the run in the same commit as its writes.
 
-A failed run cannot undo the original request. On failure before
-commit, the engine rolls back the run and tries to archive the failure
-and remove the run in a separate flow. If that flow cannot commit,
-the run stays pending and draining stops. See
+A failed run cannot undo the original request. If the run rolls back,
+the engine tries to record the failure in an archive and remove the
+run in a separate flow. If the archive flow rolls back, the run stays
+pending and draining stops. See
 [after outcomes](reference.md#afterqueue-and-afteroutcome).
+
+The picture follows a variant of registration with two `when`
+reactions, `A` and `B`, and an `after` reaction `C`. A dashed line
+after a step shows it waiting for the work below it. Rollback removes
+everything inside the request flow, `C` included.
+
+![In the request flow, register runs and queues the after run C. Then where A and where B both select cases before then A runs. then A waits while a nested action and its when reactions run, finishes, and then B runs; register waits for all of it. At the commit check, rollback removes C with the rest of the flow. Commit keeps C queued, and a later flow runs where C and then C and removes C at its commit.](images/reaction-order.svg)
 
 ## When can a caller rely on a commit after a restart?
 
@@ -484,11 +514,23 @@ The default mode, `CommitMode::Immediate`, waits for a sync before
 returning success. If sync fails, the store stops. Reopen the journal
 in a fresh store. Check which names survived before retrying.
 
-The HTTP server switches to `CommitMode::Grouped` for
+### Visibility and durability
+
+After startup the HTTP server switches to `CommitMode::Grouped` for
 [group commit](../../../notes/engine/09-group-commit-and-parallel-reads.md).
-Multiple writes can share a sync. A read can see the swapped names
-before that sync finishes. The server holds the reply until the
-journal confirms the commits the read could see.
+Multiple writes can share a sync. The *committed sequence* identifies
+the last successful append. The *durable sequence* identifies the
+last append the journal has confirmed on sync.
+
+Suppose both sequences are 1 after startup. Appending the swap
+advances the committed sequence to 2. A reader can now see `bo`
+and `ari`. The server holds the reader's reply until the durable
+sequence reaches 2.
+
+The picture puts the writer, the journal, a reader and the reader's
+reply on one timeline.
+
+![The committed and durable sequences start at 1, when readers see ari, bo. The writer's swap ends with an append of record 2; committed becomes 2 and the undo log is discarded. A reader then sees bo, ari while durable is still 1, so its reply is held. When the journal's sync confirms record 2, durable becomes 2 and the reply is sent.](images/grouped-commit.svg)
 
 On restart the app installs its instances and opens the journal before
 running startup. The engine restores values and counters, rebuilds

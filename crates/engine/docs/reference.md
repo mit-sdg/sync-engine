@@ -226,12 +226,18 @@ fields. Supply `Initial { policy: Policy { limit } }` as the second
 argument to `State::new`. A required row with only optional or
 collection fields starts with those fields empty.
 
-`SingleSubset<T>` is a `Single<(Ref, T)>`. Its `get()` returns `None`
-when unset. The generated `tx.featured_user().get()` needs a `UserId`.
-It calls `required_identity()`, which records `UnsetAtStartup` and
-returns an unissued identity if the selection is empty. During startup,
-check `is_set()` before reading the selection. Use
-`tx.featured_user().set(first)` to select Ari.
+`SingleSubset<T>` is an alias for `Single<(Ref, T)>`. The table
+compares the engine getters for `single` of type `SingleSubset<()>`
+with the generated getter for `Featured User`.
+
+| Call | Return type | Empty selection |
+| --- | --- | --- |
+| `single.get(flow)` | `Option<&(Ref, ())>` | `None` |
+| `single.tx(flow).get()` or `single.read(flow).get()` | `Option<&(Ref, ())>` | `None` |
+| `tx.featured_user().get()` | `UserId` | `required_identity()` records `UnsetAtStartup` and returns an unissued identity. |
+
+During startup, check `tx.featured_user().is_set()` before reading the
+selection. Use `tx.featured_user().set(first)` to select Ari.
 
 ## `Relations`, `Facts` and `Promise`
 
@@ -417,18 +423,28 @@ at a point in the run. It counts journal appends or, in grouped mode
 without a journal, write flows that commit.
 
 The returned `Vec<AfterOutcome>` lists outcomes in delivery order.
-A failed attempt produces `Failed` first, then `Blocked` if the
-engine cannot finish handling the failure. The table lists the fields
-and timing of each outcome.
+The engine records `Failed` before it tries to archive a failure.
+The table lists the fields of each outcome.
 
 | Variant | Fields and timing |
 | --- | --- |
 | `Done` | `reaction` and `watermark` after the run commits and removes itself. |
-| `Failed` | `reaction`, `watermark` from before the attempt, fault `trace`, `now` and `seed`. The engine records this outcome before attempting to archive the failure. |
-| `Blocked` | `reaction`, pending run number `run` and `fault`. The store stopped or the engine could not encode or archive the failure. Draining stops. |
+| `Failed` | `reaction`, `watermark` from before the attempt, fault `trace`, `now` and `seed`. |
+| `Blocked` | `reaction`, run number `run` and `fault`. The store stopped or the engine could not encode or archive the failure. |
 
-Archiving removes the pending run in the same flow. `failed(store)`
-reads the archive and returns `Result<Vec<FailedAfter>, Fault>`.
+For one failed run, check whether `Blocked` follows `Failed`.
+
+| Outcomes for the run | Queue and archive | Draining |
+| --- | --- | --- |
+| `Failed` alone | A separate flow commits both the archive entry and the removal of the pending run. | Continue. |
+| `Failed`, then `Blocked` | If encoding fails or the archive flow rolls back, the run stays pending. | Stop. |
+
+If the store stops during the run or the archive flow,
+[recover from the journal](#append-and-sync-failures) to check whether
+the removal survived. A sync can fail after the store discards the undo log.
+
+`failed(store)` reads the archive and returns
+`Result<Vec<FailedAfter>, Fault>`.
 A successful read gives up to 256 records in order, each with the
 reaction name, encoded payload, error text, time and seed.
 
@@ -534,10 +550,15 @@ ahead of `now`. An issue time older than the supplied retention gives
 `RequestKeyInvalid`. Treat the raw key as a secret.
 
 [`application::Requesting`](../src/application/request_key.rs) binds
-the key to the address and canonical input, excluding the configured
-session field. A new commit with a key can remove up to two expired
-records. The store remembers the latest issue time among all removed
-records as its pruning cutoff.
+the key to the request address and input. The generated app decodes
+and re-encodes the input before comparison. `RequestKey::fingerprint`
+excludes the configured top-level session field, sorts object fields
+by name and sorts elements of `Shape::Set` by their exact JSON encoding.
+It preserves ordinary list order.
+
+A new commit with a key can remove up to two expired records. The
+store remembers the latest issue time among all removed records as
+its pruning cutoff.
 
 The table shows how `Requesting` handles a parsed key. `Replayed`
 returns a saved result. `Fresh` carries the reply for this attempt,
@@ -545,14 +566,22 @@ including errors that prevent execution.
 
 | Condition | `RequestReply` and effect |
 | --- | --- |
-| Matching record and input | `Replayed(RequestEnd<String, String>)` with saved JSON answer text or error code. Skip execution. |
+| Matching key, address and input | `Replayed(RequestEnd<String, String>)` with saved JSON answer text or error code. Skip execution. |
 | Existing record with different address or input | `Fresh` with `RequestKeyReused`. |
 | No record and issue time at or before the pruning cutoff | `Fresh` with `RequestKeyExpired`. |
 | No record and missing required session | `Fresh` with `Unauthorized`. |
-| New eligible request | `Fresh` with the flow's reply. Save an answer or committed error in the same flow. |
+| New eligible request | `Fresh` with the flow's reply. |
 
-The encoded answer or error code must fit in 64 KiB. An oversized
-outcome faults the flow. A refusal or rollback leaves no saved outcome.
+When a keyed request commits, `Requesting::run` saves its `answer`
+or `commit error` in the same flow. For example, the wrapper undoes
+a duplicate registration of `ari`. The
+[`DuplicateName` handler](how-it-runs.md#can-the-request-continue-after-a-refusal)
+finds Ari, so the request can still commit and save her identity as
+its answer.
+
+Rolling back the whole request flow leaves no saved outcome. This
+happens on `fail` (`Failure::Refused`) or when the encoded answer or
+error code exceeds 64 KiB and faults the flow.
 
 ## `StartOptions` and persistence
 
@@ -628,9 +657,12 @@ is the last sequence the journal confirmed on sync. Under an unchanged
 schema, a write with no stored changes can finish without an append.
 
 `CommitMode::Immediate` is the default. The store syncs before
-returning success. With `CommitMode::Grouped`, the caller invokes
-`sync()` to make pending appends durable. `sync()` returns the
-confirmed sequence.
+returning success. To group writes, pass `CommitMode::Grouped` to
+`Store::set_commit_mode`. The caller must then call `store.sync()` to
+make pending appends durable. It returns `Result<u64, Fault>` with
+the confirmed sequence on success.
+See [visibility and durability](how-it-runs.md#visibility-and-durability)
+for the interval between a read and its HTTP reply.
 
 Without a journal, `committed` and `durable` report the same counter.
 It starts at zero. Each successful grouped write flow increments it

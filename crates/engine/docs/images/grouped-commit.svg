@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="340" viewBox="0 0 860 340" role="img" aria-labelledby="title desc">
+  <title id="title">A grouped commit: visible at append, durable at sync</title>
+  <desc id="desc">The committed and durable sequences both start at 1, when readers see ari, bo. The writer runs the swap and appends record 2 to the journal; the committed sequence becomes 2 and the store discards the undo log. A reader then sees bo, ari and finishes while the durable sequence is still 1, so its reply is held. When the journal's sync confirms record 2, the durable sequence becomes 2 and the reply is sent.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .muted { fill: #59636e }
+    .table { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .rule { fill: none; stroke: #8c959f; stroke-width: 1 }
+    .guide { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .step { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .tick { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .held { fill: none; stroke: #bc4c00; stroke-width: 2; stroke-dasharray: 5 4 }
+    .bad { fill: #bc4c00 }
+    .sent { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .head { fill: #59636e }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label, .muted, .head { fill: #9198a1 }
+      .table { fill: #0d1117; stroke: #768390 }
+      .rule { stroke: #768390 }
+      .guide { stroke: #768390 }
+      .step { fill: #0d1117; stroke: #768390 }
+      .tick, .sent { stroke: #9198a1 }
+      .held { stroke: #f0883e }
+      .bad { fill: #f0883e }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="859" height="339" rx="6"/>
+
+  <!-- Sequences, and what a reader sees at each committed sequence. -->
+  <text class="label" x="24" y="69">committed</text>
+  <text class="label" x="24" y="105">durable</text>
+  <rect class="table" x="130.5" y="46.5" width="706" height="72" rx="4"/>
+  <path class="rule" d="M131 82.5H836"/>
+  <text class="code" y="69"><tspan x="144">1</tspan><tspan class="muted" x="170">ari, bo</tspan></text>
+  <text class="code" y="69"><tspan x="344">2</tspan><tspan class="muted" x="370">bo, ari</tspan></text>
+  <text class="code" x="144" y="105">1</text>
+  <text class="code" x="694" y="105">2</text>
+
+  <!-- The two events: append and sync. -->
+  <text class="label" x="330.5" y="30" text-anchor="middle">append</text>
+  <text class="label" x="680.5" y="30" text-anchor="middle">sync</text>
+  <path class="guide" d="M330.5 38V318M680.5 38V318"/>
+
+  <text class="label" x="24" y="155">writer</text>
+  <text class="label" x="24" y="205">journal</text>
+  <text class="label" x="24" y="255">reader</text>
+  <text class="label" x="24" y="305">reply</text>
+
+  <!-- Writer: the swap flow ends at append; then the undo log goes. -->
+  <rect class="step" x="180.5" y="137.5" width="144" height="26" rx="4"/>
+  <text class="code" x="252.5" y="155" text-anchor="middle">swap</text>
+  <path class="tick" d="M340.5 140V161"/>
+  <text class="label" x="350" y="155">undo log discarded</text>
+
+  <!-- Journal: record 2 appended, later synced. -->
+  <rect class="step" x="336.5" y="187.5" width="88" height="26" rx="4"/>
+  <text class="code" x="380.5" y="205" text-anchor="middle">record 2</text>
+  <rect class="step" x="622.5" y="187.5" width="52" height="26" rx="4"/>
+  <text class="code" x="648.5" y="205" text-anchor="middle">sync</text>
+
+  <!-- Reader: sees sequence 2 before it is durable. -->
+  <rect class="step" x="440.5" y="237.5" width="80" height="26" rx="4"/>
+  <text class="code" x="480.5" y="255" text-anchor="middle">bo, ari</text>
+
+  <!-- Reply: held until sync confirms 2. -->
+  <path class="held" d="M520.5 300.5H680.5"/>
+  <text class="label bad" x="600.5" y="290" text-anchor="middle">held</text>
+  <path class="sent" d="M680.5 300.5H740"/>
+  <path class="head" d="M748 300.5L740 296V305Z"/>
+  <text class="label" x="758" y="305">sent</text>
+</svg>

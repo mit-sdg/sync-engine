@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="410" viewBox="0 0 880 410" role="img" aria-labelledby="title desc">
+  <title id="title">Reaction order in one request flow, and the after run it queues</title>
+  <desc id="desc">In the request flow, register runs first and queues the after run C. Then the when siblings A and B both select their cases, where A and then where B, before either then section runs. then A calls a nested action, waits while that action and its when reactions run, and then A finishes. then B runs last, and register waits for all of this work. The flow ends at the commit check. If the flow rolls back, C is removed with everything else in the flow. If it commits, C stays queued; a later flow selects C's cases, runs then C and removes C at its own commit.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .step { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5 }
+    .flow { fill: none; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 5 4 }
+    .wait { fill: none; stroke: #59636e; stroke-width: 1.5; stroke-dasharray: 4 4 }
+    .check { fill: none; stroke: #59636e; stroke-width: 1.5 }
+    .run { fill: #ffffff; stroke: #0969da; stroke-width: 1.5 }
+    .runtext { fill: #0969da }
+    .trace { fill: none; stroke: #0969da; stroke-width: 1.5 }
+    .tracehead, .dot { fill: #0969da }
+    .cross { fill: none; stroke: #bc4c00; stroke-width: 2.5; stroke-linecap: round }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code { fill: #e6edf3 }
+      .label { fill: #9198a1 }
+      .step { fill: #0d1117; stroke: #768390 }
+      .flow { stroke: #768390 }
+      .wait, .check { stroke: #9198a1 }
+      .run { fill: #0d1117; stroke: #4493f8 }
+      .runtext { fill: #4493f8 }
+      .trace { stroke: #4493f8 }
+      .tracehead, .dot { fill: #4493f8 }
+      .cross { stroke: #f0883e }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="879" height="409" rx="6"/>
+
+  <!-- The request flow; its right edge is the commit check. -->
+  <text class="label" x="112" y="28">request flow</text>
+  <text class="label" x="752.5" y="28" text-anchor="middle">commit check</text>
+  <path class="flow" d="M752.5 40.5H120.5Q112.5 40.5 112.5 48.5V262.5Q112.5 270.5 120.5 270.5H752.5"/>
+  <path class="check" d="M752.5 34V270.5"/>
+
+  <text class="label" x="24" y="85">request</text>
+  <text class="label" x="24" y="135">when</text>
+  <text class="label" x="24" y="185">nested</text>
+  <text class="label" x="24" y="235">after queue</text>
+
+  <!-- register, waiting for its reactions. -->
+  <rect class="step" x="124.5" y="67.5" width="88" height="26" rx="4"/>
+  <text class="code" x="168.5" y="85" text-anchor="middle">register</text>
+  <path class="wait" d="M212.5 80.5H734.5"/>
+
+  <!-- Both selections, then the bodies in name order. -->
+  <rect class="step" x="250.5" y="117.5" width="80" height="26" rx="4"/>
+  <text class="code" x="290.5" y="135" text-anchor="middle">where A</text>
+  <rect class="step" x="336.5" y="117.5" width="80" height="26" rx="4"/>
+  <text class="code" x="376.5" y="135" text-anchor="middle">where B</text>
+  <rect class="step" x="422.5" y="117.5" width="70" height="26" rx="4"/>
+  <text class="code" x="457.5" y="135" text-anchor="middle">then A</text>
+  <path class="wait" d="M492.5 130.5H632.5"/>
+  <rect class="step" x="632.5" y="117.5" width="26" height="26" rx="4"/>
+  <text class="code" x="645.5" y="135" text-anchor="middle">A</text>
+  <rect class="step" x="664.5" y="117.5" width="70" height="26" rx="4"/>
+  <text class="code" x="699.5" y="135" text-anchor="middle">then B</text>
+
+  <!-- The nested action called by then A. -->
+  <rect class="step" x="498.5" y="167.5" width="70" height="26" rx="4"/>
+  <text class="code" x="533.5" y="185" text-anchor="middle">action</text>
+  <rect class="step" x="574.5" y="167.5" width="52" height="26" rx="4"/>
+  <text class="code" x="600.5" y="185" text-anchor="middle">when</text>
+
+  <!-- The queued run, carried to the commit check. -->
+  <rect class="run" x="218.5" y="217.5" width="26" height="26" rx="4"/>
+  <text class="code runtext" x="231.5" y="235" text-anchor="middle">C</text>
+  <path class="trace" d="M244.5 230.5H768.5L787 211M768.5 230.5L789 251"/>
+  <path class="cross" d="M786 191L800 205M800 191L786 205"/>
+  <text class="label" x="810" y="203">rollback</text>
+  <circle class="dot" cx="793" cy="256" r="6"/>
+  <text class="label" x="810" y="261">commit</text>
+
+  <!-- Only the commit carries C to a later flow. -->
+  <path class="trace" d="M793 262V298.5H137.5V335"/>
+  <path class="tracehead" d="M137.5 343L133 335H142Z"/>
+
+  <text class="label" x="24" y="361">later flow</text>
+  <path class="flow" d="M340.5 318.5H120.5Q112.5 318.5 112.5 326.5V384.5Q112.5 392.5 120.5 392.5H340.5"/>
+  <path class="check" d="M340.5 312V392.5"/>
+  <rect class="run" x="124.5" y="343.5" width="26" height="26" rx="4"/>
+  <text class="code runtext" x="137.5" y="361" text-anchor="middle">C</text>
+  <rect class="step" x="160.5" y="343.5" width="80" height="26" rx="4"/>
+  <text class="code" x="200.5" y="361" text-anchor="middle">where C</text>
+  <rect class="step" x="246.5" y="343.5" width="70" height="26" rx="4"/>
+  <text class="code" x="281.5" y="361" text-anchor="middle">then C</text>
+  <text class="label" x="354" y="361">C removed at commit</text>
+</svg>

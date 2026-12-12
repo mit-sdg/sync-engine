@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="400" viewBox="0 0 860 400" role="img" aria-labelledby="title desc">
   <title id="title">Suspending a mentor, traced through the reverse index</title>
-  <desc id="desc">Before, Users is split into the stages Active Users and Suspended Users, and both #1 ari and #2 bo are active; #2 names #1 as mentor. The reverse index has two entries for #2's mentor reference, one targeting Active Users #1 and one targeting Users #1. After suspending #1, it moves to Suspended Users, while #2 and both reverse index entries are unchanged. The membership #1 lost in Active Users leads to the reverse index entry for Active Users #1, whose referrer is Users.mentor on #2, so the commit check finds #2's reference.</desc>
+  <desc id="desc">Before the flow, Users is split into the stages Active Users and Suspended Users, and both #1 ari and #2 bo are active; #2 names #1 as mentor. The reverse index has two entries for #2's mentor reference, one targeting Active Users #1 and one targeting Users #1. Inside the flow, after suspending #1 and before the commit check, #1 is in Suspended Users, while #2 and both reverse index entries are unchanged. The membership #1 lost in Active Users leads to the reverse index entry for Active Users #1, whose referrer is Users.mentor on #2, so the commit check finds #2's reference.</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -16,6 +16,7 @@
     .lost { fill: none; stroke: #bc4c00; stroke-width: 1.5; stroke-dasharray: 3 3 }
     .trace { fill: none; stroke: #bc4c00; stroke-width: 1.5 }
     .row { fill: none; stroke: #bc4c00; stroke-width: 2 }
+    .tracehead { fill: #bc4c00 }
     @media (prefers-color-scheme: dark) {
       .panel { fill: #161b22; stroke: #3d444d }
       .code { fill: #e6edf3 }
@@ -26,13 +27,14 @@
       .rule { stroke: #3d444d }
       .ref { stroke: #9198a1 }
       .lost, .trace, .row { stroke: #f0883e }
+      .tracehead { fill: #f0883e }
     }
   </style>
 
   <rect class="panel" x="0.5" y="0.5" width="859" height="399" rx="6"/>
 
   <!-- Before: both users active. -->
-  <text class="label" x="24" y="36">before</text>
+  <text class="label" x="24" y="36">before the flow</text>
   <text class="code" x="24" y="68">Users</text>
   <rect class="region" x="24.5" y="80.5" width="392" height="170" rx="8"/>
   <path class="divider" d="M240.5 81V250"/>
@@ -49,7 +51,7 @@
   <text class="code muted" x="150" y="196" text-anchor="end">mentor</text>
 
   <!-- After: #1 suspended, #2 unchanged. -->
-  <text class="label" x="444" y="36">after suspending #1</text>
+  <text class="label" x="444" y="36">after suspending #1, before the commit check</text>
   <text class="code" x="444" y="68">Users</text>
   <rect class="region" x="444.5" y="80.5" width="391" height="170" rx="8"/>
   <path class="divider" d="M660.5 81V250"/>
@@ -93,7 +95,7 @@
 
   <!-- Trace: the lost membership, its entry, the referring row. -->
   <path class="trace" d="M540 158V282"/>
-  <path class="head bad" d="M540 290L535.5 282H544.5Z"/>
+  <path class="tracehead" d="M540 290L535.5 282H544.5Z"/>
   <path class="trace" d="M630 290V231"/>
-  <path class="head bad" d="M630 223L625.5 231H634.5Z"/>
+  <path class="tracehead" d="M630 223L625.5 231H634.5Z"/>
 </svg>

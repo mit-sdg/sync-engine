@@ -54,9 +54,15 @@ no two users may have the same name.
 
 The action `register` adds a user. It can return a *refusal*, an
 expected error the action declares. For a name already in use, the
-action refuses with `DuplicateName`. The generated app rolls back
-the action's writes before handling the refusal. The query `user`
-reads the data without changing it and returns one user or none.
+action refuses with `DuplicateName`. The query `user` reads the data
+without changing it and returns one user or none.
+
+Before calling `register`, the generated app's wrapper takes a
+*savepoint*, a point in the flow it can return to. If `register`
+refuses, the wrapper undoes just that call's writes before the app
+handles the refusal. A [direct call](docs/how-it-runs.md#calling-the-action-directly)
+through the `Actions` trait skips the wrapper. To discard the call's
+writes and continue, take a savepoint and undo the writes yourself.
 
 A *fault* means the engine found a broken promise or another error
 running the flow. If the uniqueness promise fails, the engine rolls
@@ -73,7 +79,7 @@ The cross marks a failed commit check after one change. The dot marks
 a successful check after both. The numbers identify the same users
 throughout the swap.
 
-![Before the flow, #1 is ari and #2 is bo. Setting #1 to bo inside the flow leaves two users named bo. Ending the flow there fails the Unique check and rolls back to ari and bo. Setting #2 to ari first passes the check and commits bo and ari.](docs/images/swap.svg)
+![Before the flow, #1 is ari and #2 is bo. Setting #1 to bo inside the flow leaves two users named bo. Ending the flow there fails the Unique check and rolls back to ari and bo. If the second edit sets #2 to ari, the Unique check passes and the flow commits bo and ari.](docs/images/swap.svg)
 
 ## Running the swap
 
@@ -106,8 +112,21 @@ the commit checks.
 
 The store reports errors as `Failure<E>`. A callback's `Err(e)` gives
 `Failure::Refused(e)` unless the flow recorded a fault. A recorded
-fault or a broken promise gives `Failure::Fault(fault)`. Either failure
-rolls back the writes in this in-memory example.
+fault or a broken promise gives `Failure::Fault(fault)`. In this
+in-memory example the store rolls back the whole flow on either
+failure.
+
+The program calls `startup` to add users at time 10 and `flow` to swap
+names at time 20. Both start a write flow and differ only in the name
+the store gives it. The first argument is the time in milliseconds.
+The second is the seed for random draws, here 0. A test can repeat
+both inputs to reproduce a failure. A `read` takes a time and a
+callback. In every flow the store uses at least the time of the last
+committed write.
+
+`state.tx(flow)` gives write access. `state.read_tx(flow)` gives
+read-only access to the flow's current state. The program uses
+`read_tx` in a separate `read` to see which names the store kept.
 
 Put this program in `crates/swap-users/src/main.rs`. It stops the swap
 after the first change so you can see the rollback.
@@ -155,20 +174,10 @@ fn main() -> Result<(), Failure<Fault>> {
 }
 ```
 
-`startup` initializes the users. It differs from `flow` only in the
-name the store gives the write flow. Both take a time in milliseconds
-and a seed for random draws. A test can repeat those inputs to
-reproduce a failure. A `read` takes a time too, so a query can ask
-what time it is. The store uses at least the time of the last
-committed write.
-
-At time 10, `state.tx(flow)` gives write access. Each `add` takes a
-`User` row and returns a `UserId` that stays with the user through
-name changes. At time 20, the program tries the swap, then reads the
-committed rows through `state.read_tx(flow)`. Each `get` that finds a
-row returns a `UserView`. Its `name()` borrows a `Name`, a wrapper
-around a string. The loop prints in `[first, second]` order. The
-set itself has no order.
+Each `add` takes a `User` row and returns a `UserId` that stays with
+the user through name changes. Each `get` that finds a row returns a
+`UserView`. Its `name()` borrows a `Name`, a wrapper around a string.
+The loop prints in `[first, second]` order. The set itself has no order.
 
 In `Failure<Fault>`, the callback's error type is `Fault`. The
 constructors return plain faults, so `map_err` wraps them for `main`.
