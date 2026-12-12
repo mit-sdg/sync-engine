@@ -80,9 +80,13 @@ row and the request puts `null` in `doneAt`.
 
 ## Who can change a task?
 
-Anyone can read a task. To add one, Alice needs a session.
-[Authenticating](../app/concepts/Authenticating.concept) checks her
-password at login. [Sessioning](../app/concepts/Sessioning.concept)
+Anyone can read a task. Any signed-in user can change any task, even
+one that Alice added or assigned to herself. Assign, finish and cancel
+require `Open`. Users can reorder tasks at any stage. See the
+[task requests](reference.md#tasks) for the rules and refusal codes.
+
+When Alice signs in, [Authenticating](../app/concepts/Authenticating.concept)
+checks her password. [Sessioning](../app/concepts/Sessioning.concept)
 creates a random token and stores its hash with her user ID and the
 expiry time. The HTTP server puts the token in a cookie.
 
@@ -110,9 +114,8 @@ with `answer (task)`.
 
 ## How does the reminder follow the task?
 
-The server looks up the assignee's email address when it processes
-the deadline. Alice can assign the task any time before that lookup.
-The app schedules a reminder even for an unassigned task.
+The app schedules a reminder even for an unassigned task. Finishing
+or canceling the task removes the reminder if it is still pending.
 
 [Timing](../app/concepts/Timing.concept) calls a scheduled event a
 *job*. Its `subject` identifies the task. Its `topic` says what to do
@@ -157,8 +160,9 @@ The timing driver processes due jobs. The mail driver delivers queued
 messages. Both use [private requests](../app/compositions/drivers.composition)
 that the server accepts only from inside the process.
 
-The timing driver checks due jobs in `scheduledFor` order. For each
-one, it calls the private request `timerDue`. The string `"timing due"`
+The job becomes due at `scheduledFor`. The timing driver can process
+it later. The driver checks due jobs in `scheduledFor` order and calls
+the private request `timerDue` for each one. The string `"timing due"`
 identifies that request inside the server.
 
 ```text
@@ -186,18 +190,26 @@ reaction MailReminder
         text: reminderText(details.title), html: reminderHtml(details.title))
 ```
 
-For an open task with an assignee and an email address,
-[Mailing](../app/concepts/Mailing.concept) queues a message in the
-same flow that removes the job. The [Rust functions](../src/computing.rs)
-in `then` prepare the recipient and message content.
+Even after the deadline, Alice can finish the task before the driver
+processes the job. In that case `CancelReminder` removes the job and
+`MailReminder` never runs.
 
-If the assignee or email address is missing, the flow removes the job
-without queuing a message. Assigning the task after that point sends
-nothing. Only adding a task schedules a job.
+When `Timing.due` removes a job, `MailReminder` looks up the open task's
+assignee and the assignee's email address. If either is missing, the
+flow ends without queuing mail. A later assignment schedules no new job.
 
-If Alice finishes the task after `Timing.due` removes the job,
-`Timing.getJob` finds no match. The `where` clause skips cancellation,
-so Alice can finish the task and any queued message stays in Mailing.
+If both are present, the [Rust functions](../src/computing.rs) in
+`then` prepare the recipient and message content.
+[Mailing](../app/concepts/Mailing.concept) queues the message in the
+same flow that removes the job. If Alice then finishes the task,
+`Timing.getJob` finds nothing to cancel. The message stays in Mailing.
+
+The picture lines up three runs of Alice's task at the moment the
+timing driver processes due jobs. In the shaded gap the job is due but
+not yet processed. Each run has one line for the job and one for the
+message.
+
+![Three runs on one time axis. Finished first: finish between scheduledFor and the timing driver removes the job, and no message exists. Assigned too late: Timing.due removes the job at the driver without a message, and a later assign adds none. Assigned in time: Timing.due removes the job and the message starts Queued at the same moment, and it stays after a later finish.](images/deadline-race.svg)
 
 ### A reminder for Alice
 
@@ -222,9 +234,12 @@ Wait for this line on standard output.
 Tasks listening on 127.0.0.1:8080
 ```
 
-Run the whole block in the second terminal so the assignment reaches
-the server before the deadline, about ten seconds after `date` runs.
-Use curl with `--json` support and keep `localhost` for the login cookie.
+In the second terminal, [check readiness](../README.md#check-readiness)
+before registering Alice. Use curl with `--json` support and keep
+`localhost` for the login cookie.
+
+Run the whole block together. It sets the deadline about ten seconds
+after `date` runs to allow time for assignment.
 
 ```sh
 jar=$(mktemp)
@@ -244,7 +259,7 @@ tasks_post /tasks/assign '{"task":"Tasking.Tasks~1","assignee":"Authenticating.U
 rm "$jar"
 ```
 
-Check that the assignment succeeds for Alice's task.
+Check the responses for Alice's user ID and the task ID.
 
 ```text
 /auth/register  {"user":"Authenticating.Users~1"}  200
@@ -254,8 +269,13 @@ Check that the assignment succeeds for Alice's task.
 /tasks/assign  {"task":"Tasking.Tasks~1"}  200
 ```
 
-Wait about 12 seconds after assignment. List the delivery file and
-read its contents.
+The last 200 confirms the assignment. An open task still accepts an
+assignment after `Timing.due` removes its job. If `MailReminder` ran
+before the assignment, all five requests can succeed without producing
+a delivery file.
+
+Wait about 12 seconds after assignment. Check for a delivery file
+and read its contents.
 
 ```sh
 ls alice-demo/store/mail/*.json
@@ -281,13 +301,16 @@ The mail driver uses the private request `mail claim` to reserve a
 `Queued` message for delivery. Each claim increments its `attempts`
 counter and sets its stage to `Attempting`.
 
-- On success, `mail sent` records `Sent`. Retries stop.
-- On a provider error, `mail failed` records `Failed`. After 60 seconds
-  the driver can claim the message again, returning it to `Attempting`.
-  Mailing keeps retrying until success or until the counter reaches
-  `usize::MAX`, the largest count the server can store.
-- If the server crashes before recording the result, the restarted
-  driver can claim the message 60 seconds after the interrupted claim.
+- On success, the driver calls `mail sent` to record `Sent`. Retries stop.
+- On a provider error, the driver calls `mail failed` to record `Failed`.
+  It can claim the message again 60 seconds after recording the failure.
+- If the server crashes before recording the result, the store retains
+  `Attempting` and the attempt count. The message becomes eligible for
+  another claim 60 seconds after the interrupted claim. The driver can
+  claim it later, for example if the server takes longer to restart.
+
+The driver retries until delivery succeeds or the counter reaches
+`usize::MAX`, the largest count the server can store.
 
 The file provider uses the *delivery key* as the filename and adds
 `.json`. The first 32 hexadecimal digits in Alice's filename are the
@@ -295,19 +318,25 @@ The file provider uses the *delivery key* as the filename and adds
 `Mailing.Messages~1` identifies the message. The final `1` is its
 *generation*, the version of the message to deliver.
 
-Mailing uses the task ID to find an existing message when queuing a
-reminder. Replacing a `Queued` message keeps its generation. Replacing
-an `Attempting`, `Failed` or `Sent` message starts the next generation
-with zero attempts. Retrying the same generation keeps the delivery key.
+Only `MailReminder` calls `Mailing.enqueue` in Tasks. It queues Alice's
+message once. Each retry claims that same message, so the generation
+and delivery key stay the same.
 
-The picture shows why one delivery file can have two log entries.
-The server crashes after the first `send`, before `mail sent`. The
-top row tracks the message's stage and claim count. The next two rows
-show the provider appending the same key twice to the `mail/attempts`
-log file and keeping the first `.json` file. The key at the bottom
-uses an abbreviated store ID.
+The picture shows why one delivery file can have two log entries. The
+server crashes after the first `send`, before `mail sent`. The top row
+tracks the message's stage and claim count. The shaded span shows the
+store keeping `Attempting` and the count across the crash. The bracket
+ends where the message becomes eligible, before the next claim. The next
+two rows show the provider appending the same key twice to the
+`mail/attempts` log file and keeping the first `.json` file. The key at
+the bottom uses an abbreviated store ID.
 
-![Mailing.Messages~1 goes from Queued to Attempting with attempts 1. The send logs the key in mail/attempts and creates key.json, then the process crashes. Sixty seconds after the first claim, a second claim gives attempts 2. The second send logs the same key again and keeps the file, and mail sent records Sent. The key is the store ID, the message and generation 1.](images/mail-retry.svg)
+![Mailing.Messages~1 goes from Queued to Attempting with attempts 1. The send logs the key in mail/attempts and creates key.json. The message stays Attempting across the crash. It becomes eligible for another claim 60 seconds after the first. The next claim gives attempts 2. The second send logs the same key again and keeps the file, and mail sent records Sent. The key is the store ID, the message and generation 1.](images/mail-retry.svg)
+
+To replace the contents, a caller must invoke `Mailing.enqueue` again
+with the same task ID. [Mailing](../src/mailing/mod.rs) keeps the
+generation when replacing a `Queued` message. For an `Attempting`,
+`Failed` or `Sent` message it starts the next generation with zero attempts.
 
 A replacement [mail provider](../src/drivers/mail.rs) must recognize
 repeated keys to avoid duplicate deliveries. The mail driver runs
@@ -337,10 +366,23 @@ the sequence an initial order by sorting the numbers after `~`, so
 `~2` precedes `~10`. It also replaces each session token with its
 SHA-256 hash and preserves the user ID, expiry and pending reminders.
 
-Preview the migration from the workspace root. This command uses the
-[test store](../tests/fixtures/v1-store/) and selects three counts.
-The preview converts the data in memory and checks that the app can
-rebuild the state under the current schema. It leaves the files untouched.
+`verify --migrate` converts the data in memory and checks that the app
+can rebuild the state under the current schema. A successful preview
+leaves the files untouched. Starting the server applies the migration
+on disk.
+
+Stop any server using the store before the preview to release its
+exclusive lock. For example, previewing `alice-demo/store` while Alice's
+server runs gives this error.
+
+```text
+Tasks server failed: alice-demo/store/LOCK is locked by another process
+```
+
+Run the preview from the workspace root. For your own store, replace
+the [test store](../tests/fixtures/v1-store/) path in `store` with
+your directory. The pipe to `grep` selects three counts for this
+example. Omit the pipe and `grep` to see the full report.
 
 ```sh
 store=example-apps/tasks/tests/fixtures/v1-store
@@ -348,8 +390,7 @@ cargo run --quiet -p tasks --bin tasks-serve -- verify --migrate "$store" |
   grep -E '^(Before|After|Sessioning.Sessions:|Tasking.Tasks:|Timing.Jobs:)'
 ```
 
-The counts stay the same. The migration adds an order to the tasks
-and changes a field on each session. It keeps all the rows.
+The test store keeps its one session, two tasks and two jobs.
 
 ```text
 Before
@@ -367,18 +408,8 @@ The preview omits field values and task order. The
 check the order and next ID, and the [session tests](../tests/file_server/sessions.rs)
 check that an unexpired token still works.
 
-If a server is using your store, stop it to release its exclusive
-lock before running the preview. For example, previewing
-`alice-demo/store` while Alice's server runs gives this error.
-
-```text
-Tasks server failed: alice-demo/store/LOCK is locked by another process
-```
-
-Substitute your store directory for the test path to preview it.
-Omit the pipe and `grep` to see all counts.
-
-At startup the server copies the original journal to
+When you [start the server](../README.md#keep-the-board-between-runs)
+on the older store, it copies the original journal to
 `before-migration-N` in the store before it applies the migration.
 `N` is the last commit number before migration. Keep the backup
 private. A `0001` backup can contain plaintext session tokens.

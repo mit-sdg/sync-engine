@@ -43,11 +43,17 @@ Passing a user ID fails the type check with `BadInput`.
 
 ### Errors across routes
 
-A *request key* identifies one write across retries. The client sends
-it in the `Idempotency-Key` header. For a key you generate yourself,
-join the issue time in milliseconds, a dot and 16 to 64 random bytes
-in hexadecimal. Reads ignore the header. See [Retry a write](#retry-a-write)
-for when to reuse a key.
+A *request key* identifies one write across attempts. If you use a key,
+send one `Idempotency-Key` header per request. To [retry a write](#retry-a-write),
+send the same key, path and input in a new request. The server replays
+the answer if it still has a valid record. Reads ignore the header.
+Login rejects it.
+
+To generate a key, join the issue time in milliseconds since the Unix
+epoch (no leading zeros), a dot and 16 to 64 random bytes in hexadecimal.
+The server measures the retention period from the issue time.
+The *cutoff* is the latest issue time among the keys the engine has
+discarded. See [Request keys](../../../crates/transport-http/docs/reference.md#request-keys).
 
 The table lists errors that can occur across routes. The sections
 below list errors specific to each operation.
@@ -55,13 +61,13 @@ below list errors specific to each operation.
 | Status | `error` | Cause |
 | --- | --- | --- |
 | 400 | `BadInput` | Invalid HTTP/1.1 `Host`, unsupported transfer coding, malformed JSON, over 16384 JSON values or input that fails validation. |
-| 400 | `RequestKeyInvalid` | Malformed or repeated key, timestamp over five minutes ahead of server time, or a key on login. |
+| 400 | `RequestKeyInvalid` | Multiple `Idempotency-Key` headers on one write, a malformed key, an issue time over five minutes ahead of server time or a key on login. |
 | 401 | `Unauthorized` | Missing or expired session on a protected path. |
 | 403 | `Forbidden` | Disallowed or repeated `Origin` header. |
 | 404 | `NotFound` | Unknown HTTP path. |
 | 405 | `MethodNotAllowed` | Wrong HTTP method for the path. |
 | 408 | `RequestTimeout` | The server timed out reading the body. |
-| 409 | `RequestKeyExpired` | The key is older than the retention period, or it has no record and its issue time is at or before the cutoff for discarded keys. |
+| 409 | `RequestKeyExpired` | The key is older than the retention period, or it has no record and its issue time is at or before the cutoff. |
 | 409 | `RequestKeyReused` | The key matches a stored write with a different path or input. |
 | 413 | `PayloadTooLarge` | The body exceeds `TASKS_BODY_LIMIT`. |
 | 415 | `UnsupportedMediaType` | Missing, repeated or unsupported `Content-Type`. |
@@ -192,11 +198,10 @@ flags when none are open gives `NoOpenFlags` (404).
 [`client.ts`](../client.ts) from the app's HTTP contract. It lists the
 input, answer and error types for each path.
 
-Create a client with `const client = createClient()`. It uses same-origin
-credentials by default. Call `client.call(path, input)` or
-`client.requests[path](input)` with a path from the tables. The client
-adds `/api`. Await the result. Read `value` when `ok` is `true` and
-`error` otherwise.
+`createClient()` uses same-origin credentials by default. Both
+`client.call(path, input)` and `client.requests[path](input)` add
+`/api` to the paths in the tables. Await the result. Read `value`
+when `ok` is `true` and `error` otherwise.
 
 ### Retry a write
 
@@ -212,11 +217,58 @@ with the same key, path and input can therefore retrieve the stored
 answer without the cookie. The client marks a replay with `replayed: true`.
 See the [retry tests](../tests/file_server/request_keys.rs).
 
+In this variant of [Prepare notes](../README.md#prepare-notes), Alice
+signs in to an empty board through a browser app that serves `/api`
+on the same origin. The app compiles this module and `client.ts`
+side by side as ES2022 modules.
+
+`dueAt` requires `Millis`, a number with a TypeScript type marker.
+The `millis` helper checks for a nonnegative safe integer before
+applying that marker. Both calls use the same typed input and key.
+The third argument is an optional `AbortSignal` for canceling the call.
+`undefined` means no signal.
+
+```ts
+import { createClient, createRequestKey } from "./client.js";
+import type { Millis, Requests } from "./client.js";
+
+function millis(value: number): Millis {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError("Invalid time");
+  }
+  return value as Millis;
+}
+
+const client = createClient();
+const path = "/tasks/add";
+const input: Requests[typeof path]["input"] = {
+  title: "Prepare notes",
+  dueAt: millis(4102444800000),
+};
+const key = createRequestKey();
+
+const first = await client.call(path, input, undefined, key);
+if (!first.ok) throw new Error(first.error);
+console.log(first.value.task);
+
+const retry = await client.call(path, input, undefined, key);
+if (!retry.ok) throw new Error(retry.error);
+console.log(retry.value.task, "replayed", retry.replayed === true);
+```
+
+The second call replays the first answer. Both return the same task ID.
+
+```text
+Tasking.Tasks~1
+Tasking.Tasks~1 replayed true
+```
+
 If `NetworkError` or `InvalidResponse` leaves a write's outcome unknown,
 look for `requestKey` in the error result. If present, retry with
 `client.call(path, input, undefined, requestKey)` using the original
-path and input. The third argument is an optional `AbortSignal` for
-canceling the call. `undefined` means no signal.
+path and input.
+
+### When a key expires
 
 `RequestKeyExpired` means the server cannot replay the result. A new
 key would start a separate write. For example, if Alice loses the
@@ -224,10 +276,15 @@ answer to `/tasks/add`, sending it again with a new key could add a
 second copy of *Prepare notes*.
 
 1. Read `/tasks/list` to find candidate task IDs.
-2. Check the title and deadline with `/tasks/get`. If you find Alice's
-   task, use its ID. Tasks can share a title and deadline.
-3. If you can confirm the task is missing, call `client.call(path, input)`
-   to send the write with a new key.
+2. Check each candidate's title and deadline with `/tasks/get`.
+
+Neither request returns the creator or the original request key. Even
+if just one task matches, another user could have added it.
+
+- If you can identify Alice's task independently, use its ID.
+- If the outcome is still unknown, stop. A new key risks a duplicate.
+- If you can confirm the add did not commit, call `client.call(path, input)`
+  to send the write with a new key.
 
 ## Server settings
 

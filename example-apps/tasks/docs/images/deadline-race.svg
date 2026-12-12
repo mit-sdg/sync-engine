@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="404" viewBox="0 0 900 404" role="img" aria-labelledby="title desc">
+  <title id="title">Three runs of the reminder around the timing driver</title>
+  <desc id="desc">Three runs of Alice's Prepare notes task share a time axis. Each starts with add, which creates the job. The job becomes due at scheduledFor, and the timing driver processes due jobs later. In the first run Alice finishes the task between the two marks, so CancelReminder removes the job and the driver finds nothing; there is no message. In the second run the task has no assignee when Timing.due removes the job, so MailReminder queues nothing, and a later assign queues nothing either. In the third run the task is assigned before the driver runs; Timing.due removes the job and MailReminder queues the message in the same flow. A later finish leaves the queued message in place.</desc>
+  <style>
+    .panel { fill: #f6f8fa; stroke: #d1d9e0 }
+    .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
+    .label { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e }
+    .title { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
+    .muted { fill: #59636e }
+    .accent { fill: #0969da }
+    .band { fill: #eaeef2 }
+    .guide { fill: none; stroke: #afb8c1 }
+    .mark { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+    .rule { fill: none; stroke: #d1d9e0 }
+    .job { fill: none; stroke: #6e7781; stroke-width: 2 }
+    .job-dot { fill: #6e7781 }
+    .message { fill: none; stroke: #0969da; stroke-width: 2 }
+    .message-dot { fill: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .panel { fill: #161b22; stroke: #3d444d }
+      .code, .title { fill: #e6edf3 }
+      .label, .muted { fill: #9198a1 }
+      .accent, .message-dot { fill: #4493f8 }
+      .band { fill: #262c36 }
+      .guide { stroke: #59636e }
+      .mark { stroke: #7d8590 }
+      .rule { stroke: #3d444d }
+      .job { stroke: #9198a1 }
+      .job-dot { fill: #9198a1 }
+      .message { stroke: #4493f8 }
+    }
+  </style>
+
+  <rect class="panel" x="0.5" y="0.5" width="899" height="403" rx="6"/>
+
+  <!-- Between scheduledFor and the timing driver the job is due but not yet processed. -->
+  <rect class="band" x="440" y="44" width="160" height="340"/>
+
+  <!-- Shared marks: add, the deadline, and the driver processing due jobs. -->
+  <g class="code" text-anchor="middle">
+    <text x="240" y="32">add</text>
+    <text x="440" y="32">scheduledFor</text>
+  </g>
+  <text class="title" x="600" y="32" text-anchor="middle">timing driver</text>
+  <g class="mark">
+    <path d="M240.5 44V384"/>
+    <path d="M440.5 44V384"/>
+    <path d="M600.5 44V384"/>
+  </g>
+
+  <!-- Run 1: finish before the driver. -->
+  <text class="title" x="24" y="76">finished first</text>
+  <text class="label" x="24" y="109">job</text>
+  <text class="label" x="24" y="141">message</text>
+  <path class="guide" d="M520.5 84V150"/>
+  <text class="code" x="520" y="76" text-anchor="middle">finish</text>
+  <circle class="job-dot" cx="240" cy="104" r="4"/>
+  <path class="job" d="M240 104H520M520 97V111"/>
+  <text class="code muted" x="612" y="141">none</text>
+
+  <path class="rule" d="M24 164.5H876"/>
+
+  <!-- Run 2: no assignee when the driver processes the job. -->
+  <text class="title" x="24" y="192">assigned too late</text>
+  <text class="label" x="24" y="225">job</text>
+  <text class="label" x="24" y="257">message</text>
+  <path class="guide" d="M740.5 200V266"/>
+  <text class="code" x="740" y="192" text-anchor="middle">assign</text>
+  <circle class="job-dot" cx="240" cy="220" r="4"/>
+  <path class="job" d="M240 220H600M600 213V227"/>
+  <text class="code muted" x="612" y="257">none</text>
+
+  <path class="rule" d="M24 280.5H876"/>
+
+  <!-- Run 3: assigned in time; the message outlives a later finish. -->
+  <text class="title" x="24" y="308">assigned in time</text>
+  <text class="label" x="24" y="341">job</text>
+  <text class="label" x="24" y="373">message</text>
+  <g class="guide">
+    <path d="M340.5 316V382"/>
+    <path d="M740.5 316V382"/>
+  </g>
+  <g class="code" text-anchor="middle">
+    <text x="340" y="308">assign</text>
+    <text x="740" y="308">finish</text>
+  </g>
+  <circle class="job-dot" cx="240" cy="336" r="4"/>
+  <path class="job" d="M240 336H600M600 329V343"/>
+  <circle class="message-dot" cx="600" cy="368" r="4"/>
+  <path class="message" d="M600 368H876"/>
+  <text class="code accent" x="612" y="359">Queued</text>
+</svg>

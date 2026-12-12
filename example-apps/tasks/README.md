@@ -10,8 +10,12 @@ Use Unix, Rust 1.100 and a C compiler. The build compiles native code
 that the parser uses to check its stack space. The example uses curl
 with `--json` support.
 
-Run the Cargo commands from the workspace root. Start a temporary board
-in one terminal.
+Run the Cargo commands from the workspace root. With `TASKS_IN_MEMORY=1`,
+the board disappears on exit. The private mail directory and any
+reminder files remain on disk. See [`TASKS_MAIL_DIR`](docs/reference.md#server-settings)
+to choose the directory.
+
+Start a temporary board in one terminal.
 
 ```sh
 TASKS_IN_MEMORY=1 cargo run --quiet -p tasks --bin tasks-serve
@@ -30,27 +34,33 @@ browser origin the server accepts, by default `http://localhost:8080`.
 See [server settings](docs/reference.md#server-settings) for other
 origins and limits.
 
+### Check readiness
+
+The server can print its address while it is still loading the board.
+In a second terminal, check whether it accepts requests.
+
+```sh
+curl -sS -w '  %{http_code}\n' http://localhost:8080/health/ready
+```
+
+If you get 503, wait a second and repeat the check. Continue when
+curl prints this result.
+
+```text
+{}  200
+```
+
 ## Prepare notes
 
-Alice registers, signs in and adds a task. The first add leaves out the
-deadline on purpose. The second supplies `dueAt` in milliseconds since
-the Unix epoch. Only the second creates a task.
-
-A *concept* owns data and the operations on it. IDs have the form
-`Concept.Set~n`. For example, `Tasking.Tasks~1` identifies the first
-task that the Tasking concept adds to its Tasks collection. Moving a
-task on the board leaves its ID unchanged.
-
-Run the block once on an empty board. Alice gets the first user ID
-(`Authenticating.Users~1`), and the script uses the first task's ID.
-On a second run, registration fails because `alice` is taken.
+Alice registers, signs in and adds a task. Run this example once on an
+empty board. On a second run, registration fails because `alice` is taken.
 
 Login sets the `__Host-tasks` cookie. The server uses it to identify Alice.
 Curl sends this `Secure` cookie over HTTP on `localhost`. Keep that host
 throughout. If you switch to `127.0.0.1` after login, curl omits the cookie
 and changes fail with `Unauthorized` (401).
 
-In a second terminal, run the block below. `tasks_post` saves the cookie
+In the second terminal, run the block below. `tasks_post` saves the cookie
 in a temporary file and prints the path, JSON response and HTTP status.
 
 ```sh
@@ -89,11 +99,19 @@ Compare the two adds and the two attempts to finish the task.
 /tasks/finish  {"error":"NotOpen"}  409
 ```
 
-`BadInput` means the server rejected the incomplete request. With the
-deadline in place, the app creates an `Open` task and schedules a
-reminder. Finishing it sets `stage` to `Done`, records the completion
-time in `doneAt` and cancels the pending reminder. The task stays on
-the board.
+The first add omits the deadline, so the server returns `BadInput`.
+The second supplies `dueAt` in milliseconds since the Unix epoch.
+The app creates an `Open` task and schedules a reminder.
+
+A *concept* owns data and the operations on it. Authenticating declares
+a set of `Users`. Tasking declares a sequence (`seq`) of `Tasks`. Each
+ID combines the concept name, the declared plural name and a number.
+Alice is `Authenticating.Users~1`. The script uses `Tasking.Tasks~1`,
+the ID of the first task, to read and finish *Prepare notes*. Moving
+a task on the board leaves its ID unchanged.
+
+Finishing the task sets `stage` to `Done`, records the completion time
+in `doneAt` and cancels the pending reminder. The task stays on the board.
 
 An *action* is an operation that can change data. A *refusal* is an
 error an action returns when a rule prevents the change. The finish
@@ -105,16 +123,20 @@ leave this server running until you finish those requests.
 
 ## Keep the board between runs
 
-Stop the temporary server with Ctrl-C. Its tasks disappear on exit.
+Stop the temporary server with Ctrl-C.
 
 A *store* is the directory where the server keeps the board on disk.
 It contains a *journal*, the record of changes the server reads at
 startup. `TASKS_CREATE_STORE=1` lets the server create a missing store.
 To reopen a store, omit that setting so a wrong path fails.
 
-A *schema* describes the structure of the stored data. If you have a
-store with an older schema, [preview the migration](docs/how-it-runs.md#check-a-migration)
-before starting the server.
+A *schema* describes the structure of the stored data. For a store with
+an older schema, [preview the migration](docs/how-it-runs.md#check-a-migration)
+before starting the server. At startup the server backs up the journal
+and applies the migration on disk. Keep the backup private because it
+can contain plaintext session tokens.
+
+To create a store, run this command.
 
 ```sh
 TASKS_DATA_DIR="$PWD/tasks-store" TASKS_CREATE_STORE=1 \
@@ -128,8 +150,8 @@ to standard output.
 Tasks listening on 127.0.0.1:8080
 ```
 
-The server writes reminder emails as JSON files under `tasks-store/mail/`.
-It sends no email over the network.
+By default the server writes reminder emails as JSON files under
+`tasks-store/mail/`. It sends no email over the network.
 
 ## How the board uses the engine
 
@@ -142,15 +164,18 @@ Tagging groups tasks by label, Bookmarking keeps private lists and
 Flagging records concerns about tasks. Timing schedules reminders
 and Mailing queues emails.
 
-A *parameter* names a type the app supplies to a concept. For example,
-[Tasks.app](app/Tasks.app) supplies `Authenticating.User` for Tasking's
-`Assignee` parameter. Alice's user ID can therefore identify an assignee.
+A *parameter* names a type the app supplies to a concept.
+[Tasks.app](app/Tasks.app) uses the singular type of one member,
+`Authenticating.User` or `Tasking.Task`. For example, Tasking's
+`Assignee` parameter takes `Authenticating.User`. Alice's ID can
+identify an assignee, but adding the task leaves `assignee` null.
 
-Follow the arrows from each ID to see which concepts can use it. The
-labels name their parameters. The highlighted Bookmarking example needs
-both IDs to record who (`User`) saved which task (`Item`).
+Each example ID sits under its type. Follow the arrows from each ID to
+see which concepts can use it. The labels name their parameters. The
+highlighted Bookmarking example needs both IDs to record who (`User`)
+saved which task (`Item`).
 
-![Authenticating.Users~1 goes to Sessioning, Profiling, Bookmarking and Flagging as User and to Tasking as Assignee. Tasking.Tasks~1 goes to Tagging and Flagging as Target, Bookmarking as Item, Timing as Subject and Mailing as Key. Bookmarking receives both IDs.](docs/images/shared-ids.svg)
+![Tasks.app binds parameters to Authenticating.User and Tasking.Task. Sessioning, Profiling, Bookmarking and Flagging can use Authenticating.Users~1 as User and Tasking can use it as Assignee. Tagging and Flagging can use Tasking.Tasks~1 as Target, Bookmarking as Item, Timing as Subject and Mailing as Key. A bookmark can pair the two IDs.](docs/images/shared-ids.svg)
 
 A *composition* connects operations across concepts. The
 [reminder composition](app/compositions/reminders.composition) defines

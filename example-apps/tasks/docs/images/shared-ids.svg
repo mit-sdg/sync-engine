@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="444" viewBox="0 0 900 444" role="img" aria-labelledby="title desc">
-  <title id="title">Which concepts receive the user ID and the task ID</title>
-  <desc id="desc">Each arrow is labeled with the parameter it fills. Authenticating.Users~1 reaches Sessioning, Profiling, Bookmarking and Flagging as User and Tasking as Assignee. Tasking.Tasks~1 reaches Tagging and Flagging as Target, Bookmarking as Item, Timing as Subject and Mailing as Key. Bookmarking is highlighted because it needs both IDs: who saved (User) which task (Item).</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="472" viewBox="0 0 900 472" role="img" aria-labelledby="title desc">
+  <title id="title">Which concepts can use the user ID and the task ID</title>
+  <desc id="desc">Tasks.app binds each concept parameter to a type: Authenticating.User or Tasking.Task. Each arrow runs from an example ID of that type to a parameter it can fill. Authenticating.Users~1 can be User in Sessioning, Profiling, Bookmarking and Flagging, and Assignee in Tasking. Tasking.Tasks~1 can be Target in Tagging and Flagging, Item in Bookmarking, Subject in Timing and Key in Mailing. Bookmarking is highlighted because a bookmark pairs both IDs: who saved (User) which task (Item).</desc>
   <style>
     .panel { fill: #f6f8fa; stroke: #d1d9e0 }
     .code { font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328 }
@@ -12,6 +12,7 @@
     .link { fill: none; stroke: #8c959f; stroke-width: 1.5 }
     .link-accent { fill: none; stroke: #0969da; stroke-width: 1.5 }
     .rule { fill: none; stroke: #d1d9e0 }
+    .bracket { fill: none; stroke: #8c959f }
     .head { fill: #8c959f }
     .head-accent { fill: #0969da }
     @media (prefers-color-scheme: dark) {
@@ -19,105 +20,112 @@
       .code { fill: #e6edf3 }
       .label, .param { fill: #9198a1 }
       .accent, .head-accent { fill: #4493f8 }
-      .card { fill: #0d1117; stroke: #656c76 }
+      .card { fill: #0d1117; stroke: #7d8590 }
       .card-accent { fill: #0d1117; stroke: #4493f8 }
-      .link { stroke: #656c76 }
+      .link, .bracket { stroke: #7d8590 }
       .link-accent { stroke: #4493f8 }
       .rule { stroke: #3d444d }
-      .head { fill: #656c76 }
+      .head { fill: #7d8590 }
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="899" height="443" rx="6"/>
+  <rect class="panel" x="0.5" y="0.5" width="899" height="471" rx="6"/>
 
-  <!-- Column headings. -->
+  <!-- Tasks.app supplies the bindings in the middle; the IDs at the edges are examples. -->
+  <text class="label" x="450.5" y="28" text-anchor="middle">bindings in Tasks.app</text>
+  <path class="bracket" d="M296 44.5V38.5H605V44.5"/>
   <g class="label">
-    <text x="24" y="34">Tasks.app</text>
-    <text x="364" y="34" text-anchor="end">parameter</text>
-    <text x="450.5" y="34" text-anchor="middle">concept</text>
-    <text x="536" y="34">parameter</text>
+    <text x="24" y="64">type and ID</text>
+    <text x="364" y="64" text-anchor="end">parameter</text>
+    <text x="450.5" y="64" text-anchor="middle">concept</text>
+    <text x="536" y="64">parameter</text>
+    <text x="876" y="64" text-anchor="end">type and ID</text>
   </g>
 
-  <!-- The two IDs from Prepare notes. -->
-  <rect class="card" x="24.5" y="150.5" width="224" height="44" rx="4"/>
-  <text class="code" x="136.5" y="178" text-anchor="middle">Authenticating.Users~1</text>
-  <rect class="card" x="651.5" y="255.5" width="224" height="44" rx="4"/>
-  <text class="code" x="763.5" y="283" text-anchor="middle">Tasking.Tasks~1</text>
+  <g transform="translate(0 28)">
+    <!-- The two IDs from Prepare notes, each under its type. -->
+    <text class="param" x="136.5" y="140" text-anchor="middle">Authenticating.User</text>
+    <rect class="card" x="24.5" y="150.5" width="224" height="44" rx="4"/>
+    <text class="code" x="136.5" y="178" text-anchor="middle">Authenticating.Users~1</text>
+    <text class="param" x="763.5" y="245" text-anchor="middle">Tasking.Task</text>
+    <rect class="card" x="651.5" y="255.5" width="224" height="44" rx="4"/>
+    <text class="code" x="763.5" y="283" text-anchor="middle">Tasking.Tasks~1</text>
 
-  <!-- User ID. -->
-  <g class="link">
-    <path d="M248 172H270Q276 172 276 166V73Q276 67 282 67H371"/>
-    <path d="M248 172H270Q276 172 276 166V115Q276 109 282 109H371"/>
-    <path d="M248 172H270Q276 172 276 166V157Q276 151 282 151H371"/>
-    <path d="M248 172H270Q276 172 276 178V229Q276 235 282 235H371"/>
-    <path d="M248 172H270Q276 172 276 178V271Q276 277 282 277H371"/>
-  </g>
-  <path class="link-accent" d="M276 229Q276 235 282 235H371"/>
-  <g class="head">
-    <path d="M378 67L370 62.5V71.5Z"/>
-    <path d="M378 109L370 104.5V113.5Z"/>
-    <path d="M378 151L370 146.5V155.5Z"/>
-    <path d="M378 277L370 272.5V281.5Z"/>
-  </g>
-  <path class="head-accent" d="M378 235L370 230.5V239.5Z"/>
-  <circle class="head" cx="248" cy="172" r="3"/>
-  <g class="param" text-anchor="end">
-    <text x="364" y="61">User</text>
-    <text x="364" y="103">User</text>
-    <text x="364" y="145">Assignee</text>
-    <text class="accent" x="364" y="229">User</text>
-    <text x="364" y="271">User</text>
-  </g>
+    <!-- User ID. -->
+    <g class="link">
+      <path d="M248 172H270Q276 172 276 166V73Q276 67 282 67H371"/>
+      <path d="M248 172H270Q276 172 276 166V115Q276 109 282 109H371"/>
+      <path d="M248 172H270Q276 172 276 166V157Q276 151 282 151H371"/>
+      <path d="M248 172H270Q276 172 276 178V229Q276 235 282 235H371"/>
+      <path d="M248 172H270Q276 172 276 178V271Q276 277 282 277H371"/>
+    </g>
+    <path class="link-accent" d="M276 229Q276 235 282 235H371"/>
+    <g class="head">
+      <path d="M378 67L370 62.5V71.5Z"/>
+      <path d="M378 109L370 104.5V113.5Z"/>
+      <path d="M378 151L370 146.5V155.5Z"/>
+      <path d="M378 277L370 272.5V281.5Z"/>
+    </g>
+    <path class="head-accent" d="M378 235L370 230.5V239.5Z"/>
+    <circle class="head" cx="248" cy="172" r="3"/>
+    <g class="param" text-anchor="end">
+      <text x="364" y="61">User</text>
+      <text x="364" y="103">User</text>
+      <text x="364" y="145">Assignee</text>
+      <text class="accent" x="364" y="229">User</text>
+      <text x="364" y="271">User</text>
+    </g>
 
-  <!-- Task ID. -->
-  <g class="link">
-    <path d="M652 277H630Q624 277 624 271V199Q624 193 618 193H529"/>
-    <path d="M652 277H630Q624 277 624 271V241Q624 235 618 235H529"/>
-    <path d="M652 277H529"/>
-    <path d="M652 277H630Q624 277 624 283V313Q624 319 618 319H529"/>
-    <path d="M652 277H630Q624 277 624 283V355Q624 361 618 361H529"/>
-  </g>
-  <path class="link-accent" d="M624 241Q624 235 618 235H529"/>
-  <g class="head">
-    <path d="M522 193L530 188.5V197.5Z"/>
-    <path d="M522 277L530 272.5V281.5Z"/>
-    <path d="M522 319L530 314.5V323.5Z"/>
-    <path d="M522 361L530 356.5V365.5Z"/>
-  </g>
-  <path class="head-accent" d="M522 235L530 230.5V239.5Z"/>
-  <circle class="head" cx="652" cy="277" r="3"/>
-  <g class="param">
-    <text x="536" y="187">Target</text>
-    <text class="accent" x="536" y="229">Item</text>
-    <text x="536" y="271">Target</text>
-    <text x="536" y="313">Subject</text>
-    <text x="536" y="355">Key</text>
-  </g>
+    <!-- Task ID. -->
+    <g class="link">
+      <path d="M652 277H630Q624 277 624 271V199Q624 193 618 193H529"/>
+      <path d="M652 277H630Q624 277 624 271V241Q624 235 618 235H529"/>
+      <path d="M652 277H529"/>
+      <path d="M652 277H630Q624 277 624 283V313Q624 319 618 319H529"/>
+      <path d="M652 277H630Q624 277 624 283V355Q624 361 618 361H529"/>
+    </g>
+    <path class="link-accent" d="M624 241Q624 235 618 235H529"/>
+    <g class="head">
+      <path d="M522 193L530 188.5V197.5Z"/>
+      <path d="M522 277L530 272.5V281.5Z"/>
+      <path d="M522 319L530 314.5V323.5Z"/>
+      <path d="M522 361L530 356.5V365.5Z"/>
+    </g>
+    <path class="head-accent" d="M522 235L530 230.5V239.5Z"/>
+    <circle class="head" cx="652" cy="277" r="3"/>
+    <g class="param">
+      <text x="536" y="187">Target</text>
+      <text class="accent" x="536" y="229">Item</text>
+      <text x="536" y="271">Target</text>
+      <text x="536" y="313">Subject</text>
+      <text x="536" y="355">Key</text>
+    </g>
 
-  <!-- Concepts that take parameters, in Tasks.app order. -->
-  <g class="card">
-    <rect x="378.5" y="52.5" width="144" height="30" rx="4"/>
-    <rect x="378.5" y="94.5" width="144" height="30" rx="4"/>
-    <rect x="378.5" y="136.5" width="144" height="30" rx="4"/>
-    <rect x="378.5" y="178.5" width="144" height="30" rx="4"/>
-    <rect x="378.5" y="262.5" width="144" height="30" rx="4"/>
-    <rect x="378.5" y="304.5" width="144" height="30" rx="4"/>
-    <rect x="378.5" y="346.5" width="144" height="30" rx="4"/>
-  </g>
-  <rect class="card-accent" x="378.5" y="220.5" width="144" height="30" rx="4"/>
-  <g class="code" text-anchor="middle">
-    <text x="450.5" y="72">Sessioning</text>
-    <text x="450.5" y="114">Profiling</text>
-    <text x="450.5" y="156">Tasking</text>
-    <text x="450.5" y="198">Tagging</text>
-    <text class="accent" x="450.5" y="240">Bookmarking</text>
-    <text x="450.5" y="282">Flagging</text>
-    <text x="450.5" y="324">Timing</text>
-    <text x="450.5" y="366">Mailing</text>
-  </g>
+    <!-- Concepts that take parameters, in Tasks.app order. -->
+    <g class="card">
+      <rect x="378.5" y="52.5" width="144" height="30" rx="4"/>
+      <rect x="378.5" y="94.5" width="144" height="30" rx="4"/>
+      <rect x="378.5" y="136.5" width="144" height="30" rx="4"/>
+      <rect x="378.5" y="178.5" width="144" height="30" rx="4"/>
+      <rect x="378.5" y="262.5" width="144" height="30" rx="4"/>
+      <rect x="378.5" y="304.5" width="144" height="30" rx="4"/>
+      <rect x="378.5" y="346.5" width="144" height="30" rx="4"/>
+    </g>
+    <rect class="card-accent" x="378.5" y="220.5" width="144" height="30" rx="4"/>
+    <g class="code" text-anchor="middle">
+      <text x="450.5" y="72">Sessioning</text>
+      <text x="450.5" y="114">Profiling</text>
+      <text x="450.5" y="156">Tasking</text>
+      <text x="450.5" y="198">Tagging</text>
+      <text class="accent" x="450.5" y="240">Bookmarking</text>
+      <text x="450.5" y="282">Flagging</text>
+      <text x="450.5" y="324">Timing</text>
+      <text x="450.5" y="366">Mailing</text>
+    </g>
 
-  <!-- Why Bookmarking is highlighted. -->
-  <path class="rule" d="M24 396.5H876"/>
-  <rect class="card-accent" x="196.5" y="410.5" width="22" height="14" rx="3"/>
-  <text class="label" x="230" y="422">Bookmarking needs both IDs: who saved (<tspan class="param accent">User</tspan>) which task (<tspan class="param accent">Item</tspan>)</text>
+    <!-- Why Bookmarking is highlighted. -->
+    <path class="rule" d="M24 396.5H876"/>
+    <rect class="card-accent" x="196.5" y="410.5" width="22" height="14" rx="3"/>
+    <text class="label" x="230" y="422">Bookmarking needs both IDs: who saved (<tspan class="param accent">User</tspan>) which task (<tspan class="param accent">Item</tspan>)</text>
+  </g>
 </svg>
